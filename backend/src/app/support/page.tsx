@@ -99,7 +99,7 @@ export default function SupportPage() {
     {
       question: "Do I need internet to use the app?",
       answer:
-        "No. Chips Stors works fully offline. Your data will sync automatically when you reconnect to the internet.",
+        "No. Chips Story works fully offline. Your data will sync automatically when you reconnect to the internet.",
     },
     {
       question: "How do I set up a new tournament?",
@@ -109,7 +109,7 @@ export default function SupportPage() {
     {
       question: "Can I use this with any chip set?",
       answer:
-        "Yes. Chips Stors works with any casino's chips. You define the color-denomination mapping yourself during tournament setup.",
+        "Yes. Chips Story works with any casino's chips. You define the color-denomination mapping yourself during tournament setup.",
     },
     {
       question: "Will the app count my chips automatically?",
@@ -119,7 +119,7 @@ export default function SupportPage() {
     {
       question: "How do I delete my account and data?",
       answer:
-        "Go to Profile → Settings → Delete Account. This permanently removes all your data within 30 days. You can also email us at support@chipsstors.com.",
+        "Go to Profile → Settings → Delete Account. This permanently removes all your data within 30 days. You can also email us at felix@seip.consulting.",
     },
     {
       question: "Is my data shared with anyone?",
@@ -198,7 +198,7 @@ export default function SupportPage() {
               color: COLORS.white,
             }}
           >
-            Chips Stors
+            Chips Story
           </span>
         </a>
         <a
