@@ -149,7 +149,7 @@ export default function AddEventScreen() {
 
     async function doAnalysis(id: string, base64: string) {
         try {
-            const response = await fetch('https://your-backend.com/api/analyze-chip', {
+            const response = await fetch('https://chip-story.vercel.app/api/analyze-chip', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ image: base64 }),
