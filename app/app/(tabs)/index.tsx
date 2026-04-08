@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+// app/(tabs)/index.tsx
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable,
-  StyleSheet, Image, Dimensions,
+  StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import {supabase} from "@/services/supabase";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -15,31 +17,64 @@ const TEXT = '#eef0ee';
 const TEXT_DIM = '#8a918a';
 const MUTED = '#555e55';
 
-// Mock data — replace with Supabase query
-const MOCK_EVENTS = [
-  {
-    id: '1',
-    name: 'WSOP Main Event 2026',
-    date: 'Apr 3, 2026',
-    buyIn: 10000,
-    chipCount: 50000,
-    status: 'active',
-    chipColors: ['#fbbf24', '#f87171', '#818cf8'],
-  },
-  {
-    id: '2',
-    name: 'EPT Barcelona',
-    date: 'Mar 18, 2026',
-    buyIn: 5300,
-    chipCount: 30000,
-    status: 'finished',
-    chipColors: ['#6ee7b7', '#f87171'],
-  },
-];
+interface ChipColor {
+  color: string;
+}
+
+interface Event {
+  id: string;
+  name: string;
+  date: string;
+  buy_in: number;
+  starting_stack: number;
+  status: string;
+  event_chips: ChipColor[];
+}
 
 export default function EventsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+
+  const [events, setEvents] = useState<Event[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchEvents();
+  }, []);
+
+  async function fetchEvents() {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const { data, error: sbError } = await supabase
+          .from('events')
+          .select(`
+                    id,
+                    name,
+                    date,
+                    buy_in,
+                    starting_stack,
+                    event_chips ( color )
+                `)
+          .order('created_at', { ascending: false });
+
+      if (sbError) throw sbError;
+      setEvents(data ?? []);
+    } catch (e: any) {
+      setError('Failed to load events. Pull down to retry.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const formatDate = (iso: string) => {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleDateString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric',
+    });
+  };
 
   return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -54,60 +89,82 @@ export default function EventsScreen() {
           </Pressable>
         </View>
 
-        <ScrollView
-            contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 80 }]}
-            showsVerticalScrollIndicator={false}
-        >
-          {MOCK_EVENTS.length === 0 && (
-              <View style={styles.empty}>
-                <IconSymbol name="trophy.fill" size={40} color={MUTED} />
-                <Text style={styles.emptyTitle}>No events yet</Text>
-                <Text style={styles.emptyBody}>Tap "New Event" to add your first tournament</Text>
-              </View>
-          )}
-          {MOCK_EVENTS.map(event => (
-              <Pressable
-                  key={event.id}
-                  style={styles.card}
-                  onPress={() => router.push({ pathname: '/event-detail', params: { id: event.id } })}
-              >
-                <View style={styles.cardTop}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.cardMeta}>
-                      <View style={[
-                        styles.statusDot,
-                        { backgroundColor: event.status === 'active' ? ACCENT : MUTED }
-                      ]} />
-                      <Text style={styles.cardDate}>{event.date}</Text>
-                    </View>
-                    <Text style={styles.cardName}>{event.name}</Text>
-                  </View>
-                  <IconSymbol name="chevron.right" size={16} color={MUTED} />
-                </View>
-
-                <View style={styles.cardStats}>
-                  <View style={styles.stat}>
-                    <Text style={styles.statLabel}>BUY-IN</Text>
-                    <Text style={styles.statValue}>${event.buyIn.toLocaleString()}</Text>
-                  </View>
-                  <View style={styles.statDivider} />
-                  <View style={styles.stat}>
-                    <Text style={styles.statLabel}>STACK</Text>
-                    <Text style={styles.statValue}>{event.chipCount.toLocaleString()}</Text>
-                  </View>
-                  <View style={styles.statDivider} />
-                  <View style={styles.stat}>
-                    <Text style={styles.statLabel}>CHIPS</Text>
-                    <View style={styles.chipDots}>
-                      {event.chipColors.map((c, i) => (
-                          <View key={i} style={[styles.chipDot, { backgroundColor: c }]} />
-                      ))}
-                    </View>
-                  </View>
-                </View>
+        {loading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator color={ACCENT} />
+            </View>
+        ) : error ? (
+            <View style={styles.centered}>
+              <IconSymbol name="exclamationmark.circle" size={36} color={MUTED} />
+              <Text style={styles.emptyTitle}>Something went wrong</Text>
+              <Text style={styles.emptyBody}>{error}</Text>
+              <Pressable style={styles.retryBtn} onPress={fetchEvents}>
+                <Text style={styles.retryText}>Try again</Text>
               </Pressable>
-          ))}
-        </ScrollView>
+            </View>
+        ) : events.length === 0 ? (
+            <View style={styles.centered}>
+              <IconSymbol name="trophy.fill" size={40} color={MUTED} />
+              <Text style={styles.emptyTitle}>No events yet</Text>
+              <Text style={styles.emptyBody}>Tap "New Event" to add your first tournament</Text>
+            </View>
+        ) : (
+            <ScrollView
+                contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 80 }]}
+                showsVerticalScrollIndicator={false}
+                onScrollBeginDrag={fetchEvents}
+            >
+              {events.map(event => (
+                  <Pressable
+                      key={event.id}
+                      style={styles.card}
+                      onPress={() => router.push({ pathname: '/event-detail', params: { id: event.id } })}
+                  >
+                    <View style={styles.cardTop}>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.cardMeta}>
+                          <View style={[
+                            styles.statusDot,
+                            { backgroundColor: event.status === 'active' ? ACCENT : MUTED }
+                          ]} />
+                          <Text style={styles.cardDate}>{formatDate(event.date)}</Text>
+                        </View>
+                        <Text style={styles.cardName}>{event.name}</Text>
+                      </View>
+                      <IconSymbol name="chevron.right" size={16} color={MUTED} />
+                    </View>
+
+                    <View style={styles.cardStats}>
+                      <View style={styles.stat}>
+                        <Text style={styles.statLabel}>BUY-IN</Text>
+                        <Text style={styles.statValue}>
+                          {event.buy_in ? `$${event.buy_in.toLocaleString()}` : '—'}
+                        </Text>
+                      </View>
+                      <View style={styles.statDivider} />
+                      <View style={styles.stat}>
+                        <Text style={styles.statLabel}>STACK</Text>
+                        <Text style={styles.statValue}>
+                          {event.starting_stack ? event.starting_stack.toLocaleString() : '—'}
+                        </Text>
+                      </View>
+                      <View style={styles.statDivider} />
+                      <View style={styles.stat}>
+                        <Text style={styles.statLabel}>CHIPS</Text>
+                        <View style={styles.chipDots}>
+                          {event.event_chips.length > 0
+                              ? event.event_chips.map((c, i) => (
+                                  <View key={i} style={[styles.chipDot, { backgroundColor: c.color ?? MUTED }]} />
+                              ))
+                              : <Text style={styles.noneText}>—</Text>
+                          }
+                        </View>
+                      </View>
+                    </View>
+                  </Pressable>
+              ))}
+            </ScrollView>
+        )}
       </View>
   );
 }
@@ -126,10 +183,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 8,
   },
   addBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
-  list: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
-  empty: { alignItems: 'center', marginTop: 80, gap: 10 },
+  centered: {
+    flex: 1, alignItems: 'center', justifyContent: 'center',
+    gap: 12, paddingHorizontal: 40,
+  },
   emptyTitle: { color: TEXT, fontSize: 18, fontWeight: '700' },
-  emptyBody: { color: TEXT_DIM, fontSize: 14, textAlign: 'center' },
+  emptyBody: { color: TEXT_DIM, fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  retryBtn: {
+    marginTop: 4, backgroundColor: SURFACE,
+    borderWidth: 1, borderColor: BORDER,
+    borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10,
+  },
+  retryText: { color: TEXT, fontSize: 14, fontWeight: '600' },
+  list: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
   card: {
     backgroundColor: SURFACE, borderRadius: 16,
     borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
@@ -153,4 +219,5 @@ const styles = StyleSheet.create({
   statValue: { color: TEXT, fontSize: 14, fontWeight: '700' },
   chipDots: { flexDirection: 'row', gap: 4 },
   chipDot: { width: 10, height: 10, borderRadius: 5 },
+  noneText: { color: MUTED, fontSize: 14 },
 });

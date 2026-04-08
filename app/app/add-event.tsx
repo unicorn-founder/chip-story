@@ -12,6 +12,7 @@ import { CameraView, Camera } from 'expo-camera';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
+import { supabase } from '@/services/supabase';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -52,6 +53,7 @@ export default function AddEventScreen() {
 
     // Step 1 — chips
     const [chips, setChips] = useState<ChipType[]>([]);
+    const [saving, setSaving] = useState(false);
 
     // Camera
     const [showCamera, setShowCamera] = useState(false);
@@ -136,20 +138,16 @@ export default function AddEventScreen() {
     // ── Analysis — non-blocking ──────────────────────────────
     function analyzeChip(uri: string, base64: string) {
         const id = Date.now().toString();
-
-        // Add card immediately in analyzing state — user can add more chips right away
         setChips(prev => [...prev, {
             id, uri, value: null, color: null,
             colorName: null, analyzing: true, error: null,
         }]);
-
-        // Fire and forget
         doAnalysis(id, base64);
     }
 
     async function doAnalysis(id: string, base64: string) {
         try {
-            const response = await fetch('https://chip-story.vercel.app/api/analyze-chip', {
+            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ image: base64 }),
@@ -168,12 +166,9 @@ export default function AddEventScreen() {
                 colorName: isInconclusive ? null : data.colorName,
                 error: isInconclusive ? 'inconclusive' : null,
             } : c));
-
         } catch {
             setChips(prev => prev.map(c => c.id === id ? {
-                ...c,
-                analyzing: false,
-                error: 'error',
+                ...c, analyzing: false, error: 'error',
             } : c));
         }
     }
@@ -187,11 +182,94 @@ export default function AddEventScreen() {
         setChips(prev => prev.map(c => c.id === id ? { ...c, ...field } : c));
     };
 
-    const handleSave = () => {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        // TODO: persist { eventName, buyIn, startingStack, location, date, chips } to Supabase
-        router.dismissAll();
-    };
+    // ── Upload a single chip photo ───────────────────────────
+    async function uploadChipPhoto(eventId: string, chipId: string, localUri: string): Promise<string | null> {
+        try {
+            const response = await fetch(localUri);
+            const arrayBuffer = await response.arrayBuffer();
+            const uint8 = new Uint8Array(arrayBuffer);
+
+            const path = `${eventId}/chips/${chipId}.jpg`;
+
+            const { error } = await supabase.storage
+                .from('chip-photos')
+                .upload(path, uint8, { contentType: 'image/jpeg', upsert: true });
+
+            if (error) throw error;
+
+            const { data } = supabase.storage
+                .from('chip-photos')
+                .getPublicUrl(path);
+
+            return data.publicUrl;
+        } catch (e) {
+            console.error('uploadChipPhoto error:', e);
+            return null;
+        }
+    }
+
+    // ── Save ─────────────────────────────────────────────────
+    async function handleSave() {
+        setSaving(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) throw new Error('Not authenticated');
+
+            // 1. Parse date string DD/MM/YYYY → ISO
+            const [day, month, year] = date.split('/');
+            const isoDate = `${year}-${month}-${day}`;
+
+            // 2. Create event row
+            const { data: event, error: eventError } = await supabase
+                .from('events')
+                .insert({
+                    user_id: user.id,
+                    name: eventName.trim(),
+                    location: location.trim() || null,
+                    date: isoDate,
+                    buy_in: buyIn ? parseInt(buyIn, 10) : null,
+                    starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+                })
+                .select('id')
+                .single();
+
+            if (eventError) throw eventError;
+
+            const eventId = event.id;
+
+            // 3. Upload chip photos + insert chip rows in parallel
+            const chipRows = await Promise.all(
+                chips.map(async chip => {
+                    const photoUrl = await uploadChipPhoto(eventId, chip.id, chip.uri);
+                    return {
+                        event_id: eventId,
+                        value: chip.value!,
+                        color: chip.color,
+                        color_name: chip.colorName,
+                        photo_url: photoUrl,
+                    };
+                })
+            );
+
+            const { error: chipsError } = await supabase
+                .from('event_chips')
+                .insert(chipRows);
+
+            if (chipsError) throw chipsError;
+
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            router.dismissAll();
+
+        } catch (e: any) {
+            console.error('handleSave error:', e);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
+        } finally {
+            setSaving(false);
+        }
+    }
 
     // ── Camera overlay ───────────────────────────────────────
     if (showCamera) {
@@ -306,7 +384,6 @@ export default function AddEventScreen() {
                                 <Image source={{ uri: chip.uri }} style={styles.chipPhoto} />
 
                                 <View style={styles.chipInfo}>
-                                    {/* ── Analyzing ── */}
                                     {chip.analyzing && (
                                         <View style={styles.chipAnalyzing}>
                                             <ActivityIndicator size="small" color={ACCENT} />
@@ -314,21 +391,15 @@ export default function AddEventScreen() {
                                         </View>
                                     )}
 
-                                    {/* ── Error / Inconclusive — manual entry ── */}
                                     {!chip.analyzing && chip.error && (
                                         <View style={styles.manualEntry}>
                                             <View style={styles.manualBanner}>
                                                 <IconSymbol
-                                                    name={chip.error === 'inconclusive'
-                                                        ? 'questionmark.circle'
-                                                        : 'exclamationmark.circle'}
+                                                    name={chip.error === 'inconclusive' ? 'questionmark.circle' : 'exclamationmark.circle'}
                                                     size={13}
                                                     color={chip.error === 'inconclusive' ? AMBER : RED}
                                                 />
-                                                <Text style={[
-                                                    styles.manualBannerText,
-                                                    { color: chip.error === 'inconclusive' ? AMBER : RED }
-                                                ]}>
+                                                <Text style={[styles.manualBannerText, { color: chip.error === 'inconclusive' ? AMBER : RED }]}>
                                                     {chip.error === 'inconclusive'
                                                         ? 'Could not read chip — enter manually'
                                                         : 'Analysis failed — enter manually'}
@@ -338,10 +409,7 @@ export default function AddEventScreen() {
                                                 <View style={styles.manualField}>
                                                     <Text style={styles.manualFieldLabel}>VALUE</Text>
                                                     <TextInput
-                                                        style={[
-                                                            styles.manualFieldInput,
-                                                            !chip.value && styles.manualFieldInputRequired,
-                                                        ]}
+                                                        style={[styles.manualFieldInput, !chip.value && styles.manualFieldInputRequired]}
                                                         value={chip.value !== null ? String(chip.value) : ''}
                                                         onChangeText={v => {
                                                             const n = parseInt(v, 10);
@@ -355,10 +423,7 @@ export default function AddEventScreen() {
                                                 <View style={styles.manualField}>
                                                     <Text style={styles.manualFieldLabel}>COLOR</Text>
                                                     <TextInput
-                                                        style={[
-                                                            styles.manualFieldInput,
-                                                            !chip.colorName && styles.manualFieldInputRequired,
-                                                        ]}
+                                                        style={[styles.manualFieldInput, !chip.colorName && styles.manualFieldInputRequired]}
                                                         value={chip.colorName ?? ''}
                                                         onChangeText={v => updateChipField(chip.id, { colorName: v })}
                                                         placeholder="e.g. Yellow"
@@ -370,7 +435,6 @@ export default function AddEventScreen() {
                                         </View>
                                     )}
 
-                                    {/* ── Success ── */}
                                     {!chip.analyzing && !chip.error && (
                                         <>
                                             <View style={styles.chipDetected}>
@@ -463,9 +527,18 @@ export default function AddEventScreen() {
                             <IconSymbol name="arrow.right" size={16} color="#000" />
                         </Pressable>
                     ) : (
-                        <Pressable style={styles.ctaBtn} onPress={handleSave}>
-                            <Text style={styles.ctaBtnText}>Save Event</Text>
-                            <IconSymbol name="checkmark" size={16} color="#000" />
+                        <Pressable
+                            style={[styles.ctaBtn, saving && styles.ctaBtnDisabled]}
+                            onPress={handleSave}
+                            disabled={saving}
+                        >
+                            {saving
+                                ? <ActivityIndicator size="small" color="#000" />
+                                : <>
+                                    <Text style={styles.ctaBtnText}>Save Event</Text>
+                                    <IconSymbol name="checkmark" size={16} color="#000" />
+                                </>
+                            }
                         </Pressable>
                     )}
                 </View>
@@ -540,7 +613,6 @@ const reviewStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: BG },
-
     header: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 20, paddingVertical: 14,
@@ -551,7 +623,6 @@ const styles = StyleSheet.create({
     },
     headerTitle: { color: TEXT, fontSize: 17, fontWeight: '700' },
     stepCounter: { color: MUTED, fontSize: 13, fontWeight: '600' },
-
     progressTrack: {
         height: 3, backgroundColor: SURFACE,
         marginHorizontal: 20, borderRadius: 2, overflow: 'hidden',
@@ -561,14 +632,10 @@ const styles = StyleSheet.create({
         color: ACCENT, fontSize: 12, fontWeight: '700',
         letterSpacing: 1, marginHorizontal: 20, marginTop: 16, marginBottom: 4,
     },
-    stepDescription: {
-        color: TEXT_DIM, fontSize: 14, lineHeight: 20, marginBottom: 20,
-    },
+    stepDescription: { color: TEXT_DIM, fontSize: 14, lineHeight: 20, marginBottom: 20 },
     scrollContent: { paddingHorizontal: 20, paddingTop: 12 },
     row: { flexDirection: 'row', gap: 12 },
     sectionLabel: { color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12 },
-
-    // Chip cards
     chipCard: {
         flexDirection: 'row', alignItems: 'center',
         backgroundColor: SURFACE, borderRadius: 14,
@@ -577,11 +644,8 @@ const styles = StyleSheet.create({
     },
     chipPhoto: { width: 64, height: 64, borderRadius: 32 },
     chipInfo: { flex: 1 },
-
     chipAnalyzing: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     chipAnalyzingText: { color: TEXT_DIM, fontSize: 13 },
-
-    // Manual entry
     manualEntry: { gap: 8 },
     manualBanner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     manualBannerText: { fontSize: 12, fontWeight: '600', flex: 1 },
@@ -595,8 +659,6 @@ const styles = StyleSheet.create({
         color: ACCENT, fontSize: 13, fontWeight: '700',
     },
     manualFieldInputRequired: { borderColor: RED + '66' },
-
-    // Success state
     chipDetected: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
     chipColorSwatch: { width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: BORDER },
     chipColorName: { color: TEXT, fontSize: 14, fontWeight: '600' },
@@ -609,7 +671,6 @@ const styles = StyleSheet.create({
         color: ACCENT, fontSize: 15, fontWeight: '700', minWidth: 80,
     },
     chipRemove: { padding: 4 },
-
     addChipBtn: {
         flexDirection: 'row', alignItems: 'center',
         justifyContent: 'center', gap: 8,
@@ -617,12 +678,9 @@ const styles = StyleSheet.create({
         paddingVertical: 14, marginBottom: 8,
     },
     addChipBtnText: { color: '#000', fontWeight: '700', fontSize: 15 },
-
     emptyChips: { alignItems: 'center', paddingVertical: 32, gap: 10 },
     emptyChipsText: { color: TEXT, fontSize: 16, fontWeight: '600' },
     emptyChipsSubtext: { color: TEXT_DIM, fontSize: 13, textAlign: 'center' },
-
-    // Review
     reviewCard: {
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER,
@@ -639,8 +697,6 @@ const styles = StyleSheet.create({
     reviewChipColor: { width: 12, height: 12, borderRadius: 6 },
     reviewChipValue: { color: TEXT, fontSize: 13, fontWeight: '800' },
     reviewChipName: { color: TEXT_DIM, fontSize: 11 },
-
-    // Footer
     footer: {
         paddingHorizontal: 20, paddingTop: 12,
         borderTopWidth: 1, borderTopColor: BORDER, backgroundColor: BG,
@@ -651,8 +707,6 @@ const styles = StyleSheet.create({
     },
     ctaBtnDisabled: { backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER },
     ctaBtnText: { color: '#000', fontWeight: '800', fontSize: 16 },
-
-    // Camera overlay
     flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 20 },
     camTop: {
         position: 'absolute', top: 0, left: 0, right: 0,
@@ -666,9 +720,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center', alignItems: 'center',
     },
     camTitle: { color: '#fff', fontSize: 16, fontWeight: '600' },
-    camViewfinderWrapper: {
-        flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16,
-    },
+    camViewfinderWrapper: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
     camViewfinder: { width: VFSIZE, height: VFSIZE, position: 'relative' },
     corner: { position: 'absolute', width: CORNER_SIZE, height: CORNER_SIZE, borderRadius: 3 },
     tl: { top: 0, left: 0, borderTopWidth: CORNER_T, borderLeftWidth: CORNER_T },
