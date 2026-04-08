@@ -1,13 +1,14 @@
 // app/(tabs)/index.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable,
-  StyleSheet, ActivityIndicator,
+  StyleSheet, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import {supabase} from "@/services/supabase";
+import { supabase } from '@/services/supabase';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -37,17 +38,12 @@ export default function EventsScreen() {
 
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetchEvents();
-  }, []);
 
   async function fetchEvents() {
     try {
-      setLoading(true);
       setError(null);
-
       const { data, error: sbError } = await supabase
           .from('events')
           .select(`
@@ -63,11 +59,25 @@ export default function EventsScreen() {
       if (sbError) throw sbError;
       setEvents(data ?? []);
     } catch (e: any) {
-      setError('Failed to load events. Pull down to retry.');
+      setError('Failed to load events.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
+
+  // Reload whenever the tab comes into focus (e.g. after add-event dismisses)
+  useFocusEffect(
+      useCallback(() => {
+        setLoading(true);
+        fetchEvents();
+      }, [])
+  );
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    fetchEvents();
+  };
 
   const formatDate = (iso: string) => {
     if (!iso) return '—';
@@ -80,10 +90,7 @@ export default function EventsScreen() {
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Events</Text>
-          <Pressable
-              style={styles.addBtn}
-              onPress={() => router.push('/add-event')}
-          >
+          <Pressable style={styles.addBtn} onPress={() => router.push('/add-event')}>
             <IconSymbol name="plus" size={16} color="#000" />
             <Text style={styles.addBtnText}>New Event</Text>
           </Pressable>
@@ -98,21 +105,38 @@ export default function EventsScreen() {
               <IconSymbol name="exclamationmark.circle" size={36} color={MUTED} />
               <Text style={styles.emptyTitle}>Something went wrong</Text>
               <Text style={styles.emptyBody}>{error}</Text>
-              <Pressable style={styles.retryBtn} onPress={fetchEvents}>
+              <Pressable style={styles.retryBtn} onPress={() => { setLoading(true); fetchEvents(); }}>
                 <Text style={styles.retryText}>Try again</Text>
               </Pressable>
             </View>
         ) : events.length === 0 ? (
-            <View style={styles.centered}>
-              <IconSymbol name="trophy.fill" size={40} color={MUTED} />
-              <Text style={styles.emptyTitle}>No events yet</Text>
-              <Text style={styles.emptyBody}>Tap "New Event" to add your first tournament</Text>
-            </View>
+            <ScrollView
+                contentContainerStyle={styles.centeredScroll}
+                refreshControl={
+                  <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={handleRefresh}
+                      tintColor={ACCENT}
+                  />
+                }
+            >
+              <View style={styles.centered}>
+                <IconSymbol name="trophy.fill" size={40} color={MUTED} />
+                <Text style={styles.emptyTitle}>No events yet</Text>
+                <Text style={styles.emptyBody}>Tap "New Event" to add your first tournament</Text>
+              </View>
+            </ScrollView>
         ) : (
             <ScrollView
                 contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 80 }]}
                 showsVerticalScrollIndicator={false}
-                onScrollBeginDrag={fetchEvents}
+                refreshControl={
+                  <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={handleRefresh}
+                      tintColor={ACCENT}
+                  />
+                }
             >
               {events.map(event => (
                   <Pressable
@@ -184,6 +208,10 @@ const styles = StyleSheet.create({
   },
   addBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
   centered: {
+    flex: 1, alignItems: 'center', justifyContent: 'center',
+    gap: 12, paddingHorizontal: 40,
+  },
+  centeredScroll: {
     flex: 1, alignItems: 'center', justifyContent: 'center',
     gap: 12, paddingHorizontal: 40,
   },
