@@ -137,15 +137,17 @@ export default function AddEventScreen() {
 
     // ── Analysis — non-blocking ──────────────────────────────
     function analyzeChip(uri: string, base64: string) {
-        const id = Date.now().toString();
+        const batchId = Date.now().toString();
+        // Add a single placeholder while analyzing
+        const placeholderId = `${batchId}-pending`;
         setChips(prev => [...prev, {
-            id, uri, value: null, color: null,
+            id: placeholderId, uri, value: null, color: null,
             colorName: null, analyzing: true, error: null,
         }]);
-        doAnalysis(id, base64);
+        doAnalysis(batchId, placeholderId, uri, base64);
     }
 
-    async function doAnalysis(id: string, base64: string) {
+    async function doAnalysis(batchId: string, placeholderId: string, uri: string, base64: string) {
         try {
             const response = await fetch('https://chip-story.vercel.app/api/chips/analysis', {
                 method: 'POST',
@@ -156,18 +158,52 @@ export default function AddEventScreen() {
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
             const data = await response.json();
-            const isInconclusive = data.value === null || data.value === undefined || data.color === null;
+            const chipList: Array<{ value: number | null; color: string | null; colorName: string | null }> =
+                Array.isArray(data.chips) ? data.chips : [data];
 
-            setChips(prev => prev.map(c => c.id === id ? {
-                ...c,
-                analyzing: false,
-                value: isInconclusive ? null : data.value,
-                color: isInconclusive ? null : data.color,
-                colorName: isInconclusive ? null : data.colorName,
-                error: isInconclusive ? 'inconclusive' : null,
-            } : c));
+            const hasAny = chipList.some(c => c.value !== null);
+
+            if (!hasAny) {
+                // Nothing detected — show inconclusive on the placeholder
+                setChips(prev => prev.map(c => c.id === placeholderId ? {
+                    ...c, analyzing: false, error: 'inconclusive',
+                } : c));
+                return;
+            }
+
+            // Replace placeholder with real chip entries
+            const newChips: ChipType[] = chipList
+                .filter(c => c.value !== null)
+                .map((c, i) => ({
+                    id: `${batchId}-${i}`,
+                    uri,
+                    value: c.value,
+                    color: c.color,
+                    colorName: c.colorName,
+                    analyzing: false,
+                    error: null,
+                }));
+
+            // Also add inconclusive entries for chips that couldn't be read
+            const inconclusiveChips: ChipType[] = chipList
+                .filter(c => c.value === null)
+                .map((c, i) => ({
+                    id: `${batchId}-inc-${i}`,
+                    uri,
+                    value: null,
+                    color: c.color,
+                    colorName: c.colorName,
+                    analyzing: false,
+                    error: 'inconclusive' as const,
+                }));
+
+            setChips(prev => {
+                const without = prev.filter(c => c.id !== placeholderId);
+                return [...without, ...newChips, ...inconclusiveChips];
+            });
+
         } catch {
-            setChips(prev => prev.map(c => c.id === id ? {
+            setChips(prev => prev.map(c => c.id === placeholderId ? {
                 ...c, analyzing: false, error: 'error',
             } : c));
         }

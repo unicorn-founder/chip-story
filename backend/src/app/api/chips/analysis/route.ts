@@ -13,7 +13,6 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        // @ts-ignore
         const base64 = image.replace(/^data:image\/\w+;base64,/, '');
 
         const { text } = await generateText({
@@ -29,12 +28,19 @@ export async function POST(req: NextRequest) {
                         },
                         {
                             type: 'text',
-                            text: `This is a poker chip. Respond ONLY with a valid JSON object — no markdown, no explanation, no extra text:
-                            {
-                              "value": <the numeric denomination printed on the chip, e.g. 5000, or null if unreadable>,
-                              "color": <the dominant hex color of the chip, e.g. "#fbbf24", or null if unclear>,
-                              "colorName": <a simple English color name, e.g. "Yellow", or null if unclear>
-                            }`,
+                            text: `Analyze this image of poker chips. Identify every distinct chip denomination visible — including stacked chips of the same type (count them if possible).
+
+Respond ONLY with a valid JSON array — no markdown, no explanation, no extra text.
+
+Each element:
+{
+  "value": <numeric denomination printed on the chip, e.g. 5000, or null if unreadable>,
+  "color": <dominant hex color of the chip edge/rim, e.g. "#fbbf24", or null if unclear>,
+  "colorName": <simple English color name, e.g. "Yellow", or null if unclear>,
+  "count": <number of chips of this denomination visible in the image, best estimate>
+}
+
+Return one entry per denomination, not per physical chip. Sort by value descending.`,
                         },
                     ],
                 },
@@ -43,20 +49,29 @@ export async function POST(req: NextRequest) {
 
         const clean = text.replace(/```json|```/g, '').trim();
 
-        let parsed: { value: number | null; color: string | null; colorName: string | null };
+        let parsed: unknown;
         try {
             parsed = JSON.parse(clean);
         } catch {
-            return NextResponse.json({ value: null, color: null, colorName: null });
+            return NextResponse.json({ chips: [], total: null });
         }
 
-        const result = {
-            value: typeof parsed.value === 'number' ? parsed.value : null,
-            color: typeof parsed.color === 'string' ? parsed.color : null,
-            colorName: typeof parsed.colorName === 'string' ? parsed.colorName : null,
-        };
+        if (!Array.isArray(parsed)) {
+            return NextResponse.json({ chips: [], total: null });
+        }
 
-        return NextResponse.json(result);
+        const chips = parsed.map((chip: any) => ({
+            value: typeof chip.value === 'number' ? chip.value : null,
+            color: typeof chip.color === 'string' ? chip.color : null,
+            colorName: typeof chip.colorName === 'string' ? chip.colorName : null,
+            count: typeof chip.count === 'number' && chip.count > 0 ? chip.count : 1,
+        }));
+
+        const total = chips.every((c) => c.value !== null)
+            ? chips.reduce((sum, c) => sum + c.value! * c.count, 0)
+            : null;
+
+        return NextResponse.json({ chips, total });
 
     } catch (error: any) {
         console.error('[chips/analysis]', error);
