@@ -65,7 +65,7 @@ export default function AddEventScreen() {
     const flashAnim = useRef(new Animated.Value(0)).current;
     const shutterScale = useRef(new Animated.Value(1)).current;
 
-    const isAngleOk = tiltAngle <= REQUIRED_TILT;
+    const isAngleOk = true;
 
     const canProceedStep0 = eventName.trim().length > 0 && buyIn.trim().length > 0;
     const canProceedStep1 = chips.length > 0 && chips.every(c =>
