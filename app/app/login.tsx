@@ -1,8 +1,9 @@
 // app/login.tsx
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     View, Text, StyleSheet, Platform, Pressable,
-    Animated, Dimensions,
+    Animated, Dimensions, TextInput, KeyboardAvoidingView,
+    ScrollView, ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,10 +23,16 @@ const BORDER = '#1f241f';
 const TEXT_PRIMARY = '#eef0ee';
 const TEXT_DIM = '#6b726b';
 const GREEN_DARK = '#0d1a0d';
-const GREEN_GLOW = '#1a3a1a';
+const ERROR = '#ff5f5f';
 
 export default function LoginScreen() {
     const insets = useSafeAreaInsets();
+
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [mode, setMode] = useState<'login' | 'signup'>('login');
 
     // Staggered entrance animations
     const logoOpacity = useRef(new Animated.Value(0)).current;
@@ -37,7 +44,6 @@ export default function LoginScreen() {
     const buttonTranslate = useRef(new Animated.Value(30)).current;
     const footerOpacity = useRef(new Animated.Value(0)).current;
 
-    // Floating chip animation
     const chip1Float = useRef(new Animated.Value(0)).current;
     const chip2Float = useRef(new Animated.Value(0)).current;
     const chip3Float = useRef(new Animated.Value(0)).current;
@@ -57,7 +63,6 @@ export default function LoginScreen() {
             Animated.timing(footerOpacity, { toValue: 1, duration: 500, delay: 1000, useNativeDriver: true }),
         ]).start();
 
-        // Looping float for decorative chips
         const floatLoop = (anim: Animated.Value, duration: number) =>
             Animated.loop(
                 Animated.sequence([
@@ -93,15 +98,39 @@ export default function LoginScreen() {
         }
     }
 
+    async function handleEmailAuth() {
+        setError('');
+        if (!email.trim() || !password.trim()) {
+            setError('Please enter your email and password.');
+            return;
+        }
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        setLoading(true);
+        try {
+            const { error: authError } = mode === 'login'
+                ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
+                : await supabase.auth.signUp({ email: email.trim(), password });
+
+            if (authError) setError(authError.message);
+        } catch (e: any) {
+            setError('Something went wrong. Please try again.');
+        } finally {
+            setLoading(false);
+        }
+    }
+
     return (
-        <View style={[styles.container]}>
+        <KeyboardAvoidingView
+            style={styles.container}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
             <LinearGradient
                 colors={[GREEN_DARK, BG, BG]}
                 locations={[0, 0.4, 1]}
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* ── Decorative floating chip outlines ── */}
+            {/* Decorative chips */}
             <Animated.View style={[styles.floatingChip, styles.chip1, { transform: [{ translateY: chip1Float }] }]}>
                 <View style={[styles.chipCircle, { borderColor: ACCENT + '15' }]} />
             </Animated.View>
@@ -112,22 +141,17 @@ export default function LoginScreen() {
                 <View style={[styles.chipCircle, styles.chipCircleSm, { borderColor: ACCENT + '10' }]} />
             </Animated.View>
 
-            {/* ── Accent glow ── */}
             <View style={styles.glowContainer}>
-                <LinearGradient
-                    colors={[ACCENT + '08', 'transparent']}
-                    style={styles.glow}
-                />
+                <LinearGradient colors={[ACCENT + '08', 'transparent']} style={styles.glow} />
             </View>
 
-            {/* ── Content ── */}
-            <View style={[styles.content, { paddingTop: insets.top + 60 }]}>
-
-                {/* Logo mark */}
-                <Animated.View style={[styles.logoContainer, {
-                    opacity: logoOpacity,
-                    transform: [{ translateY: logoTranslate }],
-                }]}>
+            <ScrollView
+                contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24 }]}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Logo */}
+                <Animated.View style={[styles.logoContainer, { opacity: logoOpacity, transform: [{ translateY: logoTranslate }] }]}>
                     <View style={styles.logoMark}>
                         <View style={styles.logoChipOuter}>
                             <View style={styles.logoChipInner}>
@@ -138,28 +162,72 @@ export default function LoginScreen() {
                 </Animated.View>
 
                 {/* Title */}
-                <Animated.View style={{
-                    opacity: titleOpacity,
-                    transform: [{ translateY: titleTranslate }],
-                }}>
+                <Animated.View style={{ opacity: titleOpacity, transform: [{ translateY: titleTranslate }] }}>
                     <Text style={styles.title}>Chips Story</Text>
                     <View style={styles.titleAccent} />
                 </Animated.View>
 
                 {/* Subtitle */}
                 <Animated.View style={{ opacity: subtitleOpacity }}>
-                    <Text style={styles.subtitle}>
-                        Track your chips.{'\n'}Tell your story.
-                    </Text>
+                    <Text style={styles.subtitle}>Track your chips.{'\n'}Tell your story.</Text>
                 </Animated.View>
-            </View>
 
-            {/* ── Bottom section ── */}
-            <View style={[styles.bottom, { paddingBottom: insets.bottom + 24 }]}>
-                <Animated.View style={{
-                    opacity: buttonOpacity,
-                    transform: [{ translateY: buttonTranslate }],
-                }}>
+                {/* Email / Password form */}
+                <Animated.View style={[styles.form, { opacity: buttonOpacity, transform: [{ translateY: buttonTranslate }] }]}>
+
+                    <TextInput
+                        style={styles.input}
+                        placeholder="Email"
+                        placeholderTextColor={TEXT_DIM}
+                        value={email}
+                        onChangeText={setEmail}
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        returnKeyType="next"
+                        selectionColor={ACCENT}
+                    />
+                    <TextInput
+                        style={styles.input}
+                        placeholder="Password"
+                        placeholderTextColor={TEXT_DIM}
+                        value={password}
+                        onChangeText={setPassword}
+                        secureTextEntry
+                        returnKeyType="done"
+                        onSubmitEditing={handleEmailAuth}
+                        selectionColor={ACCENT}
+                    />
+
+                    {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+                    <Pressable
+                        style={({ pressed }) => [styles.emailButton, pressed && { opacity: 0.85 }]}
+                        onPress={handleEmailAuth}
+                        disabled={loading}
+                    >
+                        {loading
+                            ? <ActivityIndicator color={BG} />
+                            : <Text style={styles.emailButtonText}>{mode === 'login' ? 'Sign In' : 'Create Account'}</Text>
+                        }
+                    </Pressable>
+
+                    <Pressable onPress={() => { setError(''); setMode(m => m === 'login' ? 'signup' : 'login'); }}>
+                        <Text style={styles.toggleText}>
+                            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+                            <Text style={styles.toggleAccent}>{mode === 'login' ? 'Sign up' : 'Sign in'}</Text>
+                        </Text>
+                    </Pressable>
+
+                    {/* Divider */}
+                    {Platform.OS === 'ios' && (
+                        <View style={styles.orRow}>
+                            <View style={styles.orLine} />
+                            <Text style={styles.orText}>or</Text>
+                            <View style={styles.orLine} />
+                        </View>
+                    )}
+
+                    {/* Apple Sign In */}
                     {Platform.OS === 'ios' && (
                         <AppleAuthentication.AppleAuthenticationButton
                             buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
@@ -169,138 +237,78 @@ export default function LoginScreen() {
                             onPress={handleAppleLogin}
                         />
                     )}
-
-                    {/* Google placeholder — uncomment when ready
-                    <Pressable style={styles.googleButton} onPress={handleGoogleLogin}>
-                        <Text style={styles.googleButtonText}>Continue with Google</Text>
-                    </Pressable>
-                    */}
                 </Animated.View>
 
+                {/* Footer */}
                 <Animated.View style={[styles.footer, { opacity: footerOpacity }]}>
                     <View style={styles.divider} />
-                    <Text style={styles.footerText}>
-                        By continuing, you agree to our Terms of Service
-                    </Text>
+                    <Text style={styles.footerText}>By continuing, you agree to our Terms of Service</Text>
                 </Animated.View>
-            </View>
-        </View>
+            </ScrollView>
+        </KeyboardAvoidingView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: BG,
-    },
+    container: { flex: 1, backgroundColor: BG },
+    scroll: { paddingHorizontal: 32, flexGrow: 1 },
 
-    // Floating decorative chips
     floatingChip: { position: 'absolute' },
-    chip1: { top: '12%', right: -20 },
-    chip2: { top: '30%', left: -40 },
-    chip3: { top: '22%', right: 40 },
-    chipCircle: {
-        width: 100, height: 100, borderRadius: 50,
-        borderWidth: 1.5, borderStyle: 'dashed',
-    },
+    chip1: { top: '8%', right: -20 },
+    chip2: { top: '22%', left: -40 },
+    chip3: { top: '15%', right: 40 },
+    chipCircle: { width: 100, height: 100, borderRadius: 50, borderWidth: 1.5, borderStyle: 'dashed' },
     chipCircleMd: { width: 140, height: 140, borderRadius: 70 },
     chipCircleSm: { width: 60, height: 60, borderRadius: 30 },
 
-    // Glow
-    glowContainer: {
-        position: 'absolute', top: 0, left: 0, right: 0,
-        height: 300, alignItems: 'center',
-    },
-    glow: {
-        width: width * 1.5, height: 300, borderRadius: 200,
-    },
+    glowContainer: { position: 'absolute', top: 0, left: 0, right: 0, height: 300, alignItems: 'center' },
+    glow: { width: width * 1.5, height: 300, borderRadius: 200 },
 
-    // Content
-    content: {
-        flex: 1,
-        paddingHorizontal: 32,
-        justifyContent: 'center',
-    },
-    logoContainer: {
-        marginBottom: 28,
-    },
-    logoMark: {
-        alignSelf: 'flex-start',
-    },
+    logoContainer: { marginBottom: 24 },
+    logoMark: { alignSelf: 'flex-start' },
     logoChipOuter: {
-        width: 72, height: 72, borderRadius: 36,
-        borderWidth: 3, borderColor: ACCENT,
-        justifyContent: 'center', alignItems: 'center',
-        backgroundColor: ACCENT + '0A',
+        width: 72, height: 72, borderRadius: 36, borderWidth: 3, borderColor: ACCENT,
+        justifyContent: 'center', alignItems: 'center', backgroundColor: ACCENT + '0A',
     },
     logoChipInner: {
-        width: 52, height: 52, borderRadius: 26,
-        backgroundColor: ACCENT + '18',
-        justifyContent: 'center', alignItems: 'center',
-        borderWidth: 1, borderColor: ACCENT + '30',
+        width: 52, height: 52, borderRadius: 26, backgroundColor: ACCENT + '18',
+        justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: ACCENT + '30',
     },
-    logoChipText: {
-        color: ACCENT,
-        fontSize: 18,
-        fontWeight: '900',
-        letterSpacing: 1,
-    },
+    logoChipText: { color: ACCENT, fontSize: 18, fontWeight: '900', letterSpacing: 1 },
 
-    // Typography
-    title: {
-        color: TEXT_PRIMARY,
-        fontSize: 42,
-        fontWeight: '800',
-        letterSpacing: -1,
-        marginBottom: 8,
-    },
-    titleAccent: {
-        width: 40, height: 4, borderRadius: 2,
-        backgroundColor: ACCENT,
-        marginBottom: 20,
-    },
-    subtitle: {
-        color: TEXT_DIM,
-        fontSize: 18,
-        lineHeight: 28,
-        fontWeight: '500',
-    },
+    title: { color: TEXT_PRIMARY, fontSize: 42, fontWeight: '800', letterSpacing: -1, marginBottom: 8 },
+    titleAccent: { width: 40, height: 4, borderRadius: 2, backgroundColor: ACCENT, marginBottom: 20 },
+    subtitle: { color: TEXT_DIM, fontSize: 18, lineHeight: 28, fontWeight: '500', marginBottom: 36 },
 
-    // Bottom
-    bottom: {
-        paddingHorizontal: 32,
-    },
-    appleButton: {
-        width: '100%',
-        height: 56,
-        borderRadius: 14,
-    },
-    googleButton: {
-        width: '100%', height: 56,
+    // Form
+    form: { gap: 12 },
+    input: {
+        width: '100%', height: 54,
         backgroundColor: SURFACE,
         borderRadius: 14, borderWidth: 1, borderColor: BORDER,
-        justifyContent: 'center', alignItems: 'center',
-        marginTop: 12,
-    },
-    googleButtonText: {
+        paddingHorizontal: 18,
         color: TEXT_PRIMARY,
         fontSize: 16,
-        fontWeight: '600',
     },
+    errorText: { color: ERROR, fontSize: 13, marginTop: -4 },
+    emailButton: {
+        width: '100%', height: 56,
+        backgroundColor: ACCENT,
+        borderRadius: 14,
+        justifyContent: 'center', alignItems: 'center',
+        marginTop: 4,
+    },
+    emailButtonText: { color: BG, fontSize: 16, fontWeight: '700' },
+    toggleText: { color: TEXT_DIM, fontSize: 13, textAlign: 'center', marginTop: 4 },
+    toggleAccent: { color: ACCENT, fontWeight: '600' },
 
-    // Footer
-    footer: {
-        marginTop: 24,
-        alignItems: 'center',
-        gap: 16,
-    },
-    divider: {
-        width: 40, height: 1,
-        backgroundColor: BORDER,
-    },
-    footerText: {
-        color: TEXT_DIM,
-        fontSize: 12,
-        textAlign: 'center',
-    },
+    orRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 4 },
+    orLine: { flex: 1, height: 1, backgroundColor: BORDER },
+    orText: { color: TEXT_DIM, fontSize: 13 },
+
+    appleButton: { width: '100%', height: 56, borderRadius: 14 },
+
+    footer: { marginTop: 32, alignItems: 'center', gap: 16 },
+    divider: { width: 40, height: 1, backgroundColor: BORDER },
+    footerText: { color: TEXT_DIM, fontSize: 12, textAlign: 'center' },
 });
