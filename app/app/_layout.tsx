@@ -47,6 +47,14 @@ export default function RootLayout() {
                     name="chip-detail"
                     options={{ headerShown: false, presentation: 'card' }}
                 />
+                <Stack.Screen
+                    name="add-event"
+                    options={{ headerShown: false, presentation: 'card' }}
+                />
+                <Stack.Screen
+                    name="event-detail"
+                    options={{ headerShown: false, presentation: 'card' }}
+                />
             </Stack>
             <StatusBar style="auto" />
         </ThemeProvider>
