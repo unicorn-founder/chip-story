@@ -94,7 +94,7 @@ function Nav() {
                     boxShadow: `0 0 24px ${COLORS.greenGlow}`,
                 }}>CS</div>
                 <span style={{ fontWeight: 700, fontSize: "1.2rem", letterSpacing: "-0.3px", color: COLORS.white }}>
-          Chips Stors
+          Chips Story
         </span>
             </div>
             <div style={{ display: "flex", gap: 28, alignItems: "center" }}>
@@ -271,7 +271,7 @@ function Features() {
         { icon: "📈", title: "Visual progression", desc: "Watch your stack size evolve across rounds and tournaments with clear, beautiful graphs." },
         { icon: "🤖", title: "AI chip counting", desc: "Coming soon — our AI will count your chips from the photo automatically. No manual entry needed." },
         { icon: "🏆", title: "Tournament history", desc: "See your performance across every tournament. Spot trends and patterns in your game." },
-        { icon: "⚡", title: "Works offline", desc: "No internet at the casino? No problem. Chips Stors works fully offline and syncs later." },
+        { icon: "⚡", title: "Works offline", desc: "No internet at the casino? No problem. Chips Story works fully offline and syncs later." },
         { icon: "🎯", title: "Any chip set", desc: "Works with every casino's chips. Map denomination to color once per tournament and go." },
     ];
 
@@ -390,7 +390,7 @@ function CTA() {
                         Ready to track your game?
                     </h2>
                     <p style={{ color: COLORS.grey, fontSize: "1rem", marginBottom: 32, fontWeight: 300 }}>
-                        Join the waitlist and be the first to try Chips Stors.
+                        Join the waitlist and be the first to try Chips Story.
                     </p>
 
                     {submitted ? (
@@ -451,7 +451,7 @@ function Footer() {
                     display: "flex", alignItems: "center", justifyContent: "center",
                     fontSize: 10, fontWeight: 800, color: "#fff",
                 }}>CS</div>
-                <span style={{ fontWeight: 600, color: COLORS.grey }}>Chips Stors</span>
+                <span style={{ fontWeight: 600, color: COLORS.grey }}>Chips Story</span>
             </div>
             <div style={{ display: "flex", gap: 20 }}>
                 {["Privacy", "Terms", "Contact"].map(l => (
@@ -462,7 +462,7 @@ function Footer() {
     );
 }
 
-export default function ChipsStorsLanding() {
+export default function ChipsStoryLanding() {
     return (
         <div style={{ background: COLORS.bg, color: COLORS.white, minHeight: "100vh", fontFamily: "'Outfit', 'Sora', system-ui, sans-serif", WebkitFontSmoothing: "antialiased" }}>
             <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
