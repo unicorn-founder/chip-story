@@ -9,16 +9,40 @@ const chipSchema = z.object({
     count: z.number().int().positive(),
 });
 
-function extractImagePayload(dataUrl: string) {
-    const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-
-    if (!match) {
-        throw new Error('Invalid image data URL');
+function extractImagePayload(image: string): {
+    mediaType: string;
+    base64: string;
+} {
+    if (typeof image !== 'string' || !image.trim()) {
+        throw new Error('Missing image payload');
     }
 
+    const trimmed = image.trim();
+
+    // Case 1: full data URL
+    const dataUrlMatch = trimmed.match(
+        /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\r\n]+)$/
+    );
+
+    if (dataUrlMatch) {
+        return {
+            mediaType: dataUrlMatch[1],
+            base64: dataUrlMatch[2].replace(/\s/g, ''),
+        };
+    }
+
+    // Case 2: raw base64 string
+    const rawBase64 = trimmed.replace(/\s/g, '');
+
+    const looksLikeBase64 = /^[A-Za-z0-9+/=]+$/.test(rawBase64);
+    if (!looksLikeBase64) {
+        throw new Error('Invalid base64 image payload');
+    }
+
+    // Default to jpeg if client only sends raw base64
     return {
-        mediaType: match[1],
-        base64: match[2],
+        mediaType: 'image/jpeg',
+        base64: rawBase64,
     };
 }
 
@@ -62,10 +86,10 @@ Return only poker chips for which BOTH of these are clearly identifiable from th
 
 Rules:
 - Ignore dealer buttons and any non-chip markers.
-- Ignore chips whose value is partially hidden, blurred, cropped, tilted too much, or otherwise not readable with confidence.
+- Ignore chips whose value is partially hidden, blurred, cropped, or otherwise not readable with confidence.
 - Ignore chips whose color cannot be identified confidently.
 - Do not infer hidden chips in a stack.
-- If only some chips in a stack are clearly identifiable, count only those clearly identifiable chips.
+- Count only chips that are actually visible enough to identify.
 - Combine chips of the same denomination/color into one entry.
 - Use a simple English color name such as Yellow, Red, Black, White, Blue, Green, Purple, Orange, Pink, Gray.
 - Use the dominant edge/rim color for the hex value.
@@ -116,15 +140,15 @@ Rules:
         }
 
         const chips = Array.from(grouped.values()).sort((a, b) => b.value - a.value);
-
         const total = chips.reduce((sum, chip) => sum + chip.value * chip.count, 0);
 
         return NextResponse.json({ chips, total });
-    } catch (error) {
+    } catch (error: any) {
         console.error('[chips/analysis]', error);
 
         return NextResponse.json(
             {
+                error: error?.message ?? 'Internal server error',
                 chips: [],
                 total: 0,
             },
