@@ -99,7 +99,7 @@ function StackSticker({
 
 /* ── Main screen ── */
 export default function ChipDetailScreen() {
-    const { uri } = useLocalSearchParams<{ uri: string }>();
+    const { uri, eventId } = useLocalSearchParams<{ uri: string; eventId?: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
@@ -134,7 +134,8 @@ export default function ChipDetailScreen() {
                         .from('events')
                         .select('id, name, date, event_chips(id, value, color)')
                         .order('created_at', { ascending: false }),
-                    user
+                    // Skip the last-snapshot query if eventId was passed directly
+                    !eventId && user
                         ? supabase
                             .from('stack_snapshots')
                             .select('event_id')
@@ -152,14 +153,13 @@ export default function ChipDetailScreen() {
 
                 if (loadedEvents.length === 0) return;
 
-                // Prefer the event used in the most recent snapshot
+                // Priority: explicit eventId param → last used → single event auto-select
+                const pinned = eventId ? loadedEvents.find(e => e.id === eventId) : null;
+                // @ts-ignore
                 const lastEventId = lastSnapshotRes.data?.event_id;
-                const lastUsed = lastEventId
-                    ? loadedEvents.find(e => e.id === lastEventId)
-                    : null;
+                const lastUsed = lastEventId ? loadedEvents.find(e => e.id === lastEventId) : null;
 
-                // Fall back to auto-selecting when there's only one event
-                setSelectedEvent(lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
+                setSelectedEvent(pinned ?? lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
                 console.error('loadEvents error:', e);
             } finally {

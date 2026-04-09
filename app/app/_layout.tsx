@@ -60,6 +60,10 @@ export default function RootLayout() {
                     name="event-detail"
                     options={{ headerShown: false, presentation: 'card' }}
                 />
+                <Stack.Screen
+                    name="snapshot-detail"
+                    options={{ headerShown: false, presentation: 'card' }}
+                />
             </Stack>
             <StatusBar style="auto" />
         </ThemeProvider>

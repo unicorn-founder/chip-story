@@ -439,6 +439,8 @@ export default function EventDetailScreen() {
     const shareCardRef = useRef<View>(null);
     const stickerRef = useRef<View>(null);
 
+    const [initialLoad, setInitialLoad] = useState(true);
+
     async function fetchData() {
         try {
             setError(null);
@@ -462,8 +464,16 @@ export default function EventDetailScreen() {
             setError('Failed to load event.');
         } finally {
             setLoading(false);
+            setInitialLoad(false);
         }
     }
+
+    useFocusEffect(useCallback(() => {
+        // Only show the full loading screen on first load.
+        // On refocus (e.g. coming back from snapshot-detail) just silently refresh.
+        if (initialLoad) setLoading(true);
+        fetchData();
+    }, [id]));
 
     useFocusEffect(useCallback(() => {
         setLoading(true);
@@ -489,7 +499,7 @@ export default function EventDetailScreen() {
         }
     }
 
-    if (loading) {
+    if (loading && initialLoad) {
         return (
             <View style={[s.container, {paddingTop: insets.top}]}>
                 <View style={s.centered}><ActivityIndicator color={ACCENT}/></View>
@@ -622,7 +632,11 @@ export default function EventDetailScreen() {
                                 const diff = prev ? snap.total_value - prev.total_value : null;
                                 const diffUp = diff != null && diff >= 0;
                                 return (
-                                    <View key={snap.id} style={s.historyRow}>
+                                    <Pressable
+                                        key={snap.id}
+                                        style={({ pressed }) => [s.historyRow, pressed && { opacity: 0.6 }]}
+                                        onPress={() => router.push({ pathname: '/snapshot-detail', params: { snapshotId: snap.id } })}
+                                    >
                                         <View style={s.timelineCol}>
                                             <View style={[s.timelineDot, i === 0 && s.timelineDotActive]}/>
                                             {i < arr.length - 1 && <View style={s.timelineLine}/>}
@@ -630,17 +644,20 @@ export default function EventDetailScreen() {
                                         <View style={s.historyContent}>
                                             <View style={s.historyMain}>
                                                 <Text style={s.historyValue}>{snap.total_value.toLocaleString()}</Text>
-                                                <View style={{alignItems: 'flex-end', gap: 2}}>
-                                                    <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
-                                                    {diff != null && (
-                                                        <Text style={[s.historyDiff, {color: diffUp ? SUCCESS : DANGER}]}>
-                                                            {diffUp ? '+' : ''}{diff.toLocaleString()}
-                                                        </Text>
-                                                    )}
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                                                        <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
+                                                        {diff != null && (
+                                                            <Text style={[s.historyDiff, { color: diffUp ? SUCCESS : DANGER }]}>
+                                                                {diffUp ? '+' : ''}{diff.toLocaleString()}
+                                                            </Text>
+                                                        )}
+                                                    </View>
+                                                    <IconSymbol name="chevron.right" size={14} color={MUTED} />
                                                 </View>
                                             </View>
                                         </View>
-                                    </View>
+                                    </Pressable>
                                 );
                             })}
                         </View>
@@ -648,7 +665,10 @@ export default function EventDetailScreen() {
                 </View>
             </ScrollView>
             <Fab
-                onPress={() => router.push({ pathname: '/chipstack-modal', params: { eventId: event.id } })}
+                onPress={() => {
+                    alert(event.id)
+                    router.push({ pathname: '/chipstack-modal', params: { eventId: event.id } })
+                }}
                 bottom={insets.bottom}
             />
         </View>
@@ -759,21 +779,6 @@ const sticker = StyleSheet.create({
 
 /* ── Screen styles ── */
 const s = StyleSheet.create({
-    fab: {
-        position: 'absolute',
-        right: 20,
-        width: 52,
-        height: 52,
-        borderRadius: 26,
-        backgroundColor: ACCENT,
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowColor: ACCENT,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.35,
-        shadowRadius: 10,
-        elevation: 8,
-    },
     fabWrapper: {
         position: 'absolute',
         right: 20,
