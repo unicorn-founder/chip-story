@@ -11,6 +11,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
+import PrimaryButton from "@/components/ui/primary-button";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -200,16 +201,14 @@ export default function LoginScreen() {
 
                     {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-                    <Pressable
-                        style={({ pressed }) => [styles.emailButton, pressed && { opacity: 0.85 }]}
+                    <PrimaryButton
+                        label={mode === 'login' ? 'Sign In' : 'Create Account'}
                         onPress={handleEmailAuth}
                         disabled={loading}
-                    >
-                        {loading
-                            ? <ActivityIndicator color={BG} />
-                            : <Text style={styles.emailButtonText}>{mode === 'login' ? 'Sign In' : 'Create Account'}</Text>
-                        }
-                    </Pressable>
+                        loading={loading}
+                        tone="primary"
+                        variant="block"
+                    />
 
                     <Pressable onPress={() => { setError(''); setMode(m => m === 'login' ? 'signup' : 'login'); }}>
                         <Text style={styles.toggleText}>

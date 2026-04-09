@@ -1,19 +1,20 @@
 // app/add-event.tsx
-import React, { useState, useRef } from 'react';
+import React, {useState, useRef} from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, Animated, Image,
     KeyboardAvoidingView, Platform, ActivityIndicator,
     Alert,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CameraView, Camera } from 'expo-camera';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import {useRouter} from 'expo-router';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {CameraView, Camera} from 'expo-camera';
+import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
-import { Accelerometer } from 'expo-sensors';
-import { supabase } from '@/services/supabase';
+import {Accelerometer} from 'expo-sensors';
+import {supabase} from '@/services/supabase';
 import {analytics} from "@/services/mixpanel";
+import PrimaryButton from "@/components/ui/primary-button";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -77,7 +78,7 @@ export default function AddEventScreen() {
 
     const goToStep = (s: number) => {
         Haptics.selectionAsync();
-        Animated.spring(stepAnim, { toValue: s, useNativeDriver: false, speed: 20, bounciness: 0 }).start();
+        Animated.spring(stepAnim, {toValue: s, useNativeDriver: false, speed: 20, bounciness: 0}).start();
         setStep(s);
     };
 
@@ -94,7 +95,7 @@ export default function AddEventScreen() {
             return;
         }
         Accelerometer.setUpdateInterval(100);
-        accelSub.current = Accelerometer.addListener(({ x, y, z }) => {
+        accelSub.current = Accelerometer.addListener(({x, y, z}) => {
             const angleFromFlat = Math.atan2(Math.sqrt(x * x + y * y), Math.abs(z)) * (180 / Math.PI);
             setTiltAngle(Math.round(90 - angleFromFlat));
         });
@@ -119,15 +120,15 @@ export default function AddEventScreen() {
         setCapturing(true);
 
         flashAnim.setValue(1);
-        Animated.timing(flashAnim, { toValue: 0, duration: 300, useNativeDriver: true }).start();
+        Animated.timing(flashAnim, {toValue: 0, duration: 300, useNativeDriver: true}).start();
 
         Animated.sequence([
-            Animated.spring(shutterScale, { toValue: 0.88, useNativeDriver: true, speed: 50, bounciness: 0 }),
-            Animated.spring(shutterScale, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6 }),
+            Animated.spring(shutterScale, {toValue: 0.88, useNativeDriver: true, speed: 50, bounciness: 0}),
+            Animated.spring(shutterScale, {toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6}),
         ]).start();
 
         try {
-            const photo = await cameraRef.current.takePictureAsync({ quality: 0.85, base64: true });
+            const photo = await cameraRef.current.takePictureAsync({quality: 0.85, base64: true});
             closeCamera();
             setCapturing(false);
             if (photo) analyzeChip(photo.uri, photo.base64 ?? '');
@@ -152,8 +153,8 @@ export default function AddEventScreen() {
         try {
             const response = await fetch('https://chip-story.vercel.app/api/chips/analysis', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: base64 }),
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({image: base64}),
             });
 
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -216,7 +217,7 @@ export default function AddEventScreen() {
     };
 
     const updateChipField = (id: string, field: Partial<ChipType>) => {
-        setChips(prev => prev.map(c => c.id === id ? { ...c, ...field } : c));
+        setChips(prev => prev.map(c => c.id === id ? {...c, ...field} : c));
     };
 
     // ── Upload a single chip photo ───────────────────────────
@@ -228,13 +229,13 @@ export default function AddEventScreen() {
 
             const path = `${eventId}/chips/${chipId}.jpg`;
 
-            const { error } = await supabase.storage
+            const {error} = await supabase.storage
                 .from('chip-photos')
-                .upload(path, uint8, { contentType: 'image/jpeg', upsert: true });
+                .upload(path, uint8, {contentType: 'image/jpeg', upsert: true});
 
             if (error) throw error;
 
-            const { data } = supabase.storage
+            const {data} = supabase.storage
                 .from('chip-photos')
                 .getPublicUrl(path);
 
@@ -251,7 +252,7 @@ export default function AddEventScreen() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
         try {
-            const { data: { user } } = await supabase.auth.getUser();
+            const {data: {user}} = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
 
             // 1. Parse date string DD/MM/YYYY → ISO
@@ -259,7 +260,7 @@ export default function AddEventScreen() {
             const isoDate = `${year}-${month}-${day}`;
 
             // 2. Create event row
-            const { data: event, error: eventError } = await supabase
+            const {data: event, error: eventError} = await supabase
                 .from('events')
                 .insert({
                     user_id: user.id,
@@ -296,7 +297,7 @@ export default function AddEventScreen() {
                 })
             );
 
-            const { error: chipsError } = await supabase
+            const {error: chipsError} = await supabase
                 .from('event_chips')
                 .insert(chipRows);
 
@@ -320,48 +321,48 @@ export default function AddEventScreen() {
 
         return (
             <View style={StyleSheet.absoluteFill}>
-                <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" />
+                <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back"/>
 
                 <Animated.View
                     pointerEvents="none"
-                    style={[styles.flashOverlay, { opacity: flashAnim }]}
+                    style={[styles.flashOverlay, {opacity: flashAnim}]}
                 />
 
-                <View style={[styles.camTop, { paddingTop: insets.top + 8 }]}>
+                <View style={[styles.camTop, {paddingTop: insets.top + 8}]}>
                     <Pressable style={styles.camIconBtn} onPress={closeCamera}>
-                        <IconSymbol name="xmark" size={18} color="#fff" />
+                        <IconSymbol name="xmark" size={18} color="#fff"/>
                     </Pressable>
                     <Text style={styles.camTitle}>Photograph chip face</Text>
-                    <View style={{ width: 40 }} />
+                    <View style={{width: 40}}/>
                 </View>
 
                 <View style={styles.camViewfinderWrapper} pointerEvents="none">
                     <View style={styles.camViewfinder}>
                         {(['tl', 'tr', 'bl', 'br'] as const).map(corner => (
-                            <View key={corner} style={[styles.corner, styles[corner], { borderColor: angleColor }]} />
+                            <View key={corner} style={[styles.corner, styles[corner], {borderColor: angleColor}]}/>
                         ))}
                     </View>
-                    <View style={[styles.anglePill, { backgroundColor: angleColor + '22' }]}>
-                        <View style={[styles.angleDot, { backgroundColor: angleColor }]} />
-                        <Text style={[styles.angleText, { color: angleColor }]}>
+                    <View style={[styles.anglePill, {backgroundColor: angleColor + '22'}]}>
+                        <View style={[styles.angleDot, {backgroundColor: angleColor}]}/>
+                        <Text style={[styles.angleText, {color: angleColor}]}>
                             {isAngleOk ? `${tiltAngle}° — good angle` : `${tiltAngle}° — point down more`}
                         </Text>
                     </View>
                     <Text style={styles.camHint}>Fill the frame · value must be visible</Text>
                 </View>
 
-                <View style={[styles.camBottom, { paddingBottom: insets.bottom + 16 }]}>
-                    <View style={{ width: 48 }} />
-                    <Animated.View style={{ transform: [{ scale: shutterScale }] }}>
+                <View style={[styles.camBottom, {paddingBottom: insets.bottom + 16}]}>
+                    <View style={{width: 48}}/>
+                    <Animated.View style={{transform: [{scale: shutterScale}]}}>
                         <Pressable
                             style={[styles.camShutter, (!isAngleOk || capturing) && styles.camShutterDisabled]}
                             onPress={captureChipPhoto}
                             disabled={capturing}
                         >
-                            <View style={[styles.camShutterInner, { backgroundColor: isAngleOk ? ACCENT : '#555' }]} />
+                            <View style={[styles.camShutterInner, {backgroundColor: isAngleOk ? ACCENT : '#555'}]}/>
                         </Pressable>
                     </Animated.View>
-                    <View style={{ width: 48 }} />
+                    <View style={{width: 48}}/>
                 </View>
             </View>
         );
@@ -369,12 +370,12 @@ export default function AddEventScreen() {
 
     // ── Main screen ──────────────────────────────────────────
     return (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={[styles.container, { paddingTop: insets.top }]}>
+        <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <View style={[styles.container, {paddingTop: insets.top}]}>
 
                 <View style={styles.header}>
                     <Pressable style={styles.backBtn} onPress={() => step > 0 ? goToStep(step - 1) : router.back()}>
-                        <IconSymbol name="chevron.left" size={18} color={TEXT} />
+                        <IconSymbol name="chevron.left" size={18} color={TEXT}/>
                     </Pressable>
                     <Text style={styles.headerTitle}>New Event</Text>
                     <Text style={styles.stepCounter}>{step + 1}/{STEPS.length}</Text>
@@ -386,26 +387,30 @@ export default function AddEventScreen() {
                             inputRange: [0, STEPS.length - 1],
                             outputRange: ['5%', '100%'],
                         }),
-                    }]} />
+                    }]}/>
                 </View>
                 <Text style={styles.stepLabel}>{STEPS[step]}</Text>
 
                 {/* ── STEP 0: Event Info ── */}
                 {step === 0 && (
                     <ScrollView
-                        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+                        contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 100}]}
                         keyboardShouldPersistTaps="handled"
                         showsVerticalScrollIndicator={false}
                     >
-                        <Field label="EVENT NAME" placeholder="e.g. WSOP Main Event 2026" value={eventName} onChangeText={setEventName} />
-                        <Field label="LOCATION" placeholder="e.g. Paris Las Vegas" value={location} onChangeText={setLocation} />
-                        <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate} />
+                        <Field label="EVENT NAME" placeholder="e.g. WSOP Main Event 2026" value={eventName}
+                               onChangeText={setEventName}/>
+                        <Field label="LOCATION" placeholder="e.g. Paris Las Vegas" value={location}
+                               onChangeText={setLocation}/>
+                        <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate}/>
                         <View style={styles.row}>
-                            <View style={{ flex: 1 }}>
-                                <Field label="BUY-IN ($)" placeholder="10000" value={buyIn} onChangeText={setBuyIn} keyboardType="numeric" />
+                            <View style={{flex: 1}}>
+                                <Field label="BUY-IN ($)" placeholder="10000" value={buyIn} onChangeText={setBuyIn}
+                                       keyboardType="numeric"/>
                             </View>
-                            <View style={{ flex: 1 }}>
-                                <Field label="STARTING STACK" placeholder="50000" value={startingStack} onChangeText={setStartingStack} keyboardType="numeric" />
+                            <View style={{flex: 1}}>
+                                <Field label="STARTING STACK" placeholder="50000" value={startingStack}
+                                       onChangeText={setStartingStack} keyboardType="numeric"/>
                             </View>
                         </View>
                     </ScrollView>
@@ -414,7 +419,7 @@ export default function AddEventScreen() {
                 {/* ── STEP 1: Chip Setup ── */}
                 {step === 1 && (
                     <ScrollView
-                        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+                        contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 100}]}
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
                     >
@@ -424,12 +429,12 @@ export default function AddEventScreen() {
 
                         {chips.map(chip => (
                             <View key={chip.id} style={styles.chipCard}>
-                                <Image source={{ uri: chip.uri }} style={styles.chipPhoto} />
+                                <Image source={{uri: chip.uri}} style={styles.chipPhoto}/>
 
                                 <View style={styles.chipInfo}>
                                     {chip.analyzing && (
                                         <View style={styles.chipAnalyzing}>
-                                            <ActivityIndicator size="small" color={ACCENT} />
+                                            <ActivityIndicator size="small" color={ACCENT}/>
                                             <Text style={styles.chipAnalyzingText}>Analyzing chip…</Text>
                                         </View>
                                     )}
@@ -442,7 +447,8 @@ export default function AddEventScreen() {
                                                     size={13}
                                                     color={chip.error === 'inconclusive' ? AMBER : RED}
                                                 />
-                                                <Text style={[styles.manualBannerText, { color: chip.error === 'inconclusive' ? AMBER : RED }]}>
+                                                <Text
+                                                    style={[styles.manualBannerText, {color: chip.error === 'inconclusive' ? AMBER : RED}]}>
                                                     {chip.error === 'inconclusive'
                                                         ? 'Could not read chip — enter manually'
                                                         : 'Analysis failed — enter manually'}
@@ -456,7 +462,7 @@ export default function AddEventScreen() {
                                                         value={chip.value !== null ? String(chip.value) : ''}
                                                         onChangeText={v => {
                                                             const n = parseInt(v, 10);
-                                                            updateChipField(chip.id, { value: isNaN(n) ? null : n });
+                                                            updateChipField(chip.id, {value: isNaN(n) ? null : n});
                                                         }}
                                                         keyboardType="numeric"
                                                         placeholder="e.g. 5000"
@@ -468,7 +474,7 @@ export default function AddEventScreen() {
                                                     <TextInput
                                                         style={[styles.manualFieldInput, !chip.colorName && styles.manualFieldInputRequired]}
                                                         value={chip.colorName ?? ''}
-                                                        onChangeText={v => updateChipField(chip.id, { colorName: v })}
+                                                        onChangeText={v => updateChipField(chip.id, {colorName: v})}
                                                         placeholder="e.g. Yellow"
                                                         placeholderTextColor={MUTED}
                                                         autoCapitalize="words"
@@ -481,7 +487,8 @@ export default function AddEventScreen() {
                                     {!chip.analyzing && !chip.error && (
                                         <>
                                             <View style={styles.chipDetected}>
-                                                <View style={[styles.chipColorSwatch, { backgroundColor: chip.color ?? '#888' }]} />
+                                                <View
+                                                    style={[styles.chipColorSwatch, {backgroundColor: chip.color ?? '#888'}]}/>
                                                 <Text style={styles.chipColorName}>{chip.colorName}</Text>
                                             </View>
                                             <View style={styles.chipValueRow}>
@@ -491,7 +498,7 @@ export default function AddEventScreen() {
                                                     value={chip.value !== null ? String(chip.value) : ''}
                                                     onChangeText={v => {
                                                         const n = parseInt(v, 10);
-                                                        updateChipField(chip.id, { value: isNaN(n) ? null : n });
+                                                        updateChipField(chip.id, {value: isNaN(n) ? null : n});
                                                     }}
                                                     keyboardType="numeric"
                                                     placeholder="0"
@@ -503,13 +510,13 @@ export default function AddEventScreen() {
                                 </View>
 
                                 <Pressable style={styles.chipRemove} onPress={() => removeChip(chip.id)} hitSlop={8}>
-                                    <IconSymbol name="trash" size={16} color={RED} />
+                                    <IconSymbol name="trash" size={16} color={RED}/>
                                 </Pressable>
                             </View>
                         ))}
 
                         <Pressable style={styles.addChipBtn} onPress={openCamera}>
-                            <IconSymbol name="camera.fill" size={18} color="#000" />
+                            <IconSymbol name="camera.fill" size={18} color="#000"/>
                             <Text style={styles.addChipBtnText}>
                                 {chips.length === 0 ? 'Photograph First Chip' : 'Add Another Chip'}
                             </Text>
@@ -517,7 +524,7 @@ export default function AddEventScreen() {
 
                         {chips.length === 0 && (
                             <View style={styles.emptyChips}>
-                                <IconSymbol name="circle.grid.3x3" size={36} color={MUTED} />
+                                <IconSymbol name="circle.grid.3x3" size={36} color={MUTED}/>
                                 <Text style={styles.emptyChipsText}>No chips added yet</Text>
                                 <Text style={styles.emptyChipsSubtext}>Photograph each denomination in play</Text>
                             </View>
@@ -528,25 +535,26 @@ export default function AddEventScreen() {
                 {/* ── STEP 2: Review ── */}
                 {step === 2 && (
                     <ScrollView
-                        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+                        contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 100}]}
                         showsVerticalScrollIndicator={false}
                     >
                         <View style={styles.reviewCard}>
-                            <ReviewRow label="Event" value={eventName} />
-                            {location ? <ReviewRow label="Location" value={location} /> : null}
-                            <ReviewRow label="Date" value={date} />
-                            {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`} /> : null}
-                            {startingStack ? <ReviewRow label="Starting Stack" value={parseInt(startingStack).toLocaleString()} /> : null}
+                            <ReviewRow label="Event" value={eventName}/>
+                            {location ? <ReviewRow label="Location" value={location}/> : null}
+                            <ReviewRow label="Date" value={date}/>
+                            {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`}/> : null}
+                            {startingStack ? <ReviewRow label="Starting Stack"
+                                                        value={parseInt(startingStack).toLocaleString()}/> : null}
                         </View>
 
-                        <Text style={[styles.sectionLabel, { marginTop: 24 }]}>
+                        <Text style={[styles.sectionLabel, {marginTop: 24}]}>
                             CHIP TYPES ({chips.length})
                         </Text>
                         <View style={styles.reviewChips}>
                             {chips.map(chip => (
                                 <View key={chip.id} style={styles.reviewChip}>
-                                    <Image source={{ uri: chip.uri }} style={styles.reviewChipPhoto} />
-                                    <View style={[styles.reviewChipColor, { backgroundColor: chip.color ?? '#888' }]} />
+                                    <Image source={{uri: chip.uri}} style={styles.reviewChipPhoto}/>
+                                    <View style={[styles.reviewChipColor, {backgroundColor: chip.color ?? '#888'}]}/>
                                     <Text style={styles.reviewChipValue}>{chip.value?.toLocaleString() ?? '?'}</Text>
                                     <Text style={styles.reviewChipName}>{chip.colorName ?? '—'}</Text>
                                 </View>
@@ -556,33 +564,19 @@ export default function AddEventScreen() {
                 )}
 
                 {/* ── Footer ── */}
-                <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+                <View style={[styles.footer, {paddingBottom: insets.bottom + 12}]}>
                     {step < STEPS.length - 1 ? (
-                        <Pressable
-                            style={[
-                                styles.ctaBtn,
-                                !(step === 0 ? canProceedStep0 : canProceedStep1) && styles.ctaBtnDisabled,
-                            ]}
-                            disabled={!(step === 0 ? canProceedStep0 : canProceedStep1)}
+                        <PrimaryButton
+                            label="Continue"
                             onPress={() => goToStep(step + 1)}
-                        >
-                            <Text style={styles.ctaBtnText}>Continue</Text>
-                            <IconSymbol name="arrow.right" size={16} color="#000" />
-                        </Pressable>
+                            disabled={!(step === 0 ? canProceedStep0 : canProceedStep1)}
+                        />
                     ) : (
-                        <Pressable
-                            style={[styles.ctaBtn, saving && styles.ctaBtnDisabled]}
+                        <PrimaryButton
+                            label="Save Event"
+                            variant={"block"}
                             onPress={handleSave}
-                            disabled={saving}
-                        >
-                            {saving
-                                ? <ActivityIndicator size="small" color="#000" />
-                                : <>
-                                    <Text style={styles.ctaBtnText}>Save Event</Text>
-                                    <IconSymbol name="checkmark" size={16} color="#000" />
-                                </>
-                            }
-                        </Pressable>
+                        />
                     )}
                 </View>
 
@@ -593,7 +587,7 @@ export default function AddEventScreen() {
 
 // ── Sub-components ───────────────────────────────────────────
 
-function Field({ label, placeholder, value, onChangeText, keyboardType = 'default' }: {
+function Field({label, placeholder, value, onChangeText, keyboardType = 'default'}: {
     label: string; placeholder: string; value: string;
     onChangeText: (v: string) => void; keyboardType?: any;
 }) {
@@ -617,7 +611,7 @@ function Field({ label, placeholder, value, onChangeText, keyboardType = 'defaul
     );
 }
 
-function ReviewRow({ label, value }: { label: string; value: string }) {
+function ReviewRow({label, value}: { label: string; value: string }) {
     return (
         <View style={reviewStyles.row}>
             <Text style={reviewStyles.label}>{label}</Text>
@@ -633,15 +627,15 @@ const CORNER_SIZE = 24;
 const CORNER_T = 3;
 
 const fieldStyles = StyleSheet.create({
-    wrapper: { marginBottom: 16 },
-    label: { color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 8 },
+    wrapper: {marginBottom: 16},
+    label: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 8},
     input: {
         backgroundColor: SURFACE, borderRadius: 12,
         borderWidth: 1, borderColor: BORDER,
         paddingHorizontal: 14, paddingVertical: 13,
     },
-    inputFocused: { borderColor: ACCENT },
-    text: { color: TEXT, fontSize: 15 },
+    inputFocused: {borderColor: ACCENT},
+    text: {color: TEXT, fontSize: 15},
 });
 
 const reviewStyles = StyleSheet.create({
@@ -650,12 +644,12 @@ const reviewStyles = StyleSheet.create({
         alignItems: 'center', paddingVertical: 13,
         borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    label: { color: TEXT_DIM, fontSize: 14 },
-    value: { color: TEXT, fontSize: 14, fontWeight: '600' },
+    label: {color: TEXT_DIM, fontSize: 14},
+    value: {color: TEXT, fontSize: 14, fontWeight: '600'},
 });
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: BG },
+    container: {flex: 1, backgroundColor: BG},
     header: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 20, paddingVertical: 14,
@@ -664,82 +658,82 @@ const styles = StyleSheet.create({
         width: 36, height: 36, borderRadius: 18,
         backgroundColor: SURFACE, justifyContent: 'center', alignItems: 'center',
     },
-    headerTitle: { color: TEXT, fontSize: 17, fontWeight: '700' },
-    stepCounter: { color: MUTED, fontSize: 13, fontWeight: '600' },
+    headerTitle: {color: TEXT, fontSize: 17, fontWeight: '700'},
+    stepCounter: {color: MUTED, fontSize: 13, fontWeight: '600'},
     progressTrack: {
         height: 3, backgroundColor: SURFACE,
         marginHorizontal: 20, borderRadius: 2, overflow: 'hidden',
     },
-    progressFill: { height: '100%', backgroundColor: ACCENT, borderRadius: 2 },
+    progressFill: {height: '100%', backgroundColor: ACCENT, borderRadius: 2},
     stepLabel: {
         color: ACCENT, fontSize: 12, fontWeight: '700',
         letterSpacing: 1, marginHorizontal: 20, marginTop: 16, marginBottom: 4,
     },
-    stepDescription: { color: TEXT_DIM, fontSize: 14, lineHeight: 20, marginBottom: 20 },
-    scrollContent: { paddingHorizontal: 20, paddingTop: 12 },
-    row: { flexDirection: 'row', gap: 12 },
-    sectionLabel: { color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12 },
+    stepDescription: {color: TEXT_DIM, fontSize: 14, lineHeight: 20, marginBottom: 20},
+    scrollContent: {paddingHorizontal: 20, paddingTop: 12},
+    row: {flexDirection: 'row', gap: 12},
+    sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12},
     chipCard: {
         flexDirection: 'row', alignItems: 'center',
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER,
         padding: 12, marginBottom: 10, gap: 12,
     },
-    chipPhoto: { width: 64, height: 64, borderRadius: 32 },
-    chipInfo: { flex: 1 },
-    chipAnalyzing: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    chipAnalyzingText: { color: TEXT_DIM, fontSize: 13 },
-    manualEntry: { gap: 8 },
-    manualBanner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    manualBannerText: { fontSize: 12, fontWeight: '600', flex: 1 },
-    manualFields: { flexDirection: 'row', gap: 8 },
-    manualField: { flex: 1, gap: 4 },
-    manualFieldLabel: { color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+    chipPhoto: {width: 64, height: 64, borderRadius: 32},
+    chipInfo: {flex: 1},
+    chipAnalyzing: {flexDirection: 'row', alignItems: 'center', gap: 8},
+    chipAnalyzingText: {color: TEXT_DIM, fontSize: 13},
+    manualEntry: {gap: 8},
+    manualBanner: {flexDirection: 'row', alignItems: 'center', gap: 6},
+    manualBannerText: {fontSize: 12, fontWeight: '600', flex: 1},
+    manualFields: {flexDirection: 'row', gap: 8},
+    manualField: {flex: 1, gap: 4},
+    manualFieldLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
     manualFieldInput: {
         backgroundColor: BG, borderRadius: 8,
         borderWidth: 1, borderColor: ACCENT + '66',
         paddingHorizontal: 8, paddingVertical: 6,
         color: ACCENT, fontSize: 13, fontWeight: '700',
     },
-    manualFieldInputRequired: { borderColor: RED + '66' },
-    chipDetected: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-    chipColorSwatch: { width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: BORDER },
-    chipColorName: { color: TEXT, fontSize: 14, fontWeight: '600' },
-    chipValueRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    chipValueLabel: { color: TEXT_DIM, fontSize: 13 },
+    manualFieldInputRequired: {borderColor: RED + '66'},
+    chipDetected: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8},
+    chipColorSwatch: {width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: BORDER},
+    chipColorName: {color: TEXT, fontSize: 14, fontWeight: '600'},
+    chipValueRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+    chipValueLabel: {color: TEXT_DIM, fontSize: 13},
     chipValueInput: {
         backgroundColor: BG, borderRadius: 8,
         borderWidth: 1, borderColor: BORDER,
         paddingHorizontal: 10, paddingVertical: 6,
         color: ACCENT, fontSize: 15, fontWeight: '700', minWidth: 80,
     },
-    chipRemove: { padding: 4 },
+    chipRemove: {padding: 4},
     addChipBtn: {
         flexDirection: 'row', alignItems: 'center',
         justifyContent: 'center', gap: 8,
         backgroundColor: ACCENT, borderRadius: 12,
         paddingVertical: 14, marginBottom: 8,
     },
-    addChipBtnText: { color: '#000', fontWeight: '700', fontSize: 15 },
-    emptyChips: { alignItems: 'center', paddingVertical: 32, gap: 10 },
-    emptyChipsText: { color: TEXT, fontSize: 16, fontWeight: '600' },
-    emptyChipsSubtext: { color: TEXT_DIM, fontSize: 13, textAlign: 'center' },
+    addChipBtnText: {color: '#000', fontWeight: '700', fontSize: 15},
+    emptyChips: {alignItems: 'center', paddingVertical: 32, gap: 10},
+    emptyChipsText: {color: TEXT, fontSize: 16, fontWeight: '600'},
+    emptyChipsSubtext: {color: TEXT_DIM, fontSize: 13, textAlign: 'center'},
     reviewCard: {
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER,
         paddingHorizontal: 16, overflow: 'hidden',
     },
-    reviewChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+    reviewChips: {flexDirection: 'row', flexWrap: 'wrap', gap: 12},
     reviewChip: {
         alignItems: 'center', gap: 6,
         backgroundColor: SURFACE, borderRadius: 12,
         borderWidth: 1, borderColor: BORDER,
         padding: 12, width: 90,
     },
-    reviewChipPhoto: { width: 52, height: 52, borderRadius: 26 },
-    reviewChipColor: { width: 12, height: 12, borderRadius: 6 },
-    reviewChipValue: { color: TEXT, fontSize: 13, fontWeight: '800' },
-    reviewChipName: { color: TEXT_DIM, fontSize: 11 },
+    reviewChipPhoto: {width: 52, height: 52, borderRadius: 26},
+    reviewChipColor: {width: 12, height: 12, borderRadius: 6},
+    reviewChipValue: {color: TEXT, fontSize: 13, fontWeight: '800'},
+    reviewChipName: {color: TEXT_DIM, fontSize: 11},
     footer: {
         paddingHorizontal: 20, paddingTop: 12,
         borderTopWidth: 1, borderTopColor: BORDER, backgroundColor: BG,
@@ -748,9 +742,9 @@ const styles = StyleSheet.create({
         backgroundColor: ACCENT, borderRadius: 14, paddingVertical: 16,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     },
-    ctaBtnDisabled: { backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER },
-    ctaBtnText: { color: '#000', fontWeight: '800', fontSize: 16 },
-    flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 20 },
+    ctaBtnDisabled: {backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER},
+    ctaBtnText: {color: '#000', fontWeight: '800', fontSize: 16},
+    flashOverlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 20},
     camTop: {
         position: 'absolute', top: 0, left: 0, right: 0,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -762,21 +756,21 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(255,255,255,0.15)',
         justifyContent: 'center', alignItems: 'center',
     },
-    camTitle: { color: '#fff', fontSize: 16, fontWeight: '600' },
-    camViewfinderWrapper: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
-    camViewfinder: { width: VFSIZE, height: VFSIZE, position: 'relative' },
-    corner: { position: 'absolute', width: CORNER_SIZE, height: CORNER_SIZE, borderRadius: 3 },
-    tl: { top: 0, left: 0, borderTopWidth: CORNER_T, borderLeftWidth: CORNER_T },
-    tr: { top: 0, right: 0, borderTopWidth: CORNER_T, borderRightWidth: CORNER_T },
-    bl: { bottom: 0, left: 0, borderBottomWidth: CORNER_T, borderLeftWidth: CORNER_T },
-    br: { bottom: 0, right: 0, borderBottomWidth: CORNER_T, borderRightWidth: CORNER_T },
+    camTitle: {color: '#fff', fontSize: 16, fontWeight: '600'},
+    camViewfinderWrapper: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16},
+    camViewfinder: {width: VFSIZE, height: VFSIZE, position: 'relative'},
+    corner: {position: 'absolute', width: CORNER_SIZE, height: CORNER_SIZE, borderRadius: 3},
+    tl: {top: 0, left: 0, borderTopWidth: CORNER_T, borderLeftWidth: CORNER_T},
+    tr: {top: 0, right: 0, borderTopWidth: CORNER_T, borderRightWidth: CORNER_T},
+    bl: {bottom: 0, left: 0, borderBottomWidth: CORNER_T, borderLeftWidth: CORNER_T},
+    br: {bottom: 0, right: 0, borderBottomWidth: CORNER_T, borderRightWidth: CORNER_T},
     anglePill: {
         flexDirection: 'row', alignItems: 'center', gap: 6,
         paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20,
     },
-    angleDot: { width: 7, height: 7, borderRadius: 4 },
-    angleText: { fontSize: 13, fontWeight: '600' },
-    camHint: { color: 'rgba(255,255,255,0.5)', fontSize: 13 },
+    angleDot: {width: 7, height: 7, borderRadius: 4},
+    angleText: {fontSize: 13, fontWeight: '600'},
+    camHint: {color: 'rgba(255,255,255,0.5)', fontSize: 13},
     camBottom: {
         position: 'absolute', bottom: 0, left: 0, right: 0,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -788,6 +782,6 @@ const styles = StyleSheet.create({
         borderWidth: 4, borderColor: '#fff',
         justifyContent: 'center', alignItems: 'center',
     },
-    camShutterDisabled: { opacity: 0.4 },
-    camShutterInner: { width: 56, height: 56, borderRadius: 28 },
+    camShutterDisabled: {opacity: 0.4},
+    camShutterInner: {width: 56, height: 56, borderRadius: 28},
 });

@@ -10,6 +10,7 @@ import {useFocusEffect} from '@react-navigation/native';
 import {IconSymbol} from '@/components/ui/icon-symbol';
 import {supabase} from '@/services/supabase';
 import {sendDebugEvent} from "@/services/mixpanel";
+import PrimaryButton from "@/components/ui/primary-button";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -91,12 +92,12 @@ export default function EventsScreen() {
         <View style={[styles.container, {paddingTop: insets.top}]}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Events</Text>
-                <Pressable style={styles.addBtn} onPress={() => {
-                    router.push('/add-event')
-                }}>
-                    <IconSymbol name="plus" size={16} color="#000"/>
-                    <Text style={styles.addBtnText}>New Event</Text>
-                </Pressable>
+
+                <PrimaryButton
+                    label="New Event"
+                    variant={"pill"}
+                    onPress={() => router.push('/add-event')}
+                />
             </View>
 
             {loading ? (

@@ -13,6 +13,7 @@ import { supabase } from '@/services/supabase';
 import { analytics } from '@/services/mixpanel';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
+import PrimaryButton from "@/components/ui/primary-button";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -407,34 +408,23 @@ export default function ChipDetailScreen() {
                 {/* Footer CTAs */}
                 <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
                     {/* Primary: Save Stack */}
-                    <Pressable
-                        style={[styles.saveBtn, !canSave && styles.saveBtnDisabled]}
+                    <PrimaryButton
+                        label={saveBtnLabel}
                         onPress={handleSave}
                         disabled={!canSave}
-                    >
-                        {saving && !sharing
-                            ? <ActivityIndicator size="small" color="#000" />
-                            : <Text style={styles.saveBtnText}>{saveBtnLabel}</Text>
-                        }
-                    </Pressable>
+                        loading={saving && !sharing}
+                    />
 
                     {/* Secondary: Save & Share */}
-                    <Pressable
-                        style={[styles.shareBtn, !canSave && styles.shareBtnDisabled]}
+                    <PrimaryButton
+                        label={saveShareBtnLabel}
+                        icon="square.and.arrow.up"
                         onPress={handleSaveAndShare}
                         disabled={!canSave}
-                    >
-                        {saving && sharing ? (
-                            <ActivityIndicator size="small" color={ACCENT} />
-                        ) : (
-                            <>
-                                <IconSymbol name="square.and.arrow.up" size={16} color={canSave ? ACCENT : MUTED} />
-                                <Text style={[styles.shareBtnText, !canSave && styles.shareBtnTextDisabled]}>
-                                    {saveShareBtnLabel}
-                                </Text>
-                            </>
-                        )}
-                    </Pressable>
+                        loading={saving && sharing}
+                        tone="secondary"
+                        variant="block"
+                    />
                 </View>
             </View>
 
