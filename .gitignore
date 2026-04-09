@@ -120,3 +120,4 @@ app.*.symbols
 /AuthKey_U2UZUNGBBV.p8
 /AuthKey_U2UZUNGBBV_OAuth_Key.p8
 /app/.env
+/.idea/

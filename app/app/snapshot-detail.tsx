@@ -1,23 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image,
-    StyleSheet, ActivityIndicator,
+import React, {useEffect, useRef, useState} from 'react';
+import {
+    View, Text, Image, StyleSheet, ActivityIndicator,
+    Pressable, Dimensions, PanResponder, Animated,
+    Alert, ScrollView,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { supabase } from '@/services/supabase';
+import {useLocalSearchParams, useRouter} from 'expo-router';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {IconSymbol} from '@/components/ui/icon-symbol';
+import {supabase} from '@/services/supabase';
+import {captureRef} from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
+import * as Haptics from 'expo-haptics';
+import {PinchGestureHandler, GestureHandlerRootView, State} from 'react-native-gesture-handler';
 
+const {width: W, height: H} = Dimensions.get('window');
 
 const ACCENT = '#D4E815';
 const BG = '#0e100f';
-const SURFACE = '#171a17';
-const SURFACE2 = '#1e221e';
-const BORDER = '#252925';
 const TEXT_PRIMARY = '#f0f2f0';
-const TEXT_DIM = '#7a837a';
-const MUTED = '#3d453d';
+const TEXT_DIM = '#ffffffaa';
 const DANGER = '#ef4444';
 const SUCCESS = '#4ade80';
+const GLASS = 'rgba(14,16,15,0.72)';
+const GLASS_BORDER = 'rgba(255,255,255,0.12)';
 
 interface ChipCount {
     chip_id: string;
@@ -31,7 +36,7 @@ interface SnapshotDetail {
     total_value: number;
     chip_counts: ChipCount[];
     created_at: string;
-    photo_url: string | null;
+    photo_url: string;
     event: {
         id: string;
         name: string;
@@ -40,32 +45,169 @@ interface SnapshotDetail {
     };
 }
 
-function formatDateTime(iso: string) {
-    return new Date(iso).toLocaleString('en-US', {
-        month: 'short', day: 'numeric', year: 'numeric',
-        hour: 'numeric', minute: '2-digit',
-    });
+function formatTime(iso: string) {
+    return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
 }
 
-function abbreviate(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
-    return n.toString();
+function formatDate(iso: string) {
+    return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
 
+/* ── Toggle pill ── */
+function TogglePill({label, active, onPress}: { label: string; active: boolean; onPress: () => void }) {
+    return (
+        <Pressable onPress={onPress} style={[styles.togglePill, active && styles.togglePillActive]}>
+            {active && <IconSymbol name="checkmark" size={11} color={BG}/>}
+            <Text style={[styles.togglePillText, active && styles.togglePillTextActive]}>{label}</Text>
+        </Pressable>
+    );
+}
+
+const SNAP_THRESHOLD = 8;
+
+function DraggableElement(
+    {
+        children,
+        initialX,
+        initialY,
+        centerHorizontally = false,
+    }: {
+        children: React.ReactNode;
+        initialX: number;
+        initialY: number;
+        centerHorizontally?: boolean;
+    }) {
+    const centred = useRef(false);
+    const offset = useRef({x: initialX, y: initialY});
+    const pan = useRef(new Animated.ValueXY({x: initialX, y: initialY})).current;
+    const dragScale = useRef(new Animated.Value(1)).current;
+    const pinchScale = useRef(new Animated.Value(1)).current;
+    const currentScale = useRef(1);
+    const elementSize = useRef({w: 0, h: 0});
+
+    // Snap guide visibility
+    const [snapH, setSnapH] = useState(false); // horizontal center line
+    const [snapV, setSnapV] = useState(false); // vertical center line
+    const snapHTriggered = useRef(false);
+    const snapVTriggered = useRef(false);
+
+    function onLayout(e: any) {
+        const {width, height} = e.nativeEvent.layout;
+        elementSize.current = {w: width, h: height};
+
+        if (centerHorizontally && !centred.current) {
+            const cx = (W - width) / 2;
+            pan.setValue({x: cx, y: initialY});
+            offset.current = {x: cx, y: initialY};
+            centred.current = true;
+        }
+    }
+
+    const panResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onPanResponderGrant: () => {
+                pan.setOffset({x: offset.current.x, y: offset.current.y});
+                pan.setValue({x: 0, y: 0});
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                Animated.spring(dragScale, {toValue: 1.05, useNativeDriver: true, speed: 40, bounciness: 0}).start();
+            },
+            onPanResponderMove: (_, g) => {
+                const x = offset.current.x + g.dx;
+                const y = offset.current.y + g.dy;
+                const {w, h} = elementSize.current;
+
+                // Check horizontal center snap (element center X == screen center X)
+                const elCenterX = x + w / 2;
+                const isSnapV = Math.abs(elCenterX - W / 2) < SNAP_THRESHOLD;
+                if (isSnapV !== snapVTriggered.current) {
+                    snapVTriggered.current = isSnapV;
+                    setSnapV(isSnapV);
+                    if (isSnapV) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
+                }
+
+                // Check vertical center snap (element center Y == screen center Y)
+                const elCenterY = y + h / 2;
+                const isSnapH = Math.abs(elCenterY - H / 2) < SNAP_THRESHOLD;
+                if (isSnapH !== snapHTriggered.current) {
+                    snapHTriggered.current = isSnapH;
+                    setSnapH(isSnapH);
+                    if (isSnapH) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
+                }
+
+                pan.setValue({x: g.dx, y: g.dy});
+            },
+            onPanResponderRelease: (_, g) => {
+                pan.flattenOffset();
+                offset.current = {x: offset.current.x + g.dx, y: offset.current.y + g.dy};
+                setSnapH(false);
+                setSnapV(false);
+                snapHTriggered.current = false;
+                snapVTriggered.current = false;
+                Animated.spring(dragScale, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
+            },
+        })
+    ).current;
+
+    const onPinchEvent = Animated.event(
+        [{nativeEvent: {scale: pinchScale}}],
+        {useNativeDriver: true}
+    );
+
+    const onPinchStateChange = (event: any) => {
+        if (event.nativeEvent.oldState === State.ACTIVE) {
+            const next = Math.min(Math.max(currentScale.current * event.nativeEvent.scale, 0.4), 3);
+            currentScale.current = next;
+            pinchScale.setValue(next);
+        }
+    };
+
+    return (
+        <>
+            {/* Snap guides — rendered outside the draggable so they span full screen */}
+            {snapV && (
+                <View pointerEvents="none" style={styles.snapLineV}/>
+            )}
+            {snapH && (
+                <View pointerEvents="none" style={styles.snapLineH}/>
+            )}
+
+            <Animated.View
+                {...panResponder.panHandlers}
+                onLayout={onLayout}
+                style={[styles.draggable, {transform: [{translateX: pan.x}, {translateY: pan.y}]}]}
+            >
+                <PinchGestureHandler onGestureEvent={onPinchEvent} onHandlerStateChange={onPinchStateChange}>
+                    <Animated.View style={{transform: [{scale: Animated.multiply(dragScale, pinchScale)}]}}>
+                        {children}
+                    </Animated.View>
+                </PinchGestureHandler>
+            </Animated.View>
+        </>
+    );
+}
+
+/* ── Main screen ── */
 export default function SnapshotDetailScreen() {
-    const { snapshotId } = useLocalSearchParams<{ snapshotId: string }>();
+    const {snapshotId} = useLocalSearchParams<{ snapshotId: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
     const [snapshot, setSnapshot] = useState<SnapshotDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [sharing, setSharing] = useState(false);
+
+    const [showStack, setShowStack] = useState(false);
+    const [showChips, setShowChips] = useState(true);
+    const [showDelta, setShowDelta] = useState(true);
+
+    const canvasRef = useRef<View>(null);
 
     useEffect(() => {
         async function load() {
             try {
-                const { data, error } = await supabase
+                const {data, error} = await supabase
                     .from('stack_snapshots')
                     .select(`
                         id, total_value, chip_counts, created_at, photo_url,
@@ -81,22 +223,39 @@ export default function SnapshotDetailScreen() {
                 setLoading(false);
             }
         }
+
         load();
     }, [snapshotId]);
 
+    async function handleShare() {
+        if (!canvasRef.current) return;
+        try {
+            setSharing(true);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            const uri = await captureRef(canvasRef, {format: 'png', quality: 1.0});
+            await Sharing.shareAsync(uri, {mimeType: 'image/png', UTI: 'public.png'});
+        } catch (err: any) {
+            if (err?.code !== 'ERR_SHARING_CANCELLED') {
+                Alert.alert('Share failed', 'Could not share the image.');
+            }
+        } finally {
+            setSharing(false);
+        }
+    }
+
     if (loading) {
         return (
-            <View style={[s.container, { paddingTop: insets.top }]}>
-                <View style={s.centered}><ActivityIndicator color={ACCENT} /></View>
+            <View style={[styles.container, {paddingTop: insets.top}]}>
+                <View style={styles.centered}><ActivityIndicator color={ACCENT}/></View>
             </View>
         );
     }
 
     if (error || !snapshot) {
         return (
-            <View style={[s.container, { paddingTop: insets.top }]}>
-                <View style={s.centered}>
-                    <Text style={s.errorText}>{error ?? 'Snapshot not found.'}</Text>
+            <View style={[styles.container, {paddingTop: insets.top}]}>
+                <View style={styles.centered}>
+                    <Text style={styles.errorText}>{error ?? 'Snapshot not found.'}</Text>
                 </View>
             </View>
         );
@@ -104,8 +263,7 @@ export default function SnapshotDetailScreen() {
 
     const chipCounts: ChipCount[] = Array.isArray(snapshot.chip_counts) ? snapshot.chip_counts : [];
     const activeChips = chipCounts.filter(c => c.count > 0).sort((a, b) => b.value - a.value);
-
-    // Build color lookup from event_chips
+    const totalChipCount = activeChips.reduce((sum, c) => sum + c.count, 0);
     const colorMap = Object.fromEntries(
         (snapshot.event.event_chips ?? []).map(c => [c.id, c.color])
     );
@@ -114,176 +272,276 @@ export default function SnapshotDetailScreen() {
         ? snapshot.total_value - snapshot.event.starting_stack
         : null;
     const isUp = delta != null && delta >= 0;
+    const roi = delta != null && snapshot.event.starting_stack
+        ? (delta / snapshot.event.starting_stack) * 100
+        : null;
+
+    const TOP_BAR_H = insets.top + 72;
+    const CANVAS_BOTTOM = H - 40;
 
     return (
-        <View style={[s.container, { paddingTop: insets.top }]}>
-            {/* Header */}
-            <View style={s.header}>
-                <Pressable onPress={() => router.back()} hitSlop={12}>
-                    <IconSymbol name="chevron.left" size={20} color={TEXT_PRIMARY} />
-                </Pressable>
-                <Text style={s.headerTitle} numberOfLines={1}>Snapshot</Text>
-                <View style={{ width: 20 }} />
-            </View>
+        <GestureHandlerRootView style={styles.container}>
 
-            <ScrollView
-                contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 40 }]}
-                showsVerticalScrollIndicator={false}
-            >
-                {/* Event + timestamp */}
-                <View style={s.metaCard}>
-                    <View style={s.metaRow}>
-                        <IconSymbol name="trophy.fill" size={14} color={ACCENT} />
-                        <Text style={s.metaEvent} numberOfLines={1}>{snapshot.event.name}</Text>
+            {/* ── Capture canvas — full screen ── */}
+            <View ref={canvasRef} style={styles.canvas} collapsable={false}>
+                <Image
+                    source={{uri: snapshot.photo_url}}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                />
+
+                {/* Watermark — fixed top-right, always in capture */}
+                <View style={[styles.watermarkFixed, {top: TOP_BAR_H + 8}]} pointerEvents="none">
+                    <View style={styles.watermark}>
+                        <Text style={styles.watermarkText}>chip.story</Text>
                     </View>
-                    <Text style={s.metaTime}>{formatDateTime(snapshot.created_at)}</Text>
                 </View>
 
-                {/* Stack hero */}
-                <View style={s.hero}>
-                    <View>
-                        <Text style={s.heroLabel}>TOTAL STACK</Text>
-                        <Text style={s.heroValue}>{snapshot.total_value.toLocaleString()}</Text>
+                {/* Draggable: Title — default top center */}
+                <DraggableElement initialX={0} initialY={TOP_BAR_H + 8} centerHorizontally>
+                    <View style={styles.titleCard}>
+                        <Text style={styles.titleName} numberOfLines={2}>{snapshot.event.name}</Text>
+                        <Text style={styles.titleMeta}>
+                            {formatDate(snapshot.created_at)} · {formatTime(snapshot.created_at)}
+                        </Text>
                     </View>
-                    {delta != null && (
-                        <View style={[s.deltaChip, {
-                            backgroundColor: isUp ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
-                            borderColor: isUp ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
-                        }]}>
-                            <Text style={[s.deltaSign, { color: isUp ? SUCCESS : DANGER }]}>
-                                {isUp ? '▲' : '▼'}
-                            </Text>
-                            <Text style={[s.deltaAmount, { color: isUp ? SUCCESS : DANGER }]}>
-                                {Math.abs(delta).toLocaleString()}
-                            </Text>
-                            {snapshot.event.starting_stack && (
-                                <Text style={[s.deltaPct, { color: isUp ? SUCCESS : DANGER }]}>
-                                    {isUp ? '+' : ''}{((delta / snapshot.event.starting_stack) * 100).toFixed(0)}%
-                                </Text>
+                </DraggableElement>
+
+                {/* Draggable: Stack — default bottom center */}
+                {showStack && (
+                    <DraggableElement initialX={W / 2 - 90} initialY={CANVAS_BOTTOM - 180}>
+                        <View style={styles.stackCard}>
+                            <Text style={styles.stackLabel}>STACK</Text>
+                            <Text style={styles.stackValue}>{snapshot.total_value.toLocaleString()}</Text>
+                            {showDelta && delta != null && (
+                                <View style={styles.deltaRow}>
+                                    <Text style={[styles.deltaText, {color: isUp ? SUCCESS : DANGER}]}>
+                                        {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
+                                    </Text>
+                                    {roi != null && (
+                                        <Text style={[styles.roiText, {color: isUp ? SUCCESS : DANGER}]}>
+                                            {isUp ? '+' : ''}{roi.toFixed(0)}%
+                                        </Text>
+                                    )}
+                                </View>
                             )}
                         </View>
-                    )}
-                </View>
-
-                {snapshot.photo_url && (
-                    <Image
-                        source={{ uri: snapshot.photo_url }}
-                        style={s.photo}
-                        resizeMode="cover"
-                    />
+                    </DraggableElement>
                 )}
 
-                {/* Chip breakdown */}
-                {activeChips.length > 0 && (
-                    <View style={s.section}>
-                        <Text style={s.sectionTitle}>Chip Breakdown</Text>
-                        <View style={s.chipList}>
-                            {activeChips.map((chip, i) => {
+                {showChips && activeChips.length > 0 && (
+                    <DraggableElement initialX={W / 2 - 110} initialY={CANVAS_BOTTOM - 180} centerHorizontally>
+                        <View style={styles.chipsCard}>
+                            {activeChips.map(chip => {
                                 const color = colorMap[chip.chip_id] ?? null;
-                                const isLast = i === activeChips.length - 1;
+                                const barPct = chip.subtotal / Math.max(...activeChips.map(c => c.subtotal), 1);
                                 return (
-                                    <View key={chip.chip_id} style={[s.chipRow, !isLast && s.chipRowBorder]}>
-                                        <View style={s.chipLabel}>
-                                            {color && <View style={[s.chipDot, { backgroundColor: color }]} />}
-                                            <Text style={s.chipDenom}>{chip.value.toLocaleString()}</Text>
+                                    <View key={chip.chip_id} style={styles.chipRow}>
+                                        <View style={styles.chipRowTop}>
+                                            {color && <View style={[styles.chipDot, {backgroundColor: color}]}/>}
+                                            <Text style={styles.chipPillText}>{chip.value.toLocaleString()}</Text>
+                                            <Text style={styles.chipPillMuted}>×{chip.count}</Text>
+                                            <Text style={styles.chipSubtotal}>{chip.subtotal.toLocaleString()}</Text>
                                         </View>
-                                        <Text style={s.chipCount}>× {chip.count}</Text>
-                                        <Text style={s.chipSubtotal}>{chip.subtotal.toLocaleString()}</Text>
+                                        <View style={styles.barTrack}>
+                                            <View style={[styles.barFill, {
+                                                width: `${Math.round(barPct * 100)}%` as any,
+                                                backgroundColor: color ?? ACCENT,
+                                            }]}/>
+                                        </View>
                                     </View>
                                 );
                             })}
-
-                            {/* Total row */}
-                            <View style={[s.chipRow, s.chipTotalRow]}>
-                                <Text style={s.chipTotalLabel}>Total</Text>
-                                <Text style={s.chipTotalCount}>
-                                    {activeChips.reduce((sum, c) => sum + c.count, 0)} chips
-                                </Text>
-                                <Text style={s.chipTotalValue}>
-                                    {snapshot.total_value.toLocaleString()}
-                                </Text>
+                            <View style={styles.chipTotalRow}>
+                                <Text style={styles.chipTotalText}>{totalChipCount} chips total</Text>
                             </View>
                         </View>
-                    </View>
+                    </DraggableElement>
                 )}
-            </ScrollView>
-        </View>
+            </View>
+
+            {/* ── Top bar — not captured ── */}
+            <View style={[styles.topBar, {paddingTop: insets.top + 8}]} pointerEvents="box-none">
+                {/* Close */}
+                <Pressable style={styles.iconBtn} onPress={() => router.back()}>
+                    <IconSymbol name="xmark" size={16} color={TEXT_PRIMARY}/>
+                </Pressable>
+
+                {/* Toggles */}
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.toggleRow}
+                    style={{flex: 1, marginHorizontal: 8}}
+                >
+                    <TogglePill
+                        label="Stack"
+                        active={showStack}
+                        onPress={() => {
+                            Haptics.selectionAsync();
+                            setShowStack(v => !v);
+                        }}
+                    />
+                    <TogglePill
+                        label="Chips"
+                        active={showChips}
+                        onPress={() => {
+                            Haptics.selectionAsync();
+                            setShowChips(v => !v);
+                        }}
+                    />
+                    <TogglePill
+                        label="Delta"
+                        active={showDelta}
+                        onPress={() => {
+                            Haptics.selectionAsync();
+                            setShowDelta(v => !v);
+                        }}
+                    />
+                </ScrollView>
+
+                {/* Share */}
+                <Pressable
+                    style={[styles.iconBtn, styles.iconBtnAccent, sharing && {opacity: 0.5}]}
+                    onPress={handleShare}
+                    disabled={sharing}
+                >
+                    {sharing
+                        ? <ActivityIndicator size="small" color={BG}/>
+                        : <IconSymbol name="square.and.arrow.up" size={16} color={BG}/>
+                    }
+                </Pressable>
+            </View>
+
+        </GestureHandlerRootView>
     );
 }
 
-const s = StyleSheet.create({
-    photo: {
-        width: '100%',
-        aspectRatio: 4 / 3,
+const styles = StyleSheet.create({
+    snapLineV: {
+        position: 'absolute',
+        left: W / 2,
+        top: 0,
+        width: 1,
+        height: H,
+        backgroundColor: ACCENT,
+        opacity: 0.6,
+    },
+    snapLineH: {
+        position: 'absolute',
+        top: H / 2,
+        left: 0,
+        width: W,
+        height: 1,
+        backgroundColor: ACCENT,
+        opacity: 0.6,
+    },
+    container: {flex: 1, backgroundColor: BG},
+    centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
+    errorText: {color: '#7a837a', fontSize: 14},
+
+    canvas: {
+        position: 'absolute',
+        top: 0, left: 0,
+        width: W, height: H,
+    },
+
+    draggable: {position: 'absolute'},
+
+    /* Watermark */
+    watermarkFixed: {position: 'absolute', right: 16},
+    watermark: {
+        backgroundColor: GLASS,
+        borderRadius: 20,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 10, paddingVertical: 5,
+    },
+    watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
+
+    /* Title card */
+    titleCard: {
+        backgroundColor: GLASS,
         borderRadius: 14,
-        backgroundColor: SURFACE2,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 16, paddingVertical: 10,
+        maxWidth: 220, alignItems: 'center', gap: 3,
     },
-    container: { flex: 1, backgroundColor: BG },
-    centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    errorText: { color: TEXT_DIM, fontSize: 14 },
+    titleName: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3},
+    titleMeta: {color: TEXT_DIM, fontSize: 11, textAlign: 'center'},
 
-    header: {
-        flexDirection: 'row', alignItems: 'center',
-        paddingHorizontal: 20, paddingVertical: 14, gap: 12,
-        borderBottomWidth: 1, borderBottomColor: BORDER,
+    /* Stack card */
+    stackCard: {
+        backgroundColor: GLASS,
+        borderRadius: 16,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 20, paddingVertical: 14,
+        alignItems: 'center', gap: 2, minWidth: 180,
     },
-    headerTitle: {
-        flex: 1, color: TEXT_PRIMARY, fontSize: 17,
-        fontWeight: '700', textAlign: 'center',
-    },
+    stackLabel: {color: TEXT_DIM, fontSize: 10, fontWeight: '700', letterSpacing: 1.2},
+    stackValue: {color: TEXT_PRIMARY, fontSize: 40, fontWeight: '800', letterSpacing: -1.5},
+    deltaRow: {flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2},
+    deltaText: {fontSize: 15, fontWeight: '700'},
+    roiText: {fontSize: 12, fontWeight: '600', opacity: 0.85},
 
-    content: { paddingHorizontal: 20, paddingTop: 16, gap: 16 },
-
-    metaCard: {
-        backgroundColor: SURFACE2, borderRadius: 12,
-        borderWidth: 1, borderColor: BORDER,
-        paddingHorizontal: 16, paddingVertical: 12, gap: 4,
-    },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    metaEvent: { color: TEXT_PRIMARY, fontSize: 14, fontWeight: '700', flex: 1 },
-    metaTime: { color: TEXT_DIM, fontSize: 12 },
-
-    hero: {
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-        backgroundColor: SURFACE2, borderRadius: 14, borderWidth: 1, borderColor: BORDER,
-        paddingHorizontal: 20, paddingVertical: 16,
-    },
-    heroLabel: { color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 2 },
-    heroValue: { color: TEXT_PRIMARY, fontSize: 36, fontWeight: '800', letterSpacing: -1 },
-    deltaChip: {
-        borderRadius: 12, borderWidth: 1,
-        paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', gap: 2,
-    },
-    deltaSign: { fontSize: 11, fontWeight: '700' },
-    deltaAmount: { fontSize: 16, fontWeight: '800' },
-    deltaPct: { fontSize: 12, fontWeight: '600' },
-
-    section: { gap: 10 },
-    sectionTitle: {
-        color: TEXT_DIM, fontSize: 12, fontWeight: '700',
-        letterSpacing: 0.5, textTransform: 'uppercase',
-    },
-
-    chipList: {
-        backgroundColor: SURFACE, borderRadius: 14,
-        borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
+    /* Chips card */
+    chipsCard: {
+        backgroundColor: GLASS,
+        borderRadius: 14,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        padding: 12, gap: 8,
+        minWidth: 280,
     },
     chipRow: {
-        flexDirection: 'row', alignItems: 'center',
-        paddingHorizontal: 16, paddingVertical: 13, gap: 10,
+        gap: 4,
     },
-    chipRowBorder: { borderBottomWidth: 1, borderBottomColor: BORDER },
-    chipLabel: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-    chipDot: { width: 10, height: 10, borderRadius: 5 },
-    chipDenom: { color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600' },
-    chipCount: { color: TEXT_DIM, fontSize: 14, width: 48, textAlign: 'center' },
-    chipSubtotal: { color: ACCENT, fontSize: 14, fontWeight: '600', width: 80, textAlign: 'right' },
-
+    chipRowTop: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+    },
+    chipDot: {width: 8, height: 8, borderRadius: 4},
+    chipPillText: {color: TEXT_PRIMARY, fontSize: 12, fontWeight: '700', flex: 1},
+    chipPillMuted: {color: TEXT_DIM, fontSize: 11, fontWeight: '500'},
+    chipSubtotal: {color: TEXT_DIM, fontSize: 11, fontWeight: '600'},
+    barTrack: {
+        height: 3, backgroundColor: 'rgba(255,255,255,0.1)',
+        borderRadius: 2, overflow: 'hidden',
+    },
+    barFill: {
+        height: 3, borderRadius: 2, opacity: 0.7,
+    },
     chipTotalRow: {
-        borderTopWidth: 1, borderTopColor: BORDER,
-        backgroundColor: SURFACE2,
+        borderTopWidth: 1, borderTopColor: GLASS_BORDER,
+        paddingTop: 8, marginTop: 2,
     },
-    chipTotalLabel: { color: TEXT_DIM, fontSize: 13, fontWeight: '700', flex: 1 },
-    chipTotalCount: { color: TEXT_DIM, fontSize: 13, width: 48, textAlign: 'center' },
-    chipTotalValue: { color: TEXT_PRIMARY, fontSize: 14, fontWeight: '800', width: 80, textAlign: 'right' },
+    chipTotalText: {color: ACCENT, fontSize: 11, fontWeight: '700'},
+
+    /* Top bar */
+    topBar: {
+        position: 'absolute', top: 0, left: 0, right: 0,
+        flexDirection: 'row', alignItems: 'center',
+        paddingHorizontal: 12, paddingBottom: 12,
+        backgroundColor: 'rgba(14,16,15,0.75)',
+    },
+    iconBtn: {
+        width: 36, height: 36, borderRadius: 18,
+        backgroundColor: GLASS,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        alignItems: 'center', justifyContent: 'center',
+        flexShrink: 0,
+    },
+    iconBtnAccent: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    toggleRow: {
+        flexDirection: 'row', gap: 6, alignItems: 'center',
+    },
+    togglePill: {
+        flexDirection: 'row', alignItems: 'center', gap: 5,
+        borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6,
+        backgroundColor: 'rgba(255,255,255,0.07)',
+        borderWidth: 1, borderColor: GLASS_BORDER,
+    },
+    togglePillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    togglePillText: {color: TEXT_DIM, fontSize: 12, fontWeight: '600'},
+    togglePillTextActive: {color: BG},
 });

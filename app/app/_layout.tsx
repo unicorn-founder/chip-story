@@ -62,7 +62,11 @@ export default function RootLayout() {
                 />
                 <Stack.Screen
                     name="snapshot-detail"
-                    options={{ headerShown: false, presentation: 'card' }}
+                    options={{
+                        presentation: 'fullScreenModal',
+                        headerShown: false,
+                        animation: 'slide_from_bottom',
+                    }}
                 />
             </Stack>
             <StatusBar style="auto" />
