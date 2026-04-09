@@ -210,6 +210,7 @@ export default function SnapshotDetailScreen() {
     const [showChips, setShowChips] = useState(false);
     const [showDelta, setShowDelta] = useState(true);
 
+    const [prevValue, setPrevValue] = useState<number | null>(null);
     const canvasRef = useRef<View>(null);
 
     useEffect(() => {
@@ -224,7 +225,17 @@ export default function SnapshotDetailScreen() {
                     .eq('id', snapshotId)
                     .single();
                 if (error) throw error;
+                const {data: prevData} = await supabase
+                    .from('stack_snapshots')
+                    .select('total_value')
+                    .eq('event_id', (data as SnapshotDetail).event.id)
+                    .lt('created_at', (data as SnapshotDetail).created_at)
+                    .order('created_at', {ascending: false})
+                    .limit(1)
+                    .maybeSingle();
+
                 setSnapshot(data as SnapshotDetail);
+                setPrevValue(prevData?.total_value ?? null);
             } catch {
                 setError('Failed to load snapshot.');
             } finally {
@@ -276,12 +287,12 @@ export default function SnapshotDetailScreen() {
         (snapshot.event.event_chips ?? []).map(c => [c.id, c.color])
     );
 
-    const delta = snapshot.event.starting_stack != null
-        ? snapshot.total_value - snapshot.event.starting_stack
+    const delta = prevValue != null
+        ? snapshot.total_value - prevValue
         : null;
     const isUp = delta != null && delta >= 0;
-    const roi = delta != null && snapshot.event.starting_stack
-        ? (delta / snapshot.event.starting_stack) * 100
+    const roi = delta != null && prevValue != null && prevValue > 0
+        ? (delta / prevValue) * 100
         : null;
 
     const TOP_BAR_H = insets.top + 72;
