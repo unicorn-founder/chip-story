@@ -1,10 +1,35 @@
-import { generateText } from 'ai';
+import { generateText, Output } from 'ai';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+
+const chipSchema = z.object({
+    value: z.number().int().positive(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    colorName: z.string().min(1),
+    count: z.number().int().positive(),
+});
+
+function extractImagePayload(dataUrl: string) {
+    const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+
+    if (!match) {
+        throw new Error('Invalid image data URL');
+    }
+
+    return {
+        mediaType: match[1],
+        base64: match[2],
+    };
+}
+
+function normalizeHexColor(hex: string): string {
+    return hex.toLowerCase();
+}
 
 export async function POST(req: NextRequest) {
     try {
         const body = await req.json();
-        const { image } = body;
+        const { image } = body ?? {};
 
         if (!image || typeof image !== 'string') {
             return NextResponse.json(
@@ -13,9 +38,9 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const base64 = image.replace(/^data:image\/\w+;base64,/, '');
+        const { mediaType, base64 } = extractImagePayload(image);
 
-        const { text } = await generateText({
+        const { output } = await generateText({
             model: 'anthropic/claude-sonnet-4.6',
             messages: [
                 {
@@ -24,60 +49,86 @@ export async function POST(req: NextRequest) {
                         {
                             type: 'image',
                             image: base64,
-                            mediaType: 'image/jpeg',
+                            mediaType,
                         },
                         {
                             type: 'text',
-                            text: `Analyze this image of poker chips. Identify every distinct chip denomination visible — including stacked chips of the same type (count them if possible).
+                            text: `
+Analyze this image of poker chips.
 
-Respond ONLY with a valid JSON array — no markdown, no explanation, no extra text.
+Return only poker chips for which BOTH of these are clearly identifiable from the image:
+1. the printed denomination/value
+2. the chip's dominant edge/rim color
 
-Each element:
-{
-  "value": <numeric denomination printed on the chip, e.g. 5000, or null if unreadable>,
-  "color": <dominant hex color of the chip edge/rim, e.g. "#fbbf24", or null if unclear>,
-  "colorName": <simple English color name, e.g. "Yellow", or null if unclear>,
-  "count": <number of chips of this denomination visible in the image, best estimate>
-}
-
-Return one entry per denomination, not per physical chip. Sort by value descending.`,
+Rules:
+- Ignore dealer buttons and any non-chip markers.
+- Ignore chips whose value is partially hidden, blurred, cropped, tilted too much, or otherwise not readable with confidence.
+- Ignore chips whose color cannot be identified confidently.
+- Do not infer hidden chips in a stack.
+- If only some chips in a stack are clearly identifiable, count only those clearly identifiable chips.
+- Combine chips of the same denomination/color into one entry.
+- Use a simple English color name such as Yellow, Red, Black, White, Blue, Green, Purple, Orange, Pink, Gray.
+- Use the dominant edge/rim color for the hex value.
+- Be conservative. If uncertain, exclude the chip.
+- Return entries sorted by value descending.
+              `.trim(),
                         },
                     ],
                 },
             ],
+            output: Output.array({
+                element: chipSchema,
+            }),
         });
 
-        const clean = text.replace(/```json|```/g, '').trim();
+        const grouped = new Map<
+            string,
+            { value: number; color: string; colorName: string; count: number }
+        >();
 
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(clean);
-        } catch {
-            return NextResponse.json({ chips: [], total: null });
+        for (const chip of output) {
+            if (
+                !Number.isInteger(chip.value) ||
+                chip.value <= 0 ||
+                typeof chip.color !== 'string' ||
+                typeof chip.colorName !== 'string' ||
+                !Number.isInteger(chip.count) ||
+                chip.count <= 0
+            ) {
+                continue;
+            }
+
+            const normalized = {
+                value: chip.value,
+                color: normalizeHexColor(chip.color),
+                colorName: chip.colorName.trim(),
+                count: chip.count,
+            };
+
+            const key = `${normalized.value}|${normalized.color}|${normalized.colorName.toLowerCase()}`;
+            const existing = grouped.get(key);
+
+            if (existing) {
+                existing.count += normalized.count;
+            } else {
+                grouped.set(key, normalized);
+            }
         }
 
-        if (!Array.isArray(parsed)) {
-            return NextResponse.json({ chips: [], total: null });
-        }
+        const chips = Array.from(grouped.values()).sort((a, b) => b.value - a.value);
 
-        const chips = parsed.map((chip: any) => ({
-            value: typeof chip.value === 'number' ? chip.value : null,
-            color: typeof chip.color === 'string' ? chip.color : null,
-            colorName: typeof chip.colorName === 'string' ? chip.colorName : null,
-            count: typeof chip.count === 'number' && chip.count > 0 ? chip.count : 1,
-        }));
-
-        const total = chips.every((c) => c.value !== null)
-            ? chips.reduce((sum, c) => sum + c.value! * c.count, 0)
-            : null;
+        const total = chips.reduce((sum, chip) => sum + chip.value * chip.count, 0);
 
         return NextResponse.json({ chips, total });
-
-    } catch (error: any) {
+    } catch (error) {
         console.error('[chips/analysis]', error);
+
         return NextResponse.json(
-            { error: 'Internal server error' },
-            { status: 500 }
+            {
+                chips: [],
+                total: 0,
+            },
+            { status: 200 }
         );
     }
 }
