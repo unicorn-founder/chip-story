@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
-    StyleSheet, Dimensions, KeyboardAvoidingView,
+    StyleSheet, KeyboardAvoidingView,
     Platform, Image, Alert, ActivityIndicator, Modal,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,7 +10,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
-import {analytics} from "@/services/mixpanel";
+import { analytics } from '@/services/mixpanel';
+import { captureRef } from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -19,8 +21,8 @@ const BORDER = '#2a2e2a';
 const MUTED = '#555e55';
 const TEXT = '#eef0ee';
 const TEXT_DIM = '#8a918a';
-const RED = '#ef4444';
 
+const STICKER_W = 300;
 const DEFAULT_CHIP_DENOMS = [25, 100, 500, 1000, 5000];
 
 interface ChipEntry {
@@ -37,26 +39,88 @@ interface Event {
     event_chips: { id: string; value: number; color: string | null }[];
 }
 
+/* ── Off-screen stack sticker ── */
+function StackSticker({
+    stickerRef,
+    photoUri,
+    chips,
+    totalValue,
+    eventName,
+}: {
+    stickerRef: React.RefObject<View>;
+    photoUri: string | null;
+    chips: ChipEntry[];
+    totalValue: number;
+    eventName: string;
+}) {
+    const activeChips = chips.filter(c => c.count > 0);
+
+    return (
+        <View style={st.offscreen}>
+            <View ref={stickerRef} style={st.card} collapsable={false}>
+                {photoUri && (
+                    <Image source={{ uri: photoUri }} style={st.photo} resizeMode="cover" />
+                )}
+
+                <View style={st.heroRow}>
+                    <View>
+                        <Text style={st.heroLabel}>STACK</Text>
+                        <Text style={st.heroValue}>{totalValue.toLocaleString()}</Text>
+                    </View>
+                    <View style={st.badge}>
+                        <Text style={st.badgeText}>CHIP STORY</Text>
+                    </View>
+                </View>
+
+                {activeChips.length > 0 && (
+                    <View style={st.chipGrid}>
+                        {activeChips.map(chip => (
+                            <View key={chip.id} style={st.chipPill}>
+                                {chip.color && (
+                                    <View style={[st.chipDot, { backgroundColor: chip.color }]} />
+                                )}
+                                <Text style={st.chipPillText}>
+                                    {chip.denomination.toLocaleString()} × {chip.count}
+                                </Text>
+                            </View>
+                        ))}
+                    </View>
+                )}
+
+                <View style={st.footer}>
+                    <Text style={st.footerEvent} numberOfLines={1}>{eventName}</Text>
+                    <Text style={st.footerUrl}>chip.story</Text>
+                </View>
+            </View>
+        </View>
+    );
+}
+
+/* ── Main screen ── */
 export default function ChipDetailScreen() {
     const { uri } = useLocalSearchParams<{ uri: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
-    // Events
     const [events, setEvents] = useState<Event[]>([]);
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
     const [showEventPicker, setShowEventPicker] = useState(false);
     const [eventsLoading, setEventsLoading] = useState(true);
 
-    // Chips
     const [chips, setChips] = useState<ChipEntry[]>(
-        DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0 }))
+        DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0, color: null }))
     );
-    const [customDenom, setCustomDenom] = useState('');
     const [saving, setSaving] = useState(false);
+    const [sharing, setSharing] = useState(false);
+    const [scrollEnabled, setScrollEnabled] = useState(false);
+    const [containerH, setContainerH] = useState(0);
+
+    const stickerRef = useRef<View>(null);
 
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
+    const canSave = selectedEvent !== null && totalChips > 0 && !saving && !sharing;
+    const canShare = selectedEvent !== null && totalChips > 0;
 
     // ── Load events ──────────────────────────────────────────
     useEffect(() => {
@@ -66,11 +130,8 @@ export default function ChipDetailScreen() {
                     .from('events')
                     .select('id, name, date, event_chips(id, value, color)')
                     .order('created_at', { ascending: false });
-
                 if (error) throw error;
                 setEvents(data ?? []);
-
-                // Auto-select first event if only one exists
                 if (data && data.length === 1) setSelectedEvent(data[0]);
             } catch (e) {
                 console.error('loadEvents error:', e);
@@ -81,7 +142,6 @@ export default function ChipDetailScreen() {
         loadEvents();
     }, []);
 
-    // When an event is selected, replace chip denominations with that event's chips
     useEffect(() => {
         if (!selectedEvent) return;
         if (selectedEvent.event_chips.length > 0) {
@@ -105,22 +165,6 @@ export default function ChipDetailScreen() {
         setChips(prev => prev.map(c => c.id === id ? { ...c, count: isNaN(n) ? 0 : Math.max(0, n) } : c));
     }
 
-    function addCustomDenom() {
-        const d = parseInt(customDenom, 10);
-        if (!d || chips.some(c => c.denomination === d)) return;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setChips(prev =>
-            [...prev, { id: `custom-${d}`, denomination: d, count: 0 }]
-                .sort((a, b) => a.denomination - b.denomination)
-        );
-        setCustomDenom('');
-    }
-
-    function removeChip(id: string) {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setChips(prev => prev.filter(c => c.id !== id));
-    }
-
     // ── Upload photo ─────────────────────────────────────────
     async function uploadStackPhoto(snapshotId: string): Promise<string | null> {
         if (!uri) return null;
@@ -128,14 +172,11 @@ export default function ChipDetailScreen() {
             const response = await fetch(uri);
             const arrayBuffer = await response.arrayBuffer();
             const uint8 = new Uint8Array(arrayBuffer);
-
             const path = `${selectedEvent!.id}/snapshots/${snapshotId}.jpg`;
             const { error } = await supabase.storage
                 .from('chip-photos')
                 .upload(path, uint8, { contentType: 'image/jpeg', upsert: true });
-
             if (error) throw error;
-
             const { data } = supabase.storage.from('chip-photos').getPublicUrl(path);
             return data.publicUrl;
         } catch (e) {
@@ -145,12 +186,8 @@ export default function ChipDetailScreen() {
     }
 
     // ── Save ─────────────────────────────────────────────────
-    async function handleSave() {
-        if (!selectedEvent || totalChips === 0) return;
-
-        setSaving(true);
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
+    async function saveSnapshot(): Promise<boolean> {
+        if (!selectedEvent || totalChips === 0) return false;
         try {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
@@ -164,7 +201,6 @@ export default function ChipDetailScreen() {
                     subtotal: c.denomination * c.count,
                 }));
 
-            // Insert snapshot first to get the ID for the photo path
             const { data: snapshot, error: snapError } = await supabase
                 .from('stack_snapshots')
                 .insert({
@@ -179,12 +215,11 @@ export default function ChipDetailScreen() {
             analytics.track('stack_logged', {
                 event_id: selectedEvent.id,
                 total_value: totalValue,
-                chip_counts: chipCounts
+                chip_counts: chipCounts,
             });
 
             if (snapError) throw snapError;
 
-            // Upload photo and update the row with the URL
             const photoUrl = await uploadStackPhoto(snapshot.id);
             if (photoUrl) {
                 await supabase
@@ -192,29 +227,88 @@ export default function ChipDetailScreen() {
                     .update({ photo_url: photoUrl })
                     .eq('id', snapshot.id);
             }
-
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            router.dismissAll();
-
+            return true;
         } catch (e: any) {
-            console.error('handleSave error:', e);
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            console.error('saveSnapshot error:', e);
             Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
-        } finally {
-            setSaving(false);
+            return false;
         }
     }
 
-    const canSave = selectedEvent !== null && totalChips > 0 && !saving;
+    async function handleSave() {
+        setSaving(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        const ok = await saveSnapshot();
+        setSaving(false);
+        if (ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            router.dismissAll();
+        } else {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        }
+    }
+
+    async function handleSaveAndShare() {
+        if (!stickerRef.current || !canShare) return;
+        setSaving(true);
+        setSharing(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+        const ok = await saveSnapshot();
+        if (!ok) {
+            setSaving(false);
+            setSharing(false);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            return;
+        }
+
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+        try {
+            const imageUri = await captureRef(stickerRef, { format: 'png', quality: 1.0 });
+            await Sharing.shareAsync(imageUri, { mimeType: 'image/png', UTI: 'public.png' });
+        } catch (err: any) {
+            if (err?.code !== 'ERR_SHARING_CANCELLED') {
+                Alert.alert('Share failed', 'Stack saved, but the image could not be shared.');
+            }
+        } finally {
+            setSaving(false);
+            setSharing(false);
+            router.dismissAll();
+        }
+    }
 
     const formatDate = (iso: string) => {
         if (!iso) return '';
         return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     };
 
+    const saveBtnLabel = saving && !sharing
+        ? 'Saving…'
+        : !selectedEvent
+            ? 'Select an event'
+            : totalChips === 0
+                ? 'Add at least one chip'
+                : 'Save Stack';
+
+    const saveShareBtnLabel = saving && sharing
+        ? 'Saving…'
+        : 'Save & Share Stack';
+
     return (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={[styles.container, { paddingTop: insets.top }]}>
+
+                {/* Off-screen sticker */}
+                {selectedEvent && (
+                    <StackSticker
+                        stickerRef={stickerRef}
+                        photoUri={uri ?? null}
+                        chips={chips}
+                        totalValue={totalValue}
+                        eventName={selectedEvent.name}
+                    />
+                )}
 
                 {/* Header */}
                 <View style={styles.header}>
@@ -230,6 +324,10 @@ export default function ChipDetailScreen() {
                     contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
+                    scrollEnabled={scrollEnabled}
+                    bounces={scrollEnabled}
+                    onLayout={e => setContainerH(e.nativeEvent.layout.height)}
+                    onContentSizeChange={(_w, h) => setScrollEnabled(h > containerH)}
                 >
                     {/* Photo thumbnail */}
                     {uri && (
@@ -298,64 +396,44 @@ export default function ChipDetailScreen() {
                                 onIncrement={() => updateCount(chip.id, 1)}
                                 onDecrement={() => updateCount(chip.id, -1)}
                                 onChangeText={v => setCountDirect(chip.id, v)}
-                                onRemove={() => removeChip(chip.id)}
                                 isLast={i === chips.length - 1}
                             />
                         ))}
                     </View>
 
-                    {/* Custom denomination */}
-                    <View style={styles.addDenomRow}>
-                        <View style={[styles.inputWrapper, { flex: 1, marginBottom: 0 }]}>
-                            <Text style={styles.denomPrefix}>+</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Custom denomination"
-                                placeholderTextColor={MUTED}
-                                value={customDenom}
-                                onChangeText={setCustomDenom}
-                                keyboardType="numeric"
-                                onSubmitEditing={addCustomDenom}
-                                returnKeyType="done"
-                            />
-                        </View>
-                        <Pressable
-                            style={[styles.addDenomBtn, !customDenom && styles.addDenomBtnDisabled]}
-                            onPress={addCustomDenom}
-                            disabled={!customDenom}
-                        >
-                            <Text style={styles.addDenomBtnText}>Add</Text>
-                        </Pressable>
-                    </View>
 
-                    {/* Summary */}
-                    {totalChips > 0 && (
-                        <View style={styles.summaryCard}>
-                            <Text style={styles.summaryTitle}>Total Stack</Text>
-                            <Text style={styles.summaryValue}>{totalValue.toLocaleString()}</Text>
-                            <Text style={styles.summaryChips}>
-                                {totalChips} chips across {chips.filter(c => c.count > 0).length} denominations
-                            </Text>
-                        </View>
-                    )}
                 </ScrollView>
 
-                {/* Save */}
+                {/* Footer CTAs */}
                 <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+                    {/* Primary: Save Stack */}
                     <Pressable
                         style={[styles.saveBtn, !canSave && styles.saveBtnDisabled]}
                         onPress={handleSave}
                         disabled={!canSave}
                     >
-                        <Text style={styles.saveBtnText}>
-                            {saving
-                                ? 'Saving…'
-                                : !selectedEvent
-                                    ? 'Select an event'
-                                    : totalChips === 0
-                                        ? 'Add at least one chip'
-                                        : 'Save Stack'}
-                        </Text>
+                        {saving && !sharing
+                            ? <ActivityIndicator size="small" color="#000" />
+                            : <Text style={styles.saveBtnText}>{saveBtnLabel}</Text>
+                        }
+                    </Pressable>
+
+                    {/* Secondary: Save & Share */}
+                    <Pressable
+                        style={[styles.shareBtn, !canSave && styles.shareBtnDisabled]}
+                        onPress={handleSaveAndShare}
+                        disabled={!canSave}
+                    >
+                        {saving && sharing ? (
+                            <ActivityIndicator size="small" color={ACCENT} />
+                        ) : (
+                            <>
+                                <IconSymbol name="square.and.arrow.up" size={16} color={canSave ? ACCENT : MUTED} />
+                                <Text style={[styles.shareBtnText, !canSave && styles.shareBtnTextDisabled]}>
+                                    {saveShareBtnLabel}
+                                </Text>
+                            </>
+                        )}
                     </Pressable>
                 </View>
             </View>
@@ -375,10 +453,7 @@ export default function ChipDetailScreen() {
                             {events.map(event => (
                                 <Pressable
                                     key={event.id}
-                                    style={[
-                                        styles.modalOption,
-                                        selectedEvent?.id === event.id && styles.modalOptionSelected,
-                                    ]}
+                                    style={styles.modalOption}
                                     onPress={() => {
                                         Haptics.selectionAsync();
                                         setSelectedEvent(event);
@@ -402,27 +477,23 @@ export default function ChipDetailScreen() {
     );
 }
 
+/* ── ChipRow — no remove button ── */
 interface ChipRowProps {
     chip: ChipEntry;
     onIncrement: () => void;
     onDecrement: () => void;
     onChangeText: (v: string) => void;
-    onRemove: () => void;
     isLast: boolean;
 }
 
-function ChipRow({ chip, onIncrement, onDecrement, onChangeText, onRemove, isLast }: ChipRowProps) {
-    const chipColor = chip.color;
+function ChipRow({ chip, onIncrement, onDecrement, onChangeText, isLast }: ChipRowProps) {
     const hasCount = chip.count > 0;
-
     return (
         <View style={[styles.chipRow, !isLast && styles.chipRowBorder]}>
             <View style={styles.chipLabel}>
-                <View style={[styles.chipDot, { backgroundColor: chipColor }]} />
+                {chip.color && <View style={[styles.chipDot, { backgroundColor: chip.color }]} />}
                 <Text style={styles.chipDenom}>{chip.denomination.toLocaleString()}</Text>
             </View>
-
-            {/* Stepper */}
             <View style={styles.stepper}>
                 <Pressable
                     style={[styles.stepBtn, !hasCount && styles.stepBtnDisabled]}
@@ -431,7 +502,6 @@ function ChipRow({ chip, onIncrement, onDecrement, onChangeText, onRemove, isLas
                 >
                     <Text style={styles.stepBtnText}>−</Text>
                 </Pressable>
-
                 <TextInput
                     style={[styles.countInput, hasCount && styles.countInputActive]}
                     value={chip.count === 0 ? '' : String(chip.count)}
@@ -441,25 +511,70 @@ function ChipRow({ chip, onIncrement, onDecrement, onChangeText, onRemove, isLas
                     placeholderTextColor={MUTED}
                     textAlign="center"
                 />
-
                 <Pressable style={styles.stepBtn} onPress={onIncrement}>
                     <Text style={[styles.stepBtnText, { color: ACCENT }]}>+</Text>
                 </Pressable>
             </View>
-
-            {/* Subtotal */}
             <Text style={[styles.subtotal, hasCount && styles.subtotalActive]}>
                 {hasCount ? (chip.denomination * chip.count).toLocaleString() : '—'}
             </Text>
-
-            {/* Remove */}
-            <Pressable style={styles.removeBtn} onPress={onRemove} hitSlop={8}>
-                <IconSymbol name="minus.circle" size={16} color={MUTED} />
-            </Pressable>
         </View>
     );
 }
 
+/* ── Sticker styles ── */
+const st = StyleSheet.create({
+    offscreen: { position: 'absolute', left: -9999, top: 0 },
+    card: {
+        width: STICKER_W,
+        backgroundColor: '#111412f2',
+        borderRadius: 20,
+        borderWidth: 1.5,
+        borderColor: '#D4E81530',
+        overflow: 'hidden',
+    },
+    photo: {
+        width: STICKER_W,
+        height: STICKER_W * 0.6,
+        backgroundColor: '#1c1f1c',
+    },
+    heroRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingHorizontal: 14,
+        paddingTop: 12,
+        paddingBottom: 8,
+    },
+    heroLabel: { color: '#555e55', fontSize: 9, fontWeight: '700', letterSpacing: 1 },
+    heroValue: { color: '#f0f2f0', fontSize: 30, fontWeight: '800', letterSpacing: -1 },
+    badge: {
+        backgroundColor: '#D4E815', borderRadius: 6,
+        paddingHorizontal: 8, paddingVertical: 4,
+    },
+    badgeText: { color: '#111412', fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+    chipGrid: {
+        flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+        paddingHorizontal: 14, paddingBottom: 10,
+    },
+    chipPill: {
+        flexDirection: 'row', alignItems: 'center', gap: 5,
+        backgroundColor: '#1e221e', borderRadius: 20,
+        paddingHorizontal: 10, paddingVertical: 4,
+        borderWidth: 1, borderColor: '#252925',
+    },
+    chipDot: { width: 8, height: 8, borderRadius: 4 },
+    chipPillText: { color: '#eef0ee', fontSize: 11, fontWeight: '600' },
+    footer: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+        paddingHorizontal: 14, paddingVertical: 10,
+        borderTopWidth: 1, borderTopColor: '#252925',
+    },
+    footerEvent: { color: '#7a837a', fontSize: 11, fontWeight: '600', flex: 1, marginRight: 8 },
+    footerUrl: { color: '#D4E815', fontSize: 10, fontWeight: '700', letterSpacing: 0.3 },
+});
+
+/* ── Screen styles ── */
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: BG },
     header: {
@@ -489,7 +604,6 @@ const styles = StyleSheet.create({
 
     sectionLabel: { color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10 },
 
-    // Event picker
     pickerLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20 },
     pickerLoadingText: { color: TEXT_DIM, fontSize: 14 },
     noEventsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 20 },
@@ -544,32 +658,9 @@ const styles = StyleSheet.create({
     countInputActive: { color: TEXT, borderColor: ACCENT + '66' },
     subtotal: { flex: 1, color: MUTED, fontSize: 13, textAlign: 'right' },
     subtotalActive: { color: ACCENT, fontWeight: '600' },
-    removeBtn: { paddingLeft: 4 },
-    addDenomRow: { flexDirection: 'row', gap: 10, marginTop: 12, alignItems: 'center' },
-    denomPrefix: { color: MUTED, fontSize: 16 },
-    inputWrapper: {
-        flexDirection: 'row', alignItems: 'center',
-        backgroundColor: SURFACE, borderRadius: 12,
-        paddingHorizontal: 14, paddingVertical: 12,
-        borderWidth: 1, borderColor: BORDER, marginBottom: 8, gap: 10,
-    },
-    input: { flex: 1, color: TEXT, fontSize: 15, padding: 0 },
-    addDenomBtn: {
-        backgroundColor: ACCENT, borderRadius: 12,
-        paddingHorizontal: 18, paddingVertical: 13,
-    },
-    addDenomBtnDisabled: { backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER },
-    addDenomBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
-    summaryCard: {
-        marginTop: 20, backgroundColor: ACCENT + '12',
-        borderRadius: 14, borderWidth: 1, borderColor: ACCENT + '30',
-        padding: 20, alignItems: 'center', gap: 4,
-    },
-    summaryTitle: { color: ACCENT, fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-    summaryValue: { color: TEXT, fontSize: 36, fontWeight: '800', letterSpacing: -1 },
-    summaryChips: { color: TEXT_DIM, fontSize: 13 },
+
     footer: {
-        paddingHorizontal: 20, paddingTop: 12,
+        paddingHorizontal: 20, paddingTop: 12, gap: 10,
         borderTopWidth: 1, borderTopColor: BORDER, backgroundColor: BG,
     },
     saveBtn: {
@@ -579,10 +670,18 @@ const styles = StyleSheet.create({
     saveBtnDisabled: { backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER },
     saveBtnText: { color: '#000', fontWeight: '800', fontSize: 16, letterSpacing: 0.2 },
 
-    // Modal
+    shareBtn: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: 8, borderRadius: 14, paddingVertical: 14,
+        borderWidth: 1.5, borderColor: ACCENT + '60',
+        backgroundColor: ACCENT + '0d',
+    },
+    shareBtnDisabled: { borderColor: BORDER, backgroundColor: 'transparent' },
+    shareBtnText: { color: ACCENT, fontWeight: '700', fontSize: 15 },
+    shareBtnTextDisabled: { color: MUTED },
+
     modalBackdrop: {
-        flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
-        justifyContent: 'flex-end',
+        flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end',
     },
     modalSheet: {
         backgroundColor: SURFACE, borderTopLeftRadius: 20, borderTopRightRadius: 20,
@@ -597,7 +696,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center',
         paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    modalOptionSelected: { opacity: 1 },
     modalOptionName: { color: TEXT, fontSize: 15, fontWeight: '600' },
     modalOptionDate: { color: TEXT_DIM, fontSize: 12, marginTop: 2 },
 });
