@@ -123,17 +123,43 @@ export default function ChipDetailScreen() {
     const canSave = selectedEvent !== null && totalChips > 0 && !saving && !sharing;
     const canShare = selectedEvent !== null && totalChips > 0;
 
-    // ── Load events ──────────────────────────────────────────
+// ── Load events ──────────────────────────────────────────
     useEffect(() => {
         async function loadEvents() {
             try {
-                const { data, error } = await supabase
-                    .from('events')
-                    .select('id, name, date, event_chips(id, value, color)')
-                    .order('created_at', { ascending: false });
-                if (error) throw error;
-                setEvents(data ?? []);
-                if (data && data.length === 1) setSelectedEvent(data[0]);
+                const { data: { user } } = await supabase.auth.getUser();
+
+                const [eventsRes, lastSnapshotRes] = await Promise.all([
+                    supabase
+                        .from('events')
+                        .select('id, name, date, event_chips(id, value, color)')
+                        .order('created_at', { ascending: false }),
+                    user
+                        ? supabase
+                            .from('stack_snapshots')
+                            .select('event_id')
+                            .eq('user_id', user.id)
+                            .order('created_at', { ascending: false })
+                            .limit(1)
+                            .maybeSingle()
+                        : Promise.resolve({ data: null, error: null }),
+                ]);
+
+                if (eventsRes.error) throw eventsRes.error;
+
+                const loadedEvents = eventsRes.data ?? [];
+                setEvents(loadedEvents);
+
+                if (loadedEvents.length === 0) return;
+
+                // Prefer the event used in the most recent snapshot
+                const lastEventId = lastSnapshotRes.data?.event_id;
+                const lastUsed = lastEventId
+                    ? loadedEvents.find(e => e.id === lastEventId)
+                    : null;
+
+                // Fall back to auto-selecting when there's only one event
+                setSelectedEvent(lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
                 console.error('loadEvents error:', e);
             } finally {
