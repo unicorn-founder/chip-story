@@ -2,7 +2,7 @@
 import React, {useCallback, useRef, useState} from 'react';
 import {
     View, Text, ScrollView, Pressable,
-    StyleSheet, ActivityIndicator, Dimensions, Alert,
+    StyleSheet, ActivityIndicator, Dimensions, Alert, Animated,
 } from 'react-native';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import Svg, {
 import {captureRef} from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import {analytics} from "@/services/mixpanel";
+import * as Haptics from 'expo-haptics';
 
 /* ── Design tokens ── */
 const ACCENT = '#D4E815';
@@ -296,7 +297,7 @@ function ShareCard({
                     }]}>
                         <Text style={[shareCard.deltaText, {color: isUp ? SUCCESS : DANGER}]}>
                             {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
-                            {roi != null ? `\n${isUp ? '+' : ''}${roi.toFixed(0)}% ROI` : ''}
+                            {roi != null ? `\n${isUp ? '+' : ''}${roi.toFixed(0)}%` : ''}
                         </Text>
                     </View>
                 )}
@@ -377,7 +378,7 @@ function StickerCard({
                             </Text>
                             {roi != null && (
                                 <Text style={[sticker.roiText, {color: isUp ? SUCCESS : DANGER}]}>
-                                    {isUp ? '+' : ''}{roi.toFixed(0)}% ROI
+                                    {isUp ? '+' : ''}{roi.toFixed(0)}%
                                 </Text>
                             )}
                         </View>
@@ -646,6 +647,10 @@ export default function EventDetailScreen() {
                     )}
                 </View>
             </ScrollView>
+            <Fab
+                onPress={() => router.push({ pathname: '/chipstack-modal', params: { eventId: event.id } })}
+                bottom={insets.bottom}
+            />
         </View>
     );
 }
@@ -754,6 +759,39 @@ const sticker = StyleSheet.create({
 
 /* ── Screen styles ── */
 const s = StyleSheet.create({
+    fab: {
+        position: 'absolute',
+        right: 20,
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        backgroundColor: ACCENT,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: ACCENT,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.35,
+        shadowRadius: 10,
+        elevation: 8,
+    },
+    fabWrapper: {
+        position: 'absolute',
+        right: 20,
+    },
+    fabDepth: {
+        position: 'absolute',
+        top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 999,
+        backgroundColor: '#8aac00', // same ACCENT_DEPTH as PrimaryButton
+    },
+    fab: {
+        width: 56,
+        height: 56,
+        borderRadius: 999,
+        backgroundColor: ACCENT,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     container: {flex: 1, backgroundColor: BG},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12},
     errorText: {color: TEXT_DIM, fontSize: 14},
@@ -819,3 +857,34 @@ const s = StyleSheet.create({
     historyTime: {color: TEXT_DIM, fontSize: 12},
     historyDiff: {fontSize: 13, fontWeight: '600'},
 });
+
+function Fab({ onPress, bottom }: { onPress: () => void; bottom: number }) {
+    const pressAnim = useRef(new Animated.Value(0)).current;
+
+    const handlePressIn = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Animated.spring(pressAnim, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0 }).start();
+    };
+
+    const handlePressOut = () => {
+        Animated.spring(pressAnim, { toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4 }).start();
+    };
+
+    const translateY = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 4] });
+    const depthTranslateY = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [4, 0] });
+    const depthOpacity = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+
+    return (
+        <View style={[s.fabWrapper, { bottom }]}>
+            <Animated.View
+                pointerEvents="none"
+                style={[s.fabDepth, { transform: [{ translateY: depthTranslateY }], opacity: depthOpacity }]}
+            />
+            <Animated.View style={{ transform: [{ translateY: translateY }] }}>
+                <Pressable style={s.fab} onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut}>
+                    <IconSymbol name="plus" size={22} color="#000" />
+                </Pressable>
+            </Animated.View>
+        </View>
+    );
+}
