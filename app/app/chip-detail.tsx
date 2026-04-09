@@ -146,7 +146,7 @@ export default function ChipDetailScreen() {
     }
 
     // ── Save — returns snapshot ID on success, null on failure ──
-    async function saveSnapshot(waitForPhoto = false): Promise<string | null> {
+    async function saveSnapshot(): Promise<string | null> {
         if (!selectedEvent || totalChips === 0) return null;
         try {
             const { data: { user } } = await supabase.auth.getUser();
@@ -180,25 +180,12 @@ export default function ChipDetailScreen() {
 
             if (snapError) throw snapError;
 
-            if (waitForPhoto) {
-                // Block until photo is uploaded so share editor has a URL
-                const photoUrl = await uploadStackPhoto(snapshot.id);
-                if (photoUrl) {
-                    await supabase
-                        .from('stack_snapshots')
-                        .update({ photo_url: photoUrl })
-                        .eq('id', snapshot.id);
-                }
-            } else {
-                // Fire-and-forget for plain save
-                uploadStackPhoto(snapshot.id).then(photoUrl => {
-                    if (photoUrl) {
-                        supabase
-                            .from('stack_snapshots')
-                            .update({ photo_url: photoUrl })
-                            .eq('id', snapshot.id);
-                    }
-                });
+            const photoUrl = await uploadStackPhoto(snapshot.id);
+            if (photoUrl) {
+                await supabase
+                    .from('stack_snapshots')
+                    .update({ photo_url: photoUrl })
+                    .eq('id', snapshot.id);
             }
 
             return snapshot.id;
@@ -212,7 +199,7 @@ export default function ChipDetailScreen() {
     async function handleSave() {
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const snapshotId = await saveSnapshot(false);
+        const snapshotId = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -225,7 +212,7 @@ export default function ChipDetailScreen() {
     async function handleSaveAndShare() {
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const snapshotId = await saveSnapshot(true); // waits for photo upload
+        const snapshotId = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
