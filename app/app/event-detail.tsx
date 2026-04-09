@@ -1,452 +1,820 @@
 // app/event-detail.tsx
-import React, { useCallback, useState } from 'react';
+import React, {useCallback, useRef, useState} from 'react';
 import {
-  View, Text, ScrollView, Pressable,
-  StyleSheet, ActivityIndicator, Dimensions,
+    View, Text, ScrollView, Pressable,
+    StyleSheet, ActivityIndicator, Dimensions, Alert,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { supabase } from '@/services/supabase';
-import Svg, { Polyline, Circle, Line, Text as SvgText } from 'react-native-svg';
+import {useLocalSearchParams, useRouter} from 'expo-router';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useFocusEffect} from '@react-navigation/native';
+import {IconSymbol} from '@/components/ui/icon-symbol';
+import {supabase} from '@/services/supabase';
+import Svg, {
+    Path, Circle, Line, Text as SvgText, Defs,
+    LinearGradient, Stop, G,
+} from 'react-native-svg';
+import {captureRef} from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
 
+/* ── Design tokens ── */
 const ACCENT = '#D4E815';
-const BG = '#111412';
-const SURFACE = '#1c1f1c';
-const BORDER = '#2a2e2a';
-const TEXT_COLOR = '#eef0ee';
-const TEXT_DIM = '#8a918a';
-const MUTED = '#555e55';
+const BG = '#0e100f';
+const SURFACE = '#171a17';
+const SURFACE2 = '#1e221e';
+const BORDER = '#252925';
+const TEXT_PRIMARY = '#f0f2f0';
+const TEXT_DIM = '#7a837a';
+const MUTED = '#3d453d';
+const DANGER = '#ef4444';
+const SUCCESS = '#4ade80';
 
-const CHART_WIDTH = Dimensions.get('window').width - 40;
-const CHART_HEIGHT = 200;
-const CHART_PADDING = { top: 20, right: 16, bottom: 32, left: 52 };
+const W = Dimensions.get('window').width;
+const SCREEN_CHART_W = W - 40;
+const SHARE_CHART_W = W - 40 - 32 - 2;
 
-interface Event {
-  id: string;
-  name: string;
-  date: string;
-  buy_in: number | null;
-  starting_stack: number | null;
-  location: string | null;
+const STICKER_W = 300;
+const STICKER_CHART_W = STICKER_W - 24;
+
+const CHART_H = 220;
+const STICKER_CHART_H = 160;
+const PAD = {top: 24, right: 20, bottom: 36, left: 56};
+const STICKER_PAD = {top: 16, right: 12, bottom: 28, left: 44};
+
+/* ── Types ── */
+interface PokerEvent {
+    id: string;
+    name: string;
+    date: string;
+    buy_in: number | null;
+    starting_stack: number | null;
+    location: string | null;
 }
 
 interface Snapshot {
-  id: string;
-  total_value: number;
-  chip_counts: Record<string, number>;
-  created_at: string;
+    id: string;
+    total_value: number;
+    chip_counts: Record<string, number>;
+    created_at: string;
 }
 
+/* ── Helpers ── */
 function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString('en-US', {
-    hour: 'numeric', minute: '2-digit',
-  });
+    return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
 }
 
 function formatDate(iso: string) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-  });
+    if (!iso) return '—';
+    return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
 
-function abbreviateValue(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
-  return n.toString();
+function abbreviate(n: number): string {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
+    return n.toString();
 }
 
-/* ── Minimal SVG line chart ── */
+/** Catmull-Rom → cubic bezier smooth path */
+function smoothPath(pts: {x: number; y: number}[]): string {
+    if (pts.length === 0) return '';
+    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+    if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
+    let d = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(i - 1, 0)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(i + 2, pts.length - 1)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+    }
+    return d;
+}
+
+/* ── Shared chart renderer — works for both full and sticker sizes ── */
 function StackChart({
-  snapshots,
-  startingStack,
+    snapshots,
+    startingStack,
+    width = SCREEN_CHART_W,
+    height = CHART_H,
+    pad = PAD,
 }: {
-  snapshots: Snapshot[];
-  startingStack: number | null;
+    snapshots: Snapshot[];
+    startingStack: number | null;
+    width?: number;
+    height?: number;
+    pad?: typeof PAD;
 }) {
-  if (snapshots.length === 0) {
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    if (snapshots.length === 0) {
+        return (
+            <View style={[chartStyles.container, {width}]}>
+                <View style={chartStyles.empty}>
+                    <IconSymbol name="chart.line.uptrend.xyaxis" size={32} color={MUTED}/>
+                    <Text style={chartStyles.emptyText}>No snapshots yet</Text>
+                    <Text style={chartStyles.emptyHint}>Take a snapshot to start tracking your stack</Text>
+                </View>
+            </View>
+        );
+    }
+
+    const values = snapshots.map(s => s.total_value);
+    const allValues = startingStack ? [startingStack, ...values] : values;
+    const rawMin = Math.min(...allValues);
+    const rawMax = Math.max(...allValues);
+    const rangePad = (rawMax - rawMin) * 0.15 || rawMax * 0.1;
+    const minVal = Math.max(0, rawMin - rangePad);
+    const maxVal = rawMax + rangePad;
+    const range = maxVal - minVal || 1;
+
+    const toX = (i: number) =>
+        pad.left + (snapshots.length === 1 ? plotW / 2 : (i / (snapshots.length - 1)) * plotW);
+    const toY = (v: number) =>
+        pad.top + plotH - ((v - minVal) / range) * plotH;
+
+    const points = snapshots.map((s, i) => ({
+        x: toX(i), y: toY(s.total_value),
+        value: s.total_value, time: formatTime(s.created_at),
+    }));
+
+    const linePath = smoothPath(points);
+    const firstPt = points[0];
+    const lastPt = points[points.length - 1];
+    const areaPath = `${linePath} L ${lastPt.x} ${pad.top + plotH} L ${firstPt.x} ${pad.top + plotH} Z`;
+
+    const peakIdx = values.indexOf(Math.max(...values));
+    const troughIdx = values.indexOf(Math.min(...values));
+    const peakPt = points[peakIdx];
+    const troughPt = points[troughIdx];
+
+    const yTicks = [rawMin, rawMin + (rawMax - rawMin) / 3, rawMin + (2 * (rawMax - rawMin)) / 3, rawMax]
+        .map(v => Math.round(v));
+    const startLineY = startingStack != null ? toY(startingStack) : null;
+
+    const fontSize = width < 320 ? 8 : 10;
+
     return (
-      <View style={chartStyles.empty}>
-        <IconSymbol name="chart.line.uptrend.xyaxis" size={28} color={MUTED} />
-        <Text style={chartStyles.emptyText}>No snapshots yet</Text>
-      </View>
+        <View style={chartStyles.container}>
+            <Svg width={width} height={height}>
+                <Defs>
+                    <LinearGradient id={`areaGrad-${width}`} x1="0" y1="0" x2="0" y2="1">
+                        <Stop offset="0%" stopColor={ACCENT} stopOpacity="0.25"/>
+                        <Stop offset="100%" stopColor={ACCENT} stopOpacity="0.01"/>
+                    </LinearGradient>
+                </Defs>
+
+                {/* Grid lines */}
+                {yTicks.map((tick, i) => {
+                    const y = toY(tick);
+                    if (y < pad.top || y > pad.top + plotH) return null;
+                    return (
+                        <G key={`grid-${i}`}>
+                            <Line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke={BORDER} strokeWidth={1}/>
+                            <SvgText x={pad.left - 4} y={y + 4} fill={TEXT_DIM} fontSize={fontSize} textAnchor="end">
+                                {abbreviate(tick)}
+                            </SvgText>
+                        </G>
+                    );
+                })}
+
+                {/* Starting stack reference */}
+                {startLineY != null && (
+                    <G>
+                        <Line
+                            x1={pad.left} y1={startLineY}
+                            x2={pad.left + plotW} y2={startLineY}
+                            stroke={TEXT_DIM} strokeWidth={1} strokeDasharray="5,3" opacity={0.5}
+                        />
+                        <SvgText x={pad.left + plotW} y={startLineY - 4} fill={TEXT_DIM} fontSize={fontSize - 1} textAnchor="end" opacity={0.7}>
+                            start
+                        </SvgText>
+                    </G>
+                )}
+
+                {/* Area fill */}
+                <Path d={areaPath} fill={`url(#areaGrad-${width})`}/>
+
+                {/* Line */}
+                <Path d={linePath} fill="none" stroke={ACCENT} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
+
+                {/* Trough dot */}
+                {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
+                    <G>
+                        <Circle cx={troughPt.x} cy={troughPt.y} r={5} fill={BG} stroke={DANGER} strokeWidth={1.5}/>
+                        <SvgText x={troughPt.x} y={troughPt.y + 14} fill={DANGER} fontSize={fontSize - 1} textAnchor="middle">
+                            {abbreviate(troughPt.value)}
+                        </SvgText>
+                    </G>
+                )}
+
+                {/* Peak dot */}
+                {peakIdx !== snapshots.length - 1 && (
+                    <G>
+                        <Circle cx={peakPt.x} cy={peakPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={1.5}/>
+                        <SvgText x={peakPt.x} y={peakPt.y - 8} fill={ACCENT} fontSize={fontSize - 1} textAnchor="middle" fontWeight="700">
+                            ▲ {abbreviate(peakPt.value)}
+                        </SvgText>
+                    </G>
+                )}
+
+                {/* Current dot */}
+                <Circle cx={lastPt.x} cy={lastPt.y} r={8} fill={ACCENT} opacity={0.15}/>
+                <Circle cx={lastPt.x} cy={lastPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={2}/>
+                <Circle cx={lastPt.x} cy={lastPt.y} r={2} fill={ACCENT}/>
+
+                {/* First dot */}
+                <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={BG} stroke={TEXT_DIM} strokeWidth={1.5}/>
+
+                {/* X-axis labels */}
+                {points.length === 1 ? (
+                    <SvgText x={points[0].x} y={height - 6} fill={TEXT_DIM} fontSize={fontSize} textAnchor="middle">
+                        {points[0].time}
+                    </SvgText>
+                ) : (
+                    <>
+                        <SvgText x={firstPt.x} y={height - 6} fill={TEXT_DIM} fontSize={fontSize} textAnchor="start">
+                            {firstPt.time}
+                        </SvgText>
+                        <SvgText x={lastPt.x} y={height - 6} fill={TEXT_DIM} fontSize={fontSize} textAnchor="end">
+                            {lastPt.time}
+                        </SvgText>
+                    </>
+                )}
+            </Svg>
+        </View>
     );
-  }
+}
 
-  const values = snapshots.map(s => s.total_value);
-  const minVal = Math.min(...values, startingStack ?? Infinity);
-  const maxVal = Math.max(...values, startingStack ?? -Infinity);
-  const range = maxVal - minVal || 1;
+/* ── Visible share card (in scroll view) ── */
+function ShareCard({
+    cardRef,
+    event,
+    snapshots,
+    latestStack,
+    delta,
+}: {
+    cardRef: React.RefObject<View>;
+    event: PokerEvent;
+    snapshots: Snapshot[];
+    latestStack: number | null;
+    delta: number | null;
+}) {
+    const values = snapshots.map(s => s.total_value);
+    const peak = values.length > 0 ? Math.max(...values) : null;
+    const roi = delta != null && event.buy_in ? (delta / event.buy_in) * 100 : null;
+    const isUp = delta != null && delta >= 0;
 
-  const plotW = CHART_WIDTH - CHART_PADDING.left - CHART_PADDING.right;
-  const plotH = CHART_HEIGHT - CHART_PADDING.top - CHART_PADDING.bottom;
+    return (
+        <View ref={cardRef} style={shareCard.wrapper} collapsable={false}>
+            <View style={shareCard.header}>
+                <View style={{flex: 1, marginRight: 12}}>
+                    <Text style={shareCard.eventName} numberOfLines={1}>{event.name}</Text>
+                    <Text style={shareCard.eventMeta}>
+                        {formatDate(event.date)}{event.location ? ` · ${event.location}` : ''}
+                    </Text>
+                </View>
+                <View style={shareCard.badge}>
+                    <Text style={shareCard.badgeText}>CHIP STORY</Text>
+                </View>
+            </View>
 
-  const points = snapshots.map((s, i) => {
-    const x = CHART_PADDING.left + (snapshots.length === 1
-      ? plotW / 2
-      : (i / (snapshots.length - 1)) * plotW);
-    const y = CHART_PADDING.top + plotH - ((s.total_value - minVal) / range) * plotH;
-    return { x, y, value: s.total_value, time: formatTime(s.created_at) };
-  });
+            <View style={shareCard.heroRow}>
+                <View>
+                    <Text style={shareCard.heroLabel}>CURRENT STACK</Text>
+                    <Text style={shareCard.heroValue}>
+                        {latestStack != null ? latestStack.toLocaleString() : '—'}
+                    </Text>
+                </View>
+                {delta != null && (
+                    <View style={[shareCard.deltaChip, {
+                        backgroundColor: isUp ? 'rgba(74,222,128,0.12)' : 'rgba(248,113,113,0.12)',
+                    }]}>
+                        <Text style={[shareCard.deltaText, {color: isUp ? SUCCESS : DANGER}]}>
+                            {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
+                            {roi != null ? `\n${isUp ? '+' : ''}${roi.toFixed(0)}% ROI` : ''}
+                        </Text>
+                    </View>
+                )}
+            </View>
 
-  const polylinePoints = points.map(p => `${p.x},${p.y}`).join(' ');
+            <StackChart snapshots={snapshots} startingStack={event.starting_stack} width={SHARE_CHART_W}/>
 
-  // Y-axis labels (3 ticks)
-  const yTicks = [minVal, minVal + range / 2, maxVal];
+            <View style={shareCard.statStrip}>
+                {event.buy_in != null && (
+                    <View style={shareCard.stat}>
+                        <Text style={shareCard.statVal}>${event.buy_in.toLocaleString()}</Text>
+                        <Text style={shareCard.statLabel}>BUY-IN</Text>
+                    </View>
+                )}
+                {event.starting_stack != null && (
+                    <View style={shareCard.stat}>
+                        <Text style={shareCard.statVal}>{event.starting_stack.toLocaleString()}</Text>
+                        <Text style={shareCard.statLabel}>START</Text>
+                    </View>
+                )}
+                {peak != null && (
+                    <View style={shareCard.stat}>
+                        <Text style={[shareCard.statVal, {color: ACCENT}]}>{peak.toLocaleString()}</Text>
+                        <Text style={shareCard.statLabel}>PEAK</Text>
+                    </View>
+                )}
+                <View style={shareCard.stat}>
+                    <Text style={shareCard.statVal}>{snapshots.length}</Text>
+                    <Text style={shareCard.statLabel}>UPDATES</Text>
+                </View>
+            </View>
+        </View>
+    );
+}
 
-  // Starting stack reference line
-  const startY = startingStack != null
-    ? CHART_PADDING.top + plotH - ((startingStack - minVal) / range) * plotH
-    : null;
+/* ── Off-screen sticker (captured for sharing) ── */
+function StickerCard({
+    stickerRef,
+    event,
+    snapshots,
+    latestStack,
+    delta,
+}: {
+    stickerRef: React.RefObject<View>;
+    event: PokerEvent;
+    snapshots: Snapshot[];
+    latestStack: number | null;
+    delta: number | null;
+}) {
+    const values = snapshots.map(s => s.total_value);
+    const peak = values.length > 0 ? Math.max(...values) : null;
+    const roi = delta != null && event.buy_in ? (delta / event.buy_in) * 100 : null;
+    const isUp = delta != null && delta >= 0;
 
-  return (
-    <View style={chartStyles.container}>
-      <Svg width={CHART_WIDTH} height={CHART_HEIGHT}>
-        {/* Y-axis ticks */}
-        {yTicks.map((tick, i) => {
-          const y = CHART_PADDING.top + plotH - ((tick - minVal) / range) * plotH;
-          return (
-            <React.Fragment key={`y-${i}`}>
-              <Line
-                x1={CHART_PADDING.left} y1={y}
-                x2={CHART_WIDTH - CHART_PADDING.right} y2={y}
-                stroke={BORDER} strokeWidth={1}
-              />
-              <SvgText
-                x={CHART_PADDING.left - 8} y={y + 4}
-                fill={MUTED} fontSize={10} textAnchor="end"
-              >
-                {abbreviateValue(Math.round(tick))}
-              </SvgText>
-            </React.Fragment>
-          );
-        })}
+    return (
+        // position: absolute + left: -9999 renders off-screen but still measurable
+        <View style={sticker.offscreen}>
+            <View ref={stickerRef} style={sticker.card} collapsable={false}>
+                {/* Top row */}
+                <View style={sticker.topRow}>
+                    <View style={sticker.badge}>
+                        <Text style={sticker.badgeText}>CHIP STORY</Text>
+                    </View>
+                    <Text style={sticker.eventName} numberOfLines={1}>{event.name}</Text>
+                </View>
 
-        {/* Starting stack reference line */}
-        {startY != null && (
-          <>
-            <Line
-              x1={CHART_PADDING.left} y1={startY}
-              x2={CHART_WIDTH - CHART_PADDING.right} y2={startY}
-              stroke={ACCENT} strokeWidth={1} strokeDasharray="4,4" opacity={0.4}
-            />
-            <SvgText
-              x={CHART_WIDTH - CHART_PADDING.right} y={startY - 6}
-              fill={ACCENT} fontSize={9} textAnchor="end" opacity={0.6}
-            >
-              start
-            </SvgText>
-          </>
-        )}
+                {/* Stack hero */}
+                <View style={sticker.stackRow}>
+                    <Text style={sticker.stackValue}>
+                        {latestStack != null ? latestStack.toLocaleString() : '—'}
+                    </Text>
+                    {delta != null && (
+                        <View style={[sticker.deltaChip, {
+                            backgroundColor: isUp ? 'rgba(74,222,128,0.15)' : 'rgba(248,113,113,0.15)',
+                        }]}>
+                            <Text style={[sticker.deltaText, {color: isUp ? SUCCESS : DANGER}]}>
+                                {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
+                            </Text>
+                            {roi != null && (
+                                <Text style={[sticker.roiText, {color: isUp ? SUCCESS : DANGER}]}>
+                                    {isUp ? '+' : ''}{roi.toFixed(0)}% ROI
+                                </Text>
+                            )}
+                        </View>
+                    )}
+                </View>
 
-        {/* Line */}
-        <Polyline
-          points={polylinePoints}
-          fill="none"
-          stroke={ACCENT}
-          strokeWidth={2}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
+                {/* Chart — smaller pad + height for sticker */}
+                <StackChart
+                    snapshots={snapshots}
+                    startingStack={event.starting_stack}
+                    width={STICKER_CHART_W}
+                    height={STICKER_CHART_H}
+                    pad={STICKER_PAD}
+                />
 
-        {/* Data points */}
-        {points.map((p, i) => (
-          <React.Fragment key={`dot-${i}`}>
-            <Circle cx={p.x} cy={p.y} r={4} fill={ACCENT} />
-            <Circle cx={p.x} cy={p.y} r={2} fill={BG} />
-          </React.Fragment>
-        ))}
-
-        {/* X-axis time labels (first, last, or single) */}
-        {points.length === 1 ? (
-          <SvgText
-            x={points[0].x} y={CHART_HEIGHT - 4}
-            fill={TEXT_DIM} fontSize={10} textAnchor="middle"
-          >
-            {points[0].time}
-          </SvgText>
-        ) : (
-          <>
-            <SvgText
-              x={points[0].x} y={CHART_HEIGHT - 4}
-              fill={TEXT_DIM} fontSize={10} textAnchor="start"
-            >
-              {points[0].time}
-            </SvgText>
-            <SvgText
-              x={points[points.length - 1].x} y={CHART_HEIGHT - 4}
-              fill={TEXT_DIM} fontSize={10} textAnchor="end"
-            >
-              {points[points.length - 1].time}
-            </SvgText>
-          </>
-        )}
-      </Svg>
-    </View>
-  );
+                {/* Stat strip */}
+                <View style={sticker.statRow}>
+                    {event.buy_in != null && (
+                        <View style={sticker.stat}>
+                            <Text style={sticker.statVal}>${abbreviate(event.buy_in)}</Text>
+                            <Text style={sticker.statLabel}>BUY-IN</Text>
+                        </View>
+                    )}
+                    {event.starting_stack != null && (
+                        <View style={sticker.stat}>
+                            <Text style={sticker.statVal}>{abbreviate(event.starting_stack)}</Text>
+                            <Text style={sticker.statLabel}>START</Text>
+                        </View>
+                    )}
+                    {peak != null && (
+                        <View style={sticker.stat}>
+                            <Text style={[sticker.statVal, {color: ACCENT}]}>{abbreviate(peak)}</Text>
+                            <Text style={sticker.statLabel}>PEAK</Text>
+                        </View>
+                    )}
+                    <View style={sticker.stat}>
+                        <Text style={sticker.statVal}>{formatDate(event.date)}</Text>
+                        <Text style={sticker.statLabel}>DATE</Text>
+                    </View>
+                </View>
+            </View>
+        </View>
+    );
 }
 
 /* ── Main screen ── */
 export default function EventDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
+    const {id} = useLocalSearchParams<{id: string}>();
+    const router = useRouter();
+    const insets = useSafeAreaInsets();
 
-  const [event, setEvent] = useState<Event | null>(null);
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+    const [event, setEvent] = useState<PokerEvent | null>(null);
+    const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [sharing, setSharing] = useState(false);
 
-  async function fetchData() {
-    try {
-      setError(null);
+    const shareCardRef = useRef<View>(null);
+    const stickerRef = useRef<View>(null);
 
-      const [eventRes, snapshotsRes] = await Promise.all([
-        supabase
-          .from('events')
-          .select('id, name, date, buy_in, starting_stack, location')
-          .eq('id', id)
-          .single(),
-        supabase
-          .from('stack_snapshots')
-          .select('id, total_value, chip_counts, created_at')
-          .eq('event_id', id)
-          .order('created_at', { ascending: true }),
-      ]);
-
-      if (eventRes.error) throw eventRes.error;
-      if (snapshotsRes.error) throw snapshotsRes.error;
-
-      setEvent(eventRes.data);
-      setSnapshots(snapshotsRes.data ?? []);
-    } catch {
-      setError('Failed to load event.');
-    } finally {
-      setLoading(false);
+    async function fetchData() {
+        try {
+            setError(null);
+            const [eventRes, snapshotsRes] = await Promise.all([
+                supabase
+                    .from('events')
+                    .select('id, name, date, buy_in, starting_stack, location')
+                    .eq('id', id)
+                    .single(),
+                supabase
+                    .from('stack_snapshots')
+                    .select('id, total_value, chip_counts, created_at')
+                    .eq('event_id', id)
+                    .order('created_at', {ascending: true}),
+            ]);
+            if (eventRes.error) throw eventRes.error;
+            if (snapshotsRes.error) throw snapshotsRes.error;
+            setEvent(eventRes.data);
+            setSnapshots(snapshotsRes.data ?? []);
+        } catch {
+            setError('Failed to load event.');
+        } finally {
+            setLoading(false);
+        }
     }
-  }
 
-  useFocusEffect(
-    useCallback(() => {
-      setLoading(true);
-      fetchData();
-    }, [id])
-  );
+    useFocusEffect(useCallback(() => {
+        setLoading(true);
+        fetchData();
+    }, [id]));
 
-  const latestStack = snapshots.length > 0
-    ? snapshots[snapshots.length - 1].total_value
-    : null;
+    const latestStack = snapshots.length > 0 ? snapshots[snapshots.length - 1].total_value : null;
+    const delta = latestStack != null && event?.starting_stack ? latestStack - event.starting_stack : null;
+    const isUp = delta != null && delta >= 0;
 
-  const delta = latestStack != null && event?.starting_stack
-    ? latestStack - event.starting_stack
-    : null;
+    async function handleShare() {
+        if (!stickerRef.current) return;
+        try {
+            setSharing(true);
+            // Capture the off-screen sticker, not the visible card
+            const uri = await captureRef(stickerRef, {format: 'png', quality: 1.0});
+            await Sharing.shareAsync(uri, {mimeType: 'image/png', UTI: 'public.png'});
+        } catch (err: any) {
+            if (err?.code === 'ERR_SHARING_CANCELLED') return;
+            Alert.alert('Share failed', 'Could not share the image.');
+        } finally {
+            setSharing(false);
+        }
+    }
 
-  if (loading) {
-    return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={ACCENT} />
-        </View>
-      </View>
-    );
-  }
+    if (loading) {
+        return (
+            <View style={[s.container, {paddingTop: insets.top}]}>
+                <View style={s.centered}><ActivityIndicator color={ACCENT}/></View>
+            </View>
+        );
+    }
 
-  if (error || !event) {
-    return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
-        <View style={styles.centered}>
-          <Text style={styles.errorText}>{error ?? 'Event not found.'}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => { setLoading(true); fetchData(); }}>
-            <Text style={styles.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <IconSymbol name="chevron.left" size={20} color={TEXT_COLOR} />
-        </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>{event.name}</Text>
-        <View style={{ width: 20 }} />
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Event info bar */}
-        <View style={styles.infoBar}>
-          <View style={styles.infoItem}>
-            <Text style={styles.infoLabel}>DATE</Text>
-            <Text style={styles.infoValue}>{formatDate(event.date)}</Text>
-          </View>
-          {event.buy_in != null && (
-            <>
-              <View style={styles.infoDivider} />
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>BUY-IN</Text>
-                <Text style={styles.infoValue}>${event.buy_in.toLocaleString()}</Text>
-              </View>
-            </>
-          )}
-          {event.starting_stack != null && (
-            <>
-              <View style={styles.infoDivider} />
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>START</Text>
-                <Text style={styles.infoValue}>{event.starting_stack.toLocaleString()}</Text>
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* Current stack summary */}
-        {latestStack != null && (
-          <View style={styles.stackSummary}>
-            <Text style={styles.stackLabel}>CURRENT STACK</Text>
-            <Text style={styles.stackValue}>{latestStack.toLocaleString()}</Text>
-            {delta != null && (
-              <Text style={[
-                styles.stackDelta,
-                { color: delta >= 0 ? '#4ade80' : '#f87171' },
-              ]}>
-                {delta >= 0 ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
-                {event.starting_stack
-                  ? ` (${delta >= 0 ? '+' : ''}${((delta / event.starting_stack) * 100).toFixed(0)}%)`
-                  : ''}
-              </Text>
-            )}
-          </View>
-        )}
-
-        {/* Chart */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Stack Progression</Text>
-          <StackChart snapshots={snapshots} startingStack={event.starting_stack} />
-        </View>
-
-        {/* Snapshot history */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            History ({snapshots.length})
-          </Text>
-          {snapshots.length === 0 ? (
-            <Text style={styles.noDataText}>
-              Take your first stack snapshot to start tracking.
-            </Text>
-          ) : (
-            [...snapshots].reverse().map((snap, i) => (
-              <View key={snap.id} style={styles.historyRow}>
-                <View style={styles.historyDot} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.historyValue}>
-                    {snap.total_value.toLocaleString()}
-                  </Text>
-                  <Text style={styles.historyTime}>
-                    {formatTime(snap.created_at)}
-                  </Text>
+    if (error || !event) {
+        return (
+            <View style={[s.container, {paddingTop: insets.top}]}>
+                <View style={s.centered}>
+                    <Text style={s.errorText}>{error ?? 'Event not found.'}</Text>
+                    <Pressable style={s.retryBtn} onPress={() => {setLoading(true); fetchData();}}>
+                        <Text style={s.retryText}>Try again</Text>
+                    </Pressable>
                 </View>
-                {i < snapshots.length - 1 && (
-                  <Text style={[
-                    styles.historyDelta,
-                    {
-                      color: snap.total_value >= snapshots[snapshots.length - 1 - i - 1].total_value
-                        ? '#4ade80'
-                        : '#f87171',
-                    },
-                  ]}>
-                    {snap.total_value >= snapshots[snapshots.length - 1 - i - 1].total_value ? '+' : ''}
-                    {(snap.total_value - snapshots[snapshots.length - 1 - i - 1].total_value).toLocaleString()}
-                  </Text>
+            </View>
+        );
+    }
+
+    return (
+        <View style={[s.container, {paddingTop: insets.top}]}>
+            {/* Off-screen sticker — rendered but not visible */}
+            <StickerCard
+                stickerRef={stickerRef}
+                event={event}
+                snapshots={snapshots}
+                latestStack={latestStack}
+                delta={delta}
+            />
+
+            {/* Header */}
+            <View style={s.header}>
+                <Pressable onPress={() => router.back()} hitSlop={12}>
+                    <IconSymbol name="chevron.left" size={20} color={TEXT_PRIMARY}/>
+                </Pressable>
+                <Text style={s.headerTitle} numberOfLines={1}>{event.name}</Text>
+                <Pressable
+                    onPress={handleShare}
+                    hitSlop={12}
+                    disabled={snapshots.length === 0 || sharing}
+                    style={{opacity: snapshots.length === 0 ? 0.3 : 1}}
+                >
+                    {sharing
+                        ? <ActivityIndicator size="small" color={TEXT_PRIMARY}/>
+                        : <IconSymbol name="square.and.arrow.up" size={20} color={TEXT_PRIMARY}/>
+                    }
+                </Pressable>
+            </View>
+
+            <ScrollView
+                contentContainerStyle={[s.content, {paddingBottom: insets.bottom + 40}]}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Info bar */}
+                <View style={s.infoBar}>
+                    <View style={s.infoItem}>
+                        <Text style={s.infoLabel}>DATE</Text>
+                        <Text style={s.infoValue}>{formatDate(event.date)}</Text>
+                    </View>
+                    {event.buy_in != null && (
+                        <>
+                            <View style={s.infoDivider}/>
+                            <View style={s.infoItem}>
+                                <Text style={s.infoLabel}>BUY-IN</Text>
+                                <Text style={s.infoValue}>${event.buy_in.toLocaleString()}</Text>
+                            </View>
+                        </>
+                    )}
+                    {event.starting_stack != null && (
+                        <>
+                            <View style={s.infoDivider}/>
+                            <View style={s.infoItem}>
+                                <Text style={s.infoLabel}>START</Text>
+                                <Text style={s.infoValue}>{abbreviate(event.starting_stack)}</Text>
+                            </View>
+                        </>
+                    )}
+                </View>
+
+                {/* Current stack hero */}
+                {latestStack != null && (
+                    <View style={s.hero}>
+                        <View>
+                            <Text style={s.heroLabel}>CURRENT STACK</Text>
+                            <Text style={s.heroValue}>{latestStack.toLocaleString()}</Text>
+                        </View>
+                        {delta != null && (
+                            <View style={[s.deltaChip, {
+                                backgroundColor: isUp ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
+                                borderColor: isUp ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
+                            }]}>
+                                <Text style={[s.deltaSign, {color: isUp ? SUCCESS : DANGER}]}>
+                                    {isUp ? '▲' : '▼'}
+                                </Text>
+                                <Text style={[s.deltaAmount, {color: isUp ? SUCCESS : DANGER}]}>
+                                    {Math.abs(delta).toLocaleString()}
+                                </Text>
+                                {event.starting_stack && (
+                                    <Text style={[s.deltaPct, {color: isUp ? SUCCESS : DANGER}]}>
+                                        {isUp ? '+' : ''}{((delta / event.starting_stack) * 100).toFixed(0)}%
+                                    </Text>
+                                )}
+                            </View>
+                        )}
+                    </View>
                 )}
-              </View>
-            ))
-          )}
+
+                {/* Visible share card preview */}
+                <ShareCard
+                    cardRef={shareCardRef}
+                    event={event}
+                    snapshots={snapshots}
+                    latestStack={latestStack}
+                    delta={delta}
+                />
+
+                {/* Snapshot history */}
+                <View style={s.section}>
+                    <Text style={s.sectionTitle}>History · {snapshots.length} snapshots</Text>
+
+                    {snapshots.length === 0 ? (
+                        <View style={s.emptyHistory}>
+                            <Text style={s.emptyHistoryText}>Take your first snapshot to start tracking</Text>
+                        </View>
+                    ) : (
+                        <View style={s.historyList}>
+                            {[...snapshots].reverse().map((snap, i, arr) => {
+                                const prev = arr[i + 1];
+                                const diff = prev ? snap.total_value - prev.total_value : null;
+                                const diffUp = diff != null && diff >= 0;
+                                return (
+                                    <View key={snap.id} style={s.historyRow}>
+                                        <View style={s.timelineCol}>
+                                            <View style={[s.timelineDot, i === 0 && s.timelineDotActive]}/>
+                                            {i < arr.length - 1 && <View style={s.timelineLine}/>}
+                                        </View>
+                                        <View style={s.historyContent}>
+                                            <View style={s.historyMain}>
+                                                <Text style={s.historyValue}>{snap.total_value.toLocaleString()}</Text>
+                                                <View style={{alignItems: 'flex-end', gap: 2}}>
+                                                    <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
+                                                    {diff != null && (
+                                                        <Text style={[s.historyDiff, {color: diffUp ? SUCCESS : DANGER}]}>
+                                                            {diffUp ? '+' : ''}{diff.toLocaleString()}
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                            </View>
+                                        </View>
+                                    </View>
+                                );
+                            })}
+                        </View>
+                    )}
+                </View>
+            </ScrollView>
         </View>
-      </ScrollView>
-    </View>
-  );
+    );
 }
 
-/* ── Styles ── */
+/* ── Chart styles ── */
 const chartStyles = StyleSheet.create({
-  container: {
-    backgroundColor: SURFACE,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 8,
-    marginTop: 8,
-  },
-  empty: {
-    alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 40, gap: 8,
-  },
-  emptyText: { color: MUTED, fontSize: 14 },
+    container: {
+        backgroundColor: SURFACE,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: BORDER,
+        paddingTop: 8,
+        paddingBottom: 4,
+        overflow: 'hidden',
+    },
+    empty: {
+        alignItems: 'center', justifyContent: 'center',
+        paddingVertical: 48, gap: 8,
+    },
+    emptyText: {color: TEXT_DIM, fontSize: 15, fontWeight: '600'},
+    emptyHint: {color: MUTED, fontSize: 13, textAlign: 'center', paddingHorizontal: 24},
 });
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: BG },
-  centered: {
-    flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12,
-  },
-  errorText: { color: TEXT_DIM, fontSize: 14 },
-  retryBtn: {
-    backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER,
-    borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10,
-  },
-  retryText: { color: TEXT_COLOR, fontSize: 14, fontWeight: '600' },
+/* ── Share card styles ── */
+const shareCard = StyleSheet.create({
+    wrapper: {
+        backgroundColor: SURFACE,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: BORDER,
+        padding: 16,
+        gap: 14,
+        overflow: 'hidden',
+    },
+    header: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start',
+    },
+    eventName: {color: TEXT_PRIMARY, fontSize: 17, fontWeight: '800', letterSpacing: -0.3},
+    eventMeta: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
+    badge: {
+        backgroundColor: ACCENT, borderRadius: 6,
+        paddingHorizontal: 8, paddingVertical: 4,
+    },
+    badgeText: {color: BG, fontSize: 10, fontWeight: '900', letterSpacing: 0.8},
+    heroRow: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    },
+    heroLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
+    heroValue: {color: TEXT_PRIMARY, fontSize: 28, fontWeight: '800', letterSpacing: -0.5},
+    deltaChip: {
+        borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center',
+    },
+    deltaText: {fontSize: 13, fontWeight: '700', textAlign: 'center', lineHeight: 18},
+    statStrip: {
+        flexDirection: 'row', borderTopWidth: 1, borderTopColor: BORDER,
+        paddingTop: 12, justifyContent: 'space-around',
+    },
+    stat: {alignItems: 'center', gap: 2},
+    statVal: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '700'},
+    statLabel: {color: MUTED, fontSize: 10, fontWeight: '600', letterSpacing: 0.6},
+});
 
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 20, paddingVertical: 14, gap: 12,
-  },
-  headerTitle: {
-    flex: 1, color: TEXT_COLOR, fontSize: 18, fontWeight: '700',
-    textAlign: 'center',
-  },
+/* ── Sticker styles ── */
+const sticker = StyleSheet.create({
+    offscreen: {
+        position: 'absolute',
+        left: -9999,
+        top: 0,
+    },
+    card: {
+        width: STICKER_W,
+        backgroundColor: '#0e100fee', // ~93% opaque — looks great over any Story bg
+        borderRadius: 20,
+        borderWidth: 1.5,
+        borderColor: '#D4E81530',
+        padding: 12,
+        gap: 10,
+        overflow: 'hidden',
+    },
+    topRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+    },
+    badge: {
+        backgroundColor: ACCENT, borderRadius: 4,
+        paddingHorizontal: 6, paddingVertical: 3,
+    },
+    badgeText: {color: BG, fontSize: 8, fontWeight: '900', letterSpacing: 0.8},
+    eventName: {flex: 1, color: TEXT_DIM, fontSize: 11, fontWeight: '600'},
+    stackRow: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    },
+    stackValue: {color: TEXT_PRIMARY, fontSize: 32, fontWeight: '800', letterSpacing: -1},
+    deltaChip: {
+        borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, alignItems: 'flex-end',
+    },
+    deltaText: {fontSize: 13, fontWeight: '800'},
+    roiText: {fontSize: 11, fontWeight: '600', marginTop: 1},
+    statRow: {
+        flexDirection: 'row', justifyContent: 'space-around',
+        borderTopWidth: 1, borderTopColor: BORDER, paddingTop: 10,
+    },
+    stat: {alignItems: 'center', gap: 2},
+    statVal: {color: TEXT_PRIMARY, fontSize: 11, fontWeight: '700'},
+    statLabel: {color: MUTED, fontSize: 8, fontWeight: '600', letterSpacing: 0.5},
+});
 
-  content: { paddingHorizontal: 20, gap: 20 },
-
-  infoBar: {
-    flexDirection: 'row', backgroundColor: SURFACE,
-    borderRadius: 12, borderWidth: 1, borderColor: BORDER,
-    paddingVertical: 14, paddingHorizontal: 16,
-  },
-  infoItem: { flex: 1, alignItems: 'center', gap: 4 },
-  infoDivider: { width: 1, backgroundColor: BORDER, marginVertical: 2 },
-  infoLabel: { color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
-  infoValue: { color: TEXT_COLOR, fontSize: 14, fontWeight: '700' },
-
-  stackSummary: {
-    alignItems: 'center', backgroundColor: SURFACE,
-    borderRadius: 12, borderWidth: 1, borderColor: BORDER,
-    paddingVertical: 20, gap: 4,
-  },
-  stackLabel: { color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
-  stackValue: { color: TEXT_COLOR, fontSize: 32, fontWeight: '800' },
-  stackDelta: { fontSize: 14, fontWeight: '600' },
-
-  section: { gap: 4 },
-  sectionTitle: { color: TEXT_DIM, fontSize: 13, fontWeight: '600', marginBottom: 4 },
-
-  noDataText: { color: MUTED, fontSize: 14, paddingVertical: 20, textAlign: 'center' },
-
-  historyRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: BORDER,
-  },
-  historyDot: {
-    width: 8, height: 8, borderRadius: 4, backgroundColor: ACCENT,
-  },
-  historyValue: { color: TEXT_COLOR, fontSize: 15, fontWeight: '700' },
-  historyTime: { color: TEXT_DIM, fontSize: 12, marginTop: 2 },
-  historyDelta: { fontSize: 13, fontWeight: '600' },
+/* ── Screen styles ── */
+const s = StyleSheet.create({
+    container: {flex: 1, backgroundColor: BG},
+    centered: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12},
+    errorText: {color: TEXT_DIM, fontSize: 14},
+    retryBtn: {
+        backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER,
+        borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10,
+    },
+    retryText: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600'},
+    header: {
+        flexDirection: 'row', alignItems: 'center',
+        paddingHorizontal: 20, paddingVertical: 14, gap: 12,
+        borderBottomWidth: 1, borderBottomColor: BORDER,
+    },
+    headerTitle: {
+        flex: 1, color: TEXT_PRIMARY, fontSize: 17, fontWeight: '700', textAlign: 'center',
+    },
+    content: {paddingHorizontal: 20, paddingTop: 16, gap: 16},
+    infoBar: {
+        flexDirection: 'row', backgroundColor: SURFACE2,
+        borderRadius: 12, borderWidth: 1, borderColor: BORDER,
+        paddingVertical: 12, paddingHorizontal: 16,
+    },
+    infoItem: {flex: 1, alignItems: 'center', gap: 3},
+    infoDivider: {width: 1, backgroundColor: BORDER, marginVertical: 2},
+    infoLabel: {color: MUTED, fontSize: 9, fontWeight: '700', letterSpacing: 0.8},
+    infoValue: {color: TEXT_PRIMARY, fontSize: 13, fontWeight: '700'},
+    hero: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+        backgroundColor: SURFACE2, borderRadius: 14, borderWidth: 1, borderColor: BORDER,
+        paddingHorizontal: 20, paddingVertical: 16,
+    },
+    heroLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 2},
+    heroValue: {color: TEXT_PRIMARY, fontSize: 36, fontWeight: '800', letterSpacing: -1},
+    deltaChip: {
+        borderRadius: 12, borderWidth: 1,
+        paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', gap: 2,
+    },
+    deltaSign: {fontSize: 11, fontWeight: '700'},
+    deltaAmount: {fontSize: 16, fontWeight: '800'},
+    deltaPct: {fontSize: 12, fontWeight: '600'},
+    section: {gap: 10},
+    sectionTitle: {color: TEXT_DIM, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase'},
+    emptyHistory: {
+        backgroundColor: SURFACE, borderRadius: 12, borderWidth: 1, borderColor: BORDER,
+        paddingVertical: 28, alignItems: 'center',
+    },
+    emptyHistoryText: {color: MUTED, fontSize: 14},
+    historyList: {
+        backgroundColor: SURFACE, borderRadius: 14, borderWidth: 1, borderColor: BORDER,
+        overflow: 'hidden',
+    },
+    historyRow: {flexDirection: 'row', paddingHorizontal: 16},
+    timelineCol: {alignItems: 'center', marginRight: 14, paddingTop: 18, width: 12},
+    timelineDot: {
+        width: 8, height: 8, borderRadius: 4,
+        backgroundColor: MUTED, borderWidth: 1, borderColor: BORDER,
+    },
+    timelineDotActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    timelineLine: {flex: 1, width: 1, backgroundColor: BORDER, marginTop: 4},
+    historyContent: {flex: 1, borderBottomWidth: 1, borderBottomColor: BORDER, paddingVertical: 14},
+    historyMain: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start'},
+    historyValue: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700'},
+    historyTime: {color: TEXT_DIM, fontSize: 12},
+    historyDiff: {fontSize: 13, fontWeight: '600'},
 });

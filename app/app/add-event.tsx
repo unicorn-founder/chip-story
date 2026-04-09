@@ -13,6 +13,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import { supabase } from '@/services/supabase';
+import {analytics} from "@/services/mixpanel";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -270,6 +271,12 @@ export default function AddEventScreen() {
                 })
                 .select('id')
                 .single();
+
+            analytics.track('event_created', {
+                event_name: eventName,
+                buy_in: buyIn ? parseInt(buyIn, 10) : null,
+                starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+            });
 
             if (eventError) throw eventError;
 

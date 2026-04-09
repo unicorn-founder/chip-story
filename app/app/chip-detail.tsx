@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
+import {analytics} from "@/services/mixpanel";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -174,6 +175,12 @@ export default function ChipDetailScreen() {
                 })
                 .select('id')
                 .single();
+
+            analytics.track('stack_logged', {
+                event_id: selectedEvent.id,
+                total_value: totalValue,
+                chip_counts: chipCounts
+            });
 
             if (snapError) throw snapError;
 
