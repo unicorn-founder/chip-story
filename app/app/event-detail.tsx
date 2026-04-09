@@ -666,7 +666,6 @@ export default function EventDetailScreen() {
             </ScrollView>
             <Fab
                 onPress={() => {
-                    alert(event.id)
                     router.push({ pathname: '/chipstack-modal', params: { eventId: event.id } })
                 }}
                 bottom={insets.bottom}

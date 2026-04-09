@@ -167,7 +167,7 @@ export default function ChipDetailScreen() {
             }
         }
         loadEvents();
-    }, []);
+    }, [eventId]);
 
     useEffect(() => {
         if (!selectedEvent) return;

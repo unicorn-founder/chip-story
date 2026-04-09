@@ -1,4 +1,5 @@
 // app/modal.tsx
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, {useState, useRef, useEffect} from 'react';
 import {
     View,
@@ -10,7 +11,6 @@ import {
     ActivityIndicator,
 } from 'react-native';
 import {CameraView, Camera} from 'expo-camera';
-import {useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
@@ -29,6 +29,8 @@ function getTiltAngle(x: number, y: number, z: number): number {
 }
 
 export default function CameraModal() {
+    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
+
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const [facing, setFacing] = useState<'front' | 'back'>('back');
@@ -108,7 +110,7 @@ export default function CameraModal() {
             const photo = await cameraRef.current.takePictureAsync({quality: 0.9});
             router.replace({
                 pathname: '/chip-detail',
-                params: { uri: photo.uri },
+                params: { uri: photo.uri, ...(eventId ? { eventId } : {}) },
             });
         } catch (e) {
             setCaptured(false);
