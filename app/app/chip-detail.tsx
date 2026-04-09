@@ -251,7 +251,7 @@ export default function ChipDetailScreen() {
 
                 <ScrollView
                     style={styles.scroll}
-                    contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
+                    contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom }]}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                     scrollEnabled={scrollEnabled}
