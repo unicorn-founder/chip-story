@@ -1,19 +1,70 @@
 // lib/analytics.ts
 import { Mixpanel } from 'mixpanel-react-native';
 
-const mixpanel = new Mixpanel(process.env.EXPO_PUBLIC_MIXPANEL_TOKEN!, false);
-mixpanel.init();
+const token = process.env.EXPO_PUBLIC_MIXPANEL_TOKEN;
+if (!token) {
+    throw new Error('Missing EXPO_PUBLIC_MIXPANEL_TOKEN');
+}
+
+const mixpanel = new Mixpanel(token, false, false);
+
+let isInitialized = false;
+let initPromise: Promise<void> | null = null;
+
+export const initAnalytics = async () => {
+    if (isInitialized) return;
+    if (initPromise) return initPromise;
+
+    initPromise = (async () => {
+        await mixpanel.init(false, {}, 'https://api-eu.mixpanel.com');
+        mixpanel.setLoggingEnabled(true);
+        isInitialized = true;
+    })();
+
+    return initPromise;
+};
 
 export const analytics = {
-    track: (event: string, properties?: Record<string, any>) => {
-        mixpanel.track(event, properties);
+    track: async (event: string, properties?: Record<string, any>) => {
+        await initAnalytics();
+        await mixpanel.track(event, properties);
+        await mixpanel.flush();
     },
 
-    identify: (userId: string) => {
-        mixpanel.identify(userId);
+    async identify(user: { id: string; email?: string | null; name?: string | null }) {
+        await initAnalytics();
+
+        await mixpanel.identify(user.id);
+
+        mixpanel.getPeople().set({
+            $email: user.email ?? undefined,
+            $name: user.name ?? undefined,
+        });
+
+        mixpanel.flush();
     },
 
-    reset: () => {
-        mixpanel.reset();
+    reset: async () => {
+        await initAnalytics();
+        await mixpanel.reset();
+    },
+
+    flush: async () => {
+        await initAnalytics();
+        await mixpanel.flush();
+    },
+
+    hasOptedOutTracking: async () => {
+        await initAnalytics();
+        return mixpanel.hasOptedOutTracking();
     },
 };
+
+export async function sendDebugEvent() {
+    await initAnalytics();
+    mixpanel.track('debug_event', {
+        env: __DEV__ ? 'dev' : 'prod',
+        ts: new Date().toISOString(),
+    });
+    mixpanel.flush();
+}

@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/hooks/use-auth';
+import {initAnalytics} from "@/services/mixpanel";
 
 export const unstable_settings = {
     anchor: '(tabs)',
@@ -28,6 +29,10 @@ export default function RootLayout() {
             router.replace('/');
         }
     }, [user, isLoading, segments]);
+
+    useEffect(() => {
+        initAnalytics();
+    }, []);
 
     if (isLoading) return null;
 

@@ -20,7 +20,7 @@ const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
 // Angle from vertical: 0° = phone lying flat (ideal), 90° = phone upright
 // We want the phone pointing mostly downward → tilt angle < 15° from flat → > 75° from upright
-const REQUIRED_TILT_FROM_UPRIGHT = 20; // degrees
+const REQUIRED_TILT_FROM_UPRIGHT = 45; // degrees
 
 function getTiltAngle(x: number, y: number, z: number): number {
     // Angle from vertical (upright) in degrees

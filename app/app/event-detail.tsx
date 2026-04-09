@@ -15,6 +15,7 @@ import Svg, {
 } from 'react-native-svg';
 import {captureRef} from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
+import {analytics} from "@/services/mixpanel";
 
 /* ── Design tokens ── */
 const ACCENT = '#D4E815';
@@ -476,9 +477,9 @@ export default function EventDetailScreen() {
         if (!stickerRef.current) return;
         try {
             setSharing(true);
-            // Capture the off-screen sticker, not the visible card
             const uri = await captureRef(stickerRef, {format: 'png', quality: 1.0});
             await Sharing.shareAsync(uri, {mimeType: 'image/png', UTI: 'public.png'});
+            analytics.track("event_stats_shared")
         } catch (err: any) {
             if (err?.code === 'ERR_SHARING_CANCELLED') return;
             Alert.alert('Share failed', 'Could not share the image.');

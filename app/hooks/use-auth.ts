@@ -8,22 +8,39 @@ export function useAuth() {
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        supabase.auth.getSession().then(({ data: { session } }) => {
-            setSession(session);
-            if (session?.user) analytics.identify(session.user.id);
-            setIsLoading(false);
-        });
+        const bootstrap = async () => {
+            const { data: { session } } = await supabase.auth.getSession();
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            (_event, session) => {
-                setSession(session);
-                if (session?.user) {
-                    analytics.identify(session.user.id);
-                } else {
-                    analytics.reset();
-                }
+            setSession(session);
+
+            if (session?.user) {
+                await analytics.identify({
+                    id: session.user.id,
+                    email: session.user.email,
+                    name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
+                });
             }
-        );
+
+            setIsLoading(false);
+        };
+
+        void bootstrap();
+
+        const {
+            data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, session) => {
+            setSession(session);
+
+            if (session?.user) {
+                void analytics.identify({
+                    id: session.user.id,
+                    email: session.user.email,
+                    name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
+                });
+            } else {
+                void analytics.reset();
+            }
+        });
 
         return () => subscription.unsubscribe();
     }, []);
