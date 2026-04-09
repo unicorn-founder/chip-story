@@ -17,7 +17,7 @@ export const initAnalytics = async () => {
 
     initPromise = (async () => {
         await mixpanel.init(false, {}, 'https://api-eu.mixpanel.com');
-        mixpanel.setLoggingEnabled(true);
+        mixpanel.setLoggingEnabled(false);
         isInitialized = true;
     })();
 
