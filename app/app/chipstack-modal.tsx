@@ -1,20 +1,13 @@
 // app/modal.tsx
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, {useState, useRef, useEffect} from 'react';
-import {
-    View,
-    Text,
-    Pressable,
-    StyleSheet,
-    Dimensions,
-    Animated,
-    ActivityIndicator,
-} from 'react-native';
-import {CameraView, Camera} from 'expo-camera';
+import {useLocalSearchParams, useRouter} from 'expo-router';
+import React, {useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Animated, Dimensions, Pressable, StyleSheet, Text, View,} from 'react-native';
+import {Camera, CameraView} from 'expo-camera';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
+import {Image} from 'expo-image';
 
 const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
@@ -29,7 +22,7 @@ function getTiltAngle(x: number, y: number, z: number): number {
 }
 
 export default function CameraModal() {
-    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
+    const {eventId} = useLocalSearchParams<{ eventId?: string }>();
 
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -108,9 +101,10 @@ export default function CameraModal() {
 
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 0.9});
+            Image.prefetch(photo.uri);
             router.replace({
                 pathname: '/chip-detail',
-                params: { uri: photo.uri, ...(eventId ? { eventId } : {}) },
+                params: {uri: photo.uri, ...(eventId ? {eventId} : {})},
             });
         } catch (e) {
             setCaptured(false);

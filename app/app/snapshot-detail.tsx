@@ -1,9 +1,17 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
-    View, Text, Image, StyleSheet, ActivityIndicator,
-    Pressable, Dimensions, PanResponder, Animated,
-    Alert, ScrollView,
+    View,
+    Text,
+    StyleSheet,
+    ActivityIndicator,
+    Pressable,
+    Dimensions,
+    PanResponder,
+    Animated,
+    Alert,
+    ScrollView
 } from 'react-native';
+import {Image} from 'expo-image';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {IconSymbol} from '@/components/ui/icon-symbol';
@@ -198,8 +206,8 @@ export default function SnapshotDetailScreen() {
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
 
-    const [showStack, setShowStack] = useState(false);
-    const [showChips, setShowChips] = useState(true);
+    const [showStack, setShowStack] = useState(true);
+    const [showChips, setShowChips] = useState(false);
     const [showDelta, setShowDelta] = useState(true);
 
     const canvasRef = useRef<View>(null);
@@ -287,7 +295,9 @@ export default function SnapshotDetailScreen() {
                 <Image
                     source={{uri: snapshot.photo_url}}
                     style={StyleSheet.absoluteFill}
-                    resizeMode="cover"
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={200}
                 />
 
                 {/* Watermark — fixed top-right, always in capture */}
