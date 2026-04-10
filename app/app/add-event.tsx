@@ -424,7 +424,7 @@ export default function AddEventScreen() {
                         keyboardShouldPersistTaps="handled"
                     >
                         <Text style={styles.stepDescription}>
-                            Photograph each chip denomination. Claude will detect the value and color automatically.
+                            Photograph each chip denomination. The value and color will be detected automatically.
                         </Text>
 
                         {chips.map(chip => (
