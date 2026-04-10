@@ -68,6 +68,7 @@ export default function RootLayout() {
                         animation: 'slide_from_bottom',
                     }}
                 />
+                <Stack.Screen name="event-chart-share" options={{presentation: 'fullScreenModal', headerShown: false}}/>
             </Stack>
             <StatusBar style="auto" />
         </ThemeProvider>

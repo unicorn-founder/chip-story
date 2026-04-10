@@ -4,7 +4,7 @@ import {
     View, Text, ScrollView, Pressable,
     StyleSheet, ActivityIndicator, Dimensions, Alert, Animated,
 } from 'react-native';
-import {useLocalSearchParams, useRouter} from 'expo-router';
+import {router, useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useFocusEffect} from '@react-navigation/native';
 import {IconSymbol} from '@/components/ui/icon-symbol';
@@ -279,9 +279,7 @@ function ShareCard({
                         {formatDate(event.date)}{event.location ? ` · ${event.location}` : ''}
                     </Text>
                 </View>
-                <View style={shareCard.badge}>
-                    <Text style={shareCard.badgeText}>CHIP STORY</Text>
-                </View>
+                <ShareInlineBtn onPress={() => router.push({pathname: '/event-chart-share', params: {id: event.id}})}/>
             </View>
 
             <View style={shareCard.heroRow}>
@@ -329,6 +327,45 @@ function ShareCard({
                     <Text style={shareCard.statLabel}>UPDATES</Text>
                 </View>
             </View>
+        </View>
+    );
+}
+
+function ShareInlineBtn({onPress}: {onPress: () => void}) {
+    const pressAnim = useRef(new Animated.Value(0)).current;
+
+    const handlePressIn = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0}).start();
+    };
+    const handlePressOut = () => {
+        Animated.spring(pressAnim, {toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4}).start();
+    };
+
+    const translateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [0, 4]});
+    const depthTranslateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [4, 0]});
+    const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
+
+    return (
+        <View style={{position: 'relative'}}>
+            <Animated.View
+                pointerEvents="none"
+                style={[shareCard.shareInlineBtnDepth, {
+                    transform: [{translateY: depthTranslateY}],
+                    opacity: depthOpacity,
+                }]}
+            />
+            <Animated.View style={{transform: [{translateY}]}}>
+                <Pressable
+                    style={shareCard.shareInlineBtn}
+                    onPress={onPress}
+                    onPressIn={handlePressIn}
+                    onPressOut={handlePressOut}
+                >
+                    <IconSymbol name="square.and.arrow.up" size={14} color={BG}/>
+                    <Text style={shareCard.shareInlineBtnText}>Share</Text>
+                </Pressable>
+            </Animated.View>
         </View>
     );
 }
@@ -484,21 +521,6 @@ export default function EventDetailScreen() {
     const delta = latestStack != null && event?.starting_stack ? latestStack - event.starting_stack : null;
     const isUp = delta != null && delta >= 0;
 
-    async function handleShare() {
-        if (!stickerRef.current) return;
-        try {
-            setSharing(true);
-            const uri = await captureRef(stickerRef, {format: 'png', quality: 1.0});
-            await Sharing.shareAsync(uri, {mimeType: 'image/png', UTI: 'public.png'});
-            analytics.track("event_stats_shared")
-        } catch (err: any) {
-            if (err?.code === 'ERR_SHARING_CANCELLED') return;
-            Alert.alert('Share failed', 'Could not share the image.');
-        } finally {
-            setSharing(false);
-        }
-    }
-
     if (loading && initialLoad) {
         return (
             <View style={[s.container, {paddingTop: insets.top}]}>
@@ -537,17 +559,7 @@ export default function EventDetailScreen() {
                     <IconSymbol name="chevron.left" size={20} color={TEXT_PRIMARY}/>
                 </Pressable>
                 <Text style={s.headerTitle} numberOfLines={1}>{event.name}</Text>
-                <Pressable
-                    onPress={handleShare}
-                    hitSlop={12}
-                    disabled={snapshots.length === 0 || sharing}
-                    style={{opacity: snapshots.length === 0 ? 0.3 : 1}}
-                >
-                    {sharing
-                        ? <ActivityIndicator size="small" color={TEXT_PRIMARY}/>
-                        : <IconSymbol name="square.and.arrow.up" size={20} color={TEXT_PRIMARY}/>
-                    }
-                </Pressable>
+                <View style={{width: 20}}/>
             </View>
 
             <ScrollView
@@ -701,6 +713,20 @@ const chartStyles = StyleSheet.create({
 
 /* ── Share card styles ── */
 const shareCard = StyleSheet.create({
+    shareInlineBtnDepth: {
+        position: 'absolute',
+        top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 20,
+        backgroundColor: '#8aac00',
+    },
+    shareInlineBtn: {
+        flexDirection: 'row', alignItems: 'center', gap: 5,
+        backgroundColor: ACCENT, borderRadius: 20,
+        paddingHorizontal: 12, paddingVertical: 6,
+    },
+    shareInlineBtnText: {
+        color: BG, fontSize: 11, fontWeight: '800',
+    },
     wrapper: {
         backgroundColor: SURFACE,
         borderRadius: 16,
