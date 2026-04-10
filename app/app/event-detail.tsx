@@ -635,7 +635,13 @@ export default function EventDetailScreen() {
                                     <Pressable
                                         key={snap.id}
                                         style={({ pressed }) => [s.historyRow, pressed && { opacity: 0.6 }]}
-                                        onPress={() => router.push({ pathname: '/snapshot-detail', params: { snapshotId: snap.id } })}
+                                        onPress={() => router.push({
+                                            pathname: '/snapshot-detail',
+                                            params: {
+                                                snapshotId: snap.id,
+                                                snapshotIds: [...snapshots].reverse().map(s => s.id).join(','),
+                                            }
+                                        })}
                                     >
                                         <View style={s.timelineCol}>
                                             <View style={[s.timelineDot, i === 0 && s.timelineDotActive]}/>
