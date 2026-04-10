@@ -56,7 +56,7 @@ export default function ChipDetailScreen() {
 
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
-    const canSave = selectedEvent !== null && totalChips > 0 && !saving;
+    const canSave = selectedEvent !== null && !saving;
 
     // ── Load events ──────────────────────────────────────────
     useEffect(() => {
@@ -147,7 +147,7 @@ export default function ChipDetailScreen() {
 
     // ── Save — returns snapshot ID on success, null on failure ──
     async function saveSnapshot(): Promise<string | null> {
-        if (!selectedEvent || totalChips === 0) return null;
+        if (!selectedEvent) return null;
         try {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
@@ -232,9 +232,7 @@ export default function ChipDetailScreen() {
         ? 'Saving…'
         : !selectedEvent
             ? 'Select an event'
-            : totalChips === 0
-                ? 'Add at least one chip'
-                : 'Save Stack';
+            : 'Save Stack';
 
     return (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -335,16 +333,16 @@ export default function ChipDetailScreen() {
                 {/* Footer CTA */}
                 <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
                     <PrimaryButton
-                        label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : totalChips === 0 ? 'Add at least one chip' : 'Save Stack'}
+                        label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
                         onPress={handleSave}
-                        disabled={!canSave}
+                        disabled={selectedEvent === null || saving}
                         loading={saving}
                     />
                     <PrimaryButton
                         label={saving ? 'Saving…' : 'Save & Share'}
                         icon="square.and.arrow.up"
                         onPress={handleSaveAndShare}
-                        disabled={!canSave}
+                        disabled={selectedEvent === null || saving}
                         loading={saving}
                         tone="secondary"
                         variant="block"
