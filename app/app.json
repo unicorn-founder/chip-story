@@ -12,7 +12,16 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.chipstory.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "Used to photograph your chip stack"
+        "NSCameraUsageDescription": "Used to photograph your chip stack",
+        "NSPhotoLibraryUsageDescription": "Required to share images to Instagram and other apps.",
+        "NSPhotoLibraryAddUsageDescription": "Required to save and share images to Instagram and other apps.",
+        "LSApplicationQueriesSchemes": [
+          "instagram",
+          "instagram-stories",
+          "whatsapp",
+          "tg",
+          "discord"
+        ]
       }
     },
     "android": {

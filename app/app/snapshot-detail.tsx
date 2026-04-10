@@ -1,24 +1,28 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
     ActivityIndicator,
-    Pressable,
-    Dimensions,
-    PanResponder,
-    Animated,
     Alert,
+    Animated,
+    Dimensions,
+    Image,
+    PanResponder,
+    Pressable,
+    StyleSheet,
+    Text,
+    View,
 } from 'react-native';
-import {Image} from 'expo-image';
+import {Image as ExpoImage} from 'expo-image';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {IconSymbol} from '@/components/ui/icon-symbol';
 import {supabase} from '@/services/supabase';
 import {captureRef} from 'react-native-view-shot';
-import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
-import {PinchGestureHandler, GestureHandlerRootView, State} from 'react-native-gesture-handler';
+import {GestureHandlerRootView, PinchGestureHandler, State} from 'react-native-gesture-handler';
+import Share from 'react-native-share';
+import * as MediaLibrary from 'expo-media-library';
+import * as ExpoSharing from 'expo-sharing';
 
 const {width: W, height: H} = Dimensions.get('window');
 
@@ -32,6 +36,8 @@ const SUCCESS = '#4ade80';
 const GLASS = 'rgba(14,16,15,0.55)';
 const GLASS_BORDER = 'rgba(255,255,255,0.10)';
 const DEPTH_OFFSET = 4;
+
+const FACEBOOK_APP_ID = '934211069229145';
 
 interface ChipCount {
     chip_id: string;
@@ -61,6 +67,45 @@ function formatTime(iso: string) {
 function formatDate(iso: string) {
     return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
+
+/* ── Share targets ── */
+const SHARE_TARGETS = [
+    {
+        name: 'Instagram',
+        logo: require('@/assets/images/instagram.png'),
+        social: Share.Social.INSTAGRAM,
+        isStories: false,
+        isNative: false,
+    },
+    {
+        name: 'Instagram Stories',
+        logo: require('@/assets/images/instagram-stories.png'),
+        social: Share.Social.INSTAGRAM_STORIES,
+        isStories: true,
+        isNative: false,
+    },
+    {
+        name: 'Telegram',
+        logo: require('@/assets/images/telegram.jpg'),
+        social: Share.Social.TELEGRAM,
+        isStories: false,
+        isNative: false,
+    },
+    {
+        name: 'Discord',
+        logo: require('@/assets/images/discord.png'),
+        social: null,
+        isStories: false,
+        isNative: true,
+    },
+    /*{
+        name: 'WhatsApp',
+        logo: require('@/assets/images/whatsapp.jpg'),
+        social: null,
+        isStories: false,
+        isNative: true,
+    },*/
+];
 
 /* ── Icon button ── */
 function IconBtn({
@@ -276,7 +321,7 @@ function SnapshotCanvas({
 
     return (
         <View ref={onRef} style={styles.canvas} collapsable={false}>
-            <Image
+            <ExpoImage
                 source={{uri: snapshot.photo_url}}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
@@ -285,7 +330,7 @@ function SnapshotCanvas({
             />
 
             {/* Watermark */}
-            <View style={[styles.watermarkFixed, {top: topBarH}]} pointerEvents="none">
+            <View style={styles.watermarkFixed} pointerEvents="none">
                 <View style={styles.watermark}>
                     <Text style={styles.watermarkText}>chip.story</Text>
                 </View>
@@ -303,7 +348,7 @@ function SnapshotCanvas({
 
             {/* Stack */}
             {showStack && (
-                <DraggableElement initialX={W / 2 - 90} initialY={CANVAS_BOTTOM - 140} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+                <DraggableElement initialX={W / 2 - 90} initialY={CANVAS_BOTTOM - 100} onDragStart={onDragStart} onDragEnd={onDragEnd}>
                     <View style={styles.stackCard}>
                         <Text style={styles.stackLabel}>STACK</Text>
                         <Text style={styles.stackValue}>{snapshot.total_value.toLocaleString()}</Text>
@@ -375,7 +420,8 @@ export default function SnapshotDetailScreen() {
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
     const [currentIndex, setCurrentIndex] = useState(initialIndex);
-    const [showOptions, setShowOptions] = useState(false);
+    const [showShareModal, setShowShareModal] = useState(false);
+    const [showOptionsModal, setShowOptionsModal] = useState(false);
 
     const [showStack, setShowStack] = useState(true);
     const [showChips, setShowChips] = useState(false);
@@ -383,7 +429,7 @@ export default function SnapshotDetailScreen() {
 
     const canvasRefs = useRef<(View | null)[]>([]);
     const barOpacity = useRef(new Animated.Value(1)).current;
-    const TOP_BAR_H = insets.top + 56;
+    const TOP_BAR_H = insets.top + 72;
 
     function handleDragStart() {
         Animated.timing(barOpacity, {toValue: 0.1, duration: 200, useNativeDriver: true}).start();
@@ -432,21 +478,82 @@ export default function SnapshotDetailScreen() {
         load();
     }, []);
 
-    async function handleShare() {
-        const currentCanvas = canvasRefs.current[currentIndex];
-        if (!currentCanvas) return;
+    async function handleShareTo(target: typeof SHARE_TARGETS[0]) {
         try {
             setSharing(true);
+            setShowShareModal(false);
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+            const currentCanvas = canvasRefs.current[currentIndex];
+            if (!currentCanvas) return;
+
             const uri = await captureRef(currentCanvas, {format: 'png', quality: 1.0});
-            await Sharing.shareAsync(uri, {mimeType: 'image/png', UTI: 'public.png'});
+
+            // Save to camera roll
+            const {status} = await MediaLibrary.requestPermissionsAsync();
+            if (status === 'granted') {
+                await MediaLibrary.saveToLibraryAsync(uri);
+            }
+
+            if (target.isNative) {
+                // WhatsApp & Discord — use native share sheet
+                await ExpoSharing.shareAsync(uri, {
+                    mimeType: 'image/png',
+                    UTI: 'public.png',
+                });
+            } else if (target.isStories) {
+                // Instagram Stories — needs base64
+                const base64 = await FileSystem.readAsStringAsync(uri, {encoding: 'base64'});
+                await Share.shareSingle({
+                    social: target.social!,
+                    backgroundImage: `data:image/png;base64,${base64}`,
+                    appId: FACEBOOK_APP_ID,
+                } as any);
+            } else {
+                // Instagram feed, Telegram — file URI
+                await Share.shareSingle({
+                    social: target.social!,
+                    url: uri,
+                    type: 'image/png',
+                } as any);
+            }
         } catch (err: any) {
-            if (err?.code !== 'ERR_SHARING_CANCELLED') {
-                Alert.alert('Share failed', 'Could not share the image.');
+            console.error('Share error:', err);
+            if (err?.message !== 'User did not share') {
+                Alert.alert('Share failed', err?.message ?? 'Something went wrong.');
             }
         } finally {
             setSharing(false);
         }
+    }
+
+    const shareModalAnim = useRef(new Animated.Value(0)).current;
+    const optionsModalAnim = useRef(new Animated.Value(0)).current;
+
+    function openShareModal() {
+        setShowShareModal(true);
+        Animated.spring(shareModalAnim, {
+            toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6,
+        }).start();
+    }
+
+    function closeShareModal() {
+        Animated.timing(shareModalAnim, {
+            toValue: 0, duration: 220, useNativeDriver: true,
+        }).start(() => setShowShareModal(false));
+    }
+
+    function openOptionsModal() {
+        setShowOptionsModal(true);
+        Animated.spring(optionsModalAnim, {
+            toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6,
+        }).start();
+    }
+
+    function closeOptionsModal() {
+        Animated.timing(optionsModalAnim, {
+            toValue: 0, duration: 220, useNativeDriver: true,
+        }).start(() => setShowOptionsModal(false));
     }
 
     if (loading) {
@@ -473,7 +580,6 @@ export default function SnapshotDetailScreen() {
     return (
         <GestureHandlerRootView style={styles.container}>
 
-            {/* Canvas */}
             <SnapshotCanvas
                 snapshot={currentSnapshot}
                 prevValue={prevValues[currentSnapshot.id] ?? null}
@@ -486,31 +592,26 @@ export default function SnapshotDetailScreen() {
                 onDragEnd={handleDragEnd}
             />
 
-            {/* Close — top left */}
+            {/* Close */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
-                <IconBtn name="xmark" onPress={() => router.back()} />
+                <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
-            {/* Bottom bar — three equal zones */}
+            {/* Bottom bar */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
-                {/* Left zone — empty spacer */}
-                <View style={[styles.zone, styles.zoneLeft]} />
-
-                {/* Center zone — share + options */}
+                <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
                     <IconBtn
                         name="square.and.arrow.up"
-                        onPress={handleShare}
+                        onPress={() => openShareModal()}
                         accent
                         loading={sharing}
                     />
                     <IconBtn
                         name="slider.horizontal.3"
-                        onPress={() => setShowOptions(true)}
+                        onPress={() => openOptionsModal()}
                     />
                 </View>
-
-                {/* Right zone — nav */}
                 <View style={[styles.zone, styles.zoneRight]}>
                     {ids.length > 1 && (
                         <>
@@ -529,11 +630,72 @@ export default function SnapshotDetailScreen() {
                 </View>
             </Animated.View>
 
-            {/* Options modal */}
-            {showOptions && (
-                <Pressable style={styles.modalBackdrop} onPress={() => setShowOptions(false)}>
-                    <View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}]}>
-                        <View style={styles.modalHandle} />
+            {/* Share modal */}
+            {showShareModal && (
+                <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
+                    <Animated.View
+                        style={[
+                            styles.modalSheet,
+                            { paddingBottom: insets.bottom + 24 },
+                            {
+                                transform: [{
+                                    translateY: shareModalAnim.interpolate({
+                                        inputRange: [0, 1],
+                                        outputRange: [400, 0],
+                                    }),
+                                }],
+                                opacity: shareModalAnim.interpolate({
+                                    inputRange: [0, 0.5, 1],
+                                    outputRange: [0, 1, 1],
+                                }),
+                            },
+                        ]}
+                    >
+                        <View style={styles.modalHandle}/>
+                        <Text style={styles.modalTitle}>Share to</Text>
+                        <View style={styles.shareAppRow}>
+                            {SHARE_TARGETS.map(target => (
+                                <Pressable
+                                    key={target.name}
+                                    style={styles.shareAppBtn}
+                                    onPress={() => handleShareTo(target)}
+                                >
+                                    <ExpoImage
+                                        source={target.logo}
+                                        style={styles.shareAppLogo}
+                                        contentFit="contain"
+                                        cachePolicy="memory"
+                                    />
+                                    <Text style={styles.shareAppName}>{target.name}</Text>
+                                </Pressable>
+                            ))}
+                        </View>
+                    </Animated.View>
+                </Pressable>
+            )}
+
+            {/* Display options modal */}
+            {showOptionsModal && (
+                <Pressable style={styles.modalBackdrop} onPress={closeOptionsModal}>
+                    <Animated.View
+                        style={[
+                            styles.modalSheet,
+                            { paddingBottom: insets.bottom + 24 },
+                            {
+                                transform: [{
+                                    translateY: optionsModalAnim.interpolate({
+                                        inputRange: [0, 1],
+                                        outputRange: [400, 0],
+                                    }),
+                                }],
+                                opacity: optionsModalAnim.interpolate({
+                                    inputRange: [0, 0.5, 1],
+                                    outputRange: [0, 1, 1],
+                                }),
+                            },
+                        ]}
+                    >
+                        <View style={styles.modalHandle}/>
                         <Text style={styles.modalTitle}>Display Options</Text>
                         <View style={styles.modalOptions}>
                             <Pressable
@@ -558,7 +720,7 @@ export default function SnapshotDetailScreen() {
                                 {showDelta && <IconSymbol name="checkmark" size={14} color={BG}/>}
                             </Pressable>
                         </View>
-                    </View>
+                    </Animated.View>
                 </Pressable>
             )}
 
@@ -584,17 +746,11 @@ const styles = StyleSheet.create({
         width: W, height: H,
     },
     draggable: {position: 'absolute'},
+    topLeft: {position: 'absolute', left: 16},
 
-    /* Top left */
-    topLeft: {
-        position: 'absolute', left: 16,
-    },
-
-    /* Bottom bar */
     bottomBar: {
         position: 'absolute', left: 0, right: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
+        flexDirection: 'row', alignItems: 'center',
         paddingHorizontal: 24,
     },
     zone: {
@@ -602,27 +758,14 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flexDirection: 'row',
     },
-    zoneLeft: {
-        justifyContent: 'flex-start',
-    },
-    zoneCenter: {
-        justifyContent: 'center',
-        gap: 10,
-    },
-    zoneRight: {
-        justifyContent: 'flex-end',
-        gap: 8,
-    },
+    zoneLeft: {justifyContent: 'flex-start'},
+    zoneCenter: {justifyContent: 'center', gap: 10},
+    zoneRight: {justifyContent: 'flex-end', gap: 8},
 
-    /* Icon button */
-    iconBtnWrapper: {
-        position: 'relative',
-    },
+    iconBtnWrapper: {position: 'relative'},
     iconBtnDepth: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 999,
-        backgroundColor: ACCENT_DEPTH,
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 999, backgroundColor: ACCENT_DEPTH,
     },
     iconBtnBase: {
         width: 48, height: 48, borderRadius: 999,
@@ -632,12 +775,13 @@ const styles = StyleSheet.create({
         backgroundColor: GLASS,
         borderWidth: 1, borderColor: GLASS_BORDER,
     },
-    iconBtnAccent: {
-        backgroundColor: ACCENT,
-    },
+    iconBtnAccent: {backgroundColor: ACCENT},
 
-    /* Watermark */
-    watermarkFixed: {position: 'absolute', right: 16},
+    watermarkFixed: {
+        position: 'absolute',
+        right: 16,
+        bottom: 96,
+    },
     watermark: {
         backgroundColor: GLASS, borderRadius: 20,
         borderWidth: 1, borderColor: GLASS_BORDER,
@@ -645,7 +789,6 @@ const styles = StyleSheet.create({
     },
     watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
 
-    /* Title card */
     titleCard: {
         backgroundColor: GLASS, borderRadius: 14,
         borderWidth: 1, borderColor: GLASS_BORDER,
@@ -655,7 +798,6 @@ const styles = StyleSheet.create({
     titleName: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3},
     titleMeta: {color: TEXT_DIM, fontSize: 11, textAlign: 'center'},
 
-    /* Stack card */
     stackCard: {
         backgroundColor: GLASS, borderRadius: 16,
         borderWidth: 1, borderColor: GLASS_BORDER,
@@ -668,7 +810,6 @@ const styles = StyleSheet.create({
     deltaText: {fontSize: 15, fontWeight: '700'},
     roiText: {fontSize: 12, fontWeight: '600', opacity: 0.85},
 
-    /* Chips card */
     chipsCard: {
         backgroundColor: GLASS, borderRadius: 14,
         borderWidth: 1, borderColor: GLASS_BORDER,
@@ -685,7 +826,6 @@ const styles = StyleSheet.create({
     chipTotalRow: {borderTopWidth: 1, borderTopColor: GLASS_BORDER, paddingTop: 8, marginTop: 2},
     chipTotalText: {color: ACCENT, fontSize: 11, fontWeight: '700'},
 
-    /* Options modal */
     modalBackdrop: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
         backgroundColor: 'rgba(0,0,0,0.5)',
@@ -701,24 +841,33 @@ const styles = StyleSheet.create({
         backgroundColor: '#2a2e2a', alignSelf: 'center', marginBottom: 20,
     },
     modalTitle: {
-        color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 16,
+        color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 20,
     },
-    modalOptions: {
-        gap: 10,
+
+    shareAppRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        paddingBottom: 8,
     },
+    shareAppBtn: {
+        alignItems: 'center', gap: 8, flex: 1,
+    },
+    shareAppLogo: {
+        width: 56, height: 56, borderRadius: 28,
+        overflow: 'hidden',
+    },
+    shareAppName: {
+        color: TEXT_DIM, fontSize: 11, fontWeight: '500', textAlign: 'center',
+    },
+
+    modalOptions: {gap: 10},
     modalOption: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         backgroundColor: GLASS, borderRadius: 14,
         borderWidth: 1, borderColor: GLASS_BORDER,
         paddingHorizontal: 16, paddingVertical: 14,
     },
-    modalOptionActive: {
-        backgroundColor: ACCENT, borderColor: ACCENT,
-    },
-    modalOptionText: {
-        color: TEXT_PRIMARY, fontSize: 15, fontWeight: '600',
-    },
-    modalOptionTextActive: {
-        color: BG,
-    },
+    modalOptionActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    modalOptionText: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '600'},
+    modalOptionTextActive: {color: BG},
 });

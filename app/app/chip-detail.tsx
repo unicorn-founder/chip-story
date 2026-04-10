@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
@@ -36,7 +36,6 @@ interface Event {
     event_chips: { id: string; value: number; color: string | null }[];
 }
 
-/* ── Main screen ── */
 export default function ChipDetailScreen() {
     const { uri, eventId } = useLocalSearchParams<{ uri: string; eventId?: string }>();
     const router = useRouter();
@@ -51,14 +50,11 @@ export default function ChipDetailScreen() {
         DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0, color: null }))
     );
     const [saving, setSaving] = useState(false);
-    const [scrollEnabled, setScrollEnabled] = useState(false);
-    const [containerH, setContainerH] = useState(0);
 
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
     const canSave = selectedEvent !== null && !saving;
 
-    // ── Load events ──────────────────────────────────────────
     useEffect(() => {
         async function loadEvents() {
             try {
@@ -125,7 +121,6 @@ export default function ChipDetailScreen() {
         setChips(prev => prev.map(c => c.id === id ? { ...c, count: isNaN(n) ? 0 : Math.max(0, n) } : c));
     }
 
-    // ── Upload photo ─────────────────────────────────────────
     async function uploadStackPhoto(snapshotId: string): Promise<string | null> {
         if (!uri) return null;
         try {
@@ -145,7 +140,6 @@ export default function ChipDetailScreen() {
         }
     }
 
-    // ── Save — returns snapshot ID on success, null on failure ──
     async function saveSnapshot(): Promise<string | null> {
         if (!selectedEvent) return null;
         try {
@@ -228,12 +222,6 @@ export default function ChipDetailScreen() {
         return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     };
 
-    const saveBtnLabel = saving
-        ? 'Saving…'
-        : !selectedEvent
-            ? 'Select an event'
-            : 'Save Stack';
-
     return (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -249,13 +237,9 @@ export default function ChipDetailScreen() {
 
                 <ScrollView
                     style={styles.scroll}
-                    contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom }]}
+                    contentContainerStyle={styles.scrollContent}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
-                    scrollEnabled={scrollEnabled}
-                    bounces={scrollEnabled}
-                    onLayout={e => setContainerH(e.nativeEvent.layout.height)}
-                    onContentSizeChange={(_w, h) => setScrollEnabled(h > containerH)}
                 >
                     {/* Photo thumbnail */}
                     {uri && (
@@ -328,26 +312,26 @@ export default function ChipDetailScreen() {
                             />
                         ))}
                     </View>
-                </ScrollView>
 
-                {/* Footer CTA */}
-                <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-                    <PrimaryButton
-                        label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
-                        onPress={handleSave}
-                        disabled={selectedEvent === null || saving}
-                        loading={saving}
-                    />
-                    <PrimaryButton
-                        label={saving ? 'Saving…' : 'Save & Share'}
-                        icon="square.and.arrow.up"
-                        onPress={handleSaveAndShare}
-                        disabled={selectedEvent === null || saving}
-                        loading={saving}
-                        tone="secondary"
-                        variant="block"
-                    />
-                </View>
+                    {/* CTAs — inline, scroll to reach */}
+                    <View style={[styles.ctaGroup, { paddingBottom: insets.bottom + 24 }]}>
+                        <PrimaryButton
+                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
+                            onPress={handleSave}
+                            disabled={!canSave}
+                            loading={saving}
+                        />
+                        <PrimaryButton
+                            label={saving ? 'Saving…' : 'Save & Share'}
+                            icon="square.and.arrow.up"
+                            onPress={handleSaveAndShare}
+                            disabled={!canSave}
+                            loading={saving}
+                            tone="secondary"
+                            variant="block"
+                        />
+                    </View>
+                </ScrollView>
             </View>
 
             {/* Event picker modal */}
@@ -389,7 +373,6 @@ export default function ChipDetailScreen() {
     );
 }
 
-/* ── ChipRow ── */
 interface ChipRowProps {
     chip: ChipEntry;
     onIncrement: () => void;
@@ -447,7 +430,10 @@ const styles = StyleSheet.create({
     },
     headerTitle: { color: TEXT, fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
     scroll: { flex: 1 },
-    scrollContent: { paddingHorizontal: 20, paddingTop: 20 },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 20,
+    },
 
     thumbnailRow: {
         flexDirection: 'row', alignItems: 'center',
@@ -520,9 +506,9 @@ const styles = StyleSheet.create({
     subtotal: { flex: 1, color: MUTED, fontSize: 13, textAlign: 'right' },
     subtotalActive: { color: ACCENT, fontWeight: '600' },
 
-    footer: {
-        paddingHorizontal: 20, paddingTop: 12, gap: 10,
-        borderTopWidth: 1, borderTopColor: BORDER, backgroundColor: BG,
+    ctaGroup: {
+        gap: 10,
+        paddingTop: 24,
     },
 
     modalBackdrop: {
