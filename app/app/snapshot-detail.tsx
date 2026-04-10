@@ -510,12 +510,10 @@ export default function SnapshotDetailScreen() {
                     appId: FACEBOOK_APP_ID,
                 } as any);
             } else {
-                // Instagram feed, Telegram — file URI
-                await Share.shareSingle({
-                    social: target.social!,
-                    url: uri,
-                    type: 'image/png',
-                } as any);
+                await ExpoSharing.shareAsync(uri, {
+                    mimeType: 'image/png',
+                    UTI: 'public.png',
+                });
             }
         } catch (err: any) {
             console.error('Share error:', err);
