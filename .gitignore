@@ -121,3 +121,4 @@ app.*.symbols
 /AuthKey_U2UZUNGBBV_OAuth_Key.p8
 /app/.env
 /.idea/
+/client_secret_774922056849-0mknku52b4bf4rubmumnfl0kv663oseo.apps.googleusercontent.com.json
