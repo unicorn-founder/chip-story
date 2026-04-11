@@ -477,7 +477,7 @@ function ShareCanvas({
             <FeltBackground/>
 
             <View style={styles.watermark} pointerEvents="none">
-                <Text style={styles.watermarkText}>chip.story</Text>
+                <Text style={styles.watermarkText}>Chips Story</Text>
             </View>
 
             <DraggableElement
@@ -512,11 +512,9 @@ function ShareCanvas({
                                 <Text style={[styles.deltaValue, {color: isUp ? SUCCESS : DANGER}]}>
                                     {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
                                 </Text>
-                                {roi != null && (
-                                    <Text style={[styles.roiValue, {color: isUp ? SUCCESS : DANGER}]}>
-                                        {isUp ? '+' : ''}{roi.toFixed(0)}%
-                                    </Text>
-                                )}
+                                <Text style={[styles.roiValue, {color: isUp ? SUCCESS : DANGER}]}>
+                                    {roi != null ? `${isUp ? '+' : ''}${roi.toFixed(0)}%` : 'vs prev'}
+                                </Text>
                             </View>
                         )}
                     </View>

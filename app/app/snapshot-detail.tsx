@@ -333,7 +333,7 @@ function SnapshotCanvas({
             {/* Watermark */}
             <View style={styles.watermarkFixed} pointerEvents="none">
                 <View style={styles.watermark}>
-                    <Text style={styles.watermarkText}>chip.story</Text>
+                    <Text style={styles.watermarkText}>Chips Story</Text>
                 </View>
             </View>
 
