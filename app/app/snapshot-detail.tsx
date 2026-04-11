@@ -52,6 +52,7 @@ interface SnapshotDetail {
     chip_counts: ChipCount[];
     created_at: string;
     photo_url: string;
+    big_blind: number | null;
     event: {
         id: string;
         name: string;
@@ -351,7 +352,17 @@ function SnapshotCanvas({
                 <DraggableElement initialX={W / 2 - 90} initialY={CANVAS_BOTTOM - 100} onDragStart={onDragStart} onDragEnd={onDragEnd}>
                     <View style={styles.stackCard}>
                         <Text style={styles.stackLabel}>STACK</Text>
-                        <Text style={styles.stackValue}>{snapshot.total_value.toLocaleString()}</Text>
+                        <View style={styles.stackValueRow}>
+                            <Text style={styles.stackValue}>{snapshot.total_value.toLocaleString()}</Text>
+                            {snapshot.big_blind != null && snapshot.big_blind > 0 && (
+                                <>
+                                    <Text style={styles.stackSlash}>/</Text>
+                                    <Text style={styles.stackBB}>
+                                        {Math.round(snapshot.total_value / snapshot.big_blind)} BBs
+                                    </Text>
+                                </>
+                            )}
+                        </View>
                         {showDelta && delta != null && (
                             <View style={styles.deltaRow}>
                                 <Text style={[styles.deltaText, {color: isUp ? SUCCESS : DANGER}]}>
@@ -445,7 +456,7 @@ export default function SnapshotDetailScreen() {
                 const {data, error} = await supabase
                     .from('stack_snapshots')
                     .select(`
-                        id, total_value, chip_counts, created_at, photo_url,
+                        id, total_value, chip_counts, created_at, photo_url, big_blind,
                         event:events(id, name, starting_stack, event_chips(id, value, color))
                     `)
                     .in('id', ids);
@@ -727,6 +738,26 @@ export default function SnapshotDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+    stackValueRow: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        gap: 6,
+    },
+    stackSlash: {
+        color: TEXT_DIM,
+        fontSize: 24,
+        fontWeight: '200',
+        opacity: 0.4,
+    },
+    stackBB: {
+        color: TEXT_DIM,
+        fontSize: 20,
+        fontWeight: '700',
+        letterSpacing: -0.5,
+    },
+    bbText: {
+        fontSize: 13, fontWeight: '600', letterSpacing: 0.3,
+    },
     snapLineV: {
         position: 'absolute', left: W / 2, top: 0,
         width: 1, height: H, backgroundColor: ACCENT, opacity: 0.6,

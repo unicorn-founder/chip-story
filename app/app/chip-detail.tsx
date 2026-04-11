@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, {useState, useEffect} from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
     Platform, Image, Alert, ActivityIndicator, Modal,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import {useLocalSearchParams, useRouter} from 'expo-router';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
-import { supabase } from '@/services/supabase';
-import { analytics } from '@/services/mixpanel';
+import {supabase} from '@/services/supabase';
+import {analytics} from '@/services/mixpanel';
 import PrimaryButton from "@/components/ui/primary-button";
 
 const ACCENT = '#D4E815';
@@ -37,7 +37,7 @@ interface Event {
 }
 
 export default function ChipDetailScreen() {
-    const { uri, eventId } = useLocalSearchParams<{ uri: string; eventId?: string }>();
+    const {uri, eventId} = useLocalSearchParams<{ uri: string; eventId?: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
@@ -47,33 +47,34 @@ export default function ChipDetailScreen() {
     const [eventsLoading, setEventsLoading] = useState(true);
 
     const [chips, setChips] = useState<ChipEntry[]>(
-        DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0, color: null }))
+        DEFAULT_CHIP_DENOMS.map(d => ({id: String(d), denomination: d, count: 0, color: null}))
     );
     const [saving, setSaving] = useState(false);
 
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
+    const [bigBlind, setBigBlind] = useState<string>('');
     const canSave = selectedEvent !== null && !saving;
 
     useEffect(() => {
         async function loadEvents() {
             try {
-                const { data: { user } } = await supabase.auth.getUser();
+                const {data: {user}} = await supabase.auth.getUser();
 
                 const [eventsRes, lastSnapshotRes] = await Promise.all([
                     supabase
                         .from('events')
                         .select('id, name, date, event_chips(id, value, color)')
-                        .order('created_at', { ascending: false }),
+                        .order('created_at', {ascending: false}),
                     !eventId && user
                         ? supabase
                             .from('stack_snapshots')
                             .select('event_id')
                             .eq('user_id', user.id)
-                            .order('created_at', { ascending: false })
+                            .order('created_at', {ascending: false})
                             .limit(1)
                             .maybeSingle()
-                        : Promise.resolve({ data: null, error: null }),
+                        : Promise.resolve({data: null, error: null}),
                 ]);
 
                 if (eventsRes.error) throw eventsRes.error;
@@ -88,6 +89,20 @@ export default function ChipDetailScreen() {
                 const lastEventId = lastSnapshotRes.data?.event_id;
                 const lastUsed = lastEventId ? loadedEvents.find(e => e.id === lastEventId) : null;
 
+                const {data: lastSnap} = await supabase
+                    .from('stack_snapshots')
+                    .select('big_blind')
+                    .eq('event_id', pinned?.id ?? lastUsed?.id ?? loadedEvents[0]?.id)
+                    .order('created_at', {ascending: false})
+                    .limit(1)
+                    .maybeSingle();
+
+                // @ts-ignore
+                if (lastSnap?.big_blind) {
+                    // @ts-ignore
+                    setBigBlind(String(lastSnap.big_blind));
+                }
+
                 setSelectedEvent(pinned ?? lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
                 console.error('loadEvents error:', e);
@@ -95,6 +110,7 @@ export default function ChipDetailScreen() {
                 setEventsLoading(false);
             }
         }
+
         loadEvents();
     }, [eventId]);
 
@@ -104,21 +120,21 @@ export default function ChipDetailScreen() {
             setChips(
                 selectedEvent.event_chips
                     .sort((a, b) => a.value - b.value)
-                    .map(c => ({ id: c.id, denomination: c.value, count: 0, color: c.color }))
+                    .map(c => ({id: c.id, denomination: c.value, count: 0, color: c.color}))
             );
         } else {
-            setChips(DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0, color: null })));
+            setChips(DEFAULT_CHIP_DENOMS.map(d => ({id: String(d), denomination: d, count: 0, color: null})));
         }
     }, [selectedEvent]);
 
     function updateCount(id: string, delta: number) {
         Haptics.selectionAsync();
-        setChips(prev => prev.map(c => c.id === id ? { ...c, count: Math.max(0, c.count + delta) } : c));
+        setChips(prev => prev.map(c => c.id === id ? {...c, count: Math.max(0, c.count + delta)} : c));
     }
 
     function setCountDirect(id: string, val: string) {
         const n = parseInt(val, 10);
-        setChips(prev => prev.map(c => c.id === id ? { ...c, count: isNaN(n) ? 0 : Math.max(0, n) } : c));
+        setChips(prev => prev.map(c => c.id === id ? {...c, count: isNaN(n) ? 0 : Math.max(0, n)} : c));
     }
 
     async function uploadStackPhoto(snapshotId: string): Promise<string | null> {
@@ -128,11 +144,11 @@ export default function ChipDetailScreen() {
             const arrayBuffer = await response.arrayBuffer();
             const uint8 = new Uint8Array(arrayBuffer);
             const path = `${selectedEvent!.id}/snapshots/${snapshotId}.jpg`;
-            const { error } = await supabase.storage
+            const {error} = await supabase.storage
                 .from('chip-photos')
-                .upload(path, uint8, { contentType: 'image/jpeg', upsert: true });
+                .upload(path, uint8, {contentType: 'image/jpeg', upsert: true});
             if (error) throw error;
-            const { data } = supabase.storage.from('chip-photos').getPublicUrl(path);
+            const {data} = supabase.storage.from('chip-photos').getPublicUrl(path);
             return data.publicUrl;
         } catch (e) {
             console.error('uploadStackPhoto error:', e);
@@ -143,7 +159,7 @@ export default function ChipDetailScreen() {
     async function saveSnapshot(): Promise<string | null> {
         if (!selectedEvent) return null;
         try {
-            const { data: { user } } = await supabase.auth.getUser();
+            const {data: {user}} = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
 
             const chipCounts = chips
@@ -155,13 +171,14 @@ export default function ChipDetailScreen() {
                     subtotal: c.denomination * c.count,
                 }));
 
-            const { data: snapshot, error: snapError } = await supabase
+            const {data: snapshot, error: snapError} = await supabase
                 .from('stack_snapshots')
                 .insert({
                     event_id: selectedEvent.id,
                     user_id: user.id,
                     total_value: totalValue,
                     chip_counts: chipCounts,
+                    big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
                 })
                 .select('id')
                 .single();
@@ -170,6 +187,7 @@ export default function ChipDetailScreen() {
                 event_id: selectedEvent.id,
                 total_value: totalValue,
                 chip_counts: chipCounts,
+                big_blind: bigBlind
             });
 
             if (snapError) throw snapError;
@@ -178,7 +196,7 @@ export default function ChipDetailScreen() {
             if (photoUrl) {
                 await supabase
                     .from('stack_snapshots')
-                    .update({ photo_url: photoUrl })
+                    .update({photo_url: photoUrl})
                     .eq('id', snapshot.id);
             }
 
@@ -211,7 +229,7 @@ export default function ChipDetailScreen() {
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             router.dismissAll();
-            router.push({ pathname: '/snapshot-detail', params: { snapshotId } });
+            router.push({pathname: '/snapshot-detail', params: {snapshotId}});
         } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         }
@@ -219,20 +237,20 @@ export default function ChipDetailScreen() {
 
     const formatDate = (iso: string) => {
         if (!iso) return '';
-        return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
     };
 
     return (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={[styles.container, { paddingTop: insets.top }]}>
+        <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <View style={[styles.container, {paddingTop: insets.top}]}>
 
                 {/* Header */}
                 <View style={styles.header}>
                     <Pressable style={styles.backBtn} onPress={() => router.back()}>
-                        <IconSymbol name="chevron.left" size={18} color={TEXT} />
+                        <IconSymbol name="chevron.left" size={18} color={TEXT}/>
                     </Pressable>
                     <Text style={styles.headerTitle}>Stack Details</Text>
-                    <View style={{ width: 36 }} />
+                    <View style={{width: 36}}/>
                 </View>
 
                 <ScrollView
@@ -244,7 +262,7 @@ export default function ChipDetailScreen() {
                     {/* Photo thumbnail */}
                     {uri && (
                         <View style={styles.thumbnailRow}>
-                            <Image source={{ uri }} style={styles.thumbnail} />
+                            <Image source={{uri}} style={styles.thumbnail}/>
                             <View style={styles.thumbnailMeta}>
                                 <Text style={styles.thumbnailLabel}>Captured photo</Text>
                                 <Text style={styles.thumbnailSub}>Used for chip counting</Text>
@@ -259,12 +277,12 @@ export default function ChipDetailScreen() {
                     <Text style={styles.sectionLabel}>EVENT</Text>
                     {eventsLoading ? (
                         <View style={styles.pickerLoading}>
-                            <ActivityIndicator size="small" color={ACCENT} />
+                            <ActivityIndicator size="small" color={ACCENT}/>
                             <Text style={styles.pickerLoadingText}>Loading events…</Text>
                         </View>
                     ) : events.length === 0 ? (
                         <View style={styles.noEventsRow}>
-                            <IconSymbol name="exclamationmark.circle" size={16} color={MUTED} />
+                            <IconSymbol name="exclamationmark.circle" size={16} color={MUTED}/>
                             <Text style={styles.noEventsText}>No events yet — </Text>
                             <Pressable onPress={() => router.push('/add-event')}>
                                 <Text style={styles.noEventsLink}>create one first</Text>
@@ -275,8 +293,8 @@ export default function ChipDetailScreen() {
                             style={[styles.picker, selectedEvent && styles.pickerSelected]}
                             onPress={() => setShowEventPicker(true)}
                         >
-                            <IconSymbol name="trophy.fill" size={16} color={selectedEvent ? ACCENT : MUTED} />
-                            <View style={{ flex: 1 }}>
+                            <IconSymbol name="trophy.fill" size={16} color={selectedEvent ? ACCENT : MUTED}/>
+                            <View style={{flex: 1}}>
                                 {selectedEvent ? (
                                     <>
                                         <Text style={styles.pickerValue}>{selectedEvent.name}</Text>
@@ -286,7 +304,7 @@ export default function ChipDetailScreen() {
                                     <Text style={styles.pickerPlaceholder}>Select an event</Text>
                                 )}
                             </View>
-                            <IconSymbol name="chevron.down" size={14} color={MUTED} />
+                            <IconSymbol name="chevron.down" size={14} color={MUTED}/>
                         </Pressable>
                     )}
 
@@ -313,8 +331,27 @@ export default function ChipDetailScreen() {
                         ))}
                     </View>
 
+                    <Text style={[styles.sectionLabel, { marginTop: 24 }]}>BIG BLIND (optional)</Text>
+                    <View style={styles.bbRow}>
+                        <TextInput
+                            style={styles.bbInput}
+                            value={bigBlind}
+                            onChangeText={setBigBlind}
+                            keyboardType="numeric"
+                            placeholder="e.g. 400"
+                            placeholderTextColor={MUTED}
+                        />
+                        {bigBlind && totalValue > 0 && (
+                            <View style={styles.bbBadge}>
+                                <Text style={styles.bbBadgeText}>
+                                    {(totalValue / Number(bigBlind)).toFixed(1)} BB
+                                </Text>
+                            </View>
+                        )}
+                    </View>
+
                     {/* CTAs — inline, scroll to reach */}
-                    <View style={[styles.ctaGroup, { paddingBottom: insets.bottom + 24 }]}>
+                    <View style={[styles.ctaGroup, {paddingBottom: insets.bottom + 24}]}>
                         <PrimaryButton
                             label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
                             onPress={handleSave}
@@ -342,8 +379,8 @@ export default function ChipDetailScreen() {
                 onRequestClose={() => setShowEventPicker(false)}
             >
                 <Pressable style={styles.modalBackdrop} onPress={() => setShowEventPicker(false)}>
-                    <View style={[styles.modalSheet, { paddingBottom: insets.bottom + 16 }]}>
-                        <View style={styles.modalHandle} />
+                    <View style={[styles.modalSheet, {paddingBottom: insets.bottom + 16}]}>
+                        <View style={styles.modalHandle}/>
                         <Text style={styles.modalTitle}>Select Event</Text>
                         <ScrollView showsVerticalScrollIndicator={false}>
                             {events.map(event => (
@@ -356,12 +393,12 @@ export default function ChipDetailScreen() {
                                         setShowEventPicker(false);
                                     }}
                                 >
-                                    <View style={{ flex: 1 }}>
+                                    <View style={{flex: 1}}>
                                         <Text style={styles.modalOptionName}>{event.name}</Text>
                                         <Text style={styles.modalOptionDate}>{formatDate(event.date)}</Text>
                                     </View>
                                     {selectedEvent?.id === event.id && (
-                                        <IconSymbol name="checkmark" size={16} color={ACCENT} />
+                                        <IconSymbol name="checkmark" size={16} color={ACCENT}/>
                                     )}
                                 </Pressable>
                             ))}
@@ -381,12 +418,12 @@ interface ChipRowProps {
     isLast: boolean;
 }
 
-function ChipRow({ chip, onIncrement, onDecrement, onChangeText, isLast }: ChipRowProps) {
+function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRowProps) {
     const hasCount = chip.count > 0;
     return (
         <View style={[styles.chipRow, !isLast && styles.chipRowBorder]}>
             <View style={styles.chipLabel}>
-                {chip.color && <View style={[styles.chipDot, { backgroundColor: chip.color }]} />}
+                {chip.color && <View style={[styles.chipDot, {backgroundColor: chip.color}]}/>}
                 <Text style={styles.chipDenom}>{chip.denomination.toLocaleString()}</Text>
             </View>
             <View style={styles.stepper}>
@@ -407,7 +444,7 @@ function ChipRow({ chip, onIncrement, onDecrement, onChangeText, isLast }: ChipR
                     textAlign="center"
                 />
                 <Pressable style={styles.stepBtn} onPress={onIncrement}>
-                    <Text style={[styles.stepBtnText, { color: ACCENT }]}>+</Text>
+                    <Text style={[styles.stepBtnText, {color: ACCENT}]}>+</Text>
                 </Pressable>
             </View>
             <Text style={[styles.subtotal, hasCount && styles.subtotalActive]}>
@@ -418,7 +455,24 @@ function ChipRow({ chip, onIncrement, onDecrement, onChangeText, isLast }: ChipR
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: BG },
+    bbRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8,
+    },
+    bbInput: {
+        flex: 1, height: 48,
+        backgroundColor: SURFACE, borderRadius: 12,
+        borderWidth: 1, borderColor: BORDER,
+        paddingHorizontal: 14,
+        color: TEXT, fontSize: 15, fontWeight: '600',
+    },
+    bbBadge: {
+        backgroundColor: ACCENT + '18', borderRadius: 20,
+        paddingHorizontal: 12, paddingVertical: 8,
+    },
+    bbBadgeText: {
+        color: ACCENT, fontSize: 14, fontWeight: '700',
+    },
+    container: {flex: 1, backgroundColor: BG},
     header: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 20, paddingVertical: 14,
@@ -428,8 +482,8 @@ const styles = StyleSheet.create({
         width: 36, height: 36, borderRadius: 18,
         backgroundColor: SURFACE, justifyContent: 'center', alignItems: 'center',
     },
-    headerTitle: { color: TEXT, fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
-    scroll: { flex: 1 },
+    headerTitle: {color: TEXT, fontSize: 16, fontWeight: '700', letterSpacing: 0.3},
+    scroll: {flex: 1},
     scrollContent: {
         paddingHorizontal: 20,
         paddingTop: 20,
@@ -441,19 +495,19 @@ const styles = StyleSheet.create({
         padding: 12, marginBottom: 24, gap: 12,
         borderWidth: 1, borderColor: BORDER,
     },
-    thumbnail: { width: 52, height: 52, borderRadius: 8, backgroundColor: '#222' },
-    thumbnailMeta: { flex: 1 },
-    thumbnailLabel: { color: TEXT, fontSize: 13, fontWeight: '600' },
-    thumbnailSub: { color: TEXT_DIM, fontSize: 12, marginTop: 2 },
-    retakeText: { color: ACCENT, fontSize: 13, fontWeight: '600' },
+    thumbnail: {width: 52, height: 52, borderRadius: 8, backgroundColor: '#222'},
+    thumbnailMeta: {flex: 1},
+    thumbnailLabel: {color: TEXT, fontSize: 13, fontWeight: '600'},
+    thumbnailSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
+    retakeText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
 
-    sectionLabel: { color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10 },
+    sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10},
 
-    pickerLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20 },
-    pickerLoadingText: { color: TEXT_DIM, fontSize: 14 },
-    noEventsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 20 },
-    noEventsText: { color: TEXT_DIM, fontSize: 14 },
-    noEventsLink: { color: ACCENT, fontSize: 14, fontWeight: '600' },
+    pickerLoading: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20},
+    pickerLoadingText: {color: TEXT_DIM, fontSize: 14},
+    noEventsRow: {flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 20},
+    noEventsText: {color: TEXT_DIM, fontSize: 14},
+    noEventsLink: {color: ACCENT, fontSize: 14, fontWeight: '600'},
     picker: {
         flexDirection: 'row', alignItems: 'center', gap: 12,
         backgroundColor: SURFACE, borderRadius: 12,
@@ -461,10 +515,10 @@ const styles = StyleSheet.create({
         paddingHorizontal: 14, paddingVertical: 14,
         marginBottom: 24,
     },
-    pickerSelected: { borderColor: ACCENT + '66' },
-    pickerValue: { color: TEXT, fontSize: 15, fontWeight: '600' },
-    pickerSub: { color: TEXT_DIM, fontSize: 12, marginTop: 2 },
-    pickerPlaceholder: { color: MUTED, fontSize: 15 },
+    pickerSelected: {borderColor: ACCENT + '66'},
+    pickerValue: {color: TEXT, fontSize: 15, fontWeight: '600'},
+    pickerSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
+    pickerPlaceholder: {color: MUTED, fontSize: 15},
 
     chipHeader: {
         flexDirection: 'row', alignItems: 'center',
@@ -483,28 +537,28 @@ const styles = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center',
         paddingHorizontal: 14, paddingVertical: 12, gap: 10,
     },
-    chipRowBorder: { borderBottomWidth: 1, borderBottomColor: BORDER },
-    chipLabel: { flexDirection: 'row', alignItems: 'center', gap: 8, width: 80 },
-    chipDot: { width: 10, height: 10, borderRadius: 5 },
-    chipDenom: { color: TEXT, fontSize: 14, fontWeight: '600' },
-    stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    chipRowBorder: {borderBottomWidth: 1, borderBottomColor: BORDER},
+    chipLabel: {flexDirection: 'row', alignItems: 'center', gap: 8, width: 80},
+    chipDot: {width: 10, height: 10, borderRadius: 5},
+    chipDenom: {color: TEXT, fontSize: 14, fontWeight: '600'},
+    stepper: {flexDirection: 'row', alignItems: 'center', gap: 4},
     stepBtn: {
         width: 38, height: 38, borderRadius: 8,
         backgroundColor: BG,
         justifyContent: 'center', alignItems: 'center',
         borderWidth: 1, borderColor: BORDER,
     },
-    stepBtnDisabled: { opacity: 0.35 },
-    stepBtnText: { color: TEXT, fontSize: 22, fontWeight: '300', lineHeight: 22 },
+    stepBtnDisabled: {opacity: 0.35},
+    stepBtnText: {color: TEXT, fontSize: 22, fontWeight: '300', lineHeight: 22},
     countInput: {
         width: 72, height: 42,
         backgroundColor: BG, borderRadius: 8,
         borderWidth: 1, borderColor: BORDER,
         color: MUTED, fontSize: 16, fontWeight: '600',
     },
-    countInputActive: { color: TEXT, borderColor: ACCENT + '66' },
-    subtotal: { flex: 1, color: MUTED, fontSize: 13, textAlign: 'right' },
-    subtotalActive: { color: ACCENT, fontWeight: '600' },
+    countInputActive: {color: TEXT, borderColor: ACCENT + '66'},
+    subtotal: {flex: 1, color: MUTED, fontSize: 13, textAlign: 'right'},
+    subtotalActive: {color: ACCENT, fontWeight: '600'},
 
     ctaGroup: {
         gap: 10,
@@ -522,11 +576,11 @@ const styles = StyleSheet.create({
         width: 36, height: 4, borderRadius: 2,
         backgroundColor: BORDER, alignSelf: 'center', marginBottom: 16,
     },
-    modalTitle: { color: TEXT, fontSize: 16, fontWeight: '700', marginBottom: 12 },
+    modalTitle: {color: TEXT, fontSize: 16, fontWeight: '700', marginBottom: 12},
     modalOption: {
         flexDirection: 'row', alignItems: 'center',
         paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    modalOptionName: { color: TEXT, fontSize: 15, fontWeight: '600' },
-    modalOptionDate: { color: TEXT_DIM, fontSize: 12, marginTop: 2 },
+    modalOptionName: {color: TEXT, fontSize: 15, fontWeight: '600'},
+    modalOptionDate: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
 });
