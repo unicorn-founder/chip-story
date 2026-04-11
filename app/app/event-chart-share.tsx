@@ -42,9 +42,7 @@ const GLASS_BORDER = 'rgba(255,255,255,0.10)';
 const DEPTH_OFFSET = 4;
 const FACEBOOK_APP_ID = '934211069229145';
 
-// ── Felt palette ──
 const FELT_BG = '#0a1f0e';
-const FELT_MID = '#071408';
 const FELT_ACCENT = '#4ade80';
 const FELT_CARD_BG = 'rgba(5,18,8,0.88)';
 const FELT_BORDER = 'rgba(74,222,128,0.18)';
@@ -53,7 +51,6 @@ const FELT_DIM = 'rgba(232,245,237,0.5)';
 const FELT_GRID = 'rgba(74,222,128,0.07)';
 const FELT_GOLD = '#e2c97e';
 
-/* ── Types ── */
 interface PokerEvent {
     id: string;
     name: string;
@@ -69,7 +66,6 @@ interface Snapshot {
     created_at: string;
 }
 
-/* ── Helpers ── */
 function formatDate(iso: string) {
     if (!iso) return '—';
     return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
@@ -104,7 +100,6 @@ function smoothPath(pts: {x: number; y: number}[]): string {
     return d;
 }
 
-/* ── Share targets ── */
 const SHARE_TARGETS = [
     {
         name: 'Instagram',
@@ -136,7 +131,6 @@ const SHARE_TARGETS = [
     },
 ];
 
-/* ── Icon button ── */
 function IconBtn({name, onPress, accent = false, disabled = false, loading = false}: {
     name: string; onPress: () => void; accent?: boolean; disabled?: boolean; loading?: boolean;
 }) {
@@ -173,25 +167,21 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
     );
 }
 
-/* ── Felt background SVG ── */
 function FeltBackground() {
     return (
         <Svg width={W} height={H} style={StyleSheet.absoluteFill}>
             <Defs>
-                {/* Felt texture grain */}
                 <Pattern id="felt" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
                     <Rect width="4" height="4" fill={FELT_BG}/>
                     <Rect x="0" y="0" width="1" height="1" fill="rgba(255,255,255,0.015)"/>
                     <Rect x="2" y="2" width="1" height="1" fill="rgba(255,255,255,0.01)"/>
                     <Rect x="1" y="3" width="1" height="1" fill="rgba(0,0,0,0.04)"/>
                 </Pattern>
-                {/* Radial glow from center */}
                 <LinearGradient id="radial" x1="0.5" y1="0" x2="0.5" y2="1">
                     <Stop offset="0%" stopColor="#0f2e14" stopOpacity="1"/>
                     <Stop offset="60%" stopColor="#071408" stopOpacity="1"/>
                     <Stop offset="100%" stopColor="#030a04" stopOpacity="1"/>
                 </LinearGradient>
-                {/* Gold accent gradient for chips */}
                 <LinearGradient id="chipGold" x1="0" y1="0" x2="1" y2="1">
                     <Stop offset="0%" stopColor="#e2c97e" stopOpacity="1"/>
                     <Stop offset="100%" stopColor="#b8971f" stopOpacity="1"/>
@@ -214,43 +204,23 @@ function FeltBackground() {
                 </LinearGradient>
             </Defs>
 
-            {/* Base felt */}
             <Rect width={W} height={H} fill="url(#radial)"/>
             <Rect width={W} height={H} fill="url(#felt)" opacity={0.6}/>
 
-            {/* Subtle oval table edge vignette */}
-            <Ellipse
-                cx={W / 2} cy={H / 2}
-                rx={W * 0.85} ry={H * 0.42}
-                fill="none"
-                stroke="rgba(74,222,128,0.04)"
-                strokeWidth={60}
-            />
-            <Ellipse
-                cx={W / 2} cy={H / 2}
-                rx={W * 0.85} ry={H * 0.42}
-                fill="none"
-                stroke="rgba(74,222,128,0.06)"
-                strokeWidth={2}
-            />
+            <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
+                fill="none" stroke="rgba(74,222,128,0.04)" strokeWidth={60}/>
+            <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
+                fill="none" stroke="rgba(74,222,128,0.06)" strokeWidth={2}/>
 
-            {/* ── Decorative poker chips — scattered corners ── */}
-            {/* Top left cluster */}
             <PokerChip cx={-8} cy={80} r={28} gradient="chipGold" opacity={0.35}/>
             <PokerChip cx={32} cy={48} r={22} gradient="chipRed" opacity={0.28}/>
             <PokerChip cx={18} cy={108} r={18} gradient="chipBlue" opacity={0.22}/>
-
-            {/* Top right cluster */}
             <PokerChip cx={W + 8} cy={70} r={26} gradient="chipBlack" opacity={0.4}/>
             <PokerChip cx={W - 28} cy={40} r={20} gradient="chipGreen" opacity={0.3}/>
             <PokerChip cx={W - 10} cy={100} r={16} gradient="chipGold" opacity={0.2}/>
-
-            {/* Bottom left cluster */}
             <PokerChip cx={-12} cy={H - 80} r={30} gradient="chipBlue" opacity={0.3}/>
             <PokerChip cx={28} cy={H - 48} r={20} gradient="chipGold" opacity={0.25}/>
             <PokerChip cx={10} cy={H - 110} r={16} gradient="chipRed" opacity={0.2}/>
-
-            {/* Bottom right cluster */}
             <PokerChip cx={W + 6} cy={H - 90} r={28} gradient="chipGreen" opacity={0.3}/>
             <PokerChip cx={W - 30} cy={H - 55} r={22} gradient="chipRed" opacity={0.28}/>
             <PokerChip cx={W - 8} cy={H - 120} r={18} gradient="chipBlack" opacity={0.35}/>
@@ -258,42 +228,26 @@ function FeltBackground() {
     );
 }
 
-/* ── Single poker chip SVG element ── */
 function PokerChip({cx, cy, r, gradient, opacity}: {
     cx: number; cy: number; r: number; gradient: string; opacity: number;
 }) {
     const notchR = r * 0.15;
-    const notchCount = 8;
-    // Build notch positions around circumference
-    const notches = Array.from({length: notchCount}, (_, i) => {
-        const angle = (i / notchCount) * Math.PI * 2;
-        return {
-            x: cx + Math.cos(angle) * r,
-            y: cy + Math.sin(angle) * r,
-        };
+    const notches = Array.from({length: 8}, (_, i) => {
+        const angle = (i / 8) * Math.PI * 2;
+        return {x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r};
     });
-
     return (
         <G opacity={opacity}>
-            {/* Shadow */}
             <Circle cx={cx + 2} cy={cy + 3} r={r} fill="rgba(0,0,0,0.5)"/>
-            {/* Main chip */}
             <Circle cx={cx} cy={cy} r={r} fill={`url(#${gradient})`}/>
-            {/* Edge ring */}
             <Circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth={1.5}/>
-            {/* Inner ring */}
             <Circle cx={cx} cy={cy} r={r * 0.72} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth={1}/>
-            {/* Center dot */}
             <Circle cx={cx} cy={cy} r={r * 0.18} fill="rgba(255,255,255,0.25)"/>
-            {/* Notches */}
-            {notches.map((n, i) => (
-                <Circle key={i} cx={n.x} cy={n.y} r={notchR} fill="rgba(0,0,0,0.3)"/>
-            ))}
+            {notches.map((n, i) => <Circle key={i} cx={n.x} cy={n.y} r={notchR} fill="rgba(0,0,0,0.3)"/>)}
         </G>
     );
 }
 
-/* ── Chart ── */
 const CARD_W = W - 40;
 const CHART_W = CARD_W - 32;
 const CHART_H = 200;
@@ -350,8 +304,7 @@ function FeltChart({snapshots, startingStack}: {
                 if (y < PAD.top || y > PAD.top + plotH) return null;
                 return (
                     <G key={i}>
-                        <Line x1={PAD.left} y1={y} x2={PAD.left + plotW} y2={y}
-                            stroke={FELT_GRID} strokeWidth={1}/>
+                        <Line x1={PAD.left} y1={y} x2={PAD.left + plotW} y2={y} stroke={FELT_GRID} strokeWidth={1}/>
                         <SvgText x={PAD.left - 4} y={y + 4} fill={FELT_DIM} fontSize={9} textAnchor="end">
                             {abbreviate(tick)}
                         </SvgText>
@@ -405,7 +358,6 @@ function FeltChart({snapshots, startingStack}: {
     );
 }
 
-/* ── The draggable unified card ── */
 const SNAP_THRESHOLD = 8;
 
 function DraggableElement({
@@ -501,7 +453,6 @@ function DraggableElement({
     );
 }
 
-/* ── Canvas ── */
 function ShareCanvas({
     canvasRef, event, snapshots, topBarH, onDragStart, onDragEnd,
 }: {
@@ -513,30 +464,30 @@ function ShareCanvas({
     onDragEnd: () => void;
 }) {
     const latestStack = snapshots.length > 0 ? snapshots[snapshots.length - 1].total_value : null;
-    const delta = latestStack != null && event.starting_stack ? latestStack - event.starting_stack : null;
+    const prevStack = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
+
+    // Delta vs previous snapshot (not starting stack)
+    const delta = latestStack != null && prevStack != null ? latestStack - prevStack : null;
     const isUp = delta != null && delta >= 0;
-    const roi = delta != null && event.starting_stack ? (delta / event.starting_stack) * 100 : null;
+    const roi = delta != null && prevStack != null && prevStack > 0 ? (delta / prevStack) * 100 : null;
     const peak = snapshots.length > 0 ? Math.max(...snapshots.map(s => s.total_value)) : null;
 
     return (
         <View ref={canvasRef} style={styles.canvas} collapsable={false}>
             <FeltBackground/>
 
-            {/* Watermark */}
             <View style={styles.watermark} pointerEvents="none">
                 <Text style={styles.watermarkText}>chip.story</Text>
             </View>
 
-            {/* Single draggable unified card */}
             <DraggableElement
                 initialX={0}
-                initialY={H / 2 - 200}  // adjust the offset based on card height
+                initialY={H / 2 - 200}
                 centerHorizontally
                 onDragStart={onDragStart}
                 onDragEnd={onDragEnd}
             >
                 <View style={styles.card}>
-                    {/* Card header */}
                     <View style={styles.cardHeader}>
                         <View style={{flex: 1, gap: 2}}>
                             <Text style={styles.cardEventName} numberOfLines={1}>{event.name}</Text>
@@ -546,7 +497,6 @@ function ShareCanvas({
                         </View>
                     </View>
 
-                    {/* Stack hero row */}
                     <View style={styles.heroRow}>
                         <View style={{gap: 1}}>
                             <Text style={styles.heroLabel}>CURRENT STACK</Text>
@@ -571,16 +521,10 @@ function ShareCanvas({
                         )}
                     </View>
 
-                    {/* Divider */}
                     <View style={styles.cardDivider}/>
-
-                    {/* Chart */}
                     <FeltChart snapshots={snapshots} startingStack={event.starting_stack}/>
-
-                    {/* Divider */}
                     <View style={styles.cardDivider}/>
 
-                    {/* Stats strip */}
                     <View style={styles.statsRow}>
                         {event.buy_in != null && (
                             <View style={styles.stat}>
@@ -611,7 +555,6 @@ function ShareCanvas({
     );
 }
 
-/* ── Main screen ── */
 export default function EventChartShareScreen() {
     const {id} = useLocalSearchParams<{id: string}>();
     const router = useRouter();
@@ -727,12 +670,10 @@ export default function EventChartShareScreen() {
                 onDragEnd={handleDragEnd}
             />
 
-            {/* Close — top left */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
                 <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
-            {/* Bottom bar — identical layout to snapshot-detail */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
                 <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
@@ -741,7 +682,6 @@ export default function EventChartShareScreen() {
                 <View style={[styles.zone, styles.zoneRight]}/>
             </Animated.View>
 
-            {/* Share modal */}
             {showShareModal && (
                 <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
                     <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
@@ -791,36 +731,19 @@ const styles = StyleSheet.create({
     iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
     iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
     iconBtnAccent: {backgroundColor: ACCENT},
-
-    /* Watermark */
     watermark: {position: 'absolute', right: 16, bottom: 96},
     watermarkText: {color: FELT_ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5, opacity: 0.7},
-
-    /* Unified card */
     card: {
         width: CARD_W,
         backgroundColor: FELT_CARD_BG,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: FELT_BORDER,
-        padding: 16,
-        gap: 12,
-        overflow: 'hidden',
-        // Subtle inner shadow via extra border
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 4},
-        shadowOpacity: 0.5,
-        shadowRadius: 12,
-        elevation: 8,
+        borderRadius: 20, borderWidth: 1, borderColor: FELT_BORDER,
+        padding: 16, gap: 12, overflow: 'hidden',
+        shadowColor: '#000', shadowOffset: {width: 0, height: 4},
+        shadowOpacity: 0.5, shadowRadius: 12, elevation: 8,
     },
     cardHeader: {flexDirection: 'row', alignItems: 'flex-start', gap: 10},
     cardEventName: {color: FELT_TEXT, fontSize: 17, fontWeight: '800', letterSpacing: -0.3},
     cardEventMeta: {color: FELT_DIM, fontSize: 12},
-    cardBadge: {
-        backgroundColor: FELT_GOLD, borderRadius: 6,
-        paddingHorizontal: 7, paddingVertical: 3,
-    },
-    cardBadgeText: {color: '#000', fontSize: 9, fontWeight: '900', letterSpacing: 0.8},
     heroRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
     heroLabel: {color: FELT_DIM, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
     heroValue: {color: FELT_TEXT, fontSize: 32, fontWeight: '800', letterSpacing: -1},
@@ -835,8 +758,6 @@ const styles = StyleSheet.create({
     stat: {alignItems: 'center', gap: 3},
     statVal: {color: FELT_TEXT, fontSize: 14, fontWeight: '700'},
     statLabel: {color: FELT_DIM, fontSize: 9, fontWeight: '600', letterSpacing: 0.6},
-
-    /* Modal */
     modalBackdrop: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
         backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end',

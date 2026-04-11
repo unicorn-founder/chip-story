@@ -75,7 +75,6 @@ function abbreviate(n: number): string {
     return n.toString();
 }
 
-/** Catmull-Rom → cubic bezier smooth path */
 function smoothPath(pts: {x: number; y: number}[]): string {
     if (pts.length === 0) return '';
     if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
@@ -95,7 +94,7 @@ function smoothPath(pts: {x: number; y: number}[]): string {
     return d;
 }
 
-/* ── Shared chart renderer — works for both full and sticker sizes ── */
+/* ── Shared chart renderer ── */
 function StackChart({
     snapshots,
     startingStack,
@@ -156,7 +155,6 @@ function StackChart({
     const yTicks = [rawMin, rawMin + (rawMax - rawMin) / 3, rawMin + (2 * (rawMax - rawMin)) / 3, rawMax]
         .map(v => Math.round(v));
     const startLineY = startingStack != null ? toY(startingStack) : null;
-
     const fontSize = width < 320 ? 8 : 10;
 
     return (
@@ -169,7 +167,6 @@ function StackChart({
                     </LinearGradient>
                 </Defs>
 
-                {/* Grid lines */}
                 {yTicks.map((tick, i) => {
                     const y = toY(tick);
                     if (y < pad.top || y > pad.top + plotH) return null;
@@ -183,7 +180,6 @@ function StackChart({
                     );
                 })}
 
-                {/* Starting stack reference */}
                 {startLineY != null && (
                     <G>
                         <Line
@@ -197,13 +193,9 @@ function StackChart({
                     </G>
                 )}
 
-                {/* Area fill */}
                 <Path d={areaPath} fill={`url(#areaGrad-${width})`}/>
-
-                {/* Line */}
                 <Path d={linePath} fill="none" stroke={ACCENT} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
 
-                {/* Trough dot */}
                 {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
                     <G>
                         <Circle cx={troughPt.x} cy={troughPt.y} r={5} fill={BG} stroke={DANGER} strokeWidth={1.5}/>
@@ -213,7 +205,6 @@ function StackChart({
                     </G>
                 )}
 
-                {/* Peak dot */}
                 {peakIdx !== snapshots.length - 1 && (
                     <G>
                         <Circle cx={peakPt.x} cy={peakPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={1.5}/>
@@ -223,15 +214,11 @@ function StackChart({
                     </G>
                 )}
 
-                {/* Current dot */}
                 <Circle cx={lastPt.x} cy={lastPt.y} r={8} fill={ACCENT} opacity={0.15}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={2}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={2} fill={ACCENT}/>
-
-                {/* First dot */}
                 <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={BG} stroke={TEXT_DIM} strokeWidth={1.5}/>
 
-                {/* X-axis labels */}
                 {points.length === 1 ? (
                     <SvgText x={points[0].x} y={height - 6} fill={TEXT_DIM} fontSize={fontSize} textAnchor="middle">
                         {points[0].time}
@@ -251,7 +238,7 @@ function StackChart({
     );
 }
 
-/* ── Visible share card (in scroll view) ── */
+/* ── Share card ── */
 function ShareCard({
     cardRef,
     event,
@@ -267,8 +254,10 @@ function ShareCard({
 }) {
     const values = snapshots.map(s => s.total_value);
     const peak = values.length > 0 ? Math.max(...values) : null;
-    const roi = delta != null && event.buy_in ? (delta / event.buy_in) * 100 : null;
     const isUp = delta != null && delta >= 0;
+    // ROI vs previous snapshot
+    const prevVal = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
+    const roi = delta != null && prevVal != null && prevVal > 0 ? (delta / prevVal) * 100 : null;
 
     return (
         <View ref={cardRef} style={shareCard.wrapper} collapsable={false}>
@@ -370,7 +359,7 @@ function ShareInlineBtn({onPress}: {onPress: () => void}) {
     );
 }
 
-/* ── Off-screen sticker (captured for sharing) ── */
+/* ── Off-screen sticker ── */
 function StickerCard({
     stickerRef,
     event,
@@ -386,14 +375,13 @@ function StickerCard({
 }) {
     const values = snapshots.map(s => s.total_value);
     const peak = values.length > 0 ? Math.max(...values) : null;
-    const roi = delta != null && event.buy_in ? (delta / event.buy_in) * 100 : null;
     const isUp = delta != null && delta >= 0;
+    const prevVal = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
+    const roi = delta != null && prevVal != null && prevVal > 0 ? (delta / prevVal) * 100 : null;
 
     return (
-        // position: absolute + left: -9999 renders off-screen but still measurable
         <View style={sticker.offscreen}>
             <View ref={stickerRef} style={sticker.card} collapsable={false}>
-                {/* Top row */}
                 <View style={sticker.topRow}>
                     <View style={sticker.badge}>
                         <Text style={sticker.badgeText}>CHIP STORY</Text>
@@ -401,7 +389,6 @@ function StickerCard({
                     <Text style={sticker.eventName} numberOfLines={1}>{event.name}</Text>
                 </View>
 
-                {/* Stack hero */}
                 <View style={sticker.stackRow}>
                     <Text style={sticker.stackValue}>
                         {latestStack != null ? latestStack.toLocaleString() : '—'}
@@ -422,7 +409,6 @@ function StickerCard({
                     )}
                 </View>
 
-                {/* Chart — smaller pad + height for sticker */}
                 <StackChart
                     snapshots={snapshots}
                     startingStack={event.starting_stack}
@@ -431,7 +417,6 @@ function StickerCard({
                     pad={STICKER_PAD}
                 />
 
-                {/* Stat strip */}
                 <View style={sticker.statRow}>
                     {event.buy_in != null && (
                         <View style={sticker.stat}>
@@ -475,7 +460,6 @@ export default function EventDetailScreen() {
 
     const shareCardRef = useRef<View>(null);
     const stickerRef = useRef<View>(null);
-
     const [initialLoad, setInitialLoad] = useState(true);
 
     async function fetchData() {
@@ -506,8 +490,6 @@ export default function EventDetailScreen() {
     }
 
     useFocusEffect(useCallback(() => {
-        // Only show the full loading screen on first load.
-        // On refocus (e.g. coming back from snapshot-detail) just silently refresh.
         if (initialLoad) setLoading(true);
         fetchData();
     }, [id]));
@@ -518,8 +500,14 @@ export default function EventDetailScreen() {
     }, [id]));
 
     const latestStack = snapshots.length > 0 ? snapshots[snapshots.length - 1].total_value : null;
-    const delta = latestStack != null && event?.starting_stack ? latestStack - event.starting_stack : null;
-    const isUp = delta != null && delta >= 0;
+    const prevStack = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
+
+    // Hero card — vs starting stack
+    const deltaVsStart = latestStack != null && event?.starting_stack ? latestStack - event.starting_stack : null;
+    const isUpVsStart = deltaVsStart != null && deltaVsStart >= 0;
+
+    // Share card & sticker — vs previous snapshot
+    const deltaVsPrev = latestStack != null && prevStack != null ? latestStack - prevStack : null;
 
     if (loading && initialLoad) {
         return (
@@ -544,16 +532,14 @@ export default function EventDetailScreen() {
 
     return (
         <View style={[s.container, {paddingTop: insets.top}]}>
-            {/* Off-screen sticker — rendered but not visible */}
             <StickerCard
                 stickerRef={stickerRef}
                 event={event}
                 snapshots={snapshots}
                 latestStack={latestStack}
-                delta={delta}
+                delta={deltaVsPrev}
             />
 
-            {/* Header */}
             <View style={s.header}>
                 <Pressable onPress={() => router.back()} hitSlop={12}>
                     <IconSymbol name="chevron.left" size={20} color={TEXT_PRIMARY}/>
@@ -592,27 +578,27 @@ export default function EventDetailScreen() {
                     )}
                 </View>
 
-                {/* Current stack hero */}
+                {/* Hero — vs starting stack */}
                 {latestStack != null && (
                     <View style={s.hero}>
                         <View>
                             <Text style={s.heroLabel}>CURRENT STACK</Text>
                             <Text style={s.heroValue}>{latestStack.toLocaleString()}</Text>
                         </View>
-                        {delta != null && (
+                        {deltaVsStart != null && (
                             <View style={[s.deltaChip, {
-                                backgroundColor: isUp ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
-                                borderColor: isUp ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
+                                backgroundColor: isUpVsStart ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
+                                borderColor: isUpVsStart ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
                             }]}>
-                                <Text style={[s.deltaSign, {color: isUp ? SUCCESS : DANGER}]}>
-                                    {isUp ? '▲' : '▼'}
+                                <Text style={[s.deltaSign, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                    {isUpVsStart ? '▲' : '▼'}
                                 </Text>
-                                <Text style={[s.deltaAmount, {color: isUp ? SUCCESS : DANGER}]}>
-                                    {Math.abs(delta).toLocaleString()}
+                                <Text style={[s.deltaAmount, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                    {Math.abs(deltaVsStart).toLocaleString()}
                                 </Text>
                                 {event.starting_stack && (
-                                    <Text style={[s.deltaPct, {color: isUp ? SUCCESS : DANGER}]}>
-                                        {isUp ? '+' : ''}{((delta / event.starting_stack) * 100).toFixed(0)}%
+                                    <Text style={[s.deltaPct, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                        {isUpVsStart ? '+' : ''}{((deltaVsStart / event.starting_stack) * 100).toFixed(0)}%
                                     </Text>
                                 )}
                             </View>
@@ -620,16 +606,16 @@ export default function EventDetailScreen() {
                     </View>
                 )}
 
-                {/* Visible share card preview */}
+                {/* Share card — vs previous snapshot */}
                 <ShareCard
                     cardRef={shareCardRef}
                     event={event}
                     snapshots={snapshots}
                     latestStack={latestStack}
-                    delta={delta}
+                    delta={deltaVsPrev}
                 />
 
-                {/* Snapshot history */}
+                {/* History */}
                 <View style={s.section}>
                     <Text style={s.sectionTitle}>History · {snapshots.length} snapshots</Text>
 
@@ -646,7 +632,7 @@ export default function EventDetailScreen() {
                                 return (
                                     <Pressable
                                         key={snap.id}
-                                        style={({ pressed }) => [s.historyRow, pressed && { opacity: 0.6 }]}
+                                        style={({pressed}) => [s.historyRow, pressed && {opacity: 0.6}]}
                                         onPress={() => router.push({
                                             pathname: '/snapshot-detail',
                                             params: {
@@ -662,16 +648,20 @@ export default function EventDetailScreen() {
                                         <View style={s.historyContent}>
                                             <View style={s.historyMain}>
                                                 <Text style={s.historyValue}>{snap.total_value.toLocaleString()}</Text>
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                                                <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+                                                    <View style={{alignItems: 'flex-end', gap: 2}}>
                                                         <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
                                                         {diff != null && (
-                                                            <Text style={[s.historyDiff, { color: diffUp ? SUCCESS : DANGER }]}>
+                                                            <Text style={[s.historyDiff, {color: diffUp ? SUCCESS : DANGER}]}>
                                                                 {diffUp ? '+' : ''}{diff.toLocaleString()}
+                                                                {prev && prev.total_value > 0
+                                                                    ? ` (${diffUp ? '+' : ''}${((diff / prev.total_value) * 100).toFixed(1)}%)`
+                                                                    : ''
+                                                                }
                                                             </Text>
                                                         )}
                                                     </View>
-                                                    <IconSymbol name="chevron.right" size={14} color={MUTED} />
+                                                    <IconSymbol name="chevron.right" size={14} color={MUTED}/>
                                                 </View>
                                             </View>
                                         </View>
@@ -682,10 +672,9 @@ export default function EventDetailScreen() {
                     )}
                 </View>
             </ScrollView>
+
             <Fab
-                onPress={() => {
-                    router.push({ pathname: '/chipstack-modal', params: { eventId: event.id } })
-                }}
+                onPress={() => router.push({pathname: '/chipstack-modal', params: {eventId: event.id}})}
                 bottom={insets.bottom}
             />
         </View>
@@ -695,18 +684,11 @@ export default function EventDetailScreen() {
 /* ── Chart styles ── */
 const chartStyles = StyleSheet.create({
     container: {
-        backgroundColor: SURFACE,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: BORDER,
-        paddingTop: 8,
-        paddingBottom: 4,
-        overflow: 'hidden',
+        backgroundColor: SURFACE, borderRadius: 14,
+        borderWidth: 1, borderColor: BORDER,
+        paddingTop: 8, paddingBottom: 4, overflow: 'hidden',
     },
-    empty: {
-        alignItems: 'center', justifyContent: 'center',
-        paddingVertical: 48, gap: 8,
-    },
+    empty: {alignItems: 'center', justifyContent: 'center', paddingVertical: 48, gap: 8},
     emptyText: {color: TEXT_DIM, fontSize: 15, fontWeight: '600'},
     emptyHint: {color: MUTED, fontSize: 13, textAlign: 'center', paddingHorizontal: 24},
 });
@@ -714,46 +696,27 @@ const chartStyles = StyleSheet.create({
 /* ── Share card styles ── */
 const shareCard = StyleSheet.create({
     shareInlineBtnDepth: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 20,
-        backgroundColor: '#8aac00',
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 20, backgroundColor: '#8aac00',
     },
     shareInlineBtn: {
         flexDirection: 'row', alignItems: 'center', gap: 5,
         backgroundColor: ACCENT, borderRadius: 20,
         paddingHorizontal: 12, paddingVertical: 6,
     },
-    shareInlineBtnText: {
-        color: BG, fontSize: 11, fontWeight: '800',
-    },
+    shareInlineBtnText: {color: BG, fontSize: 11, fontWeight: '800'},
     wrapper: {
-        backgroundColor: SURFACE,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: BORDER,
-        padding: 16,
-        gap: 14,
-        overflow: 'hidden',
+        backgroundColor: SURFACE, borderRadius: 16,
+        borderWidth: 1, borderColor: BORDER,
+        padding: 16, gap: 14, overflow: 'hidden',
     },
-    header: {
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start',
-    },
+    header: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start'},
     eventName: {color: TEXT_PRIMARY, fontSize: 17, fontWeight: '800', letterSpacing: -0.3},
     eventMeta: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
-    badge: {
-        backgroundColor: ACCENT, borderRadius: 6,
-        paddingHorizontal: 8, paddingVertical: 4,
-    },
-    badgeText: {color: BG, fontSize: 10, fontWeight: '900', letterSpacing: 0.8},
-    heroRow: {
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    },
+    heroRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
     heroLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
     heroValue: {color: TEXT_PRIMARY, fontSize: 28, fontWeight: '800', letterSpacing: -0.5},
-    deltaChip: {
-        borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center',
-    },
+    deltaChip: {borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center'},
     deltaText: {fontSize: 13, fontWeight: '700', textAlign: 'center', lineHeight: 18},
     statStrip: {
         flexDirection: 'row', borderTopWidth: 1, borderTopColor: BORDER,
@@ -766,37 +729,22 @@ const shareCard = StyleSheet.create({
 
 /* ── Sticker styles ── */
 const sticker = StyleSheet.create({
-    offscreen: {
-        position: 'absolute',
-        left: -9999,
-        top: 0,
-    },
+    offscreen: {position: 'absolute', left: -9999, top: 0},
     card: {
-        width: STICKER_W,
-        backgroundColor: '#0e100fee', // ~93% opaque — looks great over any Story bg
-        borderRadius: 20,
-        borderWidth: 1.5,
-        borderColor: '#D4E81530',
-        padding: 12,
-        gap: 10,
-        overflow: 'hidden',
+        width: STICKER_W, backgroundColor: '#0e100fee',
+        borderRadius: 20, borderWidth: 1.5, borderColor: '#D4E81530',
+        padding: 12, gap: 10, overflow: 'hidden',
     },
-    topRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
+    topRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
     badge: {
         backgroundColor: ACCENT, borderRadius: 4,
         paddingHorizontal: 6, paddingVertical: 3,
     },
     badgeText: {color: BG, fontSize: 8, fontWeight: '900', letterSpacing: 0.8},
     eventName: {flex: 1, color: TEXT_DIM, fontSize: 11, fontWeight: '600'},
-    stackRow: {
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    },
+    stackRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
     stackValue: {color: TEXT_PRIMARY, fontSize: 32, fontWeight: '800', letterSpacing: -1},
-    deltaChip: {
-        borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, alignItems: 'flex-end',
-    },
+    deltaChip: {borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, alignItems: 'flex-end'},
     deltaText: {fontSize: 13, fontWeight: '800'},
     roiText: {fontSize: 11, fontWeight: '600', marginTop: 1},
     statRow: {
@@ -810,23 +758,14 @@ const sticker = StyleSheet.create({
 
 /* ── Screen styles ── */
 const s = StyleSheet.create({
-    fabWrapper: {
-        position: 'absolute',
-        right: 20,
-    },
+    fabWrapper: {position: 'absolute', right: 20},
     fabDepth: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 999,
-        backgroundColor: '#8aac00', // same ACCENT_DEPTH as PrimaryButton
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 999, backgroundColor: '#8aac00',
     },
     fab: {
-        width: 56,
-        height: 56,
-        borderRadius: 999,
-        backgroundColor: ACCENT,
-        alignItems: 'center',
-        justifyContent: 'center',
+        width: 56, height: 56, borderRadius: 999,
+        backgroundColor: ACCENT, alignItems: 'center', justifyContent: 'center',
     },
     container: {flex: 1, backgroundColor: BG},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12},
@@ -841,9 +780,7 @@ const s = StyleSheet.create({
         paddingHorizontal: 20, paddingVertical: 14, gap: 12,
         borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    headerTitle: {
-        flex: 1, color: TEXT_PRIMARY, fontSize: 17, fontWeight: '700', textAlign: 'center',
-    },
+    headerTitle: {flex: 1, color: TEXT_PRIMARY, fontSize: 17, fontWeight: '700', textAlign: 'center'},
     content: {paddingHorizontal: 20, paddingTop: 16, gap: 16},
     infoBar: {
         flexDirection: 'row', backgroundColor: SURFACE2,
@@ -876,8 +813,7 @@ const s = StyleSheet.create({
     },
     emptyHistoryText: {color: MUTED, fontSize: 14},
     historyList: {
-        backgroundColor: SURFACE, borderRadius: 14, borderWidth: 1, borderColor: BORDER,
-        overflow: 'hidden',
+        backgroundColor: SURFACE, borderRadius: 14, borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
     },
     historyRow: {flexDirection: 'row', paddingHorizontal: 16},
     timelineCol: {alignItems: 'center', marginRight: 14, paddingTop: 18, width: 12},
@@ -894,31 +830,30 @@ const s = StyleSheet.create({
     historyDiff: {fontSize: 13, fontWeight: '600'},
 });
 
-function Fab({ onPress, bottom }: { onPress: () => void; bottom: number }) {
+function Fab({onPress, bottom}: {onPress: () => void; bottom: number}) {
     const pressAnim = useRef(new Animated.Value(0)).current;
 
     const handlePressIn = () => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Animated.spring(pressAnim, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0 }).start();
+        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0}).start();
     };
-
     const handlePressOut = () => {
-        Animated.spring(pressAnim, { toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4 }).start();
+        Animated.spring(pressAnim, {toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4}).start();
     };
 
-    const translateY = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 4] });
-    const depthTranslateY = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [4, 0] });
-    const depthOpacity = pressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+    const translateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [0, 4]});
+    const depthTranslateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [4, 0]});
+    const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
 
     return (
-        <View style={[s.fabWrapper, { bottom }]}>
+        <View style={[s.fabWrapper, {bottom}]}>
             <Animated.View
                 pointerEvents="none"
-                style={[s.fabDepth, { transform: [{ translateY: depthTranslateY }], opacity: depthOpacity }]}
+                style={[s.fabDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]}
             />
-            <Animated.View style={{ transform: [{ translateY: translateY }] }}>
+            <Animated.View style={{transform: [{translateY}]}}>
                 <Pressable style={s.fab} onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut}>
-                    <IconSymbol name="plus" size={22} color="#000" />
+                    <IconSymbol name="plus" size={22} color="#000"/>
                 </Pressable>
             </Animated.View>
         </View>

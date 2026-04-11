@@ -399,7 +399,7 @@ export default function AddEventScreen() {
                         showsVerticalScrollIndicator={false}
                     >
                         <Field label="EVENT NAME" placeholder="e.g. WSOP Main Event 2026" value={eventName}
-                               onChangeText={setEventName}/>
+                               onChangeText={setEventName} autoFocus/>
                         <Field label="LOCATION" placeholder="e.g. Paris Las Vegas" value={location}
                                onChangeText={setLocation}/>
                         <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate}/>
@@ -587,9 +587,9 @@ export default function AddEventScreen() {
 
 // ── Sub-components ───────────────────────────────────────────
 
-function Field({label, placeholder, value, onChangeText, keyboardType = 'default'}: {
+function Field({label, placeholder, value, onChangeText, keyboardType = 'default', autoFocus = false}: {
     label: string; placeholder: string; value: string;
-    onChangeText: (v: string) => void; keyboardType?: any;
+    onChangeText: (v: string) => void; keyboardType?: any; autoFocus?: boolean;
 }) {
     const [focused, setFocused] = useState(false);
     return (
@@ -605,6 +605,7 @@ function Field({label, placeholder, value, onChangeText, keyboardType = 'default
                     keyboardType={keyboardType}
                     onFocus={() => setFocused(true)}
                     onBlur={() => setFocused(false)}
+                    autoFocus={autoFocus}
                 />
             </View>
         </View>
