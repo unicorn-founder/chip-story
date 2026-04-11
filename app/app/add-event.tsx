@@ -67,6 +67,9 @@ export default function AddEventScreen() {
     const flashAnim = useRef(new Animated.Value(0)).current;
     const shutterScale = useRef(new Animated.Value(1)).current;
 
+    const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'CAD', 'AUD', 'JPY'];
+    const [currency, setCurrency] = useState('USD');
+
     const isAngleOk = true;
 
     const canProceedStep0 = eventName.trim().length > 0 && buyIn.trim().length > 0;
@@ -267,6 +270,7 @@ export default function AddEventScreen() {
                     name: eventName.trim(),
                     location: location.trim() || null,
                     date: isoDate,
+                    currency,
                     buy_in: buyIn ? parseInt(buyIn, 10) : null,
                     starting_stack: startingStack ? parseInt(startingStack, 10) : null,
                 })
@@ -403,9 +407,33 @@ export default function AddEventScreen() {
                         <Field label="LOCATION" placeholder="e.g. Paris Las Vegas" value={location}
                                onChangeText={setLocation}/>
                         <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate}/>
+                        <Text style={fieldStyles.label}>CURRENCY</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 16}}>
+                            <View style={{flexDirection: 'row', gap: 8}}>
+                                {CURRENCIES.map(c => (
+                                    <Pressable
+                                        key={c}
+                                        onPress={() => setCurrency(c)}
+                                        style={{
+                                            paddingHorizontal: 14, paddingVertical: 8,
+                                            borderRadius: 20, borderWidth: 1,
+                                            borderColor: currency === c ? ACCENT : BORDER,
+                                            backgroundColor: currency === c ? ACCENT + '18' : SURFACE,
+                                        }}
+                                    >
+                                        <Text style={{
+                                            color: currency === c ? ACCENT : TEXT_DIM,
+                                            fontWeight: '700', fontSize: 13,
+                                        }}>
+                                            {c}
+                                        </Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                        </ScrollView>
                         <View style={styles.row}>
                             <View style={{flex: 1}}>
-                                <Field label="BUY-IN ($)" placeholder="10000" value={buyIn} onChangeText={setBuyIn}
+                                <Field label="BUY-IN" placeholder="10000" value={buyIn} onChangeText={setBuyIn}
                                        keyboardType="numeric"/>
                             </View>
                             <View style={{flex: 1}}>
@@ -542,6 +570,7 @@ export default function AddEventScreen() {
                             <ReviewRow label="Event" value={eventName}/>
                             {location ? <ReviewRow label="Location" value={location}/> : null}
                             <ReviewRow label="Date" value={date}/>
+                            <ReviewRow label="Currency" value={currency}/>
                             {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`}/> : null}
                             {startingStack ? <ReviewRow label="Starting Stack"
                                                         value={parseInt(startingStack).toLocaleString()}/> : null}

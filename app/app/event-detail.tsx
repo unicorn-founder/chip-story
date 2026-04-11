@@ -49,6 +49,7 @@ interface PokerEvent {
     date: string;
     buy_in: number | null;
     starting_stack: number | null;
+    currency: string | null;
     location: string | null;
 }
 
@@ -468,7 +469,7 @@ export default function EventDetailScreen() {
             const [eventRes, snapshotsRes] = await Promise.all([
                 supabase
                     .from('events')
-                    .select('id, name, date, buy_in, starting_stack, location')
+                    .select('id, name, date, buy_in, starting_stack, location, currency')
                     .eq('id', id)
                     .single(),
                 supabase
@@ -563,7 +564,7 @@ export default function EventDetailScreen() {
                             <View style={s.infoDivider}/>
                             <View style={s.infoItem}>
                                 <Text style={s.infoLabel}>BUY-IN</Text>
-                                <Text style={s.infoValue}>${event.buy_in.toLocaleString()}</Text>
+                                <Text style={s.infoValue}>{event.buy_in.toLocaleString()} {event.currency ?? 'USD'}</Text>
                             </View>
                         </>
                     )}

@@ -30,6 +30,7 @@ interface Event {
     date: string;
     buy_in: number;
     starting_stack: number;
+    currency: string | null;
     status: string;
     event_chips: ChipColor[];
 }
@@ -48,14 +49,7 @@ export default function EventsScreen() {
             setError(null);
             const {data, error: sbError} = await supabase
                 .from('events')
-                .select(`
-                    id,
-                    name,
-                    date,
-                    buy_in,
-                    starting_stack,
-                    event_chips ( color )
-                `)
+                .select(`id, name, date, buy_in, starting_stack, currency, event_chips(color)`)
                 .order('created_at', {ascending: false});
 
             if (sbError) throw sbError;
@@ -87,6 +81,10 @@ export default function EventsScreen() {
             month: 'short', day: 'numeric', year: 'numeric',
         });
     };
+
+    function formatBuyIn(amount: number, currency: string | null) {
+        return `${amount.toLocaleString()} ${currency ?? 'USD'}`;
+    }
 
     return (
         <View style={[styles.container, {paddingTop: insets.top}]}>
@@ -169,7 +167,7 @@ export default function EventsScreen() {
                                 <View style={styles.stat}>
                                     <Text style={styles.statLabel}>BUY-IN</Text>
                                     <Text style={styles.statValue}>
-                                        {event.buy_in ? `$${event.buy_in.toLocaleString()}` : '—'}
+                                        {event.buy_in ? formatBuyIn(event.buy_in, event.currency) : '—'}
                                     </Text>
                                 </View>
                                 <View style={styles.statDivider}/>
