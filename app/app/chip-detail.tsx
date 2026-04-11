@@ -54,6 +54,7 @@ export default function ChipDetailScreen() {
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
     const [bigBlind, setBigBlind] = useState<string>('');
+    const [notes, setNotes] = useState<string>('');
     const canSave = selectedEvent !== null && !saving;
 
     useEffect(() => {
@@ -179,6 +180,7 @@ export default function ChipDetailScreen() {
                     total_value: totalValue,
                     chip_counts: chipCounts,
                     big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
+                    notes: notes.trim() || null,
                 })
                 .select('id')
                 .single();
@@ -350,6 +352,18 @@ export default function ChipDetailScreen() {
                         )}
                     </View>
 
+                    <Text style={[styles.sectionLabel, { marginTop: 24 }]}>NOTES (optional)</Text>
+                    <TextInput
+                        style={styles.notesInput}
+                        value={notes}
+                        onChangeText={setNotes}
+                        placeholder="What went wrong? Key hands, reads, mistakes…"
+                        placeholderTextColor={MUTED}
+                        multiline
+                        numberOfLines={4}
+                        textAlignVertical="top"
+                    />
+
                     {/* CTAs — inline, scroll to reach */}
                     <View style={[styles.ctaGroup, {paddingBottom: insets.bottom + 24}]}>
                         <PrimaryButton
@@ -455,6 +469,19 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
 }
 
 const styles = StyleSheet.create({
+    notesInput: {
+        backgroundColor: SURFACE,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: BORDER,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        color: TEXT,
+        fontSize: 14,
+        fontWeight: '500',
+        minHeight: 100,
+        marginBottom: 8,
+    },
     bbRow: {
         flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8,
     },
