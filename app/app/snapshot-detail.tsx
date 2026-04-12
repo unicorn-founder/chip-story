@@ -23,6 +23,7 @@ import {GestureHandlerRootView, PinchGestureHandler, State} from 'react-native-g
 import Share from 'react-native-share';
 import * as MediaLibrary from 'expo-media-library';
 import * as ExpoSharing from 'expo-sharing';
+import {analytics} from "@/services/mixpanel";
 
 const {width: W, height: H} = Dimensions.get('window');
 
@@ -517,6 +518,10 @@ export default function SnapshotDetailScreen() {
             if (status === 'granted') {
                 await MediaLibrary.saveToLibraryAsync(uri);
             }
+
+            analytics.track('snapshot_shared', {
+                snapshot: snapshots[currentIndex]
+            });
 
             if (target.isNative) {
                 // WhatsApp & Discord — use native share sheet
