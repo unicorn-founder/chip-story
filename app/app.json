@@ -25,8 +25,8 @@
       }
     },
     "android": {
+      "softwareKeyboardLayoutMode": "pan",
       "permissions": [
-        "CAMERA",
         "CAMERA"
       ],
       "adaptiveIcon": {
@@ -37,7 +37,19 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.chipstory.app"
+      "package": "com.chipstory.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "chipstory"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "output": "static",

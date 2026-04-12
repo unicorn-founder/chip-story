@@ -132,10 +132,12 @@ export default function AddEventScreen() {
 
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 0.85, base64: true});
+            console.log('photo taken:', !!photo, 'uri:', photo?.uri?.slice(0, 50));
             closeCamera();
             setCapturing(false);
             if (photo) analyzeChip(photo.uri, photo.base64 ?? '');
-        } catch {
+        } catch (e) {
+            console.error('capture error:', e); // was silent before
             setCapturing(false);
         }
     };
@@ -374,7 +376,10 @@ export default function AddEventScreen() {
 
     // ── Main screen ──────────────────────────────────────────
     return (
-        <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView
+            style={{flex: 1}}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
             <View style={[styles.container, {paddingTop: insets.top}]}>
 
                 <View style={styles.header}>

@@ -705,7 +705,7 @@ const shareCard = StyleSheet.create({
         backgroundColor: ACCENT, borderRadius: 20,
         paddingHorizontal: 12, paddingVertical: 6,
     },
-    shareInlineBtnText: {color: BG, fontSize: 11, fontWeight: '800'},
+    shareInlineBtnText: {color: BG, fontSize: 14, fontWeight: '800'},
     wrapper: {
         backgroundColor: SURFACE, borderRadius: 16,
         borderWidth: 1, borderColor: BORDER,

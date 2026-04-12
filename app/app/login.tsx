@@ -109,8 +109,6 @@ export default function LoginScreen() {
                 path: 'auth/callback',
             });
 
-            console.log('Redirect URL:', redirectUrl); // verify this looks like chipstory://auth/callback
-
             const { data, error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
@@ -121,29 +119,31 @@ export default function LoginScreen() {
             if (error) throw error;
             if (!data.url) throw new Error('No OAuth URL returned');
 
-            const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
+            const result = await WebBrowser.openAuthSessionAsync(
+                data.url,
+                redirectUrl,
+                { showInRecents: true }  // keeps browser in recent apps on Android
+            );
 
-            if (result.type === 'success' && result.url) {
-                // Tokens come back in the fragment (#), not query string
+            console.log('result type:', result.type);
+
+            if (result.type === 'success') {
                 const url = result.url;
                 const fragment = url.includes('#') ? url.split('#')[1] : url.split('?')[1];
                 const params = new URLSearchParams(fragment);
-
                 const accessToken = params.get('access_token');
                 const refreshToken = params.get('refresh_token');
+
+                console.log('access_token found:', !!accessToken);
 
                 if (accessToken) {
                     const { error: sessionError } = await supabase.auth.setSession({
                         access_token: accessToken,
                         refresh_token: refreshToken ?? '',
                     });
+                    const { data: check } = await supabase.auth.getSession();
+                    console.log('Session after set:', check.session?.user?.email);
                     if (sessionError) throw sessionError;
-                } else {
-                    // Sometimes Supabase returns a code instead — exchange it
-                    const code = params.get('code');
-                    if (code) {
-                        await supabase.auth.exchangeCodeForSession(code);
-                    }
                 }
             }
         } catch (e: any) {
