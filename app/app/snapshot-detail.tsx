@@ -53,6 +53,7 @@ interface SnapshotDetail {
     created_at: string;
     photo_url: string;
     big_blind: number | null;
+    notes: string | null;
     event: {
         id: string;
         name: string;
@@ -290,6 +291,7 @@ function SnapshotCanvas({
     showStack,
     showChips,
     showDelta,
+    showNotes,
     topBarH,
     onRef,
     onDragStart,
@@ -300,6 +302,7 @@ function SnapshotCanvas({
     showStack: boolean;
     showChips: boolean;
     showDelta: boolean;
+    showNotes: boolean;
     topBarH: number;
     onRef: (ref: View | null) => void;
     onDragStart: () => void;
@@ -349,7 +352,7 @@ function SnapshotCanvas({
 
             {/* Stack */}
             {showStack && (
-                <DraggableElement initialX={W / 2 - 90} initialY={CANVAS_BOTTOM - 100} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+                <DraggableElement initialX={0} initialY={CANVAS_BOTTOM - 100} centerHorizontally onDragStart={onDragStart} onDragEnd={onDragEnd}>
                     <View style={styles.stackCard}>
                         <Text style={styles.stackLabel}>STACK</Text>
                         <View style={styles.stackValueRow}>
@@ -409,6 +412,14 @@ function SnapshotCanvas({
                     </View>
                 </DraggableElement>
             )}
+
+            {showNotes && snapshot.notes && (
+                <DraggableElement initialX={0} initialY={CANVAS_BOTTOM - 180} centerHorizontally onDragStart={onDragStart} onDragEnd={onDragEnd}>
+                    <View style={styles.notesCard}>
+                        <Text style={styles.notesText}>{snapshot.notes}</Text>
+                    </View>
+                </DraggableElement>
+            )}
         </View>
     );
 }
@@ -437,6 +448,7 @@ export default function SnapshotDetailScreen() {
     const [showStack, setShowStack] = useState(true);
     const [showChips, setShowChips] = useState(false);
     const [showDelta, setShowDelta] = useState(true);
+    const [showNotes, setShowNotes] = useState(false);
 
     const canvasRefs = useRef<(View | null)[]>([]);
     const barOpacity = useRef(new Animated.Value(1)).current;
@@ -456,7 +468,7 @@ export default function SnapshotDetailScreen() {
                 const {data, error} = await supabase
                     .from('stack_snapshots')
                     .select(`
-                        id, total_value, chip_counts, created_at, photo_url, big_blind,
+                        id, total_value, chip_counts, created_at, photo_url, big_blind, notes,
                         event:events(id, name, starting_stack, event_chips(id, value, color))
                     `)
                     .in('id', ids);
@@ -595,6 +607,7 @@ export default function SnapshotDetailScreen() {
                 showStack={showStack}
                 showChips={showChips}
                 showDelta={showDelta}
+                showNotes={showNotes}
                 topBarH={TOP_BAR_H}
                 onRef={ref => { canvasRefs.current[currentIndex] = ref; }}
                 onDragStart={handleDragStart}
@@ -728,6 +741,13 @@ export default function SnapshotDetailScreen() {
                                 <Text style={[styles.modalOptionText, showDelta && styles.modalOptionTextActive]}>Delta / ROI</Text>
                                 {showDelta && <IconSymbol name="checkmark" size={14} color={BG}/>}
                             </Pressable>
+                            <Pressable
+                                style={[styles.modalOption, showNotes && styles.modalOptionActive]}
+                                onPress={() => { Haptics.selectionAsync(); setShowNotes(v => !v); }}
+                            >
+                                <Text style={[styles.modalOptionText, showNotes && styles.modalOptionTextActive]}>Notes</Text>
+                                {showNotes && <IconSymbol name="checkmark" size={14} color={BG}/>}
+                            </Pressable>
                         </View>
                     </Animated.View>
                 </Pressable>
@@ -738,6 +758,38 @@ export default function SnapshotDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+    notesCard: {
+        backgroundColor: 'rgba(14,16,15,0.82)',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+        paddingHorizontal: 18,
+        paddingVertical: 14,
+        maxWidth: 280,
+    },
+    notesText: {
+        color: '#ffffff',
+        fontSize: 15,
+        fontWeight: '500',
+        lineHeight: 22,
+        opacity: 1,
+    },
+
+// Stack card — slightly smaller
+    stackCard: {
+        backgroundColor: GLASS, borderRadius: 14,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 16, paddingVertical: 10,
+        alignItems: 'center', gap: 1, minWidth: 160,
+    },
+    stackLabel: {color: TEXT_DIM, fontSize: 9, fontWeight: '700', letterSpacing: 1.2},
+    stackValue: {color: TEXT_PRIMARY, fontSize: 32, fontWeight: '800', letterSpacing: -1.5},
+    stackBB: {
+        color: TEXT_DIM,
+        fontSize: 17,
+        fontWeight: '700',
+        letterSpacing: -0.5,
+    },
     stackValueRow: {
         flexDirection: 'row',
         alignItems: 'baseline',
@@ -748,12 +800,6 @@ const styles = StyleSheet.create({
         fontSize: 24,
         fontWeight: '200',
         opacity: 0.4,
-    },
-    stackBB: {
-        color: TEXT_DIM,
-        fontSize: 20,
-        fontWeight: '700',
-        letterSpacing: -0.5,
     },
     bbText: {
         fontSize: 13, fontWeight: '600', letterSpacing: 0.3,
@@ -827,14 +873,6 @@ const styles = StyleSheet.create({
     titleName: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3},
     titleMeta: {color: TEXT_DIM, fontSize: 11, textAlign: 'center'},
 
-    stackCard: {
-        backgroundColor: GLASS, borderRadius: 16,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 20, paddingVertical: 14,
-        alignItems: 'center', gap: 2, minWidth: 180,
-    },
-    stackLabel: {color: TEXT_DIM, fontSize: 10, fontWeight: '700', letterSpacing: 1.2},
-    stackValue: {color: TEXT_PRIMARY, fontSize: 40, fontWeight: '800', letterSpacing: -1.5},
     deltaRow: {flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2},
     deltaText: {fontSize: 15, fontWeight: '700'},
     roiText: {fontSize: 12, fontWeight: '600', opacity: 0.85},
