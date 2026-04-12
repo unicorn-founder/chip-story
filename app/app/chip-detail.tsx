@@ -1,4 +1,4 @@
-import React, {useState, useEffect} from 'react';
+import React, {useState, useEffect, useRef} from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
@@ -11,6 +11,8 @@ import * as Haptics from 'expo-haptics';
 import {supabase} from '@/services/supabase';
 import {analytics} from '@/services/mixpanel';
 import PrimaryButton from "@/components/ui/primary-button";
+import WebView from "react-native-webview";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -19,6 +21,9 @@ const BORDER = '#2a2e2a';
 const MUTED = '#555e55';
 const TEXT = '#eef0ee';
 const TEXT_DIM = '#8a918a';
+const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
+const FEEDBACK_STORAGE_KEY = 'feedback_shown';
+const FEEDBACK_TRIGGER_COUNT = 5;
 
 const DEFAULT_CHIP_DENOMS = [25, 100, 500, 1000, 5000];
 
@@ -55,6 +60,8 @@ export default function ChipDetailScreen() {
     const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
     const [bigBlind, setBigBlind] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
+    const [showFeedback, setShowFeedback] = useState<boolean>(false);
+    const pendingSnapshotId = useRef<string | null>(null);
     const canSave = selectedEvent !== null && !saving;
 
     useEffect(() => {
@@ -157,8 +164,30 @@ export default function ChipDetailScreen() {
         }
     }
 
-    async function saveSnapshot(): Promise<string | null> {
-        if (!selectedEvent) return null;
+    async function checkFeedbackTrigger(userId: string): Promise<boolean> {
+        try {
+            const alreadyShown = false // await AsyncStorage.getItem(FEEDBACK_STORAGE_KEY);
+            if (alreadyShown) return false;
+
+            const {count} = await supabase
+                .from('stack_snapshots')
+                .select('*', {count: 'exact', head: true})
+                .eq('user_id', userId);
+
+            if (count >= FEEDBACK_TRIGGER_COUNT) {
+                await AsyncStorage.setItem(FEEDBACK_STORAGE_KEY, 'true');
+                setShowFeedback(true);
+                return true;
+            }
+            return false;
+        } catch (e) {
+            console.error('checkFeedbackTrigger error:', e);
+            return false;
+        }
+    }
+
+    async function saveSnapshot(): Promise<{snapshotId: string | null; showingFeedback: boolean}> {
+        if (!selectedEvent) return {snapshotId: null, showingFeedback: false};
         try {
             const {data: {user}} = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
@@ -189,7 +218,7 @@ export default function ChipDetailScreen() {
                 event_id: selectedEvent.id,
                 total_value: totalValue,
                 chip_counts: chipCounts,
-                big_blind: bigBlind
+                big_blind: bigBlind,
             });
 
             if (snapError) throw snapError;
@@ -202,22 +231,23 @@ export default function ChipDetailScreen() {
                     .eq('id', snapshot.id);
             }
 
-            return snapshot.id;
+            const showingFeedback = await checkFeedbackTrigger(user.id);
+            return {snapshotId: snapshot.id, showingFeedback};
         } catch (e: any) {
             console.error('saveSnapshot error:', e);
             Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
-            return null;
+            return {snapshotId: null, showingFeedback: false};
         }
     }
 
     async function handleSave() {
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const snapshotId = await saveSnapshot();
+        const {snapshotId, showingFeedback} = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            router.dismissAll();
+            if (!showingFeedback) router.dismissAll();
         } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         }
@@ -226,14 +256,30 @@ export default function ChipDetailScreen() {
     async function handleSaveAndShare() {
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const snapshotId = await saveSnapshot();
+        const {snapshotId, showingFeedback} = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            router.dismissAll();
-            router.push({pathname: '/snapshot-detail', params: {snapshotId}});
+            if (showingFeedback) {
+                pendingSnapshotId.current = snapshotId;
+            } else {
+                router.dismissAll();
+                router.push({pathname: '/snapshot-detail', params: {snapshotId}});
+            }
         } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        }
+    }
+
+    function handleFeedbackDone() {
+        setShowFeedback(false);
+        const id = pendingSnapshotId.current;
+        pendingSnapshotId.current = null;
+        if (id) {
+            router.dismissAll();
+            router.push({pathname: '/snapshot-detail', params: {snapshotId: id}});
+        } else {
+            router.dismissAll();
         }
     }
 
@@ -264,7 +310,6 @@ export default function ChipDetailScreen() {
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                 >
-                    {/* Photo thumbnail */}
                     {uri && (
                         <View style={styles.thumbnailRow}>
                             <Image source={{uri}} style={styles.thumbnail}/>
@@ -278,7 +323,6 @@ export default function ChipDetailScreen() {
                         </View>
                     )}
 
-                    {/* Event picker */}
                     <Text style={styles.sectionLabel}>EVENT</Text>
                     {eventsLoading ? (
                         <View style={styles.pickerLoading}>
@@ -313,7 +357,6 @@ export default function ChipDetailScreen() {
                         </Pressable>
                     )}
 
-                    {/* Chip breakdown */}
                     <View style={styles.chipHeader}>
                         <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
                         {totalChips > 0 && (
@@ -336,7 +379,7 @@ export default function ChipDetailScreen() {
                         ))}
                     </View>
 
-                    <Text style={[styles.sectionLabel, { marginTop: 24 }]}>BIG BLIND (optional)</Text>
+                    <Text style={[styles.sectionLabel, {marginTop: 24}]}>BIG BLIND (optional)</Text>
                     <View style={styles.bbRow}>
                         <TextInput
                             style={styles.bbInput}
@@ -355,7 +398,7 @@ export default function ChipDetailScreen() {
                         )}
                     </View>
 
-                    <Text style={[styles.sectionLabel, { marginTop: 24 }]}>NOTES (optional)</Text>
+                    <Text style={[styles.sectionLabel, {marginTop: 24}]}>NOTES (optional)</Text>
                     <TextInput
                         style={styles.notesInput}
                         value={notes}
@@ -367,7 +410,6 @@ export default function ChipDetailScreen() {
                         textAlignVertical="top"
                     />
 
-                    {/* CTAs — inline, scroll to reach */}
                     <View style={[styles.ctaGroup, {paddingBottom: insets.bottom + 24}]}>
                         <PrimaryButton
                             label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
@@ -423,6 +465,34 @@ export default function ChipDetailScreen() {
                     </View>
                 </Pressable>
             </Modal>
+
+            {/* Feedback modal */}
+            <Modal
+                visible={showFeedback}
+                animationType="slide"
+                onRequestClose={() => handleFeedbackDone()}
+            >
+                <View style={[styles.feedbackContainer, {paddingTop: insets.top}]}>
+                    <View style={styles.feedbackHeader}>
+                        <View>
+                            <Text style={styles.feedbackTitle}>Quick feedback?</Text>
+                            <Text style={styles.feedbackSub}>Takes 30 seconds, helps a lot</Text>
+                        </View>
+                        <Pressable onPress={() => handleFeedbackDone()} style={styles.feedbackSkip}>
+                            <Text style={styles.feedbackSkipText}>Skip</Text>
+                        </Pressable>
+                    </View>
+                    <WebView
+                        source={{uri: TALLY_FORM_URL}}
+                        style={{flex: 1, backgroundColor: BG}}
+                        onNavigationStateChange={(state) => {
+                            if (state.url.includes('thank-you')) {
+                                handleFeedbackDone();
+                            }
+                        }}
+                    />
+                </View>
+            </Modal>
         </KeyboardAvoidingView>
     );
 }
@@ -472,6 +542,42 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
 }
 
 const styles = StyleSheet.create({
+    feedbackContainer: {
+        flex: 1,
+        backgroundColor: BG,
+    },
+    feedbackHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: BORDER,
+    },
+    feedbackTitle: {
+        color: TEXT,
+        fontSize: 16,
+        fontWeight: '700',
+    },
+    feedbackSub: {
+        color: TEXT_DIM,
+        fontSize: 12,
+        marginTop: 2,
+    },
+    feedbackSkip: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        backgroundColor: SURFACE,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: BORDER,
+    },
+    feedbackSkipText: {
+        color: TEXT_DIM,
+        fontSize: 14,
+        fontWeight: '600',
+    },
     notesInput: {
         backgroundColor: SURFACE,
         borderRadius: 12,
@@ -514,11 +620,7 @@ const styles = StyleSheet.create({
     },
     headerTitle: {color: TEXT, fontSize: 16, fontWeight: '700', letterSpacing: 0.3},
     scroll: {flex: 1},
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingTop: 20,
-    },
-
+    scrollContent: {paddingHorizontal: 20, paddingTop: 20},
     thumbnailRow: {
         flexDirection: 'row', alignItems: 'center',
         backgroundColor: SURFACE, borderRadius: 12,
@@ -530,9 +632,7 @@ const styles = StyleSheet.create({
     thumbnailLabel: {color: TEXT, fontSize: 13, fontWeight: '600'},
     thumbnailSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     retakeText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
-
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10},
-
     pickerLoading: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20},
     pickerLoadingText: {color: TEXT_DIM, fontSize: 14},
     noEventsRow: {flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 20},
@@ -549,7 +649,6 @@ const styles = StyleSheet.create({
     pickerValue: {color: TEXT, fontSize: 15, fontWeight: '600'},
     pickerSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     pickerPlaceholder: {color: MUTED, fontSize: 15},
-
     chipHeader: {
         flexDirection: 'row', alignItems: 'center',
         justifyContent: 'space-between', marginBottom: 10,
@@ -589,12 +688,7 @@ const styles = StyleSheet.create({
     countInputActive: {color: TEXT, borderColor: ACCENT + '66'},
     subtotal: {flex: 1, color: MUTED, fontSize: 13, textAlign: 'right'},
     subtotalActive: {color: ACCENT, fontWeight: '600'},
-
-    ctaGroup: {
-        gap: 10,
-        paddingTop: 24,
-    },
-
+    ctaGroup: {gap: 10, paddingTop: 24},
     modalBackdrop: {
         flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end',
     },

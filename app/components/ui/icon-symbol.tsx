@@ -30,6 +30,8 @@ const MAPPING = {
   'circle.grid.3x3': 'grid-on',
   'trophy.fill': 'emoji-events',
   'arrow.triangle.2.circlepath.camera': 'flip-camera-ios',
+  'message': 'chat-bubble-outline',
+  'arrow.right.square': 'logout',
 
   // Legacy
   'chevron.left.forwardslash.chevron.right': 'code',

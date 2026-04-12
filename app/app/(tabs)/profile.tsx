@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import {
     View, Text, StyleSheet, Pressable, Alert,
-    ActivityIndicator,
+    ActivityIndicator, Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import {analytics} from "@/services/mixpanel";
+import WebView from "react-native-webview";
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -20,6 +21,9 @@ const TEXT_DIM = '#8a918a';
 const MUTED = '#555e55';
 const RED = '#ef4444';
 
+
+const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
+
 export default function ProfileScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -27,6 +31,7 @@ export default function ProfileScreen() {
     const [email, setEmail] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [loggingOut, setLoggingOut] = useState(false);
+    const [showFeedback, setShowFeedback] = useState(false);
 
     useEffect(() => {
         supabase.auth.getUser().then(({ data }) => {
@@ -104,6 +109,15 @@ export default function ProfileScreen() {
                     {/* Actions */}
                     <View style={styles.card}>
                         <Row
+                            icon="message"
+                            label="Give Feedback"
+                            onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                                setShowFeedback(true);
+                            }}
+                        />
+                        <View style={styles.divider} />
+                        <Row
                             icon="arrow.right.square"
                             label={loggingOut ? 'Signing out…' : 'Sign Out'}
                             onPress={handleLogout}
@@ -122,6 +136,32 @@ export default function ProfileScreen() {
                     <Text style={styles.version}>Chips Story · Beta</Text>
                 </View>
             )}
+            <Modal
+                visible={showFeedback}
+                animationType="slide"
+                onRequestClose={() => setShowFeedback(false)}
+            >
+                <View style={[styles.feedbackContainer, {paddingTop: insets.top}]}>
+                    <View style={styles.feedbackHeader}>
+                        <View>
+                            <Text style={styles.feedbackTitle}>Share feedback</Text>
+                            <Text style={styles.feedbackSub}>Help us improve Chips Story</Text>
+                        </View>
+                        <Pressable onPress={() => setShowFeedback(false)} style={styles.feedbackSkip}>
+                            <Text style={styles.feedbackSkipText}>Close</Text>
+                        </Pressable>
+                    </View>
+                    <WebView
+                        source={{uri: TALLY_FORM_URL}}
+                        style={{flex: 1, backgroundColor: BG}}
+                        onNavigationStateChange={(state) => {
+                            if (state.url.includes('thank-you')) {
+                                setShowFeedback(false);
+                            }
+                        }}
+                    />
+                </View>
+            </Modal>
         </View>
     );
 }
@@ -144,6 +184,42 @@ function Row({ icon, label, onPress, destructive = false, disabled = false }: {
 }
 
 const styles = StyleSheet.create({
+    feedbackContainer: {
+        flex: 1,
+        backgroundColor: BG,
+    },
+    feedbackHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: BORDER,
+    },
+    feedbackTitle: {
+        color: TEXT_PRIMARY,
+        fontSize: 16,
+        fontWeight: '700',
+    },
+    feedbackSub: {
+        color: TEXT_DIM,
+        fontSize: 12,
+        marginTop: 2,
+    },
+    feedbackSkip: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        backgroundColor: SURFACE,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: BORDER,
+    },
+    feedbackSkipText: {
+        color: TEXT_DIM,
+        fontSize: 14,
+        fontWeight: '600',
+    },
     container: { flex: 1, backgroundColor: BG },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
