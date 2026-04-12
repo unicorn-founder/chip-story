@@ -520,7 +520,12 @@ export default function SnapshotDetailScreen() {
             }
 
             analytics.track('snapshot_shared', {
-                snapshot: snapshots[currentIndex]
+                show_stack: showStack,
+                show_chips: showChips,
+                show_delta: showDelta,
+                show_notes: showNotes,
+                has_big_blind: currentSnapshot.big_blind != null,
+                has_notes: currentSnapshot.notes != null,
             });
 
             if (target.isNative) {
