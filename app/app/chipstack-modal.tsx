@@ -100,7 +100,7 @@ export default function CameraModal() {
         setCaptured(true);
 
         try {
-            const photo = await cameraRef.current.takePictureAsync({quality: 0.9});
+            const photo = await cameraRef.current.takePictureAsync({quality: 1});
             Image.prefetch(photo.uri);
             router.replace({
                 pathname: '/chip-detail',
