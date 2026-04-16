@@ -60,6 +60,14 @@ interface Snapshot {
     created_at: string;
 }
 
+interface EventChip {
+    id: string;
+    value: number;
+    color: string | null;
+    color_name: string | null;
+    photo_url: string | null;
+}
+
 /* ── Helpers ── */
 function formatTime(iso: string) {
     return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
@@ -458,6 +466,7 @@ export default function EventDetailScreen() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
+    const [eventChips, setEventChips] = useState<EventChip[]>([]);
 
     const shareCardRef = useRef<View>(null);
     const stickerRef = useRef<View>(null);
@@ -466,7 +475,7 @@ export default function EventDetailScreen() {
     async function fetchData() {
         try {
             setError(null);
-            const [eventRes, snapshotsRes] = await Promise.all([
+            const [eventRes, snapshotsRes, chipsRes] = await Promise.all([
                 supabase
                     .from('events')
                     .select('id, name, date, buy_in, starting_stack, location, currency')
@@ -477,11 +486,18 @@ export default function EventDetailScreen() {
                     .select('id, total_value, chip_counts, created_at')
                     .eq('event_id', id)
                     .order('created_at', {ascending: true}),
+                supabase
+                    .from('event_chips')
+                    .select('id, value, color, color_name, photo_url')
+                    .eq('event_id', id)
+                    .order('value', {ascending: true}),
             ]);
             if (eventRes.error) throw eventRes.error;
             if (snapshotsRes.error) throw snapshotsRes.error;
+            if (chipsRes.error) throw chipsRes.error;
             setEvent(eventRes.data);
             setSnapshots(snapshotsRes.data ?? []);
+            setEventChips(chipsRes.data ?? []);
         } catch {
             setError('Failed to load event.');
         } finally {
@@ -615,6 +631,51 @@ export default function EventDetailScreen() {
                     latestStack={latestStack}
                     delta={deltaVsPrev}
                 />
+
+                {/* Chip types section */}
+                <View style={s.section}>
+                    <View style={s.sectionHeader}>
+                        <Text style={s.sectionTitle}>
+                            Chip Types{eventChips.length > 0 ? ` · ${eventChips.length}` : ''}
+                        </Text>
+                        {eventChips.length > 0 && (
+                            <Pressable
+                                onPress={() => router.push({pathname: '/event-chips', params: {eventId: event.id}})}
+                                hitSlop={8}
+                            >
+                                <Text style={s.sectionAction}>Manage</Text>
+                            </Pressable>
+                        )}
+                    </View>
+
+                    {eventChips.length === 0 ? (
+                        <Pressable
+                            style={s.addChipsCard}
+                            onPress={() => router.push({pathname: '/event-chips', params: {eventId: event.id}})}
+                        >
+                            <IconSymbol name="camera.fill" size={20} color={ACCENT}/>
+                            <View style={{flex: 1}}>
+                                <Text style={s.addChipsTitle}>Add chip types</Text>
+                                <Text style={s.addChipsSubtitle}>Photograph each denomination in play</Text>
+                            </View>
+                            <IconSymbol name="chevron.right" size={16} color={TEXT_DIM}/>
+                        </Pressable>
+                    ) : (
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={{gap: 10, paddingRight: 20}}
+                        >
+                            {eventChips.map(chip => (
+                                <View key={chip.id} style={s.chipPill}>
+                                    <View style={[s.chipPillSwatch, {backgroundColor: chip.color ?? '#888'}]}/>
+                                    <Text style={s.chipPillValue}>{abbreviate(chip.value)}</Text>
+                                    <Text style={s.chipPillName}>{chip.color_name ?? '—'}</Text>
+                                </View>
+                            ))}
+                        </ScrollView>
+                    )}
+                </View>
 
                 {/* History */}
                 <View style={s.section}>
@@ -759,6 +820,34 @@ const sticker = StyleSheet.create({
 
 /* ── Screen styles ── */
 const s = StyleSheet.create({
+    sectionHeader: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    },
+    sectionAction: {
+        color: ACCENT, fontSize: 13, fontWeight: '700',
+    },
+    addChipsCard: {
+        flexDirection: 'row', alignItems: 'center', gap: 12,
+        backgroundColor: SURFACE, borderRadius: 14,
+        borderWidth: 1, borderColor: BORDER,
+        borderStyle: 'dashed',
+        paddingHorizontal: 16, paddingVertical: 16,
+    },
+    addChipsTitle: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '700'},
+    addChipsSubtitle: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
+    chipPill: {
+        alignItems: 'center', gap: 4,
+        backgroundColor: SURFACE, borderRadius: 12,
+        borderWidth: 1, borderColor: BORDER,
+        paddingHorizontal: 14, paddingVertical: 10,
+        minWidth: 72,
+    },
+    chipPillSwatch: {
+        width: 20, height: 20, borderRadius: 10,
+        borderWidth: 1, borderColor: BORDER,
+    },
+    chipPillValue: {color: TEXT_PRIMARY, fontSize: 13, fontWeight: '800'},
+    chipPillName: {color: TEXT_DIM, fontSize: 10},
     fabWrapper: {position: 'absolute', right: 20},
     fabDepth: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,

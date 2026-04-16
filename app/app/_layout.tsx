@@ -61,6 +61,10 @@ export default function RootLayout() {
                     options={{ headerShown: false, presentation: 'card' }}
                 />
                 <Stack.Screen
+                    name="event-chips"
+                    options={{ headerShown: false, presentation: 'card' }}
+                />
+                <Stack.Screen
                     name="snapshot-detail"
                     options={{
                         presentation: 'fullScreenModal',
