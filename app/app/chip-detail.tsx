@@ -13,6 +13,7 @@ import {analytics} from '@/services/mixpanel';
 import PrimaryButton from "@/components/ui/primary-button";
 import WebView from "react-native-webview";
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import ChipSetupModal from './chip-setup-modal';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -61,8 +62,12 @@ export default function ChipDetailScreen() {
     const [bigBlind, setBigBlind] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(false);
+    const [showChipSetup, setShowChipSetup] = useState(false);
     const pendingSnapshotId = useRef<string | null>(null);
-    const canSave = selectedEvent !== null && !saving;
+
+    const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
+    const needsChipSetup = selectedEvent !== null && selectedEvent.event_chips.length === 0;
+    const canSave = selectedEvent !== null && eventHasChips && !saving;
 
     useEffect(() => {
         async function loadEvents() {
@@ -357,27 +362,49 @@ export default function ChipDetailScreen() {
                         </Pressable>
                     )}
 
-                    <View style={styles.chipHeader}>
-                        <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
-                        {totalChips > 0 && (
-                            <Text style={styles.totalBadge}>
-                                {totalChips} chips · {totalValue.toLocaleString()}
-                            </Text>
-                        )}
-                    </View>
+                    {needsChipSetup && (
+                        <Pressable
+                            style={styles.chipSetupPrompt}
+                            onPress={() => setShowChipSetup(true)}
+                        >
+                            <View style={styles.chipSetupIcon}>
+                                <IconSymbol name="camera.fill" size={18} color={ACCENT}/>
+                            </View>
+                            <View style={{flex: 1}}>
+                                <Text style={styles.chipSetupTitle}>Set up chip types first</Text>
+                                <Text style={styles.chipSetupSub}>
+                                    This event has no chips configured. Add them to start tracking.
+                                </Text>
+                            </View>
+                            <IconSymbol name="chevron.right" size={14} color={TEXT_DIM}/>
+                        </Pressable>
+                    )}
 
-                    <View style={styles.chipList}>
-                        {chips.map((chip, i) => (
-                            <ChipRow
-                                key={chip.id}
-                                chip={chip}
-                                onIncrement={() => updateCount(chip.id, 1)}
-                                onDecrement={() => updateCount(chip.id, -1)}
-                                onChangeText={v => setCountDirect(chip.id, v)}
-                                isLast={i === chips.length - 1}
-                            />
-                        ))}
-                    </View>
+                    {eventHasChips && (
+                        <>
+                            <View style={styles.chipHeader}>
+                                <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
+                                {totalChips > 0 && (
+                                    <Text style={styles.totalBadge}>
+                                        {totalChips} chips · {totalValue.toLocaleString()}
+                                    </Text>
+                                )}
+                            </View>
+
+                            <View style={styles.chipList}>
+                                {chips.map((chip, i) => (
+                                    <ChipRow
+                                        key={chip.id}
+                                        chip={chip}
+                                        onIncrement={() => updateCount(chip.id, 1)}
+                                        onDecrement={() => updateCount(chip.id, -1)}
+                                        onChangeText={v => setCountDirect(chip.id, v)}
+                                        isLast={i === chips.length - 1}
+                                    />
+                                ))}
+                            </View>
+                        </>
+                    )}
 
                     <Text style={[styles.sectionLabel, {marginTop: 24}]}>BIG BLIND (optional)</Text>
                     <View style={styles.bbRow}>
@@ -493,6 +520,35 @@ export default function ChipDetailScreen() {
                     />
                 </View>
             </Modal>
+
+            {/* Chip setup modal */}
+            <Modal
+                visible={showChipSetup}
+                animationType="slide"
+                onRequestClose={() => setShowChipSetup(false)}
+            >
+                {selectedEvent && (
+                    <ChipSetupModal
+                        eventId={selectedEvent.id}
+                        onClose={() => setShowChipSetup(false)}
+                        onComplete={async () => {
+                            // Refetch the event so event_chips is populated
+                            const {data, error} = await supabase
+                                .from('events')
+                                .select('id, name, date, event_chips(id, value, color)')
+                                .eq('id', selectedEvent.id)
+                                .single();
+
+                            if (!error && data) {
+                                // Update both the selected event and the events list
+                                setSelectedEvent(data);
+                                setEvents(prev => prev.map(e => e.id === data.id ? data : e));
+                            }
+                            setShowChipSetup(false);
+                        }}
+                    />
+                )}
+            </Modal>
         </KeyboardAvoidingView>
     );
 }
@@ -542,6 +598,20 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
 }
 
 const styles = StyleSheet.create({
+    chipSetupPrompt: {
+        flexDirection: 'row', alignItems: 'center', gap: 12,
+        backgroundColor: ACCENT + '10', borderRadius: 12,
+        borderWidth: 1, borderColor: ACCENT + '40',
+        paddingHorizontal: 14, paddingVertical: 14,
+        marginBottom: 24,
+    },
+    chipSetupIcon: {
+        width: 36, height: 36, borderRadius: 18,
+        backgroundColor: ACCENT + '20',
+        justifyContent: 'center', alignItems: 'center',
+    },
+    chipSetupTitle: {color: TEXT, fontSize: 14, fontWeight: '700'},
+    chipSetupSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2, lineHeight: 16},
     feedbackContainer: {
         flex: 1,
         backgroundColor: BG,
