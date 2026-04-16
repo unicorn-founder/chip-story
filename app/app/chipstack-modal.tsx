@@ -1,4 +1,3 @@
-// app/modal.tsx
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Dimensions, Pressable, StyleSheet, Text, View,} from 'react-native';
@@ -8,17 +7,16 @@ import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import {Image} from 'expo-image';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {isImageBlurry} from '@/lib/blur-detection';
 
 const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
-// Angle from vertical: 0° = phone lying flat (ideal), 90° = phone upright
-// We want the phone pointing mostly downward → tilt angle < 15° from flat → > 75° from upright
-const REQUIRED_TILT_FROM_UPRIGHT = 45; // degrees
+const REQUIRED_TILT_FROM_UPRIGHT = 45;
 
 function getTiltAngle(x: number, y: number, z: number): number {
-    // Angle from vertical (upright) in degrees
     const angleFromVertical = Math.atan2(Math.sqrt(x * x + y * y), Math.abs(z)) * (180 / Math.PI);
-    return 90 - angleFromVertical; // converts to "degrees from flat/horizontal"
+    return 90 - angleFromVertical;
 }
 
 export default function CameraModal() {
@@ -29,18 +27,25 @@ export default function CameraModal() {
     const [facing, setFacing] = useState<'front' | 'back'>('back');
     const [captured, setCaptured] = useState(false);
     const [permission, setPermission] = useState<{ granted: boolean } | null>(null);
-    const [tiltAngle, setTiltAngle] = useState(0); // degrees from horizontal
+    const [tiltAngle, setTiltAngle] = useState(0);
+    const [blurWarning, setBlurWarning] = useState(false);
+    const [showTip, setShowTip] = useState(false);
     const cameraRef = useRef<CameraView>(null);
 
     const flashAnim = useRef(new Animated.Value(0)).current;
     const shutterScale = useRef(new Animated.Value(1)).current;
     const angleIndicatorAnim = useRef(new Animated.Value(0)).current;
 
-    // Derived: is the angle good enough?
     const isAngleOk = tiltAngle <= REQUIRED_TILT_FROM_UPRIGHT;
 
     useEffect(() => {
         Camera.getCameraPermissionsAsync().then(setPermission);
+    }, []);
+
+    useEffect(() => {
+        AsyncStorage.getItem('camera_tip_seen').then(val => {
+            if (!val) setShowTip(true);
+        });
     }, []);
 
     useEffect(() => {
@@ -52,7 +57,6 @@ export default function CameraModal() {
         return () => sub.remove();
     }, []);
 
-    // Pulse the angle warning when not ok
     useEffect(() => {
         if (!isAngleOk) {
             Animated.loop(
@@ -66,6 +70,11 @@ export default function CameraModal() {
             angleIndicatorAnim.setValue(1);
         }
     }, [isAngleOk]);
+
+    const dismissTip = async () => {
+        setShowTip(false);
+        await AsyncStorage.setItem('camera_tip_seen', 'true');
+    };
 
     const requestPermission = async () => {
         const result = await Camera.requestCameraPermissionsAsync();
@@ -101,6 +110,16 @@ export default function CameraModal() {
 
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 1});
+
+            const blurry = await isImageBlurry(photo.uri);
+            if (blurry) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+                setBlurWarning(true);
+                setCaptured(false);
+                setTimeout(() => setBlurWarning(false), 3000);
+                return;
+            }
+
             Image.prefetch(photo.uri);
             router.replace({
                 pathname: '/chip-detail',
@@ -187,7 +206,19 @@ export default function CameraModal() {
                             : `${tiltAngle}° — point down more`}
                     </Text>
                 </Animated.View>
+
+                <Text style={styles.instructionText}>
+                    Separate your stacks by color
+                </Text>
             </View>
+
+            {/* Blur warning toast */}
+            {blurWarning && (
+                <View style={styles.blurToast}>
+                    <IconSymbol name="exclamationmark.triangle.fill" size={16} color="#ff6b6b"/>
+                    <Text style={styles.blurToastText}>Photo is too blurry. Please retake.</Text>
+                </View>
+            )}
 
             {/* Bottom controls */}
             <View style={[styles.bottomBar, {paddingBottom: insets.bottom + 16}]}>
@@ -209,6 +240,20 @@ export default function CameraModal() {
 
                 <View style={styles.sideSlot}/>
             </View>
+
+            {/* First-time tip overlay */}
+            {showTip && (
+                <Pressable style={styles.tipOverlay} onPress={dismissTip}>
+                    <View style={styles.tipCard}>
+                        <IconSymbol name="lightbulb.fill" size={28} color="#D4E815"/>
+                        <Text style={styles.tipTitle}>Quick tip</Text>
+                        <Text style={styles.tipBody}>
+                            Separate your chips by color before taking the photo. This helps us count them accurately.
+                        </Text>
+                        <Text style={styles.tipDismiss}>Tap anywhere to continue</Text>
+                    </View>
+                </Pressable>
+            )}
         </View>
     );
 }
@@ -228,7 +273,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#D4E815',
         borderRadius: 14,
         paddingVertical: 14,
-        paddingHorizontal: 36
+        paddingHorizontal: 36,
     },
     permissionBtnText: {color: '#000', fontWeight: '700', fontSize: 16},
     dismissBtn: {paddingVertical: 10},
@@ -260,6 +305,31 @@ const styles = StyleSheet.create({
     },
     angleDot: {width: 7, height: 7, borderRadius: 4},
     angleText: {fontSize: 13, fontWeight: '600', letterSpacing: 0.2},
+    instructionText: {
+        color: 'rgba(255,255,255,0.6)',
+        fontSize: 13,
+        fontWeight: '500',
+        letterSpacing: 0.3,
+    },
+    blurToast: {
+        position: 'absolute',
+        bottom: 160,
+        alignSelf: 'center',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: 'rgba(0,0,0,0.85)',
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 24,
+        borderWidth: 1,
+        borderColor: '#ff6b6b33',
+    },
+    blurToastText: {
+        color: '#ff6b6b',
+        fontSize: 13,
+        fontWeight: '600',
+    },
     bottomBar: {
         position: 'absolute', bottom: 0, left: 0, right: 0,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -268,14 +338,43 @@ const styles = StyleSheet.create({
     },
     sideSlot: {width: 48},
     shutter: {
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        borderWidth: 4,
-        borderColor: '#fff',
-        justifyContent: 'center',
-        alignItems: 'center'
+        width: 72, height: 72, borderRadius: 36,
+        borderWidth: 4, borderColor: '#fff',
+        justifyContent: 'center', alignItems: 'center',
     },
     shutterDisabled: {opacity: 0.4},
     shutterInner: {width: 56, height: 56, borderRadius: 28},
+    tipOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'rgba(0,0,0,0.85)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 30,
+        padding: 40,
+    },
+    tipCard: {
+        backgroundColor: '#1a1a1a',
+        borderRadius: 20,
+        padding: 32,
+        alignItems: 'center',
+        gap: 12,
+        borderWidth: 1,
+        borderColor: '#D4E81520',
+    },
+    tipTitle: {
+        color: '#fff',
+        fontSize: 20,
+        fontWeight: '700',
+    },
+    tipBody: {
+        color: '#aaa',
+        fontSize: 15,
+        textAlign: 'center',
+        lineHeight: 22,
+    },
+    tipDismiss: {
+        color: '#666',
+        fontSize: 12,
+        marginTop: 8,
+    },
 });
