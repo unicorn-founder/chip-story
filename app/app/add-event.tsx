@@ -73,7 +73,8 @@ export default function AddEventScreen() {
     const isAngleOk = true;
 
     const canProceedStep0 = eventName.trim().length > 0 && buyIn.trim().length > 0;
-    const canProceedStep1 = chips.length > 0 && chips.every(c =>
+    // Chips are now optional — allow continue with zero chips, but still validate any that have been added
+    const canProceedStep1 = chips.length === 0 || chips.every(c =>
         !c.analyzing &&
         c.value !== null &&
         (c.error === null || (c.colorName !== null && c.colorName.trim().length > 0))
@@ -137,7 +138,7 @@ export default function AddEventScreen() {
             setCapturing(false);
             if (photo) analyzeChip(photo.uri, photo.base64 ?? '');
         } catch (e) {
-            console.error('capture error:', e); // was silent before
+            console.error('capture error:', e);
             setCapturing(false);
         }
     };
@@ -145,7 +146,6 @@ export default function AddEventScreen() {
     // ── Analysis — non-blocking ──────────────────────────────
     function analyzeChip(uri: string, base64: string) {
         const batchId = Date.now().toString();
-        // Add a single placeholder while analyzing
         const placeholderId = `${batchId}-pending`;
         setChips(prev => [...prev, {
             id: placeholderId, uri, value: null, color: null,
@@ -171,14 +171,12 @@ export default function AddEventScreen() {
             const hasAny = chipList.some(c => c.value !== null);
 
             if (!hasAny) {
-                // Nothing detected — show inconclusive on the placeholder
                 setChips(prev => prev.map(c => c.id === placeholderId ? {
                     ...c, analyzing: false, error: 'inconclusive',
                 } : c));
                 return;
             }
 
-            // Replace placeholder with real chip entries
             const newChips: ChipType[] = chipList
                 .filter(c => c.value !== null)
                 .map((c, i) => ({
@@ -191,7 +189,6 @@ export default function AddEventScreen() {
                     error: null,
                 }));
 
-            // Also add inconclusive entries for chips that couldn't be read
             const inconclusiveChips: ChipType[] = chipList
                 .filter(c => c.value === null)
                 .map((c, i) => ({
@@ -283,31 +280,34 @@ export default function AddEventScreen() {
                 event_name: eventName,
                 buy_in: buyIn ? parseInt(buyIn, 10) : null,
                 starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+                chip_count: chips.length,
             });
 
             if (eventError) throw eventError;
 
             const eventId = event.id;
 
-            // 3. Upload chip photos + insert chip rows in parallel
-            const chipRows = await Promise.all(
-                chips.map(async chip => {
-                    const photoUrl = await uploadChipPhoto(eventId, chip.id, chip.uri);
-                    return {
-                        event_id: eventId,
-                        value: chip.value!,
-                        color: chip.color,
-                        color_name: chip.colorName,
-                        photo_url: photoUrl,
-                    };
-                })
-            );
+            // 3. Upload chip photos + insert chip rows — only if chips were added
+            if (chips.length > 0) {
+                const chipRows = await Promise.all(
+                    chips.map(async chip => {
+                        const photoUrl = await uploadChipPhoto(eventId, chip.id, chip.uri);
+                        return {
+                            event_id: eventId,
+                            value: chip.value!,
+                            color: chip.color,
+                            color_name: chip.colorName,
+                            photo_url: photoUrl,
+                        };
+                    })
+                );
 
-            const {error: chipsError} = await supabase
-                .from('event_chips')
-                .insert(chipRows);
+                const {error: chipsError} = await supabase
+                    .from('event_chips')
+                    .insert(chipRows);
 
-            if (chipsError) throw chipsError;
+                if (chipsError) throw chipsError;
+            }
 
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             router.dismissAll();
@@ -398,7 +398,9 @@ export default function AddEventScreen() {
                         }),
                     }]}/>
                 </View>
-                <Text style={styles.stepLabel}>{STEPS[step]}</Text>
+                <Text style={styles.stepLabel}>
+                    {STEPS[step]}{step === 1 ? ' · Optional' : ''}
+                </Text>
 
                 {/* ── STEP 0: Event Info ── */}
                 {step === 0 && (
@@ -449,7 +451,7 @@ export default function AddEventScreen() {
                     </ScrollView>
                 )}
 
-                {/* ── STEP 1: Chip Setup ── */}
+                {/* ── STEP 1: Chip Setup (Optional) ── */}
                 {step === 1 && (
                     <ScrollView
                         contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 100}]}
@@ -457,7 +459,8 @@ export default function AddEventScreen() {
                         keyboardShouldPersistTaps="handled"
                     >
                         <Text style={styles.stepDescription}>
-                            Photograph each chip denomination. The value and color will be detected automatically.
+                            Photograph each chip denomination to detect value and color automatically.
+                            You can skip this and add chips later from the event screen.
                         </Text>
 
                         {chips.map(chip => (
@@ -559,7 +562,9 @@ export default function AddEventScreen() {
                             <View style={styles.emptyChips}>
                                 <IconSymbol name="circle.grid.3x3" size={36} color={MUTED}/>
                                 <Text style={styles.emptyChipsText}>No chips added yet</Text>
-                                <Text style={styles.emptyChipsSubtext}>Photograph each denomination in play</Text>
+                                <Text style={styles.emptyChipsSubtext}>
+                                    Optional — add chips now or skip and add them later
+                                </Text>
                             </View>
                         )}
                     </ScrollView>
@@ -584,16 +589,25 @@ export default function AddEventScreen() {
                         <Text style={[styles.sectionLabel, {marginTop: 24}]}>
                             CHIP TYPES ({chips.length})
                         </Text>
-                        <View style={styles.reviewChips}>
-                            {chips.map(chip => (
-                                <View key={chip.id} style={styles.reviewChip}>
-                                    <Image source={{uri: chip.uri}} style={styles.reviewChipPhoto}/>
-                                    <View style={[styles.reviewChipColor, {backgroundColor: chip.color ?? '#888'}]}/>
-                                    <Text style={styles.reviewChipValue}>{chip.value?.toLocaleString() ?? '?'}</Text>
-                                    <Text style={styles.reviewChipName}>{chip.colorName ?? '—'}</Text>
-                                </View>
-                            ))}
-                        </View>
+                        {chips.length === 0 ? (
+                            <View style={styles.emptyChipsReview}>
+                                <IconSymbol name="circle.grid.3x3" size={24} color={MUTED}/>
+                                <Text style={styles.emptyChipsReviewText}>
+                                    No chips added — you can add them later from the event screen
+                                </Text>
+                            </View>
+                        ) : (
+                            <View style={styles.reviewChips}>
+                                {chips.map(chip => (
+                                    <View key={chip.id} style={styles.reviewChip}>
+                                        <Image source={{uri: chip.uri}} style={styles.reviewChipPhoto}/>
+                                        <View style={[styles.reviewChipColor, {backgroundColor: chip.color ?? '#888'}]}/>
+                                        <Text style={styles.reviewChipValue}>{chip.value?.toLocaleString() ?? '?'}</Text>
+                                        <Text style={styles.reviewChipName}>{chip.colorName ?? '—'}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        )}
                     </ScrollView>
                 )}
 
@@ -601,15 +615,16 @@ export default function AddEventScreen() {
                 <View style={[styles.footer, {paddingBottom: insets.bottom + 12}]}>
                     {step < STEPS.length - 1 ? (
                         <PrimaryButton
-                            label="Continue"
+                            label={step === 1 && chips.length === 0 ? 'Skip for Now' : 'Continue'}
                             onPress={() => goToStep(step + 1)}
                             disabled={!(step === 0 ? canProceedStep0 : canProceedStep1)}
                         />
                     ) : (
                         <PrimaryButton
-                            label="Save Event"
+                            label={saving ? 'Saving…' : 'Save Event'}
                             variant={"block"}
                             onPress={handleSave}
+                            disabled={saving}
                         />
                     )}
                 </View>
@@ -753,6 +768,13 @@ const styles = StyleSheet.create({
     emptyChips: {alignItems: 'center', paddingVertical: 32, gap: 10},
     emptyChipsText: {color: TEXT, fontSize: 16, fontWeight: '600'},
     emptyChipsSubtext: {color: TEXT_DIM, fontSize: 13, textAlign: 'center'},
+    emptyChipsReview: {
+        flexDirection: 'row', alignItems: 'center', gap: 12,
+        backgroundColor: SURFACE, borderRadius: 14,
+        borderWidth: 1, borderColor: BORDER,
+        paddingVertical: 16, paddingHorizontal: 16,
+    },
+    emptyChipsReviewText: {color: TEXT_DIM, fontSize: 13, flex: 1, lineHeight: 18},
     reviewCard: {
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER,
