@@ -50,6 +50,7 @@ export default function EventsScreen() {
             const {data, error: sbError} = await supabase
                 .from('events')
                 .select(`id, name, date, buy_in, starting_stack, currency, event_chips(color)`)
+                .is('archived_at', null)
                 .order('created_at', {ascending: false});
 
             if (sbError) throw sbError;

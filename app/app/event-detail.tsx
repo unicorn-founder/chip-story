@@ -472,6 +472,9 @@ export default function EventDetailScreen() {
     const stickerRef = useRef<View>(null);
     const [initialLoad, setInitialLoad] = useState(true);
 
+    const [archiving, setArchiving] = useState(false);
+    const archivingRef = useRef(false);
+
     async function fetchData() {
         try {
             setError(null);
@@ -479,6 +482,7 @@ export default function EventDetailScreen() {
                 supabase
                     .from('events')
                     .select('id, name, date, buy_in, starting_stack, location, currency')
+                    .is('archived_at', null)
                     .eq('id', id)
                     .single(),
                 supabase
@@ -504,6 +508,50 @@ export default function EventDetailScreen() {
             setLoading(false);
             setInitialLoad(false);
         }
+    }
+
+    async function handleArchive() {
+        Alert.alert(
+            'Delete event?',
+            `"${event!.name}" will be removed from your events list. Your ${snapshots.length} snapshot${snapshots.length === 1 ? '' : 's'} will be preserved in case you want to restore it later.`,
+            [
+                {text: 'Cancel', style: 'cancel'},
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        if (archivingRef.current) return;
+                        archivingRef.current = true;
+                        setArchiving(true);
+
+                        try {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+
+                            const {error} = await supabase
+                                .from('events')
+                                .update({archived_at: new Date().toISOString()})
+                                .eq('id', event!.id);
+
+                            if (error) throw error;
+
+                            analytics.track('event_archived', {
+                                event_id: event!.id,
+                                snapshot_count: snapshots.length,
+                            });
+
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                            router.back();
+                        } catch (e: any) {
+                            console.error('handleArchive error:', e);
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+                            Alert.alert('Delete failed', e.message ?? 'Something went wrong. Please try again.');
+                            archivingRef.current = false;
+                            setArchiving(false);
+                        }
+                    },
+                },
+            ],
+        );
     }
 
     useFocusEffect(useCallback(() => {
@@ -558,11 +606,16 @@ export default function EventDetailScreen() {
             />
 
             <View style={s.header}>
-                <Pressable onPress={() => router.back()} hitSlop={12}>
-                    <IconSymbol name="chevron.left" size={20} color={TEXT_PRIMARY}/>
+                <Pressable onPress={() => router.back()} hitSlop={12} disabled={archiving}>
+                    <IconSymbol name="chevron.left" size={20} color={archiving ? MUTED : TEXT_PRIMARY}/>
                 </Pressable>
                 <Text style={s.headerTitle} numberOfLines={1}>{event.name}</Text>
-                <View style={{width: 20}}/>
+                <Pressable onPress={handleArchive} hitSlop={12} disabled={archiving}>
+                    {archiving
+                        ? <ActivityIndicator size="small" color={DANGER}/>
+                        : <IconSymbol name="trash" size={18} color={DANGER}/>
+                    }
+                </Pressable>
             </View>
 
             <ScrollView
