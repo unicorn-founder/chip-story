@@ -171,7 +171,7 @@ export default function ChipDetailScreen() {
 
     async function checkFeedbackTrigger(userId: string): Promise<boolean> {
         try {
-            const alreadyShown = false // await AsyncStorage.getItem(FEEDBACK_STORAGE_KEY);
+            const alreadyShown = await AsyncStorage.getItem(FEEDBACK_STORAGE_KEY);
             if (alreadyShown) return false;
 
             const {count} = await supabase
