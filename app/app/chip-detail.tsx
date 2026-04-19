@@ -252,7 +252,9 @@ export default function ChipDetailScreen() {
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            if (!showingFeedback) router.dismissAll();
+            if (!showingFeedback) {
+                eventId ? router.dismiss() : router.dismissAll();
+            }
         } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         }
@@ -268,7 +270,7 @@ export default function ChipDetailScreen() {
             if (showingFeedback) {
                 pendingSnapshotId.current = snapshotId;
             } else {
-                router.dismissAll();
+                eventId ? router.dismiss() : router.dismissAll();
                 router.push({pathname: '/snapshot-detail', params: {snapshotId}});
             }
         } else {
@@ -281,10 +283,10 @@ export default function ChipDetailScreen() {
         const id = pendingSnapshotId.current;
         pendingSnapshotId.current = null;
         if (id) {
-            router.dismissAll();
+            eventId ? router.dismiss() : router.dismissAll();
             router.push({pathname: '/snapshot-detail', params: {snapshotId: id}});
         } else {
-            router.dismissAll();
+            eventId ? router.dismiss() : router.dismissAll();
         }
     }
 
