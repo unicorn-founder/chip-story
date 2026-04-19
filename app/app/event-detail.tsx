@@ -667,29 +667,76 @@ export default function EventDetailScreen() {
 
                 {/* Hero — vs starting stack */}
                 {latestStack != null && (
-                    <View style={s.hero}>
-                        <View>
-                            <Text style={s.heroLabel}>CURRENT STACK</Text>
-                            <Text style={s.heroValue}>{latestStack.toLocaleString()}</Text>
-                        </View>
-                        {deltaVsStart != null && (
-                            <View style={[s.deltaChip, {
-                                backgroundColor: isUpVsStart ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
-                                borderColor: isUpVsStart ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
-                            }]}>
-                                <Text style={[s.deltaSign, {color: isUpVsStart ? SUCCESS : DANGER}]}>
-                                    {isUpVsStart ? '▲' : '▼'}
-                                </Text>
-                                <Text style={[s.deltaAmount, {color: isUpVsStart ? SUCCESS : DANGER}]}>
-                                    {Math.abs(deltaVsStart).toLocaleString()}
-                                </Text>
-                                {event.starting_stack && (
-                                    <Text style={[s.deltaPct, {color: isUpVsStart ? SUCCESS : DANGER}]}>
-                                        {isUpVsStart ? '+' : ''}{((deltaVsStart / event.starting_stack) * 100).toFixed(0)}%
-                                    </Text>
-                                )}
+                    <View style={s.heroWrapper}>
+                        <View style={s.hero}>
+                            <View>
+                                <Text style={s.heroLabel}>CURRENT STACK</Text>
+                                <Text style={s.heroValue}>{latestStack.toLocaleString()}</Text>
                             </View>
-                        )}
+                            {deltaVsStart != null && (
+                                <View style={[s.deltaChip, {
+                                    backgroundColor: isUpVsStart ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)',
+                                    borderColor: isUpVsStart ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
+                                }]}>
+                                    <Text style={[s.deltaSign, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                        {isUpVsStart ? '▲' : '▼'}
+                                    </Text>
+                                    <Text style={[s.deltaAmount, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                        {Math.abs(deltaVsStart).toLocaleString()}
+                                    </Text>
+                                    {event.starting_stack && (
+                                        <Text style={[s.deltaPct, {color: isUpVsStart ? SUCCESS : DANGER}]}>
+                                            {isUpVsStart ? '+' : ''}{((deltaVsStart / event.starting_stack) * 100).toFixed(0)}%
+                                        </Text>
+                                    )}
+                                </View>
+                            )}
+                        </View>
+
+                        <Pressable
+                            style={({pressed}) => [s.bustoBtn, pressed && {opacity: 0.7}]}
+                            onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                                Alert.alert(
+                                    'Bust out?',
+                                    'This will record your stack as 0 and close the event.',
+                                    [
+                                        {text: 'Cancel', style: 'cancel'},
+                                        {
+                                            text: 'Bust out',
+                                            style: 'destructive',
+                                            onPress: async () => {
+                                                try {
+                                                    const {data: {user}} = await supabase.auth.getUser();
+                                                    if (!user) return;
+
+                                                    await supabase.from('stack_snapshots').insert({
+                                                        event_id: event.id,
+                                                        user_id: user.id,
+                                                        total_value: 0,
+                                                        chip_counts: [],
+                                                        notes: 'Busted out',
+                                                    });
+
+                                                    await supabase
+                                                        .from('events')
+                                                        .update({busted_at: new Date().toISOString()})
+                                                        .eq('id', event.id);
+
+                                                    analytics.track('event_busted', {event_id: event.id});
+                                                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                                                    router.back();
+                                                } catch (e: any) {
+                                                    Alert.alert('Failed', e.message ?? 'Something went wrong.');
+                                                }
+                                            },
+                                        },
+                                    ]
+                                );
+                            }}
+                        >
+                            <Text style={s.bustoBtnText}>Bust out</Text>
+                        </Pressable>
                     </View>
                 )}
 
@@ -890,6 +937,25 @@ const sticker = StyleSheet.create({
 
 /* ── Screen styles ── */
 const s = StyleSheet.create({
+    heroWrapper: {
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: BORDER,
+        overflow: 'hidden',
+    },
+    bustoBtn: {
+        paddingVertical: 11,
+        alignItems: 'center',
+        backgroundColor: 'rgba(239,68,68,0.05)',
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(239,68,68,0.2)',
+    },
+    bustoBtnText: {
+        color: DANGER,
+        fontSize: 14,
+        fontWeight: '600',
+        letterSpacing: 0.3,
+    },
     sectionHeader: {
         flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     },
@@ -952,8 +1018,9 @@ const s = StyleSheet.create({
     infoLabel: {color: MUTED, fontSize: 9, fontWeight: '700', letterSpacing: 0.8},
     infoValue: {color: TEXT_PRIMARY, fontSize: 13, fontWeight: '700'},
     hero: {
+        // remove borderRadius, borderWidth, borderColor from the existing hero style
         flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-        backgroundColor: SURFACE2, borderRadius: 14, borderWidth: 1, borderColor: BORDER,
+        backgroundColor: SURFACE2,
         paddingHorizontal: 20, paddingVertical: 16,
     },
     heroLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 2},
