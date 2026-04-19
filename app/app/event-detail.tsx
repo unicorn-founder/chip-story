@@ -205,6 +205,23 @@ function StackChart({
                 <Path d={areaPath} fill={`url(#areaGrad-${width})`}/>
                 <Path d={linePath} fill="none" stroke={ACCENT} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
 
+                {/* Snapshot dots — skip first and last (they have their own markers) */}
+                {points.map((pt, i) => {
+                    if (i === 0 || i === points.length - 1) return null;
+                    if (i === peakIdx || i === troughIdx) return null;
+                    return (
+                        <Circle
+                            key={`dot-${i}`}
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={3}
+                            fill={BG}
+                            stroke={ACCENT}
+                            strokeWidth={1.5}
+                        />
+                    );
+                })}
+
                 {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
                     <G>
                         <Circle cx={troughPt.x} cy={troughPt.y} r={5} fill={BG} stroke={DANGER} strokeWidth={1.5}/>
