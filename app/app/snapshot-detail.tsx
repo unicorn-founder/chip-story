@@ -582,6 +582,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
     onCancel: () => void;
     initial?: TextElementData;
 }) {
+    const inputRef = useRef<TextInput>(null);
     const [text, setText] = useState(initial?.text ?? '');
     const [colorIdx, setColorIdx] = useState(() => {
         const idx = TEXT_COLORS.indexOf(initial?.color ?? '#FFFFFF');
@@ -620,7 +621,10 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
             </Pressable>
 
             {/* Text on canvas */}
-            <View style={[styles.textEditorCanvas, {bottom: keyboardHeight + 110}]} pointerEvents="none">
+            <Pressable
+                style={[styles.textEditorCanvas, {bottom: keyboardHeight + 110}]}
+                onPress={() => inputRef.current?.focus()}
+            >
                 <Text style={[
                     styles.textEditorCanvasText,
                     {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
@@ -630,10 +634,11 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                 ]}>
                     {text || ' '}
                 </Text>
-            </View>
+            </Pressable>
 
             {/* Hidden input */}
             <TextInput
+                ref={inputRef}
                 style={styles.textEditorHiddenInput}
                 value={text}
                 onChangeText={setText}
@@ -945,13 +950,21 @@ export default function SnapshotDetailScreen() {
     return (
         <GestureHandlerRootView style={styles.container}>
 
-            <SnapshotCanvas
-                snapshot={currentSnapshot}
-                prevValue={prevValues[currentSnapshot.id] ?? null}
-                topBarH={TOP_BAR_H}
-                onRef={ref => { canvasRefs.current[currentIndex] = ref; }}
-                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-            />
+            <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => {
+                    if (!isEditorOpen) setShowTextEditor(true);
+                }}
+            >
+                <SnapshotCanvas
+                    snapshot={currentSnapshot}
+                    prevValue={prevValues[currentSnapshot.id] ?? null}
+                    topBarH={TOP_BAR_H}
+                    onRef={ref => { canvasRefs.current[currentIndex] = ref; }}
+                    onDragStart={handleDragStart}
+                    onDragEnd={handleDragEnd}
+                />
+            </Pressable>
 
             {/* Draggable elements */}
             {elements.map(el => {
