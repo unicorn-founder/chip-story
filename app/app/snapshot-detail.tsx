@@ -4,6 +4,8 @@ import {
     Alert,
     Animated,
     Dimensions,
+    Keyboard,
+    KeyboardEvent,
     KeyboardAvoidingView,
     PanResponder,
     Platform,
@@ -53,12 +55,25 @@ const GLASS_BORDER = 'rgba(255,255,255,0.10)';
 const DEPTH_OFFSET = 4;
 const FACEBOOK_APP_ID = '934211069229145';
 const TRASH_ZONE_HEIGHT = 100;
-const LONG_PRESS_DURATION = 400;
 
 // ── Font config — add entries here to support more fonts ──
 const FONTS = [
     {id: 'bold', label: 'Bold', family: undefined as string | undefined, weight: '800' as const},
-    {id: 'mono', label: 'Mono', family: 'Courier', weight: '700' as const},
+    {id: 'mono', label: 'Mono', family: 'Courier', weight: '400' as const},
+    {id: 'modern', label: 'Modern', family: 'Helvetica Neue', weight: '300' as const},
+    {id: 'classic', label: 'Classic', family: 'Georgia', weight: '400' as const},
+    {id: 'signature', label: 'Signature', family: 'Snell Roundhand', weight: '400' as const},
+    {id: 'editor', label: 'Editor', family: 'Times New Roman', weight: '400' as const},
+    {id: 'poster', label: 'Poster', family: 'Impact', weight: '400' as const},
+    {id: 'bubble', label: 'Bubble', family: 'Chalkboard SE', weight: '400' as const},
+    {id: 'deco', label: 'Deco', family: 'Didot', weight: '400' as const},
+    {id: 'squeeze', label: 'Squeeze', family: 'Arial Narrow', weight: '700' as const},
+    {id: 'typewriter', label: 'Typewriter', family: 'Courier New', weight: '400' as const},
+    {id: 'strong', label: 'Strong', family: 'Helvetica Neue', weight: '900' as const},
+    {id: 'meme', label: 'Meme', family: 'Impact', weight: '900' as const},
+    {id: 'elegant', label: 'Elegant', family: 'Baskerville', weight: '400' as const},
+    {id: 'directional', label: 'Directional', family: 'Futura', weight: '500' as const},
+    {id: 'literature', label: 'Literature', family: 'Palatino', weight: '400' as const},
 ];
 
 // ── Sticker themes — add more here without touching component logic ──
@@ -134,6 +149,7 @@ interface CustomStickerElement {
 }
 
 type AnyElement = TextElement | GiphyStickerElement | CustomStickerElement;
+type TextElementData = Omit<TextElement, 'id' | 'type'>;
 
 // ── Share targets ──
 const SHARE_TARGETS = [
@@ -165,7 +181,7 @@ const CUSTOM_STICKERS: {type: CustomStickerType; label: string; icon: string}[] 
     {type: 'datetime', label: 'Date & Time', icon: '🕐'},
 ];
 
-// Plain View — no Pressable, gesture owned by DraggableElement
+// Plain View — no Pressable, gesture fully owned by DraggableElement
 function CustomStickerContent({el}: {el: CustomStickerElement}) {
     const theme = STICKER_THEMES[el.themeIndex % STICKER_THEMES.length];
     const s = el.snapshot;
@@ -297,7 +313,7 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
 }
 
 // ─────────────────────────────────────────────
-// DraggableElement with trash detection + long press
+// DraggableElement with trash detection + tap
 // ─────────────────────────────────────────────
 const SNAP_THRESHOLD = 8;
 
@@ -354,16 +370,13 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
             Animated.spring(dragScale, {toValue: 1.05, useNativeDriver: true, speed: 40, bounciness: 0}).start();
         },
         onPanResponderMove: (_, g) => {
-            // Mark as moved if gesture exceeds threshold
             if (Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4) {
                 hasMoved.current = true;
             }
-
             const x = offset.current.x + g.dx;
             const y = offset.current.y + g.dy;
             const {w} = elementSize.current;
 
-            // Snap lines
             const elCenterX = x + w / 2;
             const isSnapV = Math.abs(elCenterX - W / 2) < SNAP_THRESHOLD;
             if (isSnapV !== snapVTriggered.current) {
@@ -379,7 +392,6 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
                 if (isSnapH) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
             }
 
-            // Trash detection
             const inT = isInTrashZone(y);
             if (inT !== inTrash.current) {
                 inTrash.current = inT;
@@ -478,7 +490,6 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                 <Pressable>
                     <View style={styles.modalHandle} />
 
-                    {/* Search */}
                     <View style={styles.stickerSearchRow}>
                         <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM} />
                         <TextInput
@@ -498,7 +509,6 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                         )}
                     </View>
 
-                    {/* Chips Story custom stickers */}
                     {searchQuery.length === 0 && (
                         <View style={styles.customStickerSection}>
                             <Text style={styles.customStickerSectionTitle}>Chips Story</Text>
@@ -521,7 +531,6 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                         </View>
                     )}
 
-                    {/* Poker tag filters */}
                     {searchQuery.length === 0 && (
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>
                             {POKER_TAGS.map(t => (
@@ -536,7 +545,6 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                         </ScrollView>
                     )}
 
-                    {/* Giphy grid */}
                     <GiphyGridView
                         content={giphyContent}
                         cellPadding={3}
@@ -553,25 +561,57 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
     );
 }
 
-// ─────────────────────────────────────────────
-// Text Editor Overlay
-// ─────────────────────────────────────────────
-function TextEditorOverlay({onDone}: {onDone: (el: Omit<TextElement, 'id' | 'type'>) => void}) {
-    const [text, setText] = useState('');
-    const [colorIdx, setColorIdx] = useState(0);
-    const [fontIdx, setFontIdx] = useState(0);
-    const [align, setAlign] = useState<'left' | 'center' | 'right'>('center');
-    const [hasBackground, setHasBg] = useState(false);
-    const [italic, setItalic] = useState(false);
+function useKeyboardHeight() {
+    const [keyboardHeight, setKeyboardHeight] = useState(0);
+    useEffect(() => {
+        const show = Keyboard.addListener('keyboardWillShow', (e: KeyboardEvent) => {
+            setKeyboardHeight(e.endCoordinates.height);
+        });
+        const hide = Keyboard.addListener('keyboardWillHide', () => {
+            setKeyboardHeight(0);
+        });
+        return () => { show.remove(); hide.remove(); };
+    }, []);
+    return keyboardHeight;
+}
 
+type ToolbarMode = 'none' | 'font' | 'color' | 'align';
+
+function TextEditorOverlay({onDone, onCancel, initial}: {
+    onDone: (el: TextElementData) => void;
+    onCancel: () => void;
+    initial?: TextElementData;
+}) {
+    const [text, setText] = useState(initial?.text ?? '');
+    const [colorIdx, setColorIdx] = useState(() => {
+        const idx = TEXT_COLORS.indexOf(initial?.color ?? '#FFFFFF');
+        return idx >= 0 ? idx : 0;
+    });
+    const [fontIdx, setFontIdx] = useState(initial?.fontIndex ?? 0);
+    const [align, setAlign] = useState<'left' | 'center' | 'right'>(initial?.align ?? 'center');
+    const [hasBackground, setHasBg] = useState(initial?.hasBackground ?? false);
+    const [italic, setItalic] = useState(initial?.italic ?? false);
+    const [activePanel, setActivePanel] = useState<ToolbarMode>('font');
+
+    const keyboardHeight = useKeyboardHeight();
     const color = TEXT_COLORS[colorIdx];
     const bgColor = color + '33';
     const font = FONTS[fontIdx];
     const alignIcons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
     const alignValues: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
 
+    function togglePanel(mode: ToolbarMode) {
+        setActivePanel(prev => prev === mode ? 'none' : mode);
+    }
+
     return (
-        <KeyboardAvoidingView style={styles.textEditorOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={styles.textEditorOverlay}>
+            {/* Cancel */}
+            <Pressable style={styles.textEditorCancelTop} onPress={onCancel}>
+                <Text style={styles.textEditorCancelTopText}>Cancel</Text>
+            </Pressable>
+
+            {/* Done */}
             <Pressable
                 style={styles.textEditorDoneTop}
                 onPress={() => { if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic}); }}
@@ -579,55 +619,158 @@ function TextEditorOverlay({onDone}: {onDone: (el: Omit<TextElement, 'id' | 'typ
                 <Text style={styles.textEditorDoneTopText}>Done</Text>
             </Pressable>
 
-            <View style={styles.textEditorPreviewArea} pointerEvents="none">
+            {/* Text on canvas */}
+            <View style={[styles.textEditorCanvas, {bottom: keyboardHeight + 110}]} pointerEvents="none">
                 <Text style={[
-                    styles.textEditorPreview,
+                    styles.textEditorCanvasText,
                     {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
                     font.family ? {fontFamily: font.family} : {},
                     {fontWeight: font.weight},
-                    hasBackground && {backgroundColor: bgColor, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6},
+                    hasBackground && {backgroundColor: bgColor, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6},
                 ]}>
-                    {text || 'Type something...'}
+                    {text || ' '}
                 </Text>
             </View>
 
-            <View style={styles.textEditorControls}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.colorRowContent}>
-                    {TEXT_COLORS.map((c, i) => (
-                        <Pressable key={c} onPress={() => setColorIdx(i)} style={[styles.colorSwatch, {backgroundColor: c}, i === colorIdx && styles.colorSwatchActive]} />
-                    ))}
-                </ScrollView>
+            {/* Hidden input */}
+            <TextInput
+                style={styles.textEditorHiddenInput}
+                value={text}
+                onChangeText={setText}
+                multiline
+                autoFocus
+                selectionColor="transparent"
+                caretHidden
+                color="transparent"
+            />
 
-                <View style={styles.styleRow}>
-                    <Pressable style={styles.styleBtn} onPress={() => setFontIdx(i => (i + 1) % FONTS.length)}>
-                        <Text style={[styles.styleBtnText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}]}>{font.label}</Text>
+            {/* Toolbar — sits above keyboard */}
+            <View style={[styles.textEditorToolbar, {bottom: keyboardHeight + 12}]}>
+
+                {/* Secondary panel — shown above toolbar when a mode is active */}
+                {activePanel === 'color' && (
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="always"
+                        contentContainerStyle={styles.panelRow}
+                    >
+                        {TEXT_COLORS.map((c, i) => (
+                            <Pressable
+                                key={c}
+                                onPress={() => setColorIdx(i)}
+                                style={[styles.colorSwatch, {backgroundColor: c}, i === colorIdx && styles.colorSwatchActive]}
+                            />
+                        ))}
+                    </ScrollView>
+                )}
+
+                {activePanel === 'font' && (
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="always"
+                        contentContainerStyle={styles.panelRow}
+                    >
+                        {FONTS.map((f, i) => (
+                            <Pressable
+                                key={f.id}
+                                onPress={() => setFontIdx(i)}
+                                style={[styles.fontPill, i === fontIdx && styles.fontPillActive]}
+                            >
+                                <Text style={[
+                                    styles.fontPillText,
+                                    f.family ? {fontFamily: f.family} : {},
+                                    {fontWeight: f.weight},
+                                    i === fontIdx && {color: BG},
+                                ]}>
+                                    {f.label}
+                                </Text>
+                            </Pressable>
+                        ))}
+                    </ScrollView>
+                )}
+
+                {activePanel === 'align' && (
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="always"
+                        contentContainerStyle={styles.panelRow}
+                    >
+                        {(['left', 'center', 'right'] as const).map((a, i) => {
+                            const icons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
+                            return (
+                                <Pressable
+                                    key={a}
+                                    onPress={() => setAlign(a)}
+                                    style={[styles.alignPill, align === a && styles.alignPillActive]}
+                                >
+                                    <IconSymbol name={icons[i]} size={16} color={align === a ? BG : '#fff'} />
+                                </Pressable>
+                            );
+                        })}
+                    </ScrollView>
+                )}
+
+                {/* Primary toolbar row */}
+                <View style={styles.textEditorPrimaryRow}>
+                    {/* Font */}
+                    <Pressable
+                        style={[styles.toolbarPill, activePanel === 'font' && styles.toolbarPillActive]}
+                        onPress={() => togglePanel('font')}
+                    >
+                        <Text style={[
+                            styles.toolbarPillText,
+                            font.family ? {fontFamily: font.family} : {},
+                            {fontWeight: font.weight},
+                            activePanel === 'font' && {color: BG},
+                        ]}>
+                            Aa
+                        </Text>
                     </Pressable>
-                    <Pressable style={[styles.styleBtn, italic && styles.styleBtnActive]} onPress={() => setItalic(v => !v)}>
-                        <Text style={[styles.styleBtnText, {fontStyle: 'italic'}]}>I</Text>
+
+                    {/* Color */}
+                    <Pressable
+                        style={[styles.toolbarPill, activePanel === 'color' && styles.toolbarPillActive]}
+                        onPress={() => togglePanel('color')}
+                    >
+                        <View style={[styles.colorDot, {backgroundColor: color}]} />
                     </Pressable>
-                    <Pressable style={styles.styleBtn} onPress={() => { const idx = alignValues.indexOf(align); setAlign(alignValues[(idx + 1) % 3]); }}>
-                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16} color="#fff" />
+
+                    {/* Italic */}
+                    <Pressable
+                        style={[styles.toolbarPill, italic && styles.toolbarPillActive]}
+                        onPress={() => setItalic(v => !v)}
+                    >
+                        <Text style={[styles.toolbarPillText, {fontStyle: 'italic'}, italic && {color: BG}]}>I</Text>
                     </Pressable>
-                    <Pressable style={[styles.styleBtn, hasBackground && styles.styleBtnActive]} onPress={() => setHasBg(v => !v)}>
-                        <Text style={[styles.styleBtnText, hasBackground && {color: BG}]}>A</Text>
+
+                    {/* Align */}
+                    <Pressable
+                        style={[styles.toolbarPill, activePanel === 'align' && styles.toolbarPillActive]}
+                        onPress={() => togglePanel('align')}
+                    >
+                        <IconSymbol
+                            name={alignIcons[alignValues.indexOf(align)]}
+                            size={16}
+                            color={activePanel === 'align' ? BG : '#fff'}
+                        />
+                    </Pressable>
+
+                    {/* Background */}
+                    <Pressable
+                        style={[styles.toolbarPill, hasBackground && styles.toolbarPillActive]}
+                        onPress={() => setHasBg(v => !v)}
+                    >
+                        <Text style={[styles.toolbarPillText, hasBackground && {color: BG}]}>A</Text>
                     </Pressable>
                 </View>
-
-                <TextInput
-                    style={styles.textEditorInput}
-                    value={text}
-                    onChangeText={setText}
-                    placeholder="Type something..."
-                    placeholderTextColor="#555"
-                    multiline
-                    autoFocus
-                    selectionColor={ACCENT}
-                    color="#fff"
-                />
             </View>
-        </KeyboardAvoidingView>
+        </View>
     );
 }
+
 
 // ─────────────────────────────────────────────
 // SnapshotCanvas
@@ -637,19 +780,9 @@ function SnapshotCanvas({snapshot, prevValue, topBarH, onRef, onDragStart, onDra
     topBarH: number; onRef: (ref: any) => void;
     onDragStart: () => void; onDragEnd: () => void;
 }) {
-    const chipCounts: ChipCount[] = Array.isArray(snapshot.chip_counts) ? snapshot.chip_counts : [];
-    const activeChips = chipCounts.filter(c => c.count > 0).sort((a, b) => b.value - a.value);
-    const totalChipCount = activeChips.reduce((sum, c) => sum + c.count, 0);
-    const colorMap = Object.fromEntries((snapshot.event.event_chips ?? []).map(c => [c.id, c.color]));
-    const delta = prevValue != null ? snapshot.total_value - prevValue : null;
-    const isUp = delta != null && delta >= 0;
-    const roi = delta != null && prevValue != null && prevValue > 0 ? (delta / prevValue) * 100 : null;
-    const CANVAS_BOTTOM = H - 160;
-
     return (
         <View ref={onRef} style={styles.canvas} collapsable={false}>
             <ExpoImage source={{uri: snapshot.photo_url}} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} />
-
             <View style={styles.watermarkFixed} pointerEvents="none">
                 <View style={styles.watermark}>
                     <Text style={styles.watermarkText}>Chips Story</Text>
@@ -681,6 +814,7 @@ export default function SnapshotDetailScreen() {
     // Editor state
     const [elements, setElements] = useState<AnyElement[]>([]);
     const [showTextEditor, setShowTextEditor] = useState(false);
+    const [editingTextId, setEditingTextId] = useState<string | null>(null);
     const [showStickerModal, setShowStickerModal] = useState(false);
     const [trashVisible, setTrashVisible] = useState(false);
     const [trashActive, setTrashActive] = useState(false);
@@ -698,7 +832,6 @@ export default function SnapshotDetailScreen() {
         setTrashActive(false);
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
     }
-
     function deleteElement(id: string) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setElements(prev => prev.filter(el => el.id !== id));
@@ -706,15 +839,40 @@ export default function SnapshotDetailScreen() {
         setTrashActive(false);
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
     }
-
     function cycleTheme(id: string) {
         Haptics.selectionAsync();
-        setElements(prev => prev.map(el => {
-            if (el.id === id && el.type === 'custom') {
-                return {...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length};
-            }
-            return el;
-        }));
+        setElements(prev => prev.map(el =>
+            el.id === id && el.type === 'custom'
+                ? {...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length}
+                : el
+        ));
+    }
+
+    // Get initial data for text editor when editing
+    function getEditingTextData(): TextElementData | undefined {
+        if (!editingTextId) return undefined;
+        const el = elements.find(e => e.id === editingTextId);
+        if (!el || el.type !== 'text') return undefined;
+        return {text: el.text, color: el.color, fontIndex: el.fontIndex, align: el.align, hasBackground: el.hasBackground, italic: el.italic};
+    }
+
+    function handleTextEditorDone(data: TextElementData) {
+        if (editingTextId) {
+            // Update existing element
+            setElements(prev => prev.map(el =>
+                el.id === editingTextId ? {...el, ...data} : el
+            ));
+            setEditingTextId(null);
+        } else {
+            // Add new element
+            setElements(prev => [...prev, {...data, id: Date.now().toString(), type: 'text'}]);
+            setShowTextEditor(false);
+        }
+    }
+
+    function handleTextEditorCancel() {
+        setEditingTextId(null);
+        setShowTextEditor(false);
     }
 
     useEffect(() => {
@@ -773,7 +931,6 @@ export default function SnapshotDetailScreen() {
     }
 
     const shareModalAnim = useRef(new Animated.Value(0)).current;
-
     function openShareModal() { setShowShareModal(true); Animated.spring(shareModalAnim, {toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6}).start(); }
     function closeShareModal() { Animated.timing(shareModalAnim, {toValue: 0, duration: 220, useNativeDriver: true}).start(() => setShowShareModal(false)); }
 
@@ -783,11 +940,11 @@ export default function SnapshotDetailScreen() {
     const currentSnapshot = snapshots[currentIndex];
     const colorMap = Object.fromEntries((currentSnapshot.event.event_chips ?? []).map(c => [c.id, c.color]));
     const bottomY = insets.bottom + 24;
+    const isEditorOpen = showTextEditor || editingTextId !== null || showStickerModal;
 
     return (
         <GestureHandlerRootView style={styles.container}>
 
-            {/* Canvas */}
             <SnapshotCanvas
                 snapshot={currentSnapshot}
                 prevValue={prevValues[currentSnapshot.id] ?? null}
@@ -804,7 +961,8 @@ export default function SnapshotDetailScreen() {
                     return (
                         <DraggableElement key={el.id} initialX={W / 2 - 100} initialY={H / 2 - 40}
                             onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                            onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}>
+                            onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                            onTap={() => setEditingTextId(el.id)}>
                             <Text style={[
                                 {color: el.color, fontSize: 26, textAlign: el.align},
                                 font.family ? {fontFamily: font.family} : {},
@@ -845,7 +1003,7 @@ export default function SnapshotDetailScreen() {
             </Animated.View>
 
             {/* Editor toolbar */}
-            {!showTextEditor && !showStickerModal && (
+            {!isEditorOpen && (
                 <Animated.View style={[styles.editorToolbar, {top: insets.top + 12, opacity: barOpacity}]}>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}>
                         <Text style={styles.toolbarAa}>Aa</Text>
@@ -875,17 +1033,16 @@ export default function SnapshotDetailScreen() {
                 </View>
             </Animated.View>
 
-            {/* Text editor */}
-            {showTextEditor && (
+            {/* Text editor — new or editing existing */}
+            {(showTextEditor || editingTextId !== null) && (
                 <TextEditorOverlay
-                    onDone={(el) => {
-                        setElements(prev => [...prev, {...el, id: Date.now().toString(), type: 'text'}]);
-                        setShowTextEditor(false);
-                    }}
+                    initial={getEditingTextData()}
+                    onDone={handleTextEditorDone}
+                    onCancel={handleTextEditorCancel}
                 />
             )}
 
-            {/* Unified sticker modal */}
+            {/* Sticker modal */}
             {showStickerModal && (
                 <StickerModal
                     snapshot={currentSnapshot}
@@ -936,6 +1093,47 @@ export default function SnapshotDetailScreen() {
 // Styles
 // ─────────────────────────────────────────────
 const styles = StyleSheet.create({
+    textEditorToolbar: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        backgroundColor: 'transparent',
+        gap: 8,
+    },
+    textEditorPrimaryRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        gap: 8,
+        backgroundColor: '#1a1a1a',
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.08)',
+        justifyContent: 'space-between',
+    },
+    panelRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)'},
+    toolbarPill: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 14,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    toolbarPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    toolbarPillText: {color: '#fff', fontSize: 14, fontWeight: '700'},
+    colorDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)'},
+    colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent'},
+    colorSwatchActive: {borderColor: '#fff'},
+    fontPill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
+    fontPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    fontPillText: {color: '#fff', fontSize: 14},
+    alignPill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
+    alignPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+
     container: {flex: 1, backgroundColor: BG},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
     errorText: {color: '#7a837a', fontSize: 14},
@@ -977,17 +1175,42 @@ const styles = StyleSheet.create({
     giphyGrid: {height: 300},
 
     // Text editor
-    textEditorOverlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.80)', justifyContent: 'space-between'},
+    // Replace old text editor styles with these:
+    textEditorOverlay: {
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.80)',
+    },
+    textEditorCancelTop: {position: 'absolute', top: 52, left: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
+    textEditorCancelTopText: {color: '#aaa', fontSize: 16, fontWeight: '500'},
     textEditorDoneTop: {position: 'absolute', top: 52, right: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
     textEditorDoneTopText: {color: '#fff', fontSize: 16, fontWeight: '700'},
-    textEditorPreviewArea: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
-    textEditorPreview: {fontSize: 28, fontWeight: '800'},
-    textEditorControls: {backgroundColor: '#111', paddingTop: 12, paddingBottom: 8, gap: 12},
-    textEditorInput: {marginHorizontal: 16, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 16, minHeight: 48},
-    colorRowContent: {paddingHorizontal: 16, gap: 8, alignItems: 'center'},
-    colorSwatch: {width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: 'transparent'},
-    colorSwatchActive: {borderColor: '#fff'},
-    styleRow: {flexDirection: 'row', paddingHorizontal: 16, gap: 8, alignItems: 'center'},
+
+// Canvas area — text renders here
+    textEditorCanvas: {
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        alignItems: 'center', justifyContent: 'center', padding: 24,
+    },
+    textEditorCanvasText: {fontSize: 32, fontWeight: '800', textAlign: 'center'},
+
+// Hidden input captures keystrokes invisibly
+    textEditorHiddenInput: {
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        opacity: 0,
+    },
+
+    // Toolbar sits at the bottom above the keyboard
+    textEditorSecondaryRow: {
+        flexDirection: 'row', alignItems: 'center',
+        paddingHorizontal: 12, paddingVertical: 10, gap: 10,
+        borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
+    },
+    fontToggleBtn: {
+        paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+    },
+    fontToggleBtnText: {color: '#fff', fontSize: 13},
+    colorRowContent: {gap: 8, alignItems: 'center'},
     styleBtn: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
     styleBtnActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     styleBtnText: {color: '#fff', fontSize: 14, fontWeight: '700'},
