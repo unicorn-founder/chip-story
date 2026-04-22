@@ -7,6 +7,7 @@ import 'react-native-reanimated';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/hooks/use-auth';
 import {initAnalytics} from "@/services/mixpanel";
+import { GiphySDK } from '@giphy/react-native-sdk';
 
 export const unstable_settings = {
     anchor: '(tabs)',
@@ -17,6 +18,8 @@ export default function RootLayout() {
     const { user, isLoading } = useAuth();
     const router = useRouter();
     const segments = useSegments();
+
+    GiphySDK.configure({ apiKey: process.env.EXPO_PUBLIC_GIPHY_API_KEY! });
 
     useEffect(() => {
         if (isLoading) return;
