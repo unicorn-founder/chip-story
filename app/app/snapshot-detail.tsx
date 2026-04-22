@@ -333,11 +333,17 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
     const pan = useRef(new Animated.ValueXY({x: initialX, y: initialY})).current;
     const dragScale = useRef(new Animated.Value(1)).current;
     const pinchScale = useRef(new Animated.Value(1)).current;
+    const rotation = useRef(new Animated.Value(0)).current;
     const currentScale = useRef(1);
+    const currentRotation = useRef(0);
+    const rotationAtGestureStart = useRef(0);
     const elementSize = useRef({w: 0, h: 0});
     const inTrash = useRef(false);
     const pressStart = useRef(0);
     const hasMoved = useRef(false);
+    const initialDistance = useRef<number | null>(null);
+    const initialAngle = useRef<number | null>(null);
+    const scaleAtGestureStart = useRef(1);
     const [snapH, setSnapH] = useState(false);
     const [snapV, setSnapV] = useState(false);
     const snapHTriggered = useRef(false);
@@ -358,21 +364,73 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
         return y + elementSize.current.h > H - TRASH_ZONE_HEIGHT;
     }
 
+    function getDistance(touches: any[]) {
+        const [a, b] = touches;
+        const dx = a.pageX - b.pageX;
+        const dy = a.pageY - b.pageY;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function getAngle(touches: any[]) {
+        const [a, b] = touches;
+        const dx = b.pageX - a.pageX;
+        const dy = b.pageY - a.pageY;
+        return Math.atan2(dy, dx) * (180 / Math.PI);
+    }
+
     const panResponder = useRef(PanResponder.create({
         onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
             pressStart.current = Date.now();
             hasMoved.current = false;
+            initialDistance.current = null;
+            initialAngle.current = null;
             onDragStart?.();
             pan.setOffset({x: offset.current.x, y: offset.current.y});
             pan.setValue({x: 0, y: 0});
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             Animated.spring(dragScale, {toValue: 1.05, useNativeDriver: true, speed: 40, bounciness: 0}).start();
         },
-        onPanResponderMove: (_, g) => {
+        onPanResponderMove: (evt, g) => {
+            const touches = evt.nativeEvent.touches;
+
+            if (touches.length >= 2) {
+                // Two finger — scale + rotate simultaneously
+                hasMoved.current = true;
+                const dist = getDistance(touches);
+                const angle = getAngle(touches);
+
+                if (initialDistance.current === null) {
+                    initialDistance.current = dist;
+                    initialAngle.current = angle;
+                    scaleAtGestureStart.current = currentScale.current;
+                    rotationAtGestureStart.current = currentRotation.current;
+                }
+
+                // Scale
+                const ratio = dist / initialDistance.current;
+                const nextScale = Math.min(Math.max(scaleAtGestureStart.current * ratio, 0.3), 4);
+                currentScale.current = nextScale;
+                pinchScale.setValue(nextScale);
+
+                // Rotation
+                const angleDelta = angle - initialAngle.current!;
+                const nextRotation = rotationAtGestureStart.current + angleDelta;
+                currentRotation.current = nextRotation;
+                rotation.setValue(nextRotation);
+
+                return;
+            }
+
+            // Single finger — drag only
+            initialDistance.current = null;
+            initialAngle.current = null;
+
             if (Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4) {
                 hasMoved.current = true;
             }
+
             const x = offset.current.x + g.dx;
             const y = offset.current.y + g.dy;
             const {w} = elementSize.current;
@@ -402,6 +460,8 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
             pan.setValue({x: g.dx, y: g.dy});
         },
         onPanResponderRelease: (_, g) => {
+            initialDistance.current = null;
+            initialAngle.current = null;
             const duration = Date.now() - pressStart.current;
             const moved = hasMoved.current;
             const finalY = offset.current.y + g.dy;
@@ -434,29 +494,32 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
         },
     })).current;
 
-    const onPinchEvent = Animated.event([{nativeEvent: {scale: pinchScale}}], {useNativeDriver: true});
-    const onPinchStateChange = (event: any) => {
-        if (event.nativeEvent.oldState === State.ACTIVE) {
-            const next = Math.min(Math.max(currentScale.current * event.nativeEvent.scale, 0.4), 3);
-            currentScale.current = next;
-            pinchScale.setValue(next);
-        }
-    };
-
     return (
         <>
             {snapV && <View pointerEvents="none" style={styles.snapLineV} />}
             {snapH && <View pointerEvents="none" style={styles.snapLineH} />}
-            <Animated.View {...panResponder.panHandlers} onLayout={onLayout} style={[styles.draggable, {transform: [{translateX: pan.x}, {translateY: pan.y}]}]}>
-                <PinchGestureHandler onGestureEvent={onPinchEvent} onHandlerStateChange={onPinchStateChange}>
-                    <Animated.View style={{transform: [{scale: Animated.multiply(dragScale, pinchScale)}]}}>
-                        {children}
-                    </Animated.View>
-                </PinchGestureHandler>
+            <Animated.View
+                {...panResponder.panHandlers}
+                onLayout={onLayout}
+                style={[styles.draggable, {
+                    transform: [
+                        {translateX: pan.x},
+                        {translateY: pan.y},
+                        {scale: Animated.multiply(dragScale, pinchScale)},
+                        {rotate: rotation.interpolate({
+                                inputRange: [-360, 360],
+                                outputRange: ['-360deg', '360deg'],
+                            })},
+                    ],
+                }]}
+            >
+                {children}
             </Animated.View>
         </>
     );
 }
+
+
 
 // ─────────────────────────────────────────────
 // Unified Sticker Modal
@@ -605,66 +668,85 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
         setActivePanel(prev => prev === mode ? 'none' : mode);
     }
 
+    function handleDone() {
+        if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
+    }
+
+    function handleBackdropPress() {
+        if (text.trim()) {
+            onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
+        } else {
+            onCancel();
+        }
+    }
+
+    // Toolbar bottom — sits above keyboard with gap
+    const toolbarBottom = keyboardHeight + 12;
+    // Input sits in the upper portion of the screen, above the toolbar
+    const inputBottom = toolbarBottom + 160; // rough toolbar height
+
     return (
-        <View style={styles.textEditorOverlay}>
+        <View style={teStyles.overlay}>
+
+            {/* Backdrop — tapping outside the input saves/dismisses */}
+            <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropPress} />
+
             {/* Cancel */}
-            <Pressable style={styles.textEditorCancelTop} onPress={onCancel}>
-                <Text style={styles.textEditorCancelTopText}>Cancel</Text>
+            <Pressable style={teStyles.cancelBtn} onPress={onCancel}>
+                <Text style={teStyles.cancelText}>Cancel</Text>
             </Pressable>
 
             {/* Done */}
-            <Pressable
-                style={styles.textEditorDoneTop}
-                onPress={() => { if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic}); }}
-            >
-                <Text style={styles.textEditorDoneTopText}>Done</Text>
+            <Pressable style={teStyles.doneBtn} onPress={handleDone}>
+                <Text style={teStyles.doneText}>Done</Text>
             </Pressable>
 
-            {/* Text on canvas */}
-            <Pressable
-                style={[styles.textEditorCanvas, {bottom: keyboardHeight + 110}]}
-                onPress={() => inputRef.current?.focus()}
+            {/* The actual TextInput styled as canvas text — centered on screen */}
+            <View
+                style={[teStyles.inputWrapper, {bottom: inputBottom}]}
+                pointerEvents="box-none"
             >
-                <Text style={[
-                    styles.textEditorCanvasText,
-                    {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
-                    font.family ? {fontFamily: font.family} : {},
-                    {fontWeight: font.weight},
-                    hasBackground && {backgroundColor: bgColor, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6},
-                ]}>
-                    {text || ' '}
-                </Text>
-            </Pressable>
+                <TextInput
+                    ref={inputRef}
+                    value={text}
+                    onChangeText={setText}
+                    multiline
+                    autoFocus
+                    textAlign={align}
+                    placeholder="Tap to type..."
+                    placeholderTextColor="rgba(255,255,255,0.3)"
+                    selectionColor={ACCENT}
+                    style={[
+                        teStyles.input,
+                        {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
+                        font.family ? {fontFamily: font.family} : {},
+                        {fontWeight: font.weight},
+                        hasBackground && {
+                            backgroundColor: bgColor,
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 6,
+                        },
+                    ]}
+                />
+            </View>
 
-            {/* Hidden input */}
-            <TextInput
-                ref={inputRef}
-                style={styles.textEditorHiddenInput}
-                value={text}
-                onChangeText={setText}
-                multiline
-                autoFocus
-                selectionColor="transparent"
-                caretHidden
-                color="transparent"
-            />
+            {/* Toolbar — floats above keyboard */}
+            <View style={[teStyles.toolbar, {bottom: toolbarBottom}]}>
 
-            {/* Toolbar — sits above keyboard */}
-            <View style={[styles.textEditorToolbar, {bottom: keyboardHeight + 12}]}>
-
-                {/* Secondary panel — shown above toolbar when a mode is active */}
+                {/* Secondary panel */}
                 {activePanel === 'color' && (
                     <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator={false}
                         keyboardShouldPersistTaps="always"
-                        contentContainerStyle={styles.panelRow}
+                        contentContainerStyle={teStyles.panelRow}
                     >
                         {TEXT_COLORS.map((c, i) => (
                             <Pressable
                                 key={c}
                                 onPress={() => setColorIdx(i)}
-                                style={[styles.colorSwatch, {backgroundColor: c}, i === colorIdx && styles.colorSwatchActive]}
+                                style={[teStyles.colorSwatch, {backgroundColor: c}, i === colorIdx && teStyles.colorSwatchActive]}
                             />
                         ))}
                     </ScrollView>
@@ -675,16 +757,16 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                         horizontal
                         showsHorizontalScrollIndicator={false}
                         keyboardShouldPersistTaps="always"
-                        contentContainerStyle={styles.panelRow}
+                        contentContainerStyle={teStyles.panelRow}
                     >
                         {FONTS.map((f, i) => (
                             <Pressable
                                 key={f.id}
                                 onPress={() => setFontIdx(i)}
-                                style={[styles.fontPill, i === fontIdx && styles.fontPillActive]}
+                                style={[teStyles.pill, i === fontIdx && teStyles.pillActive]}
                             >
                                 <Text style={[
-                                    styles.fontPillText,
+                                    teStyles.pillText,
                                     f.family ? {fontFamily: f.family} : {},
                                     {fontWeight: f.weight},
                                     i === fontIdx && {color: BG},
@@ -701,7 +783,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                         horizontal
                         showsHorizontalScrollIndicator={false}
                         keyboardShouldPersistTaps="always"
-                        contentContainerStyle={styles.panelRow}
+                        contentContainerStyle={teStyles.panelRow}
                     >
                         {(['left', 'center', 'right'] as const).map((a, i) => {
                             const icons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
@@ -709,7 +791,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                                 <Pressable
                                     key={a}
                                     onPress={() => setAlign(a)}
-                                    style={[styles.alignPill, align === a && styles.alignPillActive]}
+                                    style={[teStyles.pill, align === a && teStyles.pillActive]}
                                 >
                                     <IconSymbol name={icons[i]} size={16} color={align === a ? BG : '#fff'} />
                                 </Pressable>
@@ -718,42 +800,36 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                     </ScrollView>
                 )}
 
-                {/* Primary toolbar row */}
-                <View style={styles.textEditorPrimaryRow}>
-                    {/* Font */}
+                {/* Primary row */}
+                <View style={teStyles.primaryRow}>
                     <Pressable
-                        style={[styles.toolbarPill, activePanel === 'font' && styles.toolbarPillActive]}
+                        style={[teStyles.toolbarPill, activePanel === 'font' && teStyles.toolbarPillActive]}
                         onPress={() => togglePanel('font')}
                     >
                         <Text style={[
-                            styles.toolbarPillText,
+                            teStyles.toolbarPillText,
                             font.family ? {fontFamily: font.family} : {},
                             {fontWeight: font.weight},
                             activePanel === 'font' && {color: BG},
-                        ]}>
-                            Aa
-                        </Text>
+                        ]}>Aa</Text>
                     </Pressable>
 
-                    {/* Color */}
                     <Pressable
-                        style={[styles.toolbarPill, activePanel === 'color' && styles.toolbarPillActive]}
+                        style={[teStyles.toolbarPill, activePanel === 'color' && teStyles.toolbarPillActive]}
                         onPress={() => togglePanel('color')}
                     >
-                        <View style={[styles.colorDot, {backgroundColor: color}]} />
+                        <View style={[teStyles.colorDot, {backgroundColor: color}]} />
                     </Pressable>
 
-                    {/* Italic */}
                     <Pressable
-                        style={[styles.toolbarPill, italic && styles.toolbarPillActive]}
+                        style={[teStyles.toolbarPill, italic && teStyles.toolbarPillActive]}
                         onPress={() => setItalic(v => !v)}
                     >
-                        <Text style={[styles.toolbarPillText, {fontStyle: 'italic'}, italic && {color: BG}]}>I</Text>
+                        <Text style={[teStyles.toolbarPillText, {fontStyle: 'italic'}, italic && {color: BG}]}>I</Text>
                     </Pressable>
 
-                    {/* Align */}
                     <Pressable
-                        style={[styles.toolbarPill, activePanel === 'align' && styles.toolbarPillActive]}
+                        style={[teStyles.toolbarPill, activePanel === 'align' && teStyles.toolbarPillActive]}
                         onPress={() => togglePanel('align')}
                     >
                         <IconSymbol
@@ -763,19 +839,17 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                         />
                     </Pressable>
 
-                    {/* Background */}
                     <Pressable
-                        style={[styles.toolbarPill, hasBackground && styles.toolbarPillActive]}
+                        style={[teStyles.toolbarPill, hasBackground && teStyles.toolbarPillActive]}
                         onPress={() => setHasBg(v => !v)}
                     >
-                        <Text style={[styles.toolbarPillText, hasBackground && {color: BG}]}>A</Text>
+                        <Text style={[teStyles.toolbarPillText, hasBackground && {color: BG}]}>A</Text>
                     </Pressable>
                 </View>
             </View>
         </View>
     );
 }
-
 
 // ─────────────────────────────────────────────
 // SnapshotCanvas
@@ -1102,6 +1176,80 @@ export default function SnapshotDetailScreen() {
     );
 }
 
+const teStyles = StyleSheet.create({
+    overlay: {
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.80)',
+    },
+    cancelBtn: {position: 'absolute', top: 52, left: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
+    cancelText: {color: '#aaa', fontSize: 16, fontWeight: '500'},
+    doneBtn: {position: 'absolute', top: 52, right: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
+    doneText: {color: '#fff', fontSize: 16, fontWeight: '700'},
+
+    // Input wrapper — centered horizontally, positioned above toolbar
+    inputWrapper: {
+        position: 'absolute',
+        top: 100,
+        left: 24,
+        right: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    input: {
+        fontSize: 32,
+        fontWeight: '800',
+        textAlign: 'center',
+        minWidth: 80,
+        maxWidth: '100%',
+    },
+
+    // Toolbar
+    toolbar: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        gap: 8,
+    },
+    panelRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        gap: 10,
+    },
+    primaryRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        gap: 8,
+        backgroundColor: '#1a1a1a',
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.08)',
+        justifyContent: 'space-between',
+    },
+    toolbarPill: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 14,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    toolbarPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    toolbarPillText: {color: '#fff', fontSize: 14, fontWeight: '700'},
+    colorDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)'},
+    colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent'},
+    colorSwatchActive: {borderColor: '#fff'},
+    pill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
+    pillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
+    pillText: {color: '#fff', fontSize: 14},
+});
+
+
 // ─────────────────────────────────────────────
 // Styles
 // ─────────────────────────────────────────────
@@ -1207,7 +1355,11 @@ const styles = StyleSheet.create({
 
 // Hidden input captures keystrokes invisibly
     textEditorHiddenInput: {
-        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        position: 'absolute',
+        top: -1000,
+        left: 0,
+        right: 0,
+        height: 100,
         opacity: 0,
     },
 
