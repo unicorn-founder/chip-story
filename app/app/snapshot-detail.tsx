@@ -52,8 +52,8 @@ const DEPTH_OFFSET = 4;
 const FACEBOOK_APP_ID = '934211069229145';
 const TRASH_ZONE_HEIGHT = 100;
 
-const VIDEO_FPS = 30;
-const VIDEO_DURATION_MS = 3000;
+const VIDEO_FPS = 7;
+const VIDEO_DURATION_MS = 6000;
 const VIDEO_FRAME_COUNT = Math.round((VIDEO_DURATION_MS / 1000) * VIDEO_FPS);
 
 const FONTS = [
@@ -188,10 +188,11 @@ async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
     if (outInfo.exists) await FileSystem.deleteAsync(outputPath, {idempotent: true});
 
     const ffmpegCmd = [
-        `-framerate ${VIDEO_FPS}`,
+        `-framerate ${VIDEO_FPS}`,          // input: 15fps
         `-i ${frameDir}frame%04d.jpg`,
-        `-vf "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black"`,
+        `-vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"`,
         `-c:v mpeg4`,
+        `-r 15`,                             // output: 15fps — matches input, correct playback speed
         `-q:v 5`,
         `-movflags +faststart`,
         `-y ${outputPath}`,
@@ -794,10 +795,10 @@ export default function SnapshotDetailScreen() {
             const needsVideo = target.isStories && hasAnimatedContent(elements);
 
             if (needsVideo) {
-                setSharingMessage('Capturing frames…');
+                setSharingMessage('Dealing your cards… 🃏');
                 const videoPath = await captureCanvasAsVideo(compositeRef.current);
 
-                setSharingMessage('Saving to library…');
+                setSharingMessage('Stacking your chips… 🪙');
                 const {status} = await MediaLibrary.requestPermissionsAsync();
                 if (status === 'granted') {
                     const saveUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
@@ -806,7 +807,7 @@ export default function SnapshotDetailScreen() {
 
                 analytics.track('snapshot_shared', {type: 'video', target: target.name});
 
-                setSharingMessage('Opening Instagram…');
+                setSharingMessage('Going all in… 🚀');
                 const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
                 await Share.shareSingle({
                     social: Share.Social.INSTAGRAM_STORIES,
