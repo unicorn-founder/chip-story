@@ -6,7 +6,7 @@ import {
     Dimensions,
     Keyboard,
     KeyboardEvent,
-    PanResponder,
+    PanResponder, Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -820,7 +820,7 @@ export default function SnapshotDetailScreen() {
 
             if (!compositeRef.current) return;
 
-            const needsVideo = target.isStories && hasAnimatedContent(elements);
+            const needsVideo = hasAnimatedContent(elements);
 
             if (needsVideo) {
                 setSharingMessage('Dealing your cards… 🃏');
@@ -836,12 +836,20 @@ export default function SnapshotDetailScreen() {
                 analytics.track('snapshot_shared', {type: 'video', target: target.name});
 
                 setSharingMessage('Going all in… 🚀');
-                const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
-                await Share.shareSingle({
-                    social: Share.Social.INSTAGRAM_STORIES,
-                    backgroundVideo: shareUri,
-                    appId: FACEBOOK_APP_ID,
-                } as any);
+
+                if (Platform.OS === 'android') {
+                    // Android: use native share sheet with video file
+                    // Direct Instagram Stories share is not reliably supported on Android
+                    const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
+                    await ExpoSharing.shareAsync(shareUri, {mimeType: 'video/mp4', UTI: 'public.mpeg-4'});
+                } else {
+                    const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
+                    await Share.shareSingle({
+                        social: Share.Social.INSTAGRAM_STORIES,
+                        backgroundVideo: shareUri,
+                        appId: FACEBOOK_APP_ID,
+                    } as any);
+                }
 
                 await FileSystem.deleteAsync(videoPath, {idempotent: true});
 
