@@ -1063,7 +1063,10 @@ export default function SnapshotDetailScreen() {
                         <View style={styles.modalHandle} />
                         <Text style={styles.modalTitle}>Share to</Text>
                         <View style={styles.shareAppRow}>
-                            {SHARE_TARGETS.map(target => (
+                            {SHARE_TARGETS.filter(target => {
+                                if (target.isStories && Platform.OS === 'android') return false;
+                                return true;
+                            }).map(target => (
                                 <Pressable key={target.name} style={styles.shareAppBtn} onPress={() => handleShareTo(target)}>
                                     <ExpoImage source={target.logo} style={styles.shareAppLogo} contentFit="contain" cachePolicy="memory" />
                                     <Text style={styles.shareAppName}>{target.name}</Text>
