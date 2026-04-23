@@ -490,6 +490,7 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
     const [searchQuery, setSearchQuery] = useState('');
     const [activeTag, setActiveTag] = useState('poker');
     const slideAnim = useRef(new Animated.Value(H)).current;
+    const keyboardHeight = useKeyboardHeight();
 
     useEffect(() => {
         Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
@@ -503,11 +504,31 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
         ? GiphyContent.search({searchQuery, mediaType: GiphyContentType.Sticker})
         : GiphyContent.search({searchQuery: activeTag, mediaType: GiphyContentType.Sticker});
 
+    const availableStickers = CUSTOM_STICKERS.filter(cs => {
+        if (cs.type === 'bigblind') return snapshot.big_blind != null;
+        if (cs.type === 'notes') return snapshot.notes != null && snapshot.notes.length > 0;
+        return true;
+    });
+
+    const SHEET_HEIGHT = H * 0.9;
+    const FIXED_CONTENT_HEIGHT = 12 + 20 + 52 + 20 + 120 + 20 + 32 + 8; // handle + search + chips grid + labels + tag row
+    const GIPHY_HEIGHT = SHEET_HEIGHT - FIXED_CONTENT_HEIGHT;
+
     return (
         <Pressable style={styles.stickerModalBackdrop} onPress={close}>
-            <Animated.View style={[styles.stickerModalSheet, {transform: [{translateY: slideAnim}]}]}>
+            <Animated.View style={[
+                styles.stickerModalSheet,
+                {
+                    height: SHEET_HEIGHT,
+                    transform: [
+                        {translateY: slideAnim},
+                        {translateY: keyboardHeight > 0 ? -keyboardHeight : 0},
+                    ],
+                },
+            ]}>
                 <Pressable>
                     <View style={styles.modalHandle} />
+
                     <View style={styles.stickerSearchRow}>
                         <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM} />
                         <TextInput
@@ -528,37 +549,44 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                     </View>
 
                     {searchQuery.length === 0 && (
-                        <View style={styles.customStickerSection}>
-                            <Text style={styles.customStickerSectionTitle}>Chips Story</Text>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.customStickerRow}>
-                                {CUSTOM_STICKERS.filter(cs => {
-                                    if (cs.type === 'bigblind') return snapshot.big_blind != null;
-                                    if (cs.type === 'notes') return snapshot.notes != null && snapshot.notes.length > 0;
-                                    return true;
-                                }).map(cs => (
-                                    <Pressable key={cs.type} style={styles.customStickerChip} onPress={() => { onCustomSticker(cs.type); close(); }}>
-                                        <Text style={styles.customStickerChipIcon}>{cs.icon}</Text>
-                                        <Text style={styles.customStickerChipLabel}>{cs.label}</Text>
+                        <>
+                            <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
+                            <View style={styles.customStickerGrid}>
+                                {availableStickers.map(cs => (
+                                    <Pressable
+                                        key={cs.type}
+                                        style={styles.customStickerPill}
+                                        onPress={() => { onCustomSticker(cs.type); close(); }}
+                                    >
+                                        <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
+                                        <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                            <Text style={styles.stickerSectionLabel}>GIFS</Text>
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                style={{height: 32}}
+                                contentContainerStyle={styles.tagRow}
+                            >
+                                {POKER_TAGS.map(t => (
+                                    <Pressable
+                                        key={t}
+                                        style={[styles.tag, activeTag === t && styles.tagActive]}
+                                        onPress={() => setActiveTag(t)}
+                                    >
+                                        <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
                                     </Pressable>
                                 ))}
                             </ScrollView>
-                        </View>
-                    )}
-
-                    {searchQuery.length === 0 && (
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>
-                            {POKER_TAGS.map(t => (
-                                <Pressable key={t} style={[styles.tag, activeTag === t && styles.tagActive]} onPress={() => setActiveTag(t)}>
-                                    <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
-                                </Pressable>
-                            ))}
-                        </ScrollView>
+                        </>
                     )}
 
                     <GiphyGridView
                         content={giphyContent}
                         cellPadding={3}
-                        style={styles.giphyGrid}
+                        style={{height: GIPHY_HEIGHT}}
                         onMediaSelect={(e) => { onGiphySticker(e.nativeEvent.media); close(); }}
                         theme={GiphyThemePreset.Dark}
                     />
@@ -1095,8 +1123,55 @@ const styles = StyleSheet.create({
     trashIcon: {fontSize: 24},
     trashLabel: {color: '#ef4444', fontSize: 12, fontWeight: '600'},
 
-    stickerModalBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end'},
-    stickerModalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12, maxHeight: H * 0.75},
+    stickerModalBackdrop: {
+        position: 'absolute',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end',
+    },
+    stickerModalSheet: {
+        backgroundColor: '#171a17',
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        paddingTop: 12,
+    },
+    stickerSectionLabel: {
+        color: TEXT_DIM,
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1,
+        marginHorizontal: 16,
+        marginTop: 4,
+        marginBottom: 10,
+        textTransform: 'uppercase',
+    },
+    customStickerGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        paddingHorizontal: 12,
+        gap: 10,
+        marginBottom: 16,
+    },
+    customStickerPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: '#ffffff',
+        borderRadius: 50,
+        paddingHorizontal: 16,
+        paddingVertical: 7,
+        // each pill takes ~half width minus gap
+        width: (W - 44) / 2,
+    },
+    customStickerPillIcon: {
+        fontSize: 20,
+    },
+    customStickerPillLabel: {
+        color: '#000000',
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    giphyGrid: {height: 260},
     stickerSearchRow: {flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10},
     stickerSearchInput: {flex: 1, fontSize: 15, padding: 0},
     customStickerSection: {marginBottom: 8},
@@ -1105,12 +1180,11 @@ const styles = StyleSheet.create({
     customStickerChip: {alignItems: 'center', gap: 6, width: 72},
     customStickerChipIcon: {fontSize: 28},
     customStickerChipLabel: {color: TEXT_PRIMARY, fontSize: 11, fontWeight: '600', textAlign: 'center'},
-    tagRow: {paddingHorizontal: 16, gap: 8, marginBottom: 10},
-    tag: {paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'},
+    tagRow: {paddingHorizontal: 16, gap: 8, marginBottom: 4},
+    tag: {paddingHorizontal: 12, paddingVertical: 2, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'},
+    tagText: {color: '#aaa', fontSize: 12, fontWeight: '600'},
     tagActive: {backgroundColor: ACCENT, borderColor: ACCENT},
-    tagText: {color: '#aaa', fontSize: 13, fontWeight: '600'},
     tagTextActive: {color: BG},
-    giphyGrid: {height: 300},
 
     bottomBar: {position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24},
     zone: {width: (W - 48) / 3, alignItems: 'center', flexDirection: 'row'},
