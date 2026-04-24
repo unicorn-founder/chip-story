@@ -112,7 +112,7 @@ interface SnapshotDetail {
         id: string;
         name: string;
         starting_stack: number | null;
-        event_chips: {id: string; value: number; color: string | null}[];
+        event_chips: { id: string; value: number; color: string | null }[];
     };
 }
 
@@ -134,7 +134,7 @@ interface GiphyStickerElement {
     localUri: string;
 }
 
-type CustomStickerType = 'event' | 'location' | 'bigblind' | 'chips' | 'notes' | 'stack' | 'datetime';
+type CustomStickerType = 'event' | 'location' | 'bigblind' | 'chips' | 'notes' | 'stack' | 'datetime' | 'statsstrip';
 
 interface CustomStickerElement {
     id: string;
@@ -143,15 +143,51 @@ interface CustomStickerElement {
     themeIndex: number;
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
+    statsItems?: StatsItem[];
+    topItems?: TopItem[];  // ← add
+    prevValue?: number | null;
 }
 
-type AnyElement = TextElement | GiphyStickerElement | CustomStickerElement;
+type TopItem = 'eventname' | 'datetime';
+
+type StatsItem = 'stack' | 'bigblind' | 'datetime';
+
+const ALL_STATS_ITEMS: { type: StatsItem; icon: string; label: string }[] = [
+    {type: 'stack', icon: '💰', label: 'Stack'},
+    {type: 'bigblind', icon: '🎯', label: 'Big Blind'},
+];
+
+const ALL_TOP_ITEMS: { type: TopItem; icon: string; label: string }[] = [
+    {type: 'eventname', icon: '🏆', label: 'Event Name'},
+    {type: 'datetime', icon: '🕐', label: 'Date & Time'},
+];
+
+type ElementPosition = { defaultX?: number; defaultY?: number; centerHorizontally?: boolean };
+type AnyElement = (TextElement | GiphyStickerElement | CustomStickerElement) & ElementPosition;
 type TextElementData = Omit<TextElement, 'id' | 'type'>;
 
 const SHARE_TARGETS = [
-    {name: 'Instagram', logo: require('@/assets/images/instagram.png'), social: Share.Social.INSTAGRAM, isStories: false, isNative: false},
-    {name: 'Instagram Stories', logo: require('@/assets/images/instagram-stories.png'), social: Share.Social.INSTAGRAM_STORIES, isStories: true, isNative: false},
-    {name: 'Telegram', logo: require('@/assets/images/telegram.jpg'), social: Share.Social.TELEGRAM, isStories: false, isNative: false},
+    {
+        name: 'Instagram',
+        logo: require('@/assets/images/instagram.png'),
+        social: Share.Social.INSTAGRAM,
+        isStories: false,
+        isNative: false
+    },
+    {
+        name: 'Instagram Stories',
+        logo: require('@/assets/images/instagram-stories.png'),
+        social: Share.Social.INSTAGRAM_STORIES,
+        isStories: true,
+        isNative: false
+    },
+    {
+        name: 'Telegram',
+        logo: require('@/assets/images/telegram.jpg'),
+        social: Share.Social.TELEGRAM,
+        isStories: false,
+        isNative: false
+    },
     {name: 'Discord', logo: require('@/assets/images/discord.png'), social: null, isStories: false, isNative: true},
 ];
 
@@ -161,6 +197,7 @@ const SHARE_TARGETS = [
 function formatTime(iso: string) {
     return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
 }
+
 function formatDate(iso: string) {
     return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
@@ -212,8 +249,9 @@ async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
 // ─────────────────────────────────────────────
 // Custom sticker definitions
 // ─────────────────────────────────────────────
-const CUSTOM_STICKERS: {type: CustomStickerType; label: string; icon: string}[] = [
+const CUSTOM_STICKERS: { type: CustomStickerType; label: string; icon: string }[] = [
     {type: 'event', label: 'Event', icon: '🏆'},
+    {type: 'statsstrip', label: 'Stats Strip', icon: '📊'},
     {type: 'stack', label: 'Stack', icon: '💰'},
     {type: 'bigblind', label: 'Big Blind', icon: '🎯'},
     {type: 'chips', label: 'Chip Breakdown', icon: '🪙'},
@@ -221,25 +259,108 @@ const CUSTOM_STICKERS: {type: CustomStickerType; label: string; icon: string}[] 
     {type: 'datetime', label: 'Date & Time', icon: '🕐'},
 ];
 
-function CustomStickerContent({el}: {el: CustomStickerElement}) {
+function CustomStickerContent({el}: { el: CustomStickerElement }) {
     const theme = STICKER_THEMES[el.themeIndex % STICKER_THEMES.length];
     const s = el.snapshot;
     const chipCounts = Array.isArray(s.chip_counts) ? s.chip_counts : [];
     const activeChips = chipCounts.filter(c => c.count > 0).sort((a, b) => b.value - a.value);
 
+    const labelStyle = {
+        color: theme.text,
+        fontSize: 9,
+        fontWeight: '700' as const,
+        letterSpacing: 1.2,
+        opacity: 0.7,
+        marginBottom: 4
+    };
+    const valueStyle = {color: theme.text, fontSize: 16, fontWeight: '800' as const};
+
+    if (el.stickerType === 'statsstrip') {
+        const items = el.statsItems ?? ['stack', 'bigblind'];
+        const showStack = items.includes('stack');
+        const showBB = items.includes('bigblind') && s.big_blind != null;
+        const bbs = s.big_blind != null ? Math.round(s.total_value / s.big_blind) : null;
+        const pct = el.prevValue != null && el.prevValue > 0
+            ? ((s.total_value - el.prevValue) / el.prevValue) * 100
+            : null;
+        const diff = el.prevValue != null ? s.total_value - el.prevValue : null;
+        const isUp = diff != null && diff >= 0;
+
+        return (
+            <View style={{
+                backgroundColor: theme.bg,
+                borderWidth: 1,
+                borderColor: theme.border,
+                borderRadius: 20,
+                paddingHorizontal: 20,
+                paddingVertical: 14,
+                minWidth: 200,
+                alignItems: 'center'
+            }}>
+                {showStack && (
+                    <>
+                        <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
+                            <Text style={{color: theme.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5}}>
+                                {s.total_value.toLocaleString()}
+                            </Text>
+                            {showBB && bbs != null && (
+                                <Text style={{color: theme.text, fontSize: 14, fontWeight: '600', opacity: 0.6}}>
+                                    / {bbs} BBs
+                                </Text>
+                            )}
+                        </View>
+                        {diff != null && pct != null && (
+                            <View style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4}}>
+                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700'}}>
+                                    {isUp ? '▲' : '▼'} {Math.abs(diff).toLocaleString()}
+                                </Text>
+                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700', opacity: 0.8}}>
+                                    {isUp ? '+' : ''}{pct.toFixed(0)}%
+                                </Text>
+                            </View>
+                        )}
+                    </>
+                )}
+                {showBB && !showStack && bbs != null && (
+                    <Text style={{color: theme.text, fontSize: 20, fontWeight: '800'}}>
+                        {bbs} BBs
+                    </Text>
+                )}
+            </View>
+        );
+    }
+
     const containerStyle = {
         backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border,
         borderRadius: 14, padding: 12, minWidth: 140, maxWidth: 240,
     };
-    const labelStyle = {color: theme.text, fontSize: 9, fontWeight: '700' as const, letterSpacing: 1.2, opacity: 0.7, marginBottom: 4};
-    const valueStyle = {color: theme.text, fontSize: 16, fontWeight: '800' as const};
 
     return (
         <View style={containerStyle}>
-            {el.stickerType === 'event' && (<><Text style={labelStyle}>EVENT</Text><Text style={valueStyle} numberOfLines={2}>{s.event.name}</Text></>)}
-            {el.stickerType === 'stack' && (<><Text style={labelStyle}>STACK</Text><Text style={[valueStyle, {fontSize: 22}]}>{s.total_value.toLocaleString()}</Text></>)}
+            {el.stickerType === 'event' && (() => {
+                const topItems = el.topItems ?? ['eventname', 'datetime'];
+                const showName = topItems.includes('eventname');
+                const showDT = topItems.includes('datetime');
+                if (!showName && !showDT) return null;
+                return (
+                    <>
+                        {showName && (
+                            <Text style={valueStyle} numberOfLines={2}>{s.event.name}</Text>
+                        )}
+                        {showDT && (
+                            <Text style={{color: theme.text, fontSize: 11, fontWeight: '500', opacity: 0.6, marginTop: showName ? 4 : 0}}>
+                                {formatDate(s.created_at)} · {formatTime(s.created_at)}
+                            </Text>
+                        )}
+                    </>
+                );
+            })()}
+            {el.stickerType === 'stack' && (<><Text style={labelStyle}>STACK</Text><Text
+                style={[valueStyle, {fontSize: 22}]}>{s.total_value.toLocaleString()}</Text></>)}
             {el.stickerType === 'bigblind' && s.big_blind != null && (
-                <><Text style={labelStyle}>BIG BLIND</Text><Text style={valueStyle}>{s.big_blind.toLocaleString()}</Text><Text style={[labelStyle, {marginTop: 2}]}>{Math.round(s.total_value / s.big_blind)} BBs</Text></>
+                <><Text style={labelStyle}>BIG BLIND</Text><Text
+                    style={valueStyle}>{s.big_blind.toLocaleString()}</Text><Text
+                    style={[labelStyle, {marginTop: 2}]}>{Math.round(s.total_value / s.big_blind)} BBs</Text></>
             )}
             {el.stickerType === 'chips' && (
                 <>
@@ -247,17 +368,27 @@ function CustomStickerContent({el}: {el: CustomStickerElement}) {
                     {activeChips.slice(0, 4).map(chip => {
                         const color = el.colorMap[chip.chip_id];
                         return (
-                            <View key={chip.chip_id} style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3}}>
-                                {color && <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color}} />}
-                                <Text style={{color: theme.text, fontSize: 12, fontWeight: '600'}}>{chip.value.toLocaleString()}</Text>
+                            <View key={chip.chip_id}
+                                  style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3}}>
+                                {color &&
+                                    <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color}}/>}
+                                <Text style={{
+                                    color: theme.text,
+                                    fontSize: 12,
+                                    fontWeight: '600'
+                                }}>{chip.value.toLocaleString()}</Text>
                                 <Text style={{color: theme.text, fontSize: 12, opacity: 0.6}}>×{chip.count}</Text>
                             </View>
                         );
                     })}
                 </>
             )}
-            {el.stickerType === 'notes' && s.notes && (<><Text style={labelStyle}>NOTE</Text><Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}} numberOfLines={3}>{s.notes}</Text></>)}
-            {el.stickerType === 'datetime' && (<><Text style={labelStyle}>TIME</Text><Text style={valueStyle}>{formatTime(s.created_at)}</Text><Text style={[labelStyle, {marginTop: 2}]}>{formatDate(s.created_at)}</Text></>)}
+            {el.stickerType === 'notes' && s.notes && (<><Text style={labelStyle}>NOTE</Text><Text
+                style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}}
+                numberOfLines={3}>{s.notes}</Text></>)}
+            {el.stickerType === 'datetime' && (<><Text style={labelStyle}>TIME</Text><Text
+                style={valueStyle}>{formatTime(s.created_at)}</Text><Text
+                style={[labelStyle, {marginTop: 2}]}>{formatDate(s.created_at)}</Text></>)}
         </View>
     );
 }
@@ -265,7 +396,7 @@ function CustomStickerContent({el}: {el: CustomStickerElement}) {
 // ─────────────────────────────────────────────
 // Trash zone
 // ─────────────────────────────────────────────
-function TrashZone({visible, active}: {visible: boolean; active: boolean}) {
+function TrashZone({visible, active}: { visible: boolean; active: boolean }) {
     const opacity = useRef(new Animated.Value(0)).current;
     const scale = useRef(new Animated.Value(0.8)).current;
     useEffect(() => {
@@ -304,12 +435,16 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
     const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
     return (
         <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
-            {accent && <Animated.View pointerEvents="none" style={[styles.iconBtnDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]} />}
+            {accent && <Animated.View pointerEvents="none" style={[styles.iconBtnDepth, {
+                transform: [{translateY: depthTranslateY}],
+                opacity: depthOpacity
+            }]}/>}
             <Animated.View style={{transform: [{translateY}]}}>
-                <Pressable style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]} onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}>
+                <Pressable style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]}
+                           onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}>
                     {loading
-                        ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY} />
-                        : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY} />
+                        ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY}/>
+                        : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY}/>
                     }
                 </Pressable>
             </Animated.View>
@@ -322,7 +457,17 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
 // ─────────────────────────────────────────────
 const SNAP_THRESHOLD = 8;
 
-function DraggableElement({children, initialX, initialY, centerHorizontally = false, onDragStart, onDragEnd, onTrashActive, onDelete, onTap}: {
+function DraggableElement({
+                              children,
+                              initialX,
+                              initialY,
+                              centerHorizontally = false,
+                              onDragStart,
+                              onDragEnd,
+                              onTrashActive,
+                              onDelete,
+                              onTap
+                          }: {
     children: React.ReactNode;
     initialX: number;
     initialY: number;
@@ -365,11 +510,15 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
         }
     }
 
-    function isInTrashZone(y: number) { return y + elementSize.current.h > H - TRASH_ZONE_HEIGHT; }
+    function isInTrashZone(y: number) {
+        return y + elementSize.current.h > H - TRASH_ZONE_HEIGHT;
+    }
+
     function getDistance(touches: any[]) {
         const [a, b] = touches;
         return Math.sqrt(Math.pow(a.pageX - b.pageX, 2) + Math.pow(a.pageY - b.pageY, 2));
     }
+
     function getAngle(touches: any[]) {
         const [a, b] = touches;
         return Math.atan2(b.pageY - a.pageY, b.pageX - a.pageX) * (180 / Math.PI);
@@ -417,17 +566,20 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
             const y = offset.current.y + g.dy;
             const isSnapV = Math.abs((x + elementSize.current.w / 2) - W / 2) < SNAP_THRESHOLD;
             if (isSnapV !== snapVTriggered.current) {
-                snapVTriggered.current = isSnapV; setSnapV(isSnapV);
+                snapVTriggered.current = isSnapV;
+                setSnapV(isSnapV);
                 if (isSnapV) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
             }
             const isSnapH = Math.abs((y + elementSize.current.h / 2) - H / 2) < SNAP_THRESHOLD;
             if (isSnapH !== snapHTriggered.current) {
-                snapHTriggered.current = isSnapH; setSnapH(isSnapH);
+                snapHTriggered.current = isSnapH;
+                setSnapH(isSnapH);
                 if (isSnapH) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
             }
             const inT = isInTrashZone(y);
             if (inT !== inTrash.current) {
-                inTrash.current = inT; onTrashActive?.(inT);
+                inTrash.current = inT;
+                onTrashActive?.(inT);
                 if (inT) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             }
             pan.setValue({x: g.dx, y: g.dy});
@@ -439,27 +591,35 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
             const finalY = offset.current.y + g.dy;
 
             if (isInTrashZone(finalY)) {
-                onDelete?.(); onTrashActive?.(false); inTrash.current = false; return;
+                onDelete?.();
+                onTrashActive?.(false);
+                inTrash.current = false;
+                return;
             }
             if (!hasMoved.current && duration < 200) {
-                onTap?.(); pan.flattenOffset();
+                onTap?.();
+                pan.flattenOffset();
                 Animated.spring(dragScale, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
-                onDragEnd?.(); return;
+                onDragEnd?.();
+                return;
             }
             onDragEnd?.();
             pan.flattenOffset();
             offset.current = {x: offset.current.x + g.dx, y: offset.current.y + g.dy};
-            setSnapH(false); setSnapV(false);
-            snapHTriggered.current = false; snapVTriggered.current = false;
-            inTrash.current = false; onTrashActive?.(false);
+            setSnapH(false);
+            setSnapV(false);
+            snapHTriggered.current = false;
+            snapVTriggered.current = false;
+            inTrash.current = false;
+            onTrashActive?.(false);
             Animated.spring(dragScale, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
         },
     })).current;
 
     return (
         <>
-            {snapV && <View pointerEvents="none" style={styles.snapLineV} />}
-            {snapH && <View pointerEvents="none" style={styles.snapLineH} />}
+            {snapV && <View pointerEvents="none" style={styles.snapLineV}/>}
+            {snapH && <View pointerEvents="none" style={styles.snapLineH}/>}
             <Animated.View
                 {...panResponder.panHandlers}
                 onLayout={onLayout}
@@ -480,11 +640,14 @@ function DraggableElement({children, initialX, initialY, centerHorizontally = fa
 // ─────────────────────────────────────────────
 // Sticker Modal
 // ─────────────────────────────────────────────
-function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onClose}: {
+function StickerModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onGiphySticker, onClose, onToggleTopItem}: {
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
+    elements: AnyElement[];
     onCustomSticker: (type: CustomStickerType) => void;
+    onToggleStatsItem: (item: StatsItem) => void;
     onGiphySticker: (media: GiphyMedia) => void;
+    onToggleTopItem: (item: TopItem) => void;
     onClose: () => void;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
@@ -492,6 +655,8 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
     const slideAnim = useRef(new Animated.Value(H)).current;
     const keyboardHeight = useKeyboardHeight();
 
+    const statsStrip = elements.find(el => el.type === 'custom' && el.stickerType === 'statsstrip') as (CustomStickerElement & ElementPosition) | undefined;
+    const activeStatsItems: StatsItem[] = statsStrip?.statsItems ?? ['stack', 'bigblind'];
     useEffect(() => {
         Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
     }, []);
@@ -527,10 +692,10 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                 },
             ]}>
                 <Pressable>
-                    <View style={styles.modalHandle} />
+                    <View style={styles.modalHandle}/>
 
                     <View style={styles.stickerSearchRow}>
-                        <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM} />
+                        <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM}/>
                         <TextInput
                             style={styles.stickerSearchInput}
                             placeholder="Search stickers..."
@@ -543,26 +708,71 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                         />
                         {searchQuery.length > 0 && (
                             <Pressable onPress={() => setSearchQuery('')}>
-                                <IconSymbol name="xmark.circle.fill" size={16} color={TEXT_DIM} />
+                                <IconSymbol name="xmark.circle.fill" size={16} color={TEXT_DIM}/>
                             </Pressable>
                         )}
                     </View>
 
                     {searchQuery.length === 0 && (
                         <>
+                            <Text style={styles.stickerSectionLabel}>EVENT CARD</Text>
+                            <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
+                                {(() => {
+                                    const eventEl = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'event') as (CustomStickerElement & ElementPosition) | undefined;
+                                    const activeTopItems: TopItem[] = eventEl?.topItems ?? ['eventname', 'datetime'];
+                                    return ALL_TOP_ITEMS.map(item => {
+                                        const isActive = activeTopItems.includes(item.type);
+                                        return (
+                                            <Pressable
+                                                key={item.type}
+                                                style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
+                                                onPress={() => onToggleTopItem(item.type)}
+                                            >
+                                                <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
+                                                <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                            </Pressable>
+                                        );
+                                    });
+                                })()}
+                            </View>
+
+                            <Text style={styles.stickerSectionLabel}>STATS STRIP</Text>
+                            <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
+                                {ALL_STATS_ITEMS.filter(i => {
+                                    if (i.type === 'bigblind') return snapshot.big_blind != null;
+                                    return true;
+                                }).map(item => {
+                                    const isActive = activeStatsItems.includes(item.type);
+                                    return (
+                                        <Pressable
+                                            key={item.type}
+                                            style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
+                                            onPress={() => onToggleStatsItem(item.type)}
+                                        >
+                                            <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
+                                            <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+
                             <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
                             <View style={styles.customStickerGrid}>
-                                {availableStickers.map(cs => (
-                                    <Pressable
-                                        key={cs.type}
-                                        style={styles.customStickerPill}
-                                        onPress={() => { onCustomSticker(cs.type); close(); }}
-                                    >
-                                        <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
-                                        <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
-                                    </Pressable>
-                                ))}
+                                {availableStickers
+                                    .filter(cs => cs.type !== 'statsstrip' && cs.type !== 'stack' && cs.type !== 'bigblind' && cs.type !== 'datetime' && cs.type !== 'event')
+                                    .map(cs => (
+                                        <Pressable
+                                            key={cs.type}
+                                            style={styles.customStickerPill}
+                                            onPress={() => { onCustomSticker(cs.type); close(); }}
+                                        >
+                                            <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
+                                            <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
+                                        </Pressable>
+                                    ))
+                                }
                             </View>
+
                             <Text style={styles.stickerSectionLabel}>GIFS</Text>
                             <ScrollView
                                 horizontal
@@ -587,7 +797,10 @@ function StickerModal({snapshot, colorMap, onCustomSticker, onGiphySticker, onCl
                         content={giphyContent}
                         cellPadding={3}
                         style={{height: GIPHY_HEIGHT}}
-                        onMediaSelect={(e) => { onGiphySticker(e.nativeEvent.media); close(); }}
+                        onMediaSelect={(e) => {
+                            onGiphySticker(e.nativeEvent.media);
+                            close();
+                        }}
                         theme={GiphyThemePreset.Dark}
                     />
                 </Pressable>
@@ -601,7 +814,10 @@ function useKeyboardHeight() {
     useEffect(() => {
         const show = Keyboard.addListener('keyboardWillShow', (e: KeyboardEvent) => setKeyboardHeight(e.endCoordinates.height));
         const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardHeight(0));
-        return () => { show.remove(); hide.remove(); };
+        return () => {
+            show.remove();
+            hide.remove();
+        };
     }, []);
     return keyboardHeight;
 }
@@ -615,7 +831,10 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
 }) {
     const inputRef = useRef<TextInput>(null);
     const [text, setText] = useState(initial?.text ?? '');
-    const [colorIdx, setColorIdx] = useState(() => { const i = TEXT_COLORS.indexOf(initial?.color ?? '#FFFFFF'); return i >= 0 ? i : 0; });
+    const [colorIdx, setColorIdx] = useState(() => {
+        const i = TEXT_COLORS.indexOf(initial?.color ?? '#FFFFFF');
+        return i >= 0 ? i : 0;
+    });
     const [fontIdx, setFontIdx] = useState(initial?.fontIndex ?? 0);
     const [align, setAlign] = useState<'left' | 'center' | 'right'>(initial?.align ?? 'center');
     const [hasBackground, setHasBg] = useState(initial?.hasBackground ?? false);
@@ -629,8 +848,14 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
     const alignIcons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
     const alignValues: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
 
-    function togglePanel(mode: ToolbarMode) { setActivePanel(prev => prev === mode ? 'none' : mode); }
-    function handleDone() { if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic}); }
+    function togglePanel(mode: ToolbarMode) {
+        setActivePanel(prev => prev === mode ? 'none' : mode);
+    }
+
+    function handleDone() {
+        if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
+    }
+
     function handleBackdropPress() {
         if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
         else onCancel();
@@ -641,9 +866,11 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
 
     return (
         <View style={teStyles.overlay}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropPress} />
-            <Pressable style={teStyles.cancelBtn} onPress={onCancel}><Text style={teStyles.cancelText}>Cancel</Text></Pressable>
-            <Pressable style={teStyles.doneBtn} onPress={handleDone}><Text style={teStyles.doneText}>Done</Text></Pressable>
+            <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropPress}/>
+            <Pressable style={teStyles.cancelBtn} onPress={onCancel}><Text
+                style={teStyles.cancelText}>Cancel</Text></Pressable>
+            <Pressable style={teStyles.doneBtn} onPress={handleDone}><Text
+                style={teStyles.doneText}>Done</Text></Pressable>
 
             <View style={[teStyles.inputWrapper, {bottom: inputBottom}]} pointerEvents="box-none">
                 <TextInput
@@ -652,48 +879,68 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                     style={[
                         teStyles.input, {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
                         font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight},
-                        hasBackground && {backgroundColor: bgColor, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6},
+                        hasBackground && {
+                            backgroundColor: bgColor,
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 6
+                        },
                     ]}
                 />
             </View>
 
             <View style={[teStyles.toolbar, {bottom: toolbarBottom}]}>
                 {activePanel === 'color' && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={teStyles.panelRow}>
-                        {TEXT_COLORS.map((c, i) => <Pressable key={c} onPress={() => setColorIdx(i)} style={[teStyles.colorSwatch, {backgroundColor: c}, i === colorIdx && teStyles.colorSwatchActive]} />)}
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
+                                contentContainerStyle={teStyles.panelRow}>
+                        {TEXT_COLORS.map((c, i) => <Pressable key={c} onPress={() => setColorIdx(i)}
+                                                              style={[teStyles.colorSwatch, {backgroundColor: c}, i === colorIdx && teStyles.colorSwatchActive]}/>)}
                     </ScrollView>
                 )}
                 {activePanel === 'font' && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={teStyles.panelRow}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
+                                contentContainerStyle={teStyles.panelRow}>
                         {FONTS.map((f, i) => (
-                            <Pressable key={f.id} onPress={() => setFontIdx(i)} style={[teStyles.pill, i === fontIdx && teStyles.pillActive]}>
-                                <Text style={[teStyles.pillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight}, i === fontIdx && {color: BG}]}>{f.label}</Text>
+                            <Pressable key={f.id} onPress={() => setFontIdx(i)}
+                                       style={[teStyles.pill, i === fontIdx && teStyles.pillActive]}>
+                                <Text
+                                    style={[teStyles.pillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight}, i === fontIdx && {color: BG}]}>{f.label}</Text>
                             </Pressable>
                         ))}
                     </ScrollView>
                 )}
                 {activePanel === 'align' && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={teStyles.panelRow}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
+                                contentContainerStyle={teStyles.panelRow}>
                         {(['left', 'center', 'right'] as const).map((a, i) => {
                             const icons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
-                            return <Pressable key={a} onPress={() => setAlign(a)} style={[teStyles.pill, align === a && teStyles.pillActive]}><IconSymbol name={icons[i]} size={16} color={align === a ? BG : '#fff'} /></Pressable>;
+                            return <Pressable key={a} onPress={() => setAlign(a)}
+                                              style={[teStyles.pill, align === a && teStyles.pillActive]}><IconSymbol
+                                name={icons[i]} size={16} color={align === a ? BG : '#fff'}/></Pressable>;
                         })}
                     </ScrollView>
                 )}
                 <View style={teStyles.primaryRow}>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'font' && teStyles.toolbarPillActive]} onPress={() => togglePanel('font')}>
-                        <Text style={[teStyles.toolbarPillText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}, activePanel === 'font' && {color: BG}]}>Aa</Text>
+                    <Pressable style={[teStyles.toolbarPill, activePanel === 'font' && teStyles.toolbarPillActive]}
+                               onPress={() => togglePanel('font')}>
+                        <Text
+                            style={[teStyles.toolbarPillText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}, activePanel === 'font' && {color: BG}]}>Aa</Text>
                     </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'color' && teStyles.toolbarPillActive]} onPress={() => togglePanel('color')}>
-                        <View style={[teStyles.colorDot, {backgroundColor: color}]} />
+                    <Pressable style={[teStyles.toolbarPill, activePanel === 'color' && teStyles.toolbarPillActive]}
+                               onPress={() => togglePanel('color')}>
+                        <View style={[teStyles.colorDot, {backgroundColor: color}]}/>
                     </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, italic && teStyles.toolbarPillActive]} onPress={() => setItalic(v => !v)}>
+                    <Pressable style={[teStyles.toolbarPill, italic && teStyles.toolbarPillActive]}
+                               onPress={() => setItalic(v => !v)}>
                         <Text style={[teStyles.toolbarPillText, {fontStyle: 'italic'}, italic && {color: BG}]}>I</Text>
                     </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'align' && teStyles.toolbarPillActive]} onPress={() => togglePanel('align')}>
-                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16} color={activePanel === 'align' ? BG : '#fff'} />
+                    <Pressable style={[teStyles.toolbarPill, activePanel === 'align' && teStyles.toolbarPillActive]}
+                               onPress={() => togglePanel('align')}>
+                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16}
+                                    color={activePanel === 'align' ? BG : '#fff'}/>
                     </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, hasBackground && teStyles.toolbarPillActive]} onPress={() => setHasBg(v => !v)}>
+                    <Pressable style={[teStyles.toolbarPill, hasBackground && teStyles.toolbarPillActive]}
+                               onPress={() => setHasBg(v => !v)}>
                         <Text style={[teStyles.toolbarPillText, hasBackground && {color: BG}]}>A</Text>
                     </Pressable>
                 </View>
@@ -702,11 +949,11 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
     );
 }
 
-function SharingOverlay({message}: {message: string}) {
+function SharingOverlay({message}: { message: string }) {
     return (
         <View style={styles.sharingOverlay}>
             <View style={styles.sharingCard}>
-                <ActivityIndicator color={ACCENT} size="large" />
+                <ActivityIndicator color={ACCENT} size="large"/>
                 <Text style={styles.sharingMessage}>{message}</Text>
             </View>
         </View>
@@ -717,7 +964,7 @@ function SharingOverlay({message}: {message: string}) {
 // Main Screen
 // ─────────────────────────────────────────────
 export default function SnapshotDetailScreen() {
-    const {snapshotId, snapshotIds} = useLocalSearchParams<{snapshotId: string; snapshotIds?: string}>();
+    const {snapshotId, snapshotIds} = useLocalSearchParams<{ snapshotId: string; snapshotIds?: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
@@ -738,9 +985,47 @@ export default function SnapshotDetailScreen() {
     const [showStickerModal, setShowStickerModal] = useState(false);
     const [trashVisible, setTrashVisible] = useState(false);
     const [trashActive, setTrashActive] = useState(false);
+    const defaultElementsAdded = useRef(false); // ← add this
 
     // ── Single ref that wraps background + all elements for captureRef ──
     const compositeRef = useRef<View>(null);
+
+    useEffect(() => {
+        if (defaultElementsAdded.current) return;
+        if (snapshots.length === 0) return;
+        if (Object.keys(prevValues).length === 0) return;  // ← wait for prevValues to load
+
+        const snap = snapshots[currentIndex];
+        const prev = prevValues[snap.id] ?? null;
+        const colorMap = Object.fromEntries(
+            (snap.event.event_chips ?? []).map(c => [c.id, c.color])
+        );
+
+        const now = Date.now();
+
+        const defaults: AnyElement[] = [
+            {
+                id: `${now}_event`,
+                type: 'custom', stickerType: 'event',
+                themeIndex: 0, snapshot: snap, colorMap,
+                topItems: ['eventname', 'datetime'],
+                defaultX: 0, defaultY: 100,
+                centerHorizontally: true,
+            },
+            {
+                id: `${now}_strip`,
+                type: 'custom', stickerType: 'statsstrip',
+                themeIndex: 0, snapshot: snap, colorMap,
+                statsItems: ['stack', 'bigblind'],  // ← both active by default
+                prevValue: prev,
+                centerHorizontally: true,
+                defaultX: 0, defaultY: H - 198,
+            },
+        ];
+
+        setElements(defaults);
+        defaultElementsAdded.current = true;
+    }, [snapshots, prevValues]);
 
     const barOpacity = useRef(new Animated.Value(1)).current;
     const TOP_BAR_H = insets.top + 72;
@@ -749,26 +1034,41 @@ export default function SnapshotDetailScreen() {
         setTrashVisible(true);
         Animated.timing(barOpacity, {toValue: 0.1, duration: 200, useNativeDriver: true}).start();
     }
+
     function handleDragEnd() {
-        setTrashVisible(false); setTrashActive(false);
+        setTrashVisible(false);
+        setTrashActive(false);
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
     }
+
     function deleteElement(id: string) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setElements(prev => prev.filter(el => el.id !== id));
-        setTrashVisible(false); setTrashActive(false);
+        setTrashVisible(false);
+        setTrashActive(false);
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
     }
+
     function cycleTheme(id: string) {
         Haptics.selectionAsync();
-        setElements(prev => prev.map(el => el.id === id && el.type === 'custom' ? {...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length} : el));
+        setElements(prev => prev.map(el => el.id === id && el.type === 'custom' ? {
+            ...el,
+            themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length
+        } : el));
     }
 
     function getEditingTextData(): TextElementData | undefined {
         if (!editingTextId) return undefined;
         const el = elements.find(e => e.id === editingTextId);
         if (!el || el.type !== 'text') return undefined;
-        return {text: el.text, color: el.color, fontIndex: el.fontIndex, align: el.align, hasBackground: el.hasBackground, italic: el.italic};
+        return {
+            text: el.text,
+            color: el.color,
+            fontIndex: el.fontIndex,
+            align: el.align,
+            hasBackground: el.hasBackground,
+            italic: el.italic
+        };
     }
 
     function handleTextEditorDone(data: TextElementData) {
@@ -781,7 +1081,10 @@ export default function SnapshotDetailScreen() {
         }
     }
 
-    function handleTextEditorCancel() { setEditingTextId(null); setShowTextEditor(false); }
+    function handleTextEditorCancel() {
+        setEditingTextId(null);
+        setShowTextEditor(false);
+    }
 
     useEffect(() => {
         async function load() {
@@ -809,6 +1112,7 @@ export default function SnapshotDetailScreen() {
                 setLoading(false);
             }
         }
+
         load();
     }, []);
 
@@ -884,22 +1188,79 @@ export default function SnapshotDetailScreen() {
         }
     }
 
+    function handleToggleStatsItem(item: StatsItem) {
+        Haptics.selectionAsync();
+        setElements(prev => {
+            const stripIdx = prev.findIndex(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip');
+
+            if (stripIdx === -1) {
+                // No strip yet — create one with just this item
+                const snap = snapshots[currentIndex];
+                const cMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
+                return [...prev, {
+                    id: Date.now().toString(),
+                    type: 'custom', stickerType: 'statsstrip',
+                    themeIndex: 0, snapshot: snap, colorMap: cMap,
+                    statsItems: [item],
+                    prevValue: prevValues[snap.id] ?? null,       // ← add this
+                    centerHorizontally: true,
+                    defaultX: 0, defaultY: H - 198,
+                }];
+            }
+
+            const strip = prev[stripIdx] as CustomStickerElement & ElementPosition;
+            const current = strip.statsItems ?? ['stack', 'bigblind'];
+            const next = current.includes(item)
+                ? current.filter(i => i !== item)
+                : [...current, item];
+
+            // If all items removed, delete the strip entirely
+            if (next.length === 0) return prev.filter((_, i) => i !== stripIdx);
+
+            const updated = [...prev];
+            updated[stripIdx] = {...strip, statsItems: next};
+            return updated;
+        });
+    }
+
     const shareModalAnim = useRef(new Animated.Value(0)).current;
+
     function openShareModal() {
         setShowShareModal(true);
         Animated.spring(shareModalAnim, {toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6}).start();
     }
+
     function closeShareModal() {
-        Animated.timing(shareModalAnim, {toValue: 0, duration: 220, useNativeDriver: true}).start(() => setShowShareModal(false));
+        Animated.timing(shareModalAnim, {
+            toValue: 0,
+            duration: 220,
+            useNativeDriver: true
+        }).start(() => setShowShareModal(false));
     }
 
-    if (loading) return <View style={[styles.container, {paddingTop: insets.top}]}><View style={styles.centered}><ActivityIndicator color={ACCENT} /></View></View>;
-    if (error || snapshots.length === 0) return <View style={[styles.container, {paddingTop: insets.top}]}><View style={styles.centered}><Text style={styles.errorText}>{error ?? 'Snapshot not found.'}</Text></View></View>;
+    if (loading) return <View style={[styles.container, {paddingTop: insets.top}]}><View
+        style={styles.centered}><ActivityIndicator color={ACCENT}/></View></View>;
+    if (error || snapshots.length === 0) return <View style={[styles.container, {paddingTop: insets.top}]}><View
+        style={styles.centered}><Text style={styles.errorText}>{error ?? 'Snapshot not found.'}</Text></View></View>;
 
     const currentSnapshot = snapshots[currentIndex];
     const colorMap = Object.fromEntries((currentSnapshot.event.event_chips ?? []).map(c => [c.id, c.color]));
     const bottomY = insets.bottom + 24;
     const isEditorOpen = showTextEditor || editingTextId !== null || showStickerModal;
+
+    function handleToggleTopItem(item: TopItem) {
+        Haptics.selectionAsync();
+        setElements(prev => prev.map(el => {
+            if (el.type !== 'custom') return el;
+            const cel = el as CustomStickerElement & ElementPosition;
+            if (cel.stickerType !== 'event') return el;
+            const current = cel.topItems ?? ['eventname', 'datetime'];
+            const next = current.includes(item)
+                ? current.filter(i => i !== item)
+                : [...current, item];
+            return {...cel, topItems: next};
+        }));
+    }
 
     return (
         <GestureHandlerRootView style={styles.container}>
@@ -916,7 +1277,9 @@ export default function SnapshotDetailScreen() {
                 {/* Background photo + watermark */}
                 <Pressable
                     style={StyleSheet.absoluteFill}
-                    onPress={() => { if (!isEditorOpen) setShowTextEditor(true); }}
+                    onPress={() => {
+                        if (!isEditorOpen) setShowTextEditor(true);
+                    }}
                 >
                     <ExpoImage
                         source={{uri: currentSnapshot.photo_url}}
@@ -934,20 +1297,28 @@ export default function SnapshotDetailScreen() {
 
                 {/* All draggable elements — inside compositeRef so they're captured */}
                 {elements.map(el => {
+                    const ix = el.defaultX ?? W / 2 - 100;
+                    const iy = el.defaultY ?? H / 2 - 40;
+
                     if (el.type === 'text') {
                         const font = FONTS[el.fontIndex];
                         const bgColor = el.color + '33';
                         return (
-                            <DraggableElement key={el.id} initialX={W / 2 - 100} initialY={H / 2 - 40}
-                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
-                                onTap={() => setEditingTextId(el.id)}>
+                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
+                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                                              onTap={() => setEditingTextId(el.id)}>
                                 <Text style={[
                                     {color: el.color, fontSize: 26, textAlign: el.align},
                                     font.family ? {fontFamily: font.family} : {},
                                     {fontWeight: font.weight},
                                     el.italic && {fontStyle: 'italic'},
-                                    el.hasBackground && {backgroundColor: bgColor, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6},
+                                    el.hasBackground && {
+                                        backgroundColor: bgColor,
+                                        paddingHorizontal: 8,
+                                        paddingVertical: 4,
+                                        borderRadius: 6
+                                    },
                                 ]}>
                                     {el.text}
                                 </Text>
@@ -956,9 +1327,9 @@ export default function SnapshotDetailScreen() {
                     }
                     if (el.type === 'giphy') {
                         return (
-                            <DraggableElement key={el.id} initialX={W / 2 - 60} initialY={H / 2 - 60}
-                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}>
+                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
+                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}>
                                 <ExpoImage
                                     source={{uri: el.localUri}}
                                     style={{width: 120, height: 120}}
@@ -970,11 +1341,12 @@ export default function SnapshotDetailScreen() {
                     }
                     if (el.type === 'custom') {
                         return (
-                            <DraggableElement key={el.id} initialX={W / 2 - 70} initialY={H / 2 - 40}
-                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
-                                onTap={() => cycleTheme(el.id)}>
-                                <CustomStickerContent el={el} />
+                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
+                                              centerHorizontally={el.centerHorizontally ?? false}  // ← add this
+                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                                              onTap={() => cycleTheme(el.id)}>
+                                <CustomStickerContent el={el}/>
                             </DraggableElement>
                         );
                     }
@@ -986,7 +1358,7 @@ export default function SnapshotDetailScreen() {
 
             {/* Close button — outside compositeRef, won't be captured */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
-                <IconBtn name="xmark" onPress={() => router.back()} />
+                <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
             {/* Editor toolbar */}
@@ -1002,19 +1374,21 @@ export default function SnapshotDetailScreen() {
             )}
 
             {/* Trash zone */}
-            <TrashZone visible={trashVisible} active={trashActive} />
+            <TrashZone visible={trashVisible} active={trashActive}/>
 
             {/* Bottom bar */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
-                <View style={[styles.zone, styles.zoneLeft]} />
+                <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
-                    <IconBtn name="square.and.arrow.up" onPress={openShareModal} accent loading={sharing} />
+                    <IconBtn name="square.and.arrow.up" onPress={openShareModal} accent loading={sharing}/>
                 </View>
                 <View style={[styles.zone, styles.zoneRight]}>
                     {ids.length > 1 && (
                         <>
-                            <IconBtn name="chevron.left" onPress={() => setCurrentIndex(i => i - 1)} disabled={currentIndex === 0} />
-                            <IconBtn name="chevron.right" onPress={() => setCurrentIndex(i => i + 1)} disabled={currentIndex === ids.length - 1} />
+                            <IconBtn name="chevron.left" onPress={() => setCurrentIndex(i => i - 1)}
+                                     disabled={currentIndex === 0}/>
+                            <IconBtn name="chevron.right" onPress={() => setCurrentIndex(i => i + 1)}
+                                     disabled={currentIndex === ids.length - 1}/>
                         </>
                     )}
                 </View>
@@ -1032,8 +1406,11 @@ export default function SnapshotDetailScreen() {
             {/* Sticker modal */}
             {showStickerModal && (
                 <StickerModal
+                    onToggleTopItem={handleToggleTopItem}
                     snapshot={currentSnapshot}
                     colorMap={colorMap}
+                    elements={elements}
+                    onToggleStatsItem={handleToggleStatsItem}
                     onCustomSticker={(type) => {
                         setElements(prev => [...prev, {
                             id: Date.now().toString(), type: 'custom',
@@ -1057,18 +1434,25 @@ export default function SnapshotDetailScreen() {
             {showShareModal && (
                 <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
                     <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
-                        transform: [{translateY: shareModalAnim.interpolate({inputRange: [0, 1], outputRange: [400, 0]})}],
+                        transform: [{
+                            translateY: shareModalAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [400, 0]
+                            })
+                        }],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
-                        <View style={styles.modalHandle} />
+                        <View style={styles.modalHandle}/>
                         <Text style={styles.modalTitle}>Share to</Text>
                         <View style={styles.shareAppRow}>
                             {SHARE_TARGETS.filter(target => {
                                 if (target.isStories && Platform.OS === 'android') return false;
                                 return true;
                             }).map(target => (
-                                <Pressable key={target.name} style={styles.shareAppBtn} onPress={() => handleShareTo(target)}>
-                                    <ExpoImage source={target.logo} style={styles.shareAppLogo} contentFit="contain" cachePolicy="memory" />
+                                <Pressable key={target.name} style={styles.shareAppBtn}
+                                           onPress={() => handleShareTo(target)}>
+                                    <ExpoImage source={target.logo} style={styles.shareAppLogo} contentFit="contain"
+                                               cachePolicy="memory"/>
                                     <Text style={styles.shareAppName}>{target.name}</Text>
                                     {target.isStories && hasAnimatedContent(elements) && (
                                         <View style={styles.videoBadge}>
@@ -1084,7 +1468,7 @@ export default function SnapshotDetailScreen() {
 
             {/* Sharing progress overlay */}
             {sharing && sharingMessage.length > 0 && (
-                <SharingOverlay message={sharingMessage} />
+                <SharingOverlay message={sharingMessage}/>
             )}
 
         </GestureHandlerRootView>
@@ -1101,19 +1485,51 @@ const teStyles = StyleSheet.create({
     input: {fontSize: 32, fontWeight: '800', textAlign: 'center', minWidth: 80, maxWidth: '100%'},
     toolbar: {position: 'absolute', left: 16, right: 16, gap: 8},
     panelRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10},
-    primaryRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8, backgroundColor: '#1a1a1a', borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', justifyContent: 'space-between'},
-    toolbarPill: {flex: 1, paddingVertical: 8, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center'},
+    primaryRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        gap: 8,
+        backgroundColor: '#1a1a1a',
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.08)',
+        justifyContent: 'space-between'
+    },
+    toolbarPill: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 14,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center'
+    },
     toolbarPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     toolbarPillText: {color: '#fff', fontSize: 14, fontWeight: '700'},
     colorDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)'},
     colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent'},
     colorSwatchActive: {borderColor: '#fff'},
-    pill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
+    pill: {
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)'
+    },
     pillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     pillText: {color: '#fff', fontSize: 14},
 });
 
 const styles = StyleSheet.create({
+    customStickerPillActive: {
+        backgroundColor: ACCENT,
+        borderWidth: 1,
+        borderColor: ACCENT,
+    },
     container: {flex: 1, backgroundColor: BG},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
     errorText: {color: '#7a837a', fontSize: 14},
@@ -1124,12 +1540,39 @@ const styles = StyleSheet.create({
     snapLineH: {position: 'absolute', top: H / 2, left: 0, width: W, height: 1, backgroundColor: ACCENT, opacity: 0.6},
 
     editorToolbar: {position: 'absolute', right: 16, gap: 12, alignItems: 'center'},
-    toolbarBtn: {width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(14,16,15,0.65)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center'},
+    toolbarBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: 'rgba(14,16,15,0.65)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center'
+    },
     toolbarAa: {color: '#fff', fontSize: 16, fontWeight: '700'},
     toolbarEmoji: {fontSize: 20},
 
-    trashZone: {position: 'absolute', bottom: 0, left: 0, right: 0, height: TRASH_ZONE_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 6},
-    trashCircle: {width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: '#ef4444', alignItems: 'center', justifyContent: 'center'},
+    trashZone: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        height: TRASH_ZONE_HEIGHT,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6
+    },
+    trashCircle: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: 'rgba(239,68,68,0.2)',
+        borderWidth: 1,
+        borderColor: '#ef4444',
+        alignItems: 'center',
+        justifyContent: 'center'
+    },
     trashCircleActive: {backgroundColor: 'rgba(239,68,68,0.5)'},
     trashIcon: {fontSize: 24},
     trashLabel: {color: '#ef4444', fontSize: 12, fontWeight: '600'},
@@ -1183,39 +1626,107 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     giphyGrid: {height: 260},
-    stickerSearchRow: {flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10},
+    stickerSearchRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        marginHorizontal: 16,
+        marginBottom: 12,
+        backgroundColor: 'rgba(255,255,255,0.07)',
+        borderRadius: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 10
+    },
     stickerSearchInput: {flex: 1, fontSize: 15, padding: 0},
     customStickerSection: {marginBottom: 8},
-    customStickerSectionTitle: {color: TEXT_DIM, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginHorizontal: 16, marginBottom: 8, textTransform: 'uppercase'},
+    customStickerSectionTitle: {
+        color: TEXT_DIM,
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1,
+        marginHorizontal: 16,
+        marginBottom: 8,
+        textTransform: 'uppercase'
+    },
     customStickerRow: {paddingHorizontal: 16, gap: 10},
     customStickerChip: {alignItems: 'center', gap: 6, width: 72},
     customStickerChipIcon: {fontSize: 28},
     customStickerChipLabel: {color: TEXT_PRIMARY, fontSize: 11, fontWeight: '600', textAlign: 'center'},
     tagRow: {paddingHorizontal: 16, gap: 8, marginBottom: 4},
-    tag: {paddingHorizontal: 12, paddingVertical: 2, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'},
+    tag: {
+        paddingHorizontal: 12,
+        paddingVertical: 2,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.08)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.12)'
+    },
     tagText: {color: '#aaa', fontSize: 12, fontWeight: '600'},
     tagActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     tagTextActive: {color: BG},
 
-    bottomBar: {position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24},
+    bottomBar: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 24
+    },
     zone: {width: (W - 48) / 3, alignItems: 'center', flexDirection: 'row'},
     zoneLeft: {justifyContent: 'flex-start'},
     zoneCenter: {justifyContent: 'center', gap: 10},
     zoneRight: {justifyContent: 'flex-end', gap: 8},
 
     iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 999, backgroundColor: ACCENT_DEPTH},
+    iconBtnDepth: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 999,
+        backgroundColor: ACCENT_DEPTH
+    },
     iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
     iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
     iconBtnAccent: {backgroundColor: ACCENT},
 
     watermarkFixed: {position: 'absolute', right: 16, bottom: 96},
-    watermark: {backgroundColor: GLASS, borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER, paddingHorizontal: 10, paddingVertical: 5},
+    watermark: {
+        backgroundColor: GLASS,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: GLASS_BORDER,
+        paddingHorizontal: 10,
+        paddingVertical: 5
+    },
     watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
 
-    modalBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end'},
-    modalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 12},
-    modalHandle: {width: 36, height: 4, borderRadius: 2, backgroundColor: '#2a2e2a', alignSelf: 'center', marginBottom: 20},
+    modalBackdrop: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end'
+    },
+    modalSheet: {
+        backgroundColor: '#171a17',
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        paddingHorizontal: 20,
+        paddingTop: 12
+    },
+    modalHandle: {
+        width: 36,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: '#2a2e2a',
+        alignSelf: 'center',
+        marginBottom: 20
+    },
     modalTitle: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 20},
     shareAppRow: {flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 8},
     shareAppBtn: {alignItems: 'center', gap: 8, flex: 1},
@@ -1225,8 +1736,27 @@ const styles = StyleSheet.create({
     videoBadge: {backgroundColor: ACCENT, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: -4},
     videoBadgeText: {color: BG, fontSize: 9, fontWeight: '800', letterSpacing: 0.5},
 
-    sharingOverlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center'},
-    sharingCard: {backgroundColor: '#171a17', borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER, paddingHorizontal: 32, paddingVertical: 28, alignItems: 'center', gap: 16, minWidth: 200},
+    sharingOverlay: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.65)',
+        alignItems: 'center',
+        justifyContent: 'center'
+    },
+    sharingCard: {
+        backgroundColor: '#171a17',
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: GLASS_BORDER,
+        paddingHorizontal: 32,
+        paddingVertical: 28,
+        alignItems: 'center',
+        gap: 16,
+        minWidth: 200
+    },
     sharingMessage: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600', textAlign: 'center'},
 });
 
