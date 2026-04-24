@@ -1363,7 +1363,7 @@ export default function SnapshotDetailScreen() {
 
             {/* Editor toolbar */}
             {!isEditorOpen && (
-                <Animated.View style={[styles.editorToolbar, {top: insets.top + 12, opacity: barOpacity}]}>
+                <Animated.View style={[styles.editorToolbar, {bottom: H / 2 - 50, opacity: barOpacity}]}>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}>
                         <Text style={styles.toolbarAa}>Aa</Text>
                     </Pressable>
@@ -1541,8 +1541,8 @@ const styles = StyleSheet.create({
 
     editorToolbar: {position: 'absolute', right: 16, gap: 12, alignItems: 'center'},
     toolbarBtn: {
-        width: 44,
-        height: 44,
+        width: 48,
+        height: 48,
         borderRadius: 22,
         backgroundColor: 'rgba(14,16,15,0.65)',
         borderWidth: 1,
