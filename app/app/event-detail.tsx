@@ -2,7 +2,7 @@
 import React, {useCallback, useRef, useState} from 'react';
 import {
     View, Text, ScrollView, Pressable,
-    StyleSheet, ActivityIndicator, Dimensions, Alert, Animated,
+    StyleSheet, ActivityIndicator, Dimensions, Alert, Animated, PanResponder,
 } from 'react-native';
 import {router, useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -13,7 +13,6 @@ import Svg, {
     Path, Circle, Line, Text as SvgText, Defs,
     LinearGradient, Stop, G,
 } from 'react-native-svg';
-import {captureRef} from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import {analytics} from "@/services/mixpanel";
 import * as Haptics from 'expo-haptics';
@@ -105,12 +104,12 @@ function smoothPath(pts: {x: number; y: number}[]): string {
 
 /* ── Shared chart renderer ── */
 function StackChart({
-    snapshots,
-    startingStack,
-    width = SCREEN_CHART_W,
-    height = CHART_H,
-    pad = PAD,
-}: {
+                        snapshots,
+                        startingStack,
+                        width = SCREEN_CHART_W,
+                        height = CHART_H,
+                        pad = PAD,
+                    }: {
     snapshots: Snapshot[];
     startingStack: number | null;
     width?: number;
@@ -205,20 +204,11 @@ function StackChart({
                 <Path d={areaPath} fill={`url(#areaGrad-${width})`}/>
                 <Path d={linePath} fill="none" stroke={ACCENT} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
 
-                {/* Snapshot dots — skip first and last (they have their own markers) */}
                 {points.map((pt, i) => {
                     if (i === 0 || i === points.length - 1) return null;
                     if (i === peakIdx || i === troughIdx) return null;
                     return (
-                        <Circle
-                            key={`dot-${i}`}
-                            cx={pt.x}
-                            cy={pt.y}
-                            r={3}
-                            fill={BG}
-                            stroke={ACCENT}
-                            strokeWidth={1.5}
-                        />
+                        <Circle key={`dot-${i}`} cx={pt.x} cy={pt.y} r={3} fill={BG} stroke={ACCENT} strokeWidth={1.5}/>
                     );
                 })}
 
@@ -266,12 +256,12 @@ function StackChart({
 
 /* ── Share card ── */
 function ShareCard({
-    cardRef,
-    event,
-    snapshots,
-    latestStack,
-    delta,
-}: {
+                       cardRef,
+                       event,
+                       snapshots,
+                       latestStack,
+                       delta,
+                   }: {
     cardRef: React.RefObject<View>;
     event: PokerEvent;
     snapshots: Snapshot[];
@@ -281,7 +271,6 @@ function ShareCard({
     const values = snapshots.map(s => s.total_value);
     const peak = values.length > 0 ? Math.max(...values) : null;
     const isUp = delta != null && delta >= 0;
-    // ROI vs previous snapshot
     const prevVal = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
     const roi = delta != null && prevVal != null && prevVal > 0 ? (delta / prevVal) * 100 : null;
 
@@ -387,12 +376,12 @@ function ShareInlineBtn({onPress}: {onPress: () => void}) {
 
 /* ── Off-screen sticker ── */
 function StickerCard({
-    stickerRef,
-    event,
-    snapshots,
-    latestStack,
-    delta,
-}: {
+                         stickerRef,
+                         event,
+                         snapshots,
+                         latestStack,
+                         delta,
+                     }: {
     stickerRef: React.RefObject<View>;
     event: PokerEvent;
     snapshots: Snapshot[];
@@ -472,6 +461,226 @@ function StickerCard({
     );
 }
 
+/* ── Swipeable snapshot row ── */
+const PEEK_DISTANCE = 80;
+const REVEAL_THRESHOLD = 60;
+
+function SwipeableSnapshotRow({
+                                  snap,
+                                  prevSnap,
+                                  isFirst,
+                                  isLast,
+                                  onPress,
+                                  onDelete,
+                                  onScrollLock,
+                              }: {
+    snap: Snapshot;
+    prevSnap: Snapshot | null;
+    isFirst: boolean;
+    isLast: boolean;
+    onPress: () => void;
+    onDelete: (id: string) => void;
+    onScrollLock: (enabled: boolean) => void;
+}) {
+    const translateX = useRef(new Animated.Value(0)).current;
+    const isRevealed = useRef(false);
+
+    const diff = prevSnap ? snap.total_value - prevSnap.total_value : null;
+    const diffUp = diff != null && diff >= 0;
+
+    const snapBack = () => {
+        isRevealed.current = false;
+        onScrollLock(true);
+        Animated.spring(translateX, {
+            toValue: 0,
+            useNativeDriver: true,
+            speed: 30,
+            bounciness: 6,
+        }).start();
+    };
+
+    const snapOpen = () => {
+        isRevealed.current = true;
+        onScrollLock(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Animated.spring(translateX, {
+            toValue: PEEK_DISTANCE,
+            useNativeDriver: true,
+            speed: 40,
+            bounciness: 0,
+        }).start();
+    };
+
+    const triggerDelete = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+        Alert.alert(
+            'Delete snapshot?',
+            'This snapshot will be permanently removed.',
+            [
+                {text: 'Cancel', style: 'cancel', onPress: snapBack},
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: () => {
+                        Animated.timing(translateX, {
+                            toValue: W,
+                            duration: 240,
+                            useNativeDriver: true,
+                        }).start(() => onDelete(snap.id));
+                    },
+                },
+            ]
+        );
+    };
+
+    const panResponder = useRef(
+        PanResponder.create({
+            // Never claim the gesture on the initial touch — let ScrollView decide first
+            onStartShouldSetPanResponder: () => false,
+            onStartShouldSetPanResponderCapture: () => false,
+
+            // Only claim once there's clear horizontal movement
+            onMoveShouldSetPanResponder: (_, g) => {
+                const isHorizontal = Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5;
+                const isRightSwipe = g.dx > 0;
+                const isCloseSwipe = isRevealed.current && g.dx < 0;
+                return isHorizontal && (isRightSwipe || isCloseSwipe);
+            },
+            // Don't capture from children (allows the Pressable tap to still work)
+            onMoveShouldSetPanResponderCapture: () => false,
+
+            onPanResponderGrant: () => {
+                translateX.stopAnimation();
+                // Lock scroll as soon as we own the gesture
+                onScrollLock(false);
+                if (isRevealed.current) {
+                    translateX.setValue(PEEK_DISTANCE);
+                }
+            },
+
+            onPanResponderMove: (_, g) => {
+                const base = isRevealed.current ? PEEK_DISTANCE : 0;
+                const raw = base + g.dx;
+
+                if (raw <= 0) {
+                    translateX.setValue(0);
+                    return;
+                }
+
+                const damped = raw > PEEK_DISTANCE
+                    ? PEEK_DISTANCE + (raw - PEEK_DISTANCE) * 0.12
+                    : raw;
+                translateX.setValue(damped);
+            },
+
+            onPanResponderRelease: (_, g) => {
+                const base = isRevealed.current ? PEEK_DISTANCE : 0;
+                const raw = base + g.dx;
+
+                if (!isRevealed.current) {
+                    if (raw >= REVEAL_THRESHOLD) {
+                        snapOpen();
+                    } else {
+                        snapBack();
+                    }
+                } else {
+                    if (g.dx < -20) {
+                        snapBack();
+                    } else {
+                        snapOpen();
+                    }
+                }
+            },
+
+            onPanResponderTerminate: () => {
+                // ScrollView or another gesture stole it — restore scroll and reset
+                onScrollLock(true);
+                if (!isRevealed.current) snapBack();
+            },
+        })
+    ).current;
+
+    // Action panel scales in as you drag
+    const actionScale = translateX.interpolate({
+        inputRange: [0, PEEK_DISTANCE],
+        outputRange: [0.7, 1],
+        extrapolate: 'clamp',
+    });
+    const actionOpacity = translateX.interpolate({
+        inputRange: [0, PEEK_DISTANCE * 0.4],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
+    });
+    // Background danger colour intensifies
+    const actionBgOpacity = translateX.interpolate({
+        inputRange: [0, PEEK_DISTANCE],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
+    });
+
+    return (
+        <View style={swipeStyles.rowWrapper}>
+            {/* ── Delete action revealed underneath ── */}
+            <Animated.View
+                style={[swipeStyles.actionBg, {opacity: actionBgOpacity}]}
+                pointerEvents="none"
+            >
+                <Animated.View style={{
+                    opacity: actionOpacity,
+                    transform: [{scale: actionScale}],
+                    alignItems: 'center',
+                    gap: 3,
+                }}>
+                    <IconSymbol name="trash.fill" size={16} color="#fff"/>
+                    <Text style={swipeStyles.actionLabel}>Delete</Text>
+                </Animated.View>
+            </Animated.View>
+
+            {/* Tappable delete zone (only active when revealed) */}
+            <Pressable
+                style={swipeStyles.actionTouchZone}
+                onPress={triggerDelete}
+            />
+
+            {/* ── Sliding row ── */}
+            <Animated.View
+                style={[swipeStyles.rowSlider, {transform: [{translateX}]}]}
+                {...panResponder.panHandlers}
+            >
+                <Pressable
+                    style={({pressed}) => [s.historyRow, pressed && {opacity: 0.6}]}
+                    onPress={onPress}
+                >
+                    <View style={s.timelineCol}>
+                        <View style={[s.timelineDot, isFirst && s.timelineDotActive]}/>
+                        {!isLast && <View style={s.timelineLine}/>}
+                    </View>
+                    <View style={[s.historyContent, isLast && {borderBottomWidth: 0}]}>
+                        <View style={s.historyMain}>
+                            <Text style={s.historyValue}>{snap.total_value.toLocaleString()}</Text>
+                            <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+                                <View style={{alignItems: 'flex-end', gap: 2}}>
+                                    <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
+                                    {diff != null && (
+                                        <Text style={[s.historyDiff, {color: diffUp ? SUCCESS : DANGER}]}>
+                                            {diffUp ? '+' : ''}{diff.toLocaleString()}
+                                            {prevSnap && prevSnap.total_value > 0
+                                                ? ` (${diffUp ? '+' : ''}${((diff / prevSnap.total_value) * 100).toFixed(1)}%)`
+                                                : ''
+                                            }
+                                        </Text>
+                                    )}
+                                </View>
+                                <IconSymbol name="chevron.right" size={14} color={MUTED}/>
+                            </View>
+                        </View>
+                    </View>
+                </Pressable>
+            </Animated.View>
+        </View>
+    );
+}
+
 /* ── Main screen ── */
 export default function EventDetailScreen() {
     const {id} = useLocalSearchParams<{id: string}>();
@@ -491,6 +700,7 @@ export default function EventDetailScreen() {
 
     const [archiving, setArchiving] = useState(false);
     const archivingRef = useRef(false);
+    const [scrollEnabled, setScrollEnabled] = useState(true);
 
     async function fetchData() {
         try {
@@ -524,6 +734,34 @@ export default function EventDetailScreen() {
         } finally {
             setLoading(false);
             setInitialLoad(false);
+        }
+    }
+
+    /* ── Delete a single snapshot ── */
+    async function handleDeleteSnapshot(snapshotId: string) {
+        // Optimistic update
+        const previous = snapshots;
+        setSnapshots(prev => prev.filter(s => s.id !== snapshotId));
+
+        try {
+            const {error} = await supabase
+                .from('stack_snapshots')
+                .delete()
+                .eq('id', snapshotId);
+
+            if (error) throw error;
+
+            analytics.track('snapshot_deleted', {
+                event_id: id,
+                snapshot_id: snapshotId,
+            });
+
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch (e: any) {
+            // Rollback
+            setSnapshots(previous);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            Alert.alert('Delete failed', e.message ?? 'Something went wrong. Please try again.');
         }
     }
 
@@ -584,11 +822,9 @@ export default function EventDetailScreen() {
     const latestStack = snapshots.length > 0 ? snapshots[snapshots.length - 1].total_value : null;
     const prevStack = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
 
-    // Hero card — vs starting stack
     const deltaVsStart = latestStack != null && event?.starting_stack ? latestStack - event.starting_stack : null;
     const isUpVsStart = deltaVsStart != null && deltaVsStart >= 0;
 
-    // Share card & sticker — vs previous snapshot
     const deltaVsPrev = latestStack != null && prevStack != null ? latestStack - prevStack : null;
 
     if (loading && initialLoad) {
@@ -611,6 +847,9 @@ export default function EventDetailScreen() {
             </View>
         );
     }
+
+    // Reversed snapshot list (most recent first)
+    const reversedSnapshots = [...snapshots].reverse();
 
     return (
         <View style={[s.container, {paddingTop: insets.top}]}>
@@ -638,6 +877,7 @@ export default function EventDetailScreen() {
             <ScrollView
                 contentContainerStyle={[s.content, {paddingBottom: insets.bottom + 40}]}
                 showsVerticalScrollIndicator={false}
+                scrollEnabled={scrollEnabled}
             >
                 {/* Info bar */}
                 <View style={s.infoBar}>
@@ -740,7 +980,7 @@ export default function EventDetailScreen() {
                     </View>
                 )}
 
-                {/* Share card — vs previous snapshot */}
+                {/* Share card */}
                 <ShareCard
                     cardRef={shareCardRef}
                     event={event}
@@ -804,47 +1044,26 @@ export default function EventDetailScreen() {
                         </View>
                     ) : (
                         <View style={s.historyList}>
-                            {[...snapshots].reverse().map((snap, i, arr) => {
-                                const prev = arr[i + 1];
-                                const diff = prev ? snap.total_value - prev.total_value : null;
-                                const diffUp = diff != null && diff >= 0;
+                            {reversedSnapshots.map((snap, i) => {
+                                // prevSnap in reversed list is the next item (older snapshot)
+                                const prevSnap = reversedSnapshots[i + 1] ?? null;
                                 return (
-                                    <Pressable
+                                    <SwipeableSnapshotRow
                                         key={snap.id}
-                                        style={({pressed}) => [s.historyRow, pressed && {opacity: 0.6}]}
+                                        snap={snap}
+                                        prevSnap={prevSnap}
+                                        isFirst={i === 0}
+                                        isLast={i === reversedSnapshots.length - 1}
                                         onPress={() => router.push({
                                             pathname: '/snapshot-detail',
                                             params: {
                                                 snapshotId: snap.id,
-                                                snapshotIds: [...snapshots].reverse().map(s => s.id).join(','),
+                                                snapshotIds: reversedSnapshots.map(s => s.id).join(','),
                                             }
                                         })}
-                                    >
-                                        <View style={s.timelineCol}>
-                                            <View style={[s.timelineDot, i === 0 && s.timelineDotActive]}/>
-                                            {i < arr.length - 1 && <View style={s.timelineLine}/>}
-                                        </View>
-                                        <View style={s.historyContent}>
-                                            <View style={s.historyMain}>
-                                                <Text style={s.historyValue}>{snap.total_value.toLocaleString()}</Text>
-                                                <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
-                                                    <View style={{alignItems: 'flex-end', gap: 2}}>
-                                                        <Text style={s.historyTime}>{formatTime(snap.created_at)}</Text>
-                                                        {diff != null && (
-                                                            <Text style={[s.historyDiff, {color: diffUp ? SUCCESS : DANGER}]}>
-                                                                {diffUp ? '+' : ''}{diff.toLocaleString()}
-                                                                {prev && prev.total_value > 0
-                                                                    ? ` (${diffUp ? '+' : ''}${((diff / prev.total_value) * 100).toFixed(1)}%)`
-                                                                    : ''
-                                                                }
-                                                            </Text>
-                                                        )}
-                                                    </View>
-                                                    <IconSymbol name="chevron.right" size={14} color={MUTED}/>
-                                                </View>
-                                            </View>
-                                        </View>
-                                    </Pressable>
+                                        onDelete={handleDeleteSnapshot}
+                                        onScrollLock={setScrollEnabled}
+                                    />
                                 );
                             })}
                         </View>
@@ -859,6 +1078,38 @@ export default function EventDetailScreen() {
         </View>
     );
 }
+
+/* ── Swipe styles ── */
+const swipeStyles = StyleSheet.create({
+    rowWrapper: {
+        position: 'relative',
+        overflow: 'hidden',
+    },
+    actionBg: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: DANGER,
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        paddingLeft: 22,
+    },
+    actionLabel: {
+        color: '#fff',
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.4,
+    },
+    // Full left zone is tappable once revealed
+    actionTouchZone: {
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        bottom: 0,
+        width: PEEK_DISTANCE,
+    },
+    rowSlider: {
+        backgroundColor: SURFACE,
+    },
+});
 
 /* ── Chart styles ── */
 const chartStyles = StyleSheet.create({
@@ -1018,7 +1269,6 @@ const s = StyleSheet.create({
     infoLabel: {color: MUTED, fontSize: 9, fontWeight: '700', letterSpacing: 0.8},
     infoValue: {color: TEXT_PRIMARY, fontSize: 13, fontWeight: '700'},
     hero: {
-        // remove borderRadius, borderWidth, borderColor from the existing hero style
         flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
         backgroundColor: SURFACE2,
         paddingHorizontal: 20, paddingVertical: 16,
