@@ -12,6 +12,7 @@ import {CameraView, Camera} from 'expo-camera';
 import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
+import * as Location from 'expo-location';
 import {supabase} from '@/services/supabase';
 import {analytics} from "@/services/mixpanel";
 import PrimaryButton from "@/components/ui/primary-button";
@@ -52,6 +53,7 @@ export default function AddEventScreen() {
     const [startingStack, setStartingStack] = useState('');
     const [location, setLocation] = useState('');
     const [date, setDate] = useState(new Date().toLocaleDateString('en-GB'));
+    const [locating, setLocating] = useState(false);
 
     // Step 1 — chips
     const [chips, setChips] = useState<ChipType[]>([]);
@@ -73,7 +75,6 @@ export default function AddEventScreen() {
     const isAngleOk = true;
 
     const canProceedStep0 = eventName.trim().length > 0 && buyIn.trim().length > 0;
-    // Chips are now optional — allow continue with zero chips, but still validate any that have been added
     const canProceedStep1 = chips.length === 0 || chips.every(c =>
         !c.analyzing &&
         c.value !== null &&
@@ -84,6 +85,46 @@ export default function AddEventScreen() {
         Haptics.selectionAsync();
         Animated.spring(stepAnim, {toValue: s, useNativeDriver: false, speed: 20, bounciness: 0}).start();
         setStep(s);
+    };
+
+    // ── GPS location ─────────────────────────────────────────
+    const detectLocation = async () => {
+        setLocating(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+        try {
+            const {status} = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+                Alert.alert('Location needed', 'Please allow location access in Settings.');
+                return;
+            }
+
+            const pos = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+            });
+
+            const [result] = await Location.reverseGeocodeAsync({
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+            });
+
+            if (result) {
+                // Build "City, Country" — fall back gracefully if fields missing
+                const city = result.city || result.subregion || result.region || '';
+                const country = result.country || '';
+                const label = [city, country].filter(Boolean).join(', ');
+                if (label) {
+                    setLocation(label);
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                } else {
+                    Alert.alert('Could not resolve city', 'Try entering the location manually.');
+                }
+            }
+        } catch (e: any) {
+            Alert.alert('Location failed', 'Could not detect location. Try again or enter manually.');
+        } finally {
+            setLocating(false);
+        }
     };
 
     // ── Camera ───────────────────────────────────────────────
@@ -133,7 +174,6 @@ export default function AddEventScreen() {
 
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 0.85, base64: true});
-            console.log('photo taken:', !!photo, 'uri:', photo?.uri?.slice(0, 50));
             closeCamera();
             setCapturing(false);
             if (photo) analyzeChip(photo.uri, photo.base64 ?? '');
@@ -143,7 +183,7 @@ export default function AddEventScreen() {
         }
     };
 
-    // ── Analysis — non-blocking ──────────────────────────────
+    // ── Analysis ─────────────────────────────────────────────
     function analyzeChip(uri: string, base64: string) {
         const batchId = Date.now().toString();
         const placeholderId = `${batchId}-pending`;
@@ -222,7 +262,6 @@ export default function AddEventScreen() {
         setChips(prev => prev.map(c => c.id === id ? {...c, ...field} : c));
     };
 
-    // ── Upload a single chip photo ───────────────────────────
     async function uploadChipPhoto(eventId: string, chipId: string, localUri: string): Promise<string | null> {
         try {
             const response = await fetch(localUri);
@@ -230,17 +269,13 @@ export default function AddEventScreen() {
             const uint8 = new Uint8Array(arrayBuffer);
 
             const path = `${eventId}/chips/${chipId}.jpg`;
-
             const {error} = await supabase.storage
                 .from('chip-photos')
                 .upload(path, uint8, {contentType: 'image/jpeg', upsert: true});
 
             if (error) throw error;
 
-            const {data} = supabase.storage
-                .from('chip-photos')
-                .getPublicUrl(path);
-
+            const {data} = supabase.storage.from('chip-photos').getPublicUrl(path);
             return data.publicUrl;
         } catch (e) {
             console.error('uploadChipPhoto error:', e);
@@ -248,7 +283,6 @@ export default function AddEventScreen() {
         }
     }
 
-    // ── Save ─────────────────────────────────────────────────
     async function handleSave() {
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -257,11 +291,9 @@ export default function AddEventScreen() {
             const {data: {user}} = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
 
-            // 1. Parse date string DD/MM/YYYY → ISO
             const [day, month, year] = date.split('/');
             const isoDate = `${year}-${month}-${day}`;
 
-            // 2. Create event row
             const {data: event, error: eventError} = await supabase
                 .from('events')
                 .insert({
@@ -287,7 +319,6 @@ export default function AddEventScreen() {
 
             const eventId = event.id;
 
-            // 3. Upload chip photos + insert chip rows — only if chips were added
             if (chips.length > 0) {
                 const chipRows = await Promise.all(
                     chips.map(async chip => {
@@ -302,10 +333,7 @@ export default function AddEventScreen() {
                     })
                 );
 
-                const {error: chipsError} = await supabase
-                    .from('event_chips')
-                    .insert(chipRows);
-
+                const {error: chipsError} = await supabase.from('event_chips').insert(chipRows);
                 if (chipsError) throw chipsError;
             }
 
@@ -411,8 +439,36 @@ export default function AddEventScreen() {
                     >
                         <Field label="EVENT NAME" placeholder="e.g. WSOP Main Event 2026" value={eventName}
                                onChangeText={setEventName} autoFocus/>
-                        <Field label="LOCATION" placeholder="e.g. Paris Las Vegas" value={location}
-                               onChangeText={setLocation}/>
+
+                        {/* Location field with GPS button */}
+                        <View style={fieldStyles.wrapper}>
+                            <Text style={fieldStyles.label}>LOCATION</Text>
+                            <View style={[fieldStyles.input, fieldStyles.inputRow]}>
+                                <TextInput
+                                    style={[fieldStyles.text, {flex: 1}]}
+                                    placeholder="e.g. Las Vegas, United States"
+                                    placeholderTextColor={MUTED}
+                                    value={location}
+                                    onChangeText={setLocation}
+                                />
+                                <Pressable
+                                    style={({pressed}) => [
+                                        styles.gpsBtn,
+                                        locating && styles.gpsBtnActive,
+                                        pressed && !locating && {opacity: 0.7},
+                                    ]}
+                                    onPress={detectLocation}
+                                    disabled={locating}
+                                    hitSlop={8}
+                                >
+                                    {locating
+                                        ? <ActivityIndicator size="small" color={ACCENT}/>
+                                        : <IconSymbol name="location.fill" size={15} color={location ? ACCENT : TEXT_DIM}/>
+                                    }
+                                </Pressable>
+                            </View>
+                        </View>
+
                         <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate}/>
                         <Text style={fieldStyles.label}>CURRENCY</Text>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 16}}>
@@ -523,8 +579,7 @@ export default function AddEventScreen() {
                                     {!chip.analyzing && !chip.error && (
                                         <>
                                             <View style={styles.chipDetected}>
-                                                <View
-                                                    style={[styles.chipColorSwatch, {backgroundColor: chip.color ?? '#888'}]}/>
+                                                <View style={[styles.chipColorSwatch, {backgroundColor: chip.color ?? '#888'}]}/>
                                                 <Text style={styles.chipColorName}>{chip.colorName}</Text>
                                             </View>
                                             <View style={styles.chipValueRow}>
@@ -582,8 +637,7 @@ export default function AddEventScreen() {
                             <ReviewRow label="Date" value={date}/>
                             <ReviewRow label="Currency" value={currency}/>
                             {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`}/> : null}
-                            {startingStack ? <ReviewRow label="Starting Stack"
-                                                        value={parseInt(startingStack).toLocaleString()}/> : null}
+                            {startingStack ? <ReviewRow label="Starting Stack" value={parseInt(startingStack).toLocaleString()}/> : null}
                         </View>
 
                         <Text style={[styles.sectionLabel, {marginTop: 24}]}>
@@ -684,8 +738,14 @@ const fieldStyles = StyleSheet.create({
         borderWidth: 1, borderColor: BORDER,
         paddingHorizontal: 14, paddingVertical: 13,
     },
+    inputRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 0,        // vertically centered by alignItems; remove fixed padding
+        paddingRight: 8,           // tighter on the right to give the button breathing room
+    },
     inputFocused: {borderColor: ACCENT},
-    text: {color: TEXT, fontSize: 15},
+    text: {color: TEXT, fontSize: 15, paddingVertical: 13},
 });
 
 const reviewStyles = StyleSheet.create({
@@ -723,6 +783,20 @@ const styles = StyleSheet.create({
     scrollContent: {paddingHorizontal: 20, paddingTop: 12},
     row: {flexDirection: 'row', gap: 12},
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12},
+
+    // GPS button inside location field
+    gpsBtn: {
+        width: 34, height: 34, borderRadius: 10,
+        justifyContent: 'center', alignItems: 'center',
+        backgroundColor: SURFACE,          // same as field bg — blends in
+        borderWidth: 1, borderColor: BORDER,
+        marginLeft: 6,
+    },
+    gpsBtnActive: {
+        borderColor: ACCENT + '55',
+        backgroundColor: ACCENT + '12',
+    },
+
     chipCard: {
         flexDirection: 'row', alignItems: 'center',
         backgroundColor: SURFACE, borderRadius: 14,

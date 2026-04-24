@@ -12,6 +12,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.chipstory.app",
       "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Used to pre-fill the event location.",
         "NSCameraUsageDescription": "Used to photograph your chip stack",
         "NSPhotoLibraryUsageDescription": "Required to share images to Instagram and other apps.",
         "NSPhotoLibraryAddUsageDescription": "Required to save and share images to Instagram and other apps.",
@@ -60,6 +61,12 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Used to pre-fill the event location."
+        }
+      ],
       "expo-router",
       [
         "expo-splash-screen",
