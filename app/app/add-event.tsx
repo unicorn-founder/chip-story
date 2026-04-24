@@ -433,7 +433,7 @@ export default function AddEventScreen() {
                 {/* ── STEP 0: Event Info ── */}
                 {step === 0 && (
                     <ScrollView
-                        contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 100}]}
+                        contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom}]}
                         keyboardShouldPersistTaps="handled"
                         showsVerticalScrollIndicator={false}
                     >
@@ -503,6 +503,15 @@ export default function AddEventScreen() {
                                 <Field label="STARTING STACK" placeholder="50000" value={startingStack}
                                        onChangeText={setStartingStack} keyboardType="numeric"/>
                             </View>
+                        </View>
+
+                        {/* Continue scrolls with the form — sits below last field, above keyboard */}
+                        <View style={styles.inlineFooter}>
+                            <PrimaryButton
+                                label="Continue"
+                                onPress={() => goToStep(1)}
+                                disabled={!canProceedStep0}
+                            />
                         </View>
                     </ScrollView>
                 )}
@@ -665,23 +674,25 @@ export default function AddEventScreen() {
                     </ScrollView>
                 )}
 
-                {/* ── Footer ── */}
-                <View style={[styles.footer, {paddingBottom: insets.bottom + 12}]}>
-                    {step < STEPS.length - 1 ? (
-                        <PrimaryButton
-                            label={step === 1 && chips.length === 0 ? 'Skip for Now' : 'Continue'}
-                            onPress={() => goToStep(step + 1)}
-                            disabled={!(step === 0 ? canProceedStep0 : canProceedStep1)}
-                        />
-                    ) : (
-                        <PrimaryButton
-                            label={saving ? 'Saving…' : 'Save Event'}
-                            variant={"block"}
-                            onPress={handleSave}
-                            disabled={saving}
-                        />
-                    )}
-                </View>
+                {/* ── Footer — steps 1 & 2 only (step 0 button is inline) ── */}
+                {step > 0 && (
+                    <View style={[styles.footer, {paddingBottom: insets.bottom + 12}]}>
+                        {step < STEPS.length - 1 ? (
+                            <PrimaryButton
+                                label={chips.length === 0 ? 'Skip for Now' : 'Continue'}
+                                onPress={() => goToStep(step + 1)}
+                                disabled={!canProceedStep1}
+                            />
+                        ) : (
+                            <PrimaryButton
+                                label={saving ? 'Saving…' : 'Save Event'}
+                                variant={"block"}
+                                onPress={handleSave}
+                                disabled={saving}
+                            />
+                        )}
+                    </View>
+                )}
 
             </View>
         </KeyboardAvoidingView>
@@ -783,6 +794,12 @@ const styles = StyleSheet.create({
     scrollContent: {paddingHorizontal: 20, paddingTop: 12},
     row: {flexDirection: 'row', gap: 12},
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12},
+
+    // Inline CTA for step 0 — scrolls with form, not fixed to bottom
+    inlineFooter: {
+        marginTop: 8,
+        paddingBottom: 8,
+    },
 
     // GPS button inside location field
     gpsBtn: {

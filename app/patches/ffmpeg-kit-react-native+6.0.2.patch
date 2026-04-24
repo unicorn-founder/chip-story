@@ -366,20 +366,33 @@ new file mode 100644
 index 0000000..144acbd
 Binary files /dev/null and b/node_modules/ffmpeg-kit-react-native/android/build/tmp/compileDebugJavaWithJavac/previous-compilation-data.bin differ
 diff --git a/node_modules/ffmpeg-kit-react-native/ffmpeg-kit-react-native.podspec b/node_modules/ffmpeg-kit-react-native/ffmpeg-kit-react-native.podspec
-index 889d3e8..35ed7d8 100644
+index 889d3e8..45dd827 100644
 --- a/node_modules/ffmpeg-kit-react-native/ffmpeg-kit-react-native.podspec
 +++ b/node_modules/ffmpeg-kit-react-native/ffmpeg-kit-react-native.podspec
-@@ -21,10 +21,9 @@ Pod::Spec.new do |s|
+@@ -16,14 +16,13 @@ Pod::Spec.new do |s|
+ 
+   s.source       = { :git => "https://github.com/arthenica/ffmpeg-kit.git", :tag => "react.native.v#{s.version}" }
+ 
+-  s.default_subspec   = 'https'
++  s.default_subspec = 'min'
+ 
    s.dependency "React-Core"
  
    s.subspec 'min' do |ss|
 -      ss.source_files      = '**/FFmpegKitReactNativeModule.m',
 -                             '**/FFmpegKitReactNativeModule.h'
 -      ss.dependency 'ffmpeg-kit-ios-min', "6.0"
--      ss.ios.deployment_target = '12.1'
-+    ss.source_files = '**/FFmpegKitReactNativeModule.m', '**/FFmpegKitReactNativeModule.h'
-+    ss.dependency 'shaquillehinds-ffmpeg-kit-ios', "6.0.2"
-+    ss.ios.deployment_target = '12.1'
++      ss.source_files = '**/FFmpegKitReactNativeModule.m', '**/FFmpegKitReactNativeModule.h'
++      ss.dependency 'shaquillehinds-ffmpeg-kit-ios', "6.0.2"
+       ss.ios.deployment_target = '12.1'
    end
  
-   s.subspec 'min-lts' do |ss|
+@@ -51,7 +50,7 @@ Pod::Spec.new do |s|
+   s.subspec 'https' do |ss|
+       ss.source_files      = '**/FFmpegKitReactNativeModule.m',
+                              '**/FFmpegKitReactNativeModule.h'
+-      ss.dependency 'ffmpeg-kit-ios-https', "6.0"
++      ss.dependency 'shaquillehinds-ffmpeg-kit-ios', "6.0.2"
+       ss.ios.deployment_target = '12.1'
+   end
+ 
