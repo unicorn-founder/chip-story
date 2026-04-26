@@ -90,6 +90,11 @@ const TEXT_COLORS = [
 
 const POKER_TAGS = ['poker', 'casino', 'cards', 'chips', 'win', 'gg'];
 
+// Overrides: display label → actual Giphy search query
+const TAG_QUERIES: Record<string, string> = {
+    chips: 'casino chips',
+};
+
 // ─────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────
@@ -144,7 +149,7 @@ interface CustomStickerElement {
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
     statsItems?: StatsItem[];
-    topItems?: TopItem[];  // ← add
+    topItems?: TopItem[];
     prevValue?: number | null;
 }
 
@@ -225,11 +230,11 @@ async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
     if (outInfo.exists) await FileSystem.deleteAsync(outputPath, {idempotent: true});
 
     const ffmpegCmd = [
-        `-framerate ${VIDEO_FPS}`,          // input: 15fps
+        `-framerate ${VIDEO_FPS}`,
         `-i ${frameDir}frame%04d.jpg`,
         `-vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"`,
         `-c:v mpeg4`,
-        `-r 15`,                             // output: 15fps — matches input, correct playback speed
+        `-r 15`,
         `-q:v 5`,
         `-movflags +faststart`,
         `-y ${outputPath}`,
@@ -638,25 +643,22 @@ function DraggableElement({
 }
 
 // ─────────────────────────────────────────────
-// Sticker Modal
+// ChipsStoryModal — Event Card + Stats Strip + CHIPS STORY stickers
 // ─────────────────────────────────────────────
-function StickerModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onGiphySticker, onClose, onToggleTopItem}: {
+function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onToggleTopItem, onClose}: {
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
     elements: AnyElement[];
     onCustomSticker: (type: CustomStickerType) => void;
     onToggleStatsItem: (item: StatsItem) => void;
-    onGiphySticker: (media: GiphyMedia) => void;
     onToggleTopItem: (item: TopItem) => void;
     onClose: () => void;
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [activeTag, setActiveTag] = useState('poker');
     const slideAnim = useRef(new Animated.Value(H)).current;
-    const keyboardHeight = useKeyboardHeight();
 
-    const statsStrip = elements.find(el => el.type === 'custom' && el.stickerType === 'statsstrip') as (CustomStickerElement & ElementPosition) | undefined;
+    const statsStrip = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip') as (CustomStickerElement & ElementPosition) | undefined;
     const activeStatsItems: StatsItem[] = statsStrip?.statsItems ?? ['stack', 'bigblind'];
+
     useEffect(() => {
         Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
     }, []);
@@ -665,18 +667,115 @@ function StickerModal({snapshot, colorMap, elements, onCustomSticker, onToggleSt
         Animated.timing(slideAnim, {toValue: H, duration: 250, useNativeDriver: true}).start(onClose);
     }
 
-    const giphyContent = searchQuery.length > 0
-        ? GiphyContent.search({searchQuery, mediaType: GiphyContentType.Sticker})
-        : GiphyContent.search({searchQuery: activeTag, mediaType: GiphyContentType.Sticker});
-
     const availableStickers = CUSTOM_STICKERS.filter(cs => {
         if (cs.type === 'bigblind') return snapshot.big_blind != null;
         if (cs.type === 'notes') return snapshot.notes != null && snapshot.notes.length > 0;
         return true;
     });
 
-    const SHEET_HEIGHT = H * 0.9;
-    const FIXED_CONTENT_HEIGHT = 12 + 20 + 52 + 20 + 120 + 20 + 32 + 8; // handle + search + chips grid + labels + tag row
+    return (
+        <Pressable style={styles.stickerModalBackdrop} onPress={close}>
+            <Animated.View style={[styles.stickerModalSheet, {transform: [{translateY: slideAnim}]}]}>
+                <Pressable>
+                    <View style={styles.modalHandle}/>
+                    <Text style={styles.modalTitle}>Chips Story Stickers</Text>
+
+                    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: 40}}>
+                        {/* ── Event Card section ── */}
+                        <Text style={styles.stickerSectionLabel}>EVENT CARD</Text>
+                        <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
+                            {(() => {
+                                const eventEl = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'event') as (CustomStickerElement & ElementPosition) | undefined;
+                                const activeTopItems: TopItem[] = eventEl?.topItems ?? ['eventname', 'datetime'];
+                                return ALL_TOP_ITEMS.map(item => {
+                                    const isActive = activeTopItems.includes(item.type);
+                                    return (
+                                        <Pressable
+                                            key={item.type}
+                                            style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
+                                            onPress={() => onToggleTopItem(item.type)}
+                                        >
+                                            <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
+                                            <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                        </Pressable>
+                                    );
+                                });
+                            })()}
+                        </View>
+
+                        {/* ── Stats Strip section ── */}
+                        <Text style={styles.stickerSectionLabel}>STATS STRIP</Text>
+                        <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
+                            {ALL_STATS_ITEMS.filter(i => {
+                                if (i.type === 'bigblind') return snapshot.big_blind != null;
+                                return true;
+                            }).map(item => {
+                                const isActive = activeStatsItems.includes(item.type);
+                                return (
+                                    <Pressable
+                                        key={item.type}
+                                        style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
+                                        onPress={() => onToggleStatsItem(item.type)}
+                                    >
+                                        <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
+                                        <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+
+                        {/* ── Chips Story sticker chips ── */}
+                        <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
+                        <View style={styles.customStickerGrid}>
+                            {availableStickers
+                                .filter(cs => cs.type !== 'statsstrip' && cs.type !== 'stack' && cs.type !== 'bigblind' && cs.type !== 'datetime' && cs.type !== 'event')
+                                .map(cs => (
+                                    <Pressable
+                                        key={cs.type}
+                                        style={styles.customStickerPill}
+                                        onPress={() => { onCustomSticker(cs.type); close(); }}
+                                    >
+                                        <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
+                                        <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
+                                    </Pressable>
+                                ))
+                            }
+                        </View>
+                    </ScrollView>
+                </Pressable>
+            </Animated.View>
+        </Pressable>
+    );
+}
+
+// ─────────────────────────────────────────────
+// GifModal — search + tag filters + Giphy grid only
+// ─────────────────────────────────────────────
+function GifModal({onGiphySticker, onClose}: {
+    onGiphySticker: (media: GiphyMedia) => void;
+    onClose: () => void;
+}) {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeTag, setActiveTag] = useState('poker');
+    const slideAnim = useRef(new Animated.Value(H)).current;
+    const keyboardHeight = useKeyboardHeight();
+
+    useEffect(() => {
+        Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
+    }, []);
+
+    function close() {
+        Animated.timing(slideAnim, {toValue: H, duration: 250, useNativeDriver: true}).start(onClose);
+    }
+
+    const resolvedTag = TAG_QUERIES[activeTag] ?? activeTag;
+    const giphyContent = searchQuery.length > 0
+        ? GiphyContent.search({searchQuery, mediaType: GiphyContentType.Sticker})
+        : GiphyContent.search({searchQuery: resolvedTag, mediaType: GiphyContentType.Sticker});
+
+    const SHEET_HEIGHT = H * 0.75;
+    // handle(12) + title(~44) + search(52) + tag row(40) + gaps
+    const FIXED_CONTENT_HEIGHT = 12 + 44 + 52 + 40 + 20;
     const GIPHY_HEIGHT = SHEET_HEIGHT - FIXED_CONTENT_HEIGHT;
 
     return (
@@ -693,6 +792,7 @@ function StickerModal({snapshot, colorMap, elements, onCustomSticker, onToggleSt
             ]}>
                 <Pressable>
                     <View style={styles.modalHandle}/>
+                    <Text style={styles.modalTitle}>GIFs & Stickers</Text>
 
                     <View style={styles.stickerSearchRow}>
                         <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM}/>
@@ -714,83 +814,22 @@ function StickerModal({snapshot, colorMap, elements, onCustomSticker, onToggleSt
                     </View>
 
                     {searchQuery.length === 0 && (
-                        <>
-                            <Text style={styles.stickerSectionLabel}>EVENT CARD</Text>
-                            <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
-                                {(() => {
-                                    const eventEl = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'event') as (CustomStickerElement & ElementPosition) | undefined;
-                                    const activeTopItems: TopItem[] = eventEl?.topItems ?? ['eventname', 'datetime'];
-                                    return ALL_TOP_ITEMS.map(item => {
-                                        const isActive = activeTopItems.includes(item.type);
-                                        return (
-                                            <Pressable
-                                                key={item.type}
-                                                style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
-                                                onPress={() => onToggleTopItem(item.type)}
-                                            >
-                                                <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                                <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
-                                            </Pressable>
-                                        );
-                                    });
-                                })()}
-                            </View>
-
-                            <Text style={styles.stickerSectionLabel}>STATS STRIP</Text>
-                            <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
-                                {ALL_STATS_ITEMS.filter(i => {
-                                    if (i.type === 'bigblind') return snapshot.big_blind != null;
-                                    return true;
-                                }).map(item => {
-                                    const isActive = activeStatsItems.includes(item.type);
-                                    return (
-                                        <Pressable
-                                            key={item.type}
-                                            style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
-                                            onPress={() => onToggleStatsItem(item.type)}
-                                        >
-                                            <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                            <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-
-                            <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
-                            <View style={styles.customStickerGrid}>
-                                {availableStickers
-                                    .filter(cs => cs.type !== 'statsstrip' && cs.type !== 'stack' && cs.type !== 'bigblind' && cs.type !== 'datetime' && cs.type !== 'event')
-                                    .map(cs => (
-                                        <Pressable
-                                            key={cs.type}
-                                            style={styles.customStickerPill}
-                                            onPress={() => { onCustomSticker(cs.type); close(); }}
-                                        >
-                                            <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
-                                            <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
-                                        </Pressable>
-                                    ))
-                                }
-                            </View>
-
-                            <Text style={styles.stickerSectionLabel}>GIFS</Text>
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                style={{height: 32}}
-                                contentContainerStyle={styles.tagRow}
-                            >
-                                {POKER_TAGS.map(t => (
-                                    <Pressable
-                                        key={t}
-                                        style={[styles.tag, activeTag === t && styles.tagActive]}
-                                        onPress={() => setActiveTag(t)}
-                                    >
-                                        <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
-                                    </Pressable>
-                                ))}
-                            </ScrollView>
-                        </>
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            style={{height: 32, marginBottom: 8}}
+                            contentContainerStyle={styles.tagRow}
+                        >
+                            {POKER_TAGS.map(t => (
+                                <Pressable
+                                    key={t}
+                                    style={[styles.tag, activeTag === t && styles.tagActive]}
+                                    onPress={() => setActiveTag(t)}
+                                >
+                                    <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
+                                </Pressable>
+                            ))}
+                        </ScrollView>
                     )}
 
                     <GiphyGridView
@@ -982,18 +1021,18 @@ export default function SnapshotDetailScreen() {
     const [elements, setElements] = useState<AnyElement[]>([]);
     const [showTextEditor, setShowTextEditor] = useState(false);
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
-    const [showStickerModal, setShowStickerModal] = useState(false);
+    const [showChipsModal, setShowChipsModal] = useState(false); // ← Chips Story stickers
+    const [showGifModal, setShowGifModal] = useState(false);     // ← GIFs only
     const [trashVisible, setTrashVisible] = useState(false);
     const [trashActive, setTrashActive] = useState(false);
-    const defaultElementsAdded = useRef(false); // ← add this
+    const defaultElementsAdded = useRef(false);
 
-    // ── Single ref that wraps background + all elements for captureRef ──
     const compositeRef = useRef<View>(null);
 
     useEffect(() => {
         if (defaultElementsAdded.current) return;
         if (snapshots.length === 0) return;
-        if (Object.keys(prevValues).length === 0) return;  // ← wait for prevValues to load
+        if (Object.keys(prevValues).length === 0) return;
 
         const snap = snapshots[currentIndex];
         const prev = prevValues[snap.id] ?? null;
@@ -1016,7 +1055,7 @@ export default function SnapshotDetailScreen() {
                 id: `${now}_strip`,
                 type: 'custom', stickerType: 'statsstrip',
                 themeIndex: 0, snapshot: snap, colorMap,
-                statsItems: ['stack', 'bigblind'],  // ← both active by default
+                statsItems: ['stack', 'bigblind'],
                 prevValue: prev,
                 centerHorizontally: true,
                 defaultX: 0, defaultY: H - 198,
@@ -1028,7 +1067,6 @@ export default function SnapshotDetailScreen() {
     }, [snapshots, prevValues]);
 
     const barOpacity = useRef(new Animated.Value(1)).current;
-    const TOP_BAR_H = insets.top + 72;
 
     function handleDragStart() {
         setTrashVisible(true);
@@ -1142,8 +1180,6 @@ export default function SnapshotDetailScreen() {
                 setSharingMessage('Going all in… 🚀');
 
                 if (Platform.OS === 'android') {
-                    // Android: use native share sheet with video file
-                    // Direct Instagram Stories share is not reliably supported on Android
                     const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
                     await ExpoSharing.shareAsync(shareUri, {mimeType: 'video/mp4', UTI: 'public.mpeg-4'});
                 } else {
@@ -1194,7 +1230,6 @@ export default function SnapshotDetailScreen() {
             const stripIdx = prev.findIndex(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip');
 
             if (stripIdx === -1) {
-                // No strip yet — create one with just this item
                 const snap = snapshots[currentIndex];
                 const cMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
                 return [...prev, {
@@ -1202,7 +1237,7 @@ export default function SnapshotDetailScreen() {
                     type: 'custom', stickerType: 'statsstrip',
                     themeIndex: 0, snapshot: snap, colorMap: cMap,
                     statsItems: [item],
-                    prevValue: prevValues[snap.id] ?? null,       // ← add this
+                    prevValue: prevValues[snap.id] ?? null,
                     centerHorizontally: true,
                     defaultX: 0, defaultY: H - 198,
                 }];
@@ -1214,7 +1249,6 @@ export default function SnapshotDetailScreen() {
                 ? current.filter(i => i !== item)
                 : [...current, item];
 
-            // If all items removed, delete the strip entirely
             if (next.length === 0) return prev.filter((_, i) => i !== stripIdx);
 
             const updated = [...prev];
@@ -1246,7 +1280,7 @@ export default function SnapshotDetailScreen() {
     const currentSnapshot = snapshots[currentIndex];
     const colorMap = Object.fromEntries((currentSnapshot.event.event_chips ?? []).map(c => [c.id, c.color]));
     const bottomY = insets.bottom + 24;
-    const isEditorOpen = showTextEditor || editingTextId !== null || showStickerModal;
+    const isEditorOpen = showTextEditor || editingTextId !== null || showChipsModal || showGifModal;
 
     function handleToggleTopItem(item: TopItem) {
         Haptics.selectionAsync();
@@ -1265,13 +1299,6 @@ export default function SnapshotDetailScreen() {
     return (
         <GestureHandlerRootView style={styles.container}>
 
-            {/*
-              ── compositeRef view ──
-              Wraps the background photo AND all draggable elements.
-              captureRef on this ref captures everything in one shot.
-              UI chrome (buttons, modals, overlays) lives outside this view
-              so it won't appear in the exported image/video.
-            */}
             <View ref={compositeRef} style={styles.canvas} collapsable={false}>
 
                 {/* Background photo + watermark */}
@@ -1295,7 +1322,7 @@ export default function SnapshotDetailScreen() {
                     </View>
                 </Pressable>
 
-                {/* All draggable elements — inside compositeRef so they're captured */}
+                {/* All draggable elements */}
                 {elements.map(el => {
                     const ix = el.defaultX ?? W / 2 - 100;
                     const iy = el.defaultY ?? H / 2 - 40;
@@ -1342,7 +1369,7 @@ export default function SnapshotDetailScreen() {
                     if (el.type === 'custom') {
                         return (
                             <DraggableElement key={el.id} initialX={ix} initialY={iy}
-                                              centerHorizontally={el.centerHorizontally ?? false}  // ← add this
+                                              centerHorizontally={el.centerHorizontally ?? false}
                                               onDragStart={handleDragStart} onDragEnd={handleDragEnd}
                                               onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
                                               onTap={() => cycleTheme(el.id)}>
@@ -1354,20 +1381,22 @@ export default function SnapshotDetailScreen() {
                 })}
 
             </View>
-            {/* ── end compositeRef ── */}
 
-            {/* Close button — outside compositeRef, won't be captured */}
+            {/* Close button */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
                 <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
-            {/* Editor toolbar */}
+            {/* Editor toolbar — 3 buttons: Aa | 🃏 Chips Story | 😄 GIFs */}
             {!isEditorOpen && (
-                <Animated.View style={[styles.editorToolbar, {bottom: H / 2 - 50, opacity: barOpacity}]}>
+                <Animated.View style={[styles.editorToolbar, {bottom: H / 2 - 80, opacity: barOpacity}]}>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}>
                         <Text style={styles.toolbarAa}>Aa</Text>
                     </Pressable>
-                    <Pressable style={styles.toolbarBtn} onPress={() => setShowStickerModal(true)}>
+                    <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}>
+                        <Text style={styles.toolbarEmoji}>🃏</Text>
+                    </Pressable>
+                    <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}>
                         <Text style={styles.toolbarEmoji}>😄</Text>
                     </Pressable>
                 </Animated.View>
@@ -1403,14 +1432,14 @@ export default function SnapshotDetailScreen() {
                 />
             )}
 
-            {/* Sticker modal */}
-            {showStickerModal && (
-                <StickerModal
-                    onToggleTopItem={handleToggleTopItem}
+            {/* Chips Story modal — Event Card + Stats Strip + sticker chips */}
+            {showChipsModal && (
+                <ChipsStoryModal
                     snapshot={currentSnapshot}
                     colorMap={colorMap}
                     elements={elements}
                     onToggleStatsItem={handleToggleStatsItem}
+                    onToggleTopItem={handleToggleTopItem}
                     onCustomSticker={(type) => {
                         setElements(prev => [...prev, {
                             id: Date.now().toString(), type: 'custom',
@@ -1418,6 +1447,13 @@ export default function SnapshotDetailScreen() {
                             snapshot: currentSnapshot, colorMap,
                         }]);
                     }}
+                    onClose={() => setShowChipsModal(false)}
+                />
+            )}
+
+            {/* GIF modal — search + Giphy grid only */}
+            {showGifModal && (
+                <GifModal
                     onGiphySticker={async (media) => {
                         const remoteUrl = media.data.images.fixed_width.url;
                         const localUri = `${FileSystem.cacheDirectory}giphy_${Date.now()}.gif`;
@@ -1426,7 +1462,7 @@ export default function SnapshotDetailScreen() {
                             id: Date.now().toString(), type: 'giphy', media, localUri,
                         }]);
                     }}
-                    onClose={() => setShowStickerModal(false)}
+                    onClose={() => setShowGifModal(false)}
                 />
             )}
 
@@ -1614,7 +1650,6 @@ const styles = StyleSheet.create({
         borderRadius: 50,
         paddingHorizontal: 16,
         paddingVertical: 7,
-        // each pill takes ~half width minus gap
         width: (W - 44) / 2,
     },
     customStickerPillIcon: {
@@ -1727,7 +1762,7 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
         marginBottom: 20
     },
-    modalTitle: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 20},
+    modalTitle: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 16, marginHorizontal: 16},
     shareAppRow: {flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 8},
     shareAppBtn: {alignItems: 'center', gap: 8, flex: 1},
     shareAppLogo: {width: 56, height: 56, borderRadius: 28, overflow: 'hidden'},
@@ -1759,4 +1794,3 @@ const styles = StyleSheet.create({
     },
     sharingMessage: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600', textAlign: 'center'},
 });
-
