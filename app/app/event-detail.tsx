@@ -938,12 +938,12 @@ export default function EventDetailScreen() {
                             onPress={() => {
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                                 Alert.alert(
-                                    'Bust out?',
+                                    'Did you bust?',
                                     'This will record your stack as 0 and close the event.',
                                     [
                                         {text: 'Cancel', style: 'cancel'},
                                         {
-                                            text: 'Bust out',
+                                            text: 'Bust',
                                             style: 'destructive',
                                             onPress: async () => {
                                                 try {
@@ -975,7 +975,7 @@ export default function EventDetailScreen() {
                                 );
                             }}
                         >
-                            <Text style={s.bustoBtnText}>Bust out</Text>
+                            <Text style={s.bustoBtnText}>Bust</Text>
                         </Pressable>
                     </View>
                 )}
