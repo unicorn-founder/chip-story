@@ -90,9 +90,21 @@ const TEXT_COLORS = [
 
 const POKER_TAGS = ['poker', 'casino', 'cards', 'chips', 'win', 'gg'];
 
+const POKER_EMOJIS = [
+    '♠️', '♥️', '♦️', '♣️',
+    '🃏', '🎰', '🪙', '💰',
+    '💵', '💸', '🤑', '💎',
+    '🏆', '🥇', '🔥', '🚀',
+    '😂', '😭', '😤', '🤬',
+    '😎', '🤯', '🫠', '🙏',
+    '👑', '💪', '👎', '💀',
+    '🐢', '🧊', '😬', '🤔',
+    '👀', '🍀', '📈', '📉',
+];
+
 // Overrides: display label → actual Giphy search query
 const TAG_QUERIES: Record<string, string> = {
-    chips: 'casino chips',
+    chips: 'poker chips',
 };
 
 // ─────────────────────────────────────────────
@@ -751,8 +763,9 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
 // ─────────────────────────────────────────────
 // GifModal — search + tag filters + Giphy grid only
 // ─────────────────────────────────────────────
-function GifModal({onGiphySticker, onClose}: {
+function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
     onGiphySticker: (media: GiphyMedia) => void;
+    onEmojiSelect: (emoji: string) => void;
     onClose: () => void;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
@@ -773,9 +786,9 @@ function GifModal({onGiphySticker, onClose}: {
         ? GiphyContent.search({searchQuery, mediaType: GiphyContentType.Sticker})
         : GiphyContent.search({searchQuery: resolvedTag, mediaType: GiphyContentType.Sticker});
 
-    const SHEET_HEIGHT = H * 0.75;
-    // handle(12) + title(~44) + search(52) + tag row(40) + gaps
-    const FIXED_CONTENT_HEIGHT = 12 + 44 + 52 + 40 + 20;
+    const SHEET_HEIGHT = H * 0.85;
+    // handle(12) + label(24) + emoji row(56) + gap(12) + search(52) + tag row(40) + gaps
+    const FIXED_CONTENT_HEIGHT = 12 + 24 + 56 + 12 + 52 + 40 + 24;
     const GIPHY_HEIGHT = SHEET_HEIGHT - FIXED_CONTENT_HEIGHT;
 
     return (
@@ -792,7 +805,28 @@ function GifModal({onGiphySticker, onClose}: {
             ]}>
                 <Pressable>
                     <View style={styles.modalHandle}/>
-                    <Text style={styles.modalTitle}>GIFs & Stickers</Text>
+
+                    {/* ── Poker emoji quick-pick ── */}
+                    <Text style={styles.stickerSectionLabel}>POKER EMOJIS</Text>
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={{marginBottom: 12}}
+                        contentContainerStyle={{paddingHorizontal: 12, gap: 4, flexDirection: 'row', flexWrap: 'nowrap'}}
+                    >
+                        {POKER_EMOJIS.map((emoji) => (
+                            <Pressable
+                                key={emoji}
+                                style={styles.emojiBtn}
+                                onPress={() => {
+                                    onEmojiSelect(emoji);
+                                    close();
+                                }}
+                            >
+                                <Text style={styles.emojiBtnText}>{emoji}</Text>
+                            </Pressable>
+                        ))}
+                    </ScrollView>
 
                     <View style={styles.stickerSearchRow}>
                         <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM}/>
@@ -1462,6 +1496,18 @@ export default function SnapshotDetailScreen() {
                             id: Date.now().toString(), type: 'giphy', media, localUri,
                         }]);
                     }}
+                    onEmojiSelect={(emoji) => {
+                        setElements(prev => [...prev, {
+                            id: Date.now().toString(),
+                            type: 'text',
+                            text: emoji,
+                            color: '#FFFFFF',
+                            fontIndex: 0,
+                            align: 'center',
+                            hasBackground: false,
+                            italic: false,
+                        }]);
+                    }}
                     onClose={() => setShowGifModal(false)}
                 />
             )}
@@ -1771,6 +1817,17 @@ const styles = StyleSheet.create({
     videoBadge: {backgroundColor: ACCENT, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: -4},
     videoBadgeText: {color: BG, fontSize: 9, fontWeight: '800', letterSpacing: 0.5},
 
+    emojiBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255,255,255,0.07)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    emojiBtnText: {
+        fontSize: 24,
+    },
     sharingOverlay: {
         position: 'absolute',
         top: 0,
