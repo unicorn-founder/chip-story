@@ -400,9 +400,9 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                     })}
                 </>
             )}
-            {el.stickerType === 'notes' && s.notes && (<><Text style={labelStyle}>NOTE</Text><Text
+            {el.stickerType === 'notes' && s.notes && (<Text
                 style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}}
-                numberOfLines={3}>{s.notes}</Text></>)}
+                numberOfLines={3}>{s.notes}</Text>)}
             {el.stickerType === 'datetime' && (<><Text style={labelStyle}>TIME</Text><Text
                 style={valueStyle}>{formatTime(s.created_at)}</Text><Text
                 style={[labelStyle, {marginTop: 2}]}>{formatDate(s.created_at)}</Text></>)}
@@ -1446,7 +1446,7 @@ export default function SnapshotDetailScreen() {
                         <Text style={styles.toolbarAa}>Aa</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}>
-                        <Text style={styles.toolbarEmoji}>♠️</Text>
+                        <Text style={styles.toolbarEmoji}>🃏</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}>
                         <Text style={styles.toolbarEmoji}>😄</Text>
