@@ -1100,6 +1100,24 @@ export default function SnapshotDetailScreen() {
         defaultElementsAdded.current = true;
     }, [snapshots, prevValues]);
 
+    // ── Sync custom elements to the newly selected snapshot ──
+    useEffect(() => {
+        if (snapshots.length === 0) return;
+        const snap = snapshots[currentIndex];
+        const prev = prevValues[snap.id] ?? null;
+        const colorMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
+        setElements(els => els.map(el => {
+            if (el.type !== 'custom') return el;
+            const cel = el as CustomStickerElement & ElementPosition;
+            return {
+                ...cel,
+                snapshot: snap,
+                colorMap,
+                ...(cel.stickerType === 'statsstrip' ? {prevValue: prev} : {}),
+            };
+        }));
+    }, [currentIndex]);
+
     const barOpacity = useRef(new Animated.Value(1)).current;
 
     function handleDragStart() {
@@ -1428,7 +1446,7 @@ export default function SnapshotDetailScreen() {
                         <Text style={styles.toolbarAa}>Aa</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}>
-                        <Text style={styles.toolbarEmoji}>🃏</Text>
+                        <Text style={styles.toolbarEmoji}>♠️</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}>
                         <Text style={styles.toolbarEmoji}>😄</Text>
