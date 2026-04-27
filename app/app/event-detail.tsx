@@ -131,8 +131,16 @@ function StackChart({
         );
     }
 
-    const values = snapshots.map(s => s.total_value);
-    const allValues = startingStack ? [startingStack, ...values] : values;
+    // ── Build the full point list, prepending starting stack if available ──
+    // A synthetic "start" point is plotted at x=0 so the line begins from the
+    // starting stack value, not the first snapshot.
+    type ChartPoint = { x: number; y: number; value: number; time: string; isStart?: boolean };
+
+    const snapshotValues = snapshots.map(s => s.total_value);
+    const allValues = startingStack != null
+        ? [startingStack, ...snapshotValues]
+        : snapshotValues;
+
     const rawMin = Math.min(...allValues);
     const rawMax = Math.max(...allValues);
     const rangePad = (rawMax - rawMin) * 0.15 || rawMax * 0.1;
@@ -140,29 +148,48 @@ function StackChart({
     const maxVal = rawMax + rangePad;
     const range = maxVal - minVal || 1;
 
+    // Total points on x-axis: startingStack counts as index 0 if present
+    const totalPoints = startingStack != null ? snapshots.length + 1 : snapshots.length;
     const toX = (i: number) =>
-        pad.left + (snapshots.length === 1 ? plotW / 2 : (i / (snapshots.length - 1)) * plotW);
+        pad.left + (totalPoints === 1 ? plotW / 2 : (i / (totalPoints - 1)) * plotW);
     const toY = (v: number) =>
         pad.top + plotH - ((v - minVal) / range) * plotH;
 
-    const points = snapshots.map((s, i) => ({
-        x: toX(i), y: toY(s.total_value),
-        value: s.total_value, time: formatTime(s.created_at),
-    }));
+    // Build points array
+    const points: ChartPoint[] = [];
+    if (startingStack != null) {
+        points.push({
+            x: toX(0),
+            y: toY(startingStack),
+            value: startingStack,
+            time: 'Start',
+            isStart: true,
+        });
+    }
+    snapshots.forEach((s, i) => {
+        const idx = startingStack != null ? i + 1 : i;
+        points.push({
+            x: toX(idx),
+            y: toY(s.total_value),
+            value: s.total_value,
+            time: formatTime(s.created_at),
+        });
+    });
 
     const linePath = smoothPath(points);
     const firstPt = points[0];
     const lastPt = points[points.length - 1];
     const areaPath = `${linePath} L ${lastPt.x} ${pad.top + plotH} L ${firstPt.x} ${pad.top + plotH} Z`;
 
-    const peakIdx = values.indexOf(Math.max(...values));
-    const troughIdx = values.indexOf(Math.min(...values));
-    const peakPt = points[peakIdx];
-    const troughPt = points[troughIdx];
+    // Peak/trough are computed only among snapshot points (not the synthetic start)
+    const snapshotPoints = startingStack != null ? points.slice(1) : points;
+    const peakIdx = snapshotValues.indexOf(Math.max(...snapshotValues));
+    const troughIdx = snapshotValues.indexOf(Math.min(...snapshotValues));
+    const peakPt = snapshotPoints[peakIdx];
+    const troughPt = snapshotPoints[troughIdx];
 
     const yTicks = [rawMin, rawMin + (rawMax - rawMin) / 3, rawMin + (2 * (rawMax - rawMin)) / 3, rawMax]
         .map(v => Math.round(v));
-    const startLineY = startingStack != null ? toY(startingStack) : null;
     const fontSize = width < 320 ? 8 : 10;
 
     return (
@@ -175,6 +202,7 @@ function StackChart({
                     </LinearGradient>
                 </Defs>
 
+                {/* Y-axis grid lines and labels */}
                 {yTicks.map((tick, i) => {
                     const y = toY(tick);
                     if (y < pad.top || y > pad.top + plotH) return null;
@@ -188,31 +216,21 @@ function StackChart({
                     );
                 })}
 
-                {startLineY != null && (
-                    <G>
-                        <Line
-                            x1={pad.left} y1={startLineY}
-                            x2={pad.left + plotW} y2={startLineY}
-                            stroke={TEXT_DIM} strokeWidth={1} strokeDasharray="5,3" opacity={0.5}
-                        />
-                        <SvgText x={pad.left + plotW} y={startLineY - 4} fill={TEXT_DIM} fontSize={fontSize - 1} textAnchor="end" opacity={0.7}>
-                            start
-                        </SvgText>
-                    </G>
-                )}
-
+                {/* Area fill + line */}
                 <Path d={areaPath} fill={`url(#areaGrad-${width})`}/>
                 <Path d={linePath} fill="none" stroke={ACCENT} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
 
-                {points.map((pt, i) => {
-                    if (i === 0 || i === points.length - 1) return null;
+                {/* Mid-point dots (not first, not last, not peak/trough) */}
+                {snapshotPoints.map((pt, i) => {
+                    if (i === snapshotPoints.length - 1) return null; // last is styled separately
                     if (i === peakIdx || i === troughIdx) return null;
                     return (
                         <Circle key={`dot-${i}`} cx={pt.x} cy={pt.y} r={3} fill={BG} stroke={ACCENT} strokeWidth={1.5}/>
                     );
                 })}
 
-                {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
+                {/* Trough marker */}
+                {troughIdx !== peakIdx && troughIdx !== snapshotPoints.length - 1 && (
                     <G>
                         <Circle cx={troughPt.x} cy={troughPt.y} r={5} fill={BG} stroke={DANGER} strokeWidth={1.5}/>
                         <SvgText x={troughPt.x} y={troughPt.y + 14} fill={DANGER} fontSize={fontSize - 1} textAnchor="middle">
@@ -221,7 +239,8 @@ function StackChart({
                     </G>
                 )}
 
-                {peakIdx !== snapshots.length - 1 && (
+                {/* Peak marker */}
+                {peakIdx !== snapshotPoints.length - 1 && (
                     <G>
                         <Circle cx={peakPt.x} cy={peakPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={1.5}/>
                         <SvgText x={peakPt.x} y={peakPt.y - 8} fill={ACCENT} fontSize={fontSize - 1} textAnchor="middle" fontWeight="700">
@@ -230,11 +249,31 @@ function StackChart({
                     </G>
                 )}
 
+                {/* Last point — pulsing target */}
                 <Circle cx={lastPt.x} cy={lastPt.y} r={8} fill={ACCENT} opacity={0.15}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={5} fill={BG} stroke={ACCENT} strokeWidth={2}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={2} fill={ACCENT}/>
-                <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={BG} stroke={TEXT_DIM} strokeWidth={1.5}/>
 
+                {/* Start point — distinct style + "start" label */}
+                {startingStack != null ? (
+                    <G>
+                        <Circle cx={firstPt.x} cy={firstPt.y} r={4} fill={BG} stroke={TEXT_DIM} strokeWidth={1.5}/>
+                        <SvgText
+                            x={firstPt.x}
+                            y={firstPt.y - 8}
+                            fill={TEXT_DIM}
+                            fontSize={fontSize - 1}
+                            textAnchor="middle"
+                            opacity={0.8}
+                        >
+                            {abbreviate(startingStack)}
+                        </SvgText>
+                    </G>
+                ) : (
+                    <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={BG} stroke={TEXT_DIM} strokeWidth={1.5}/>
+                )}
+
+                {/* X-axis time labels */}
                 {points.length === 1 ? (
                     <SvgText x={points[0].x} y={height - 6} fill={TEXT_DIM} fontSize={fontSize} textAnchor="middle">
                         {points[0].time}
@@ -535,72 +574,52 @@ function SwipeableSnapshotRow({
 
     const panResponder = useRef(
         PanResponder.create({
-            // Never claim the gesture on the initial touch — let ScrollView decide first
             onStartShouldSetPanResponder: () => false,
             onStartShouldSetPanResponderCapture: () => false,
-
-            // Only claim once there's clear horizontal movement
             onMoveShouldSetPanResponder: (_, g) => {
                 const isHorizontal = Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5;
                 const isRightSwipe = g.dx > 0;
                 const isCloseSwipe = isRevealed.current && g.dx < 0;
                 return isHorizontal && (isRightSwipe || isCloseSwipe);
             },
-            // Don't capture from children (allows the Pressable tap to still work)
             onMoveShouldSetPanResponderCapture: () => false,
-
             onPanResponderGrant: () => {
                 translateX.stopAnimation();
-                // Lock scroll as soon as we own the gesture
                 onScrollLock(false);
                 if (isRevealed.current) {
                     translateX.setValue(PEEK_DISTANCE);
                 }
             },
-
             onPanResponderMove: (_, g) => {
                 const base = isRevealed.current ? PEEK_DISTANCE : 0;
                 const raw = base + g.dx;
-
                 if (raw <= 0) {
                     translateX.setValue(0);
                     return;
                 }
-
                 const damped = raw > PEEK_DISTANCE
                     ? PEEK_DISTANCE + (raw - PEEK_DISTANCE) * 0.12
                     : raw;
                 translateX.setValue(damped);
             },
-
             onPanResponderRelease: (_, g) => {
                 const base = isRevealed.current ? PEEK_DISTANCE : 0;
                 const raw = base + g.dx;
-
                 if (!isRevealed.current) {
-                    if (raw >= REVEAL_THRESHOLD) {
-                        snapOpen();
-                    } else {
-                        snapBack();
-                    }
+                    if (raw >= REVEAL_THRESHOLD) snapOpen();
+                    else snapBack();
                 } else {
-                    if (g.dx < -20) {
-                        snapBack();
-                    } else {
-                        snapOpen();
-                    }
+                    if (g.dx < -20) snapBack();
+                    else snapOpen();
                 }
             },
-
             onPanResponderTerminate: () => {
-                // ScrollView or another gesture stole it — restore scroll and reset
                 onScrollLock(true);
                 if (!isRevealed.current) snapBack();
             },
         })
     ).current;
 
-    // Action panel scales in as you drag
     const actionScale = translateX.interpolate({
         inputRange: [0, PEEK_DISTANCE],
         outputRange: [0.7, 1],
@@ -611,7 +630,6 @@ function SwipeableSnapshotRow({
         outputRange: [0, 1],
         extrapolate: 'clamp',
     });
-    // Background danger colour intensifies
     const actionBgOpacity = translateX.interpolate({
         inputRange: [0, PEEK_DISTANCE],
         outputRange: [0, 1],
@@ -620,7 +638,6 @@ function SwipeableSnapshotRow({
 
     return (
         <View style={swipeStyles.rowWrapper}>
-            {/* ── Delete action revealed underneath ── */}
             <Animated.View
                 style={[swipeStyles.actionBg, {opacity: actionBgOpacity}]}
                 pointerEvents="none"
@@ -636,13 +653,11 @@ function SwipeableSnapshotRow({
                 </Animated.View>
             </Animated.View>
 
-            {/* Tappable delete zone (only active when revealed) */}
             <Pressable
                 style={swipeStyles.actionTouchZone}
                 onPress={triggerDelete}
             />
 
-            {/* ── Sliding row ── */}
             <Animated.View
                 style={[swipeStyles.rowSlider, {transform: [{translateX}]}]}
                 {...panResponder.panHandlers}
@@ -737,9 +752,7 @@ export default function EventDetailScreen() {
         }
     }
 
-    /* ── Delete a single snapshot ── */
     async function handleDeleteSnapshot(snapshotId: string) {
-        // Optimistic update
         const previous = snapshots;
         setSnapshots(prev => prev.filter(s => s.id !== snapshotId));
 
@@ -758,7 +771,6 @@ export default function EventDetailScreen() {
 
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e: any) {
-            // Rollback
             setSnapshots(previous);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             Alert.alert('Delete failed', e.message ?? 'Something went wrong. Please try again.');
@@ -848,7 +860,6 @@ export default function EventDetailScreen() {
         );
     }
 
-    // Reversed snapshot list (most recent first)
     const reversedSnapshots = [...snapshots].reverse();
 
     return (
@@ -1045,7 +1056,6 @@ export default function EventDetailScreen() {
                     ) : (
                         <View style={s.historyList}>
                             {reversedSnapshots.map((snap, i) => {
-                                // prevSnap in reversed list is the next item (older snapshot)
                                 const prevSnap = reversedSnapshots[i + 1] ?? null;
                                 return (
                                     <SwipeableSnapshotRow
@@ -1098,7 +1108,6 @@ const swipeStyles = StyleSheet.create({
         fontWeight: '700',
         letterSpacing: 0.4,
     },
-    // Full left zone is tappable once revealed
     actionTouchZone: {
         position: 'absolute',
         left: 0,
