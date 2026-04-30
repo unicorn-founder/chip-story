@@ -50,6 +50,7 @@ interface PokerEvent {
     starting_stack: number | null;
     currency: string | null;
     location: string | null;
+    starting_players: number | null;
 }
 
 interface Snapshot {
@@ -723,7 +724,7 @@ export default function EventDetailScreen() {
             const [eventRes, snapshotsRes, chipsRes] = await Promise.all([
                 supabase
                     .from('events')
-                    .select('id, name, date, buy_in, starting_stack, location, currency')
+                    .select('id, name, date, buy_in, starting_stack, starting_players, location, currency')
                     .is('archived_at', null)
                     .eq('id', id)
                     .single(),
@@ -896,6 +897,15 @@ export default function EventDetailScreen() {
                         <Text style={s.infoLabel}>DATE</Text>
                         <Text style={s.infoValue}>{formatDate(event.date)}</Text>
                     </View>
+                    {event.starting_players != null && (
+                        <>
+                            <View style={s.infoDivider}/>
+                            <View style={s.infoItem}>
+                                <Text style={s.infoLabel}>PLAYERS</Text>
+                                <Text style={s.infoValue}>{event.starting_players}</Text>
+                            </View>
+                        </>
+                    )}
                     {event.buy_in != null && (
                         <>
                             <View style={s.infoDivider}/>

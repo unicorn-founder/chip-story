@@ -51,6 +51,7 @@ export default function AddEventScreen() {
     const [eventName, setEventName] = useState('');
     const [buyIn, setBuyIn] = useState('');
     const [startingStack, setStartingStack] = useState('');
+    const [startingPlayers, setStartingPlayers] = useState('');
     const [location, setLocation] = useState('');
     const [date, setDate] = useState(new Date().toLocaleDateString('en-GB'));
     const [locating, setLocating] = useState(false);
@@ -109,7 +110,6 @@ export default function AddEventScreen() {
             });
 
             if (result) {
-                // Build "City, Country" — fall back gracefully if fields missing
                 const city = result.city || result.subregion || result.region || '';
                 const country = result.country || '';
                 const label = [city, country].filter(Boolean).join(', ');
@@ -304,6 +304,7 @@ export default function AddEventScreen() {
                     currency,
                     buy_in: buyIn ? parseInt(buyIn, 10) : null,
                     starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+                    starting_players: startingPlayers ? parseInt(startingPlayers, 10) : null,
                 })
                 .select('id')
                 .single();
@@ -312,6 +313,7 @@ export default function AddEventScreen() {
                 event_name: eventName,
                 buy_in: buyIn ? parseInt(buyIn, 10) : null,
                 starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+                starting_players: startingPlayers ? parseInt(startingPlayers, 10) : null,
                 chip_count: chips.length,
             });
 
@@ -470,6 +472,7 @@ export default function AddEventScreen() {
                         </View>
 
                         <Field label="DATE" placeholder="DD/MM/YYYY" value={date} onChangeText={setDate}/>
+
                         <Text style={fieldStyles.label}>CURRENCY</Text>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 16}}>
                             <View style={{flexDirection: 'row', gap: 8}}>
@@ -494,10 +497,21 @@ export default function AddEventScreen() {
                                 ))}
                             </View>
                         </ScrollView>
+
+                        {/* Players — full width on its own row */}
+                        <Field
+                            label="PLAYERS"
+                            placeholder="e.g. 120"
+                            value={startingPlayers}
+                            onChangeText={setStartingPlayers}
+                            keyboardType="numeric"
+                        />
+
+                        {/* Buy-in + Starting Stack — side by side */}
                         <View style={styles.row}>
                             <View style={{flex: 1}}>
-                                <Field label="BUY-IN" placeholder="10000" value={buyIn} onChangeText={setBuyIn}
-                                       keyboardType="numeric"/>
+                                <Field label="BUY-IN" placeholder="10000" value={buyIn}
+                                       onChangeText={setBuyIn} keyboardType="numeric"/>
                             </View>
                             <View style={{flex: 1}}>
                                 <Field label="STARTING STACK" placeholder="50000" value={startingStack}
@@ -505,7 +519,6 @@ export default function AddEventScreen() {
                             </View>
                         </View>
 
-                        {/* Continue scrolls with the form — sits below last field, above keyboard */}
                         <View style={styles.inlineFooter}>
                             <PrimaryButton
                                 label="Continue"
@@ -647,6 +660,7 @@ export default function AddEventScreen() {
                             <ReviewRow label="Currency" value={currency}/>
                             {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`}/> : null}
                             {startingStack ? <ReviewRow label="Starting Stack" value={parseInt(startingStack).toLocaleString()}/> : null}
+                            {startingPlayers ? <ReviewRow label="Players" value={parseInt(startingPlayers).toLocaleString()}/> : null}
                         </View>
 
                         <Text style={[styles.sectionLabel, {marginTop: 24}]}>
@@ -752,8 +766,8 @@ const fieldStyles = StyleSheet.create({
     inputRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 0,        // vertically centered by alignItems; remove fixed padding
-        paddingRight: 8,           // tighter on the right to give the button breathing room
+        paddingVertical: 0,
+        paddingRight: 8,
     },
     inputFocused: {borderColor: ACCENT},
     text: {color: TEXT, fontSize: 15, paddingVertical: 13},
@@ -794,18 +808,11 @@ const styles = StyleSheet.create({
     scrollContent: {paddingHorizontal: 20, paddingTop: 12},
     row: {flexDirection: 'row', gap: 12},
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 12},
-
-    // Inline CTA for step 0 — scrolls with form, not fixed to bottom
-    inlineFooter: {
-        marginTop: 8,
-        paddingBottom: 8,
-    },
-
-    // GPS button inside location field
+    inlineFooter: {marginTop: 8, paddingBottom: 8},
     gpsBtn: {
         width: 34, height: 34, borderRadius: 10,
         justifyContent: 'center', alignItems: 'center',
-        backgroundColor: SURFACE,          // same as field bg — blends in
+        backgroundColor: SURFACE,
         borderWidth: 1, borderColor: BORDER,
         marginLeft: 6,
     },
@@ -813,7 +820,6 @@ const styles = StyleSheet.create({
         borderColor: ACCENT + '55',
         backgroundColor: ACCENT + '12',
     },
-
     chipCard: {
         flexDirection: 'row', alignItems: 'center',
         backgroundColor: SURFACE, borderRadius: 14,

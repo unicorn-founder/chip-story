@@ -73,6 +73,7 @@ export default function ChipDetailScreen() {
     const [chipBreakdownOpen, setChipBreakdownOpen] = useState(false);
 
     const [bigBlind, setBigBlind] = useState<string>('');
+    const [playersRemaining, setPlayersRemaining] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(false);
     const [showChipSetup, setShowChipSetup] = useState(false);
@@ -241,6 +242,7 @@ export default function ChipDetailScreen() {
                     total_value: parsedTotalValue,
                     chip_counts: chipCounts.length > 0 ? chipCounts : null,
                     big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
+                    players_remaining: playersRemaining ? parseInt(playersRemaining, 10) : null,
                     notes: notes.trim() || null,
                 })
                 .select('id')
@@ -251,6 +253,7 @@ export default function ChipDetailScreen() {
                 total_value: parsedTotalValue,
                 chip_counts: chipCounts,
                 big_blind: bigBlind,
+                players_remaining: playersRemaining,
             });
 
             if (snapError) throw snapError;
@@ -506,6 +509,17 @@ export default function ChipDetailScreen() {
                             </View>
                         )}
                     </View>
+
+                    <Text style={[styles.sectionLabel, {marginTop: 24}]}>PLAYERS LEFT (optional)</Text>
+                    <TextInput
+                        style={[styles.totalValueInput, playersRemaining ? styles.totalValueInputActive : null]}
+                        value={playersRemaining}
+                        onChangeText={setPlayersRemaining}
+                        keyboardType="numeric"
+                        placeholder="e.g. 24"
+                        placeholderTextColor={MUTED}
+                        returnKeyType="done"
+                    />
 
                     <Text style={[styles.sectionLabel, {marginTop: 24}]}>NOTES (optional)</Text>
                     <TextInput
@@ -764,6 +778,38 @@ const styles = StyleSheet.create({
         borderWidth: 1, borderColor: BORDER,
     },
     feedbackSkipText: {color: TEXT_DIM, fontSize: 14, fontWeight: '600'},
+    // ── Players ──
+    playersRow: {
+        flexDirection: 'row', alignItems: 'stretch',
+        backgroundColor: SURFACE, borderRadius: 12,
+        borderWidth: 1, borderColor: BORDER,
+        overflow: 'hidden', marginBottom: 8,
+    },
+    playerField: {
+        flex: 1, paddingHorizontal: 14, paddingVertical: 10,
+    },
+    playerFieldDivider: {
+        width: 1, backgroundColor: BORDER,
+    },
+    playerFieldLabel: {
+        color: MUTED, fontSize: 10, fontWeight: '700',
+        letterSpacing: 0.8, marginBottom: 4,
+    },
+    playerInput: {
+        color: TEXT, fontSize: 15, fontWeight: '600',
+        paddingVertical: 2,
+    },
+    avgStackRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        marginBottom: 16, paddingHorizontal: 2,
+    },
+    avgStackText: {
+        color: TEXT_DIM, fontSize: 12, fontWeight: '500',
+    },
+    avgStackMuted: {
+        color: MUTED, fontSize: 12,
+    },
+
     notesInput: {
         backgroundColor: SURFACE, borderRadius: 12,
         borderWidth: 1, borderColor: BORDER,

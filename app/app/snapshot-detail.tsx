@@ -125,11 +125,13 @@ interface SnapshotDetail {
     created_at: string;
     photo_url: string;
     big_blind: number | null;
+    players_remaining: number | null;  // ← add
     notes: string | null;
     event: {
         id: string;
         name: string;
         starting_stack: number | null;
+        starting_players: number | null;  // ← add
         event_chips: { id: string; value: number; color: string | null }[];
     };
 }
@@ -174,11 +176,12 @@ interface CustomStickerElement {
 
 type TopItem = 'eventname' | 'datetime';
 
-type StatsItem = 'stack' | 'bigblind' | 'datetime';
+type StatsItem = 'stack' | 'bigblind' | 'players';
 
 const ALL_STATS_ITEMS: { type: StatsItem; icon: string; label: string }[] = [
     {type: 'stack', icon: '💰', label: 'Stack'},
     {type: 'bigblind', icon: '🎯', label: 'Big Blind'},
+    {type: 'players', icon: '👥', label: 'Players Left'},  // ← add
 ];
 
 const ALL_TOP_ITEMS: { type: TopItem; icon: string; label: string }[] = [
@@ -538,12 +541,25 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         const items = el.statsItems ?? ['stack', 'bigblind'];
         const showStack = items.includes('stack');
         const showBB = items.includes('bigblind') && s.big_blind != null;
+        const showPlayers = items.includes('players') && s.players_remaining != null;
         const bbs = s.big_blind != null ? Math.round(s.total_value / s.big_blind) : null;
         const pct = el.prevValue != null && el.prevValue > 0
             ? ((s.total_value - el.prevValue) / el.prevValue) * 100
             : null;
         const diff = el.prevValue != null ? s.total_value - el.prevValue : null;
         const isUp = diff != null && diff >= 0;
+
+        const avgStack =
+            s.players_remaining != null &&
+            s.event.starting_players != null &&
+            s.event.starting_stack != null
+                ? Math.round(
+                    (s.event.starting_players * s.event.starting_stack) / s.players_remaining
+                )
+                : null;
+        const vsAvg = avgStack != null && avgStack > 0
+            ? s.total_value / avgStack
+            : null;
 
         return (
             <View style={{
@@ -559,32 +575,90 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 {showStack && (
                     <>
                         <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
-                            <Text style={{color: theme.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5}}>
+                            <Text style={{
+                                color: theme.text,
+                                fontSize: 28,
+                                fontWeight: '900',
+                                letterSpacing: -0.5,
+                            }}>
                                 {s.total_value.toLocaleString()}
                             </Text>
                             {showBB && bbs != null && (
-                                <Text style={{color: theme.text, fontSize: 14, fontWeight: '600', opacity: 0.6}}>
+                                <Text style={{
+                                    color: theme.text,
+                                    fontSize: 14,
+                                    fontWeight: '600',
+                                    opacity: 0.6,
+                                }}>
                                     / {bbs} BBs
                                 </Text>
                             )}
                         </View>
                         {diff != null && pct != null && (
-                            <View style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4}}>
-                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700'}}>
+                            <View style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 6,
+                                marginTop: 4,
+                            }}>
+                                <Text style={{
+                                    color: isUp ? '#D4E815' : '#EF4444',
+                                    fontSize: 12,
+                                    fontWeight: '700',
+                                }}>
                                     {isUp ? '▲' : '▼'} {Math.abs(diff).toLocaleString()}
                                 </Text>
-                                <Text
-                                    style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700', opacity: 0.8}}>
+                                <Text style={{
+                                    color: isUp ? '#D4E815' : '#EF4444',
+                                    fontSize: 12,
+                                    fontWeight: '700',
+                                    opacity: 0.8,
+                                }}>
                                     {isUp ? '+' : ''}{pct.toFixed(0)}%
                                 </Text>
                             </View>
                         )}
                     </>
                 )}
+
                 {showBB && !showStack && bbs != null && (
                     <Text style={{color: theme.text, fontSize: 20, fontWeight: '800'}}>
                         {bbs} BBs
                     </Text>
+                )}
+
+                {showPlayers && s.players_remaining != null && (
+                    <View style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginTop: (showStack || (showBB && !showStack)) ? 10 : 0,
+                        paddingTop: (showStack || (showBB && !showStack)) ? 10 : 0,
+                        borderTopWidth: (showStack || (showBB && !showStack)) ? 1 : 0,
+                        borderTopColor: 'rgba(255,255,255,0.1)',
+                    }}>
+                        <Text style={{color: theme.text, fontSize: 13, fontWeight: '700'}}>
+                            👥 {s.players_remaining} left
+                        </Text>
+                        {vsAvg != null && (
+                            <View style={{
+                                backgroundColor: vsAvg >= 1
+                                    ? 'rgba(212,232,21,0.15)'
+                                    : 'rgba(239,68,68,0.15)',
+                                borderRadius: 10,
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                            }}>
+                                <Text style={{
+                                    color: vsAvg >= 1 ? '#D4E815' : '#EF4444',
+                                    fontSize: 12,
+                                    fontWeight: '800',
+                                }}>
+                                    {vsAvg.toFixed(1)}x avg
+                                </Text>
+                            </View>
+                        )}
+                    </View>
                 )}
             </View>
         );
@@ -1012,6 +1086,7 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                         <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
                             {ALL_STATS_ITEMS.filter(i => {
                                 if (i.type === 'bigblind') return snapshot.big_blind != null;
+                                if (i.type === 'players') return snapshot.players_remaining != null;
                                 return true;
                             }).map(item => {
                                 const isActive = activeStatsItems.includes(item.type);
@@ -1499,8 +1574,8 @@ export default function SnapshotDetailScreen() {
             try {
                 const {data, error} = await supabase
                     .from('stack_snapshots')
-                    .select(`id, total_value, chip_counts, created_at, photo_url, big_blind, notes,
-                        event:events(id, name, starting_stack, event_chips(id, value, color))`)
+                    .select(`id, total_value, chip_counts, created_at, photo_url, big_blind, notes, players_remaining,
+                        event:events(id, name, starting_stack, starting_players, event_chips(id, value, color))`)
                     .in('id', ids);
                 if (error) throw error;
 
