@@ -196,27 +196,37 @@ type TextElementData = Omit<TextElement, 'id' | 'type'>;
 
 const SHARE_TARGETS = [
     {
-        name: 'Instagram',
-        logo: require('@/assets/images/instagram.png'),
-        social: Share.Social.INSTAGRAM,
-        isStories: false,
-        isNative: false
-    },
-    {
         name: 'Instagram Stories',
         logo: require('@/assets/images/instagram-stories.png'),
         social: Share.Social.INSTAGRAM_STORIES,
         isStories: true,
-        isNative: false
+        isNative: false,
+        androidOnly: false,
+    },
+    {
+        name: 'WhatsApp',
+        logo: require('@/assets/images/whatsapp.jpg'),
+        social: Share.Social.WHATSAPP,
+        isStories: false,
+        isNative: false,
+        androidOnly: false,
     },
     {
         name: 'Telegram',
         logo: require('@/assets/images/telegram.jpg'),
         social: Share.Social.TELEGRAM,
         isStories: false,
-        isNative: false
+        isNative: false,
+        androidOnly: false,
     },
-    {name: 'Discord', logo: require('@/assets/images/discord.png'), social: null, isStories: false, isNative: true},
+    {
+        name: 'Discord',
+        logo: require('@/assets/images/discord.png'),
+        social: null,
+        isStories: false,
+        isNative: true,
+        androidOnly: false,
+    },
 ];
 
 // ─────────────────────────────────────────────
@@ -1963,7 +1973,7 @@ export default function SnapshotDetailScreen() {
                         <Text style={styles.modalTitle}>Share to</Text>
                         <View style={styles.shareAppRow}>
                             {SHARE_TARGETS.filter(target => {
-                                if (target.isStories && Platform.OS === 'android') return false;
+                                if (Platform.OS === 'android') return !target.isStories;
                                 return true;
                             }).map(target => (
                                 <Pressable key={target.name} style={styles.shareAppBtn}
