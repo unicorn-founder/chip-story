@@ -77,6 +77,7 @@ export default function ChipDetailScreen() {
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(false);
     const [showChipSetup, setShowChipSetup] = useState(false);
+    const [showImagePreview, setShowImagePreview] = useState(false);
     const pendingSnapshotId = useRef<string | null>(null);
 
     const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
@@ -348,16 +349,16 @@ export default function ChipDetailScreen() {
                     showsVerticalScrollIndicator={false}
                 >
                     {uri && (
-                        <View style={styles.thumbnailRow}>
+                        <Pressable style={styles.thumbnailRow} onPress={() => setShowImagePreview(true)}>
                             <Image source={{uri}} style={styles.thumbnail}/>
                             <View style={styles.thumbnailMeta}>
                                 <Text style={styles.thumbnailLabel}>Captured photo</Text>
-                                <Text style={styles.thumbnailSub}>Used for chip counting</Text>
+                                <Text style={styles.thumbnailSub}>Tap to view full size</Text>
                             </View>
-                            <Pressable onPress={() => router.back()}>
+                            <Pressable onPress={(e) => { e.stopPropagation(); router.back(); }}>
                                 <Text style={styles.retakeText}>Retake</Text>
                             </Pressable>
-                        </View>
+                        </Pressable>
                     )}
 
                     <Text style={styles.sectionLabel}>EVENT</Text>
@@ -643,6 +644,43 @@ export default function ChipDetailScreen() {
                     />
                 )}
             </Modal>
+            {/* Image preview modal */}
+            <Modal
+                visible={showImagePreview}
+                transparent={false}
+                animationType="fade"
+                onRequestClose={() => setShowImagePreview(false)}
+            >
+                <View style={styles.imagePreviewContainer}>
+                    <Image
+                        source={{uri}}
+                        style={styles.imagePreviewFull}
+                        resizeMode="contain"
+                    />
+
+                    {/* X close — top left */}
+                    <Pressable
+                        style={styles.imagePreviewClose}
+                        onPress={() => setShowImagePreview(false)}
+                        hitSlop={12}
+                    >
+                        <View style={styles.imagePreviewCloseInner}>
+                            <IconSymbol name="xmark" size={16} color={TEXT}/>
+                        </View>
+                    </Pressable>
+
+                    {/* Retake — bottom center */}
+                    <View style={[styles.imagePreviewRetakeBar, {paddingBottom: insets.bottom + 16}]}>
+                        <Pressable
+                            style={styles.imagePreviewRetakeBtn}
+                            onPress={() => router.back()}
+                        >
+                            <IconSymbol name="camera.fill" size={16} color={BG}/>
+                            <Text style={styles.imagePreviewRetakeBtnText}>Retake Photo</Text>
+                        </Pressable>
+                    </View>
+                </View>
+            </Modal>
         </KeyboardAvoidingView>
     );
 }
@@ -851,6 +889,54 @@ const styles = StyleSheet.create({
     thumbnailLabel: {color: TEXT, fontSize: 13, fontWeight: '600'},
     thumbnailSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     retakeText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
+    imagePreviewContainer: {
+        flex: 1,
+        backgroundColor: '#000',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    imagePreviewFull: {
+        width: '100%',
+        flex: 1,
+    },
+    imagePreviewClose: {
+        position: 'absolute',
+        top: 56,
+        left: 20,
+    },
+    imagePreviewCloseInner: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255,255,255,0.15)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.2)',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    imagePreviewRetakeBar: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+        paddingTop: 16,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+    },
+    imagePreviewRetakeBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: ACCENT,
+        borderRadius: 28,
+        paddingHorizontal: 28,
+        paddingVertical: 14,
+    },
+    imagePreviewRetakeBtnText: {
+        color: BG,
+        fontSize: 15,
+        fontWeight: '700',
+    },
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10},
     pickerLoading: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20},
     pickerLoadingText: {color: TEXT_DIM, fontSize: 14},
