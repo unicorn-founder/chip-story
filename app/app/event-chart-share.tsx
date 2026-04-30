@@ -1,15 +1,8 @@
 // app/event-chart-share.tsx
 import React, {useEffect, useRef, useState} from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Animated,
-    Dimensions,
-    PanResponder,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+    ActivityIndicator, Alert, Animated, Dimensions,
+    PanResponder, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import {Image as ExpoImage} from 'expo-image';
 import {useLocalSearchParams, useRouter} from 'expo-router';
@@ -27,6 +20,7 @@ import Svg, {
     Circle, Defs, Ellipse, G, Line, LinearGradient,
     Path, Pattern, Rect, Stop, Text as SvgText,
 } from 'react-native-svg';
+
 
 const {width: W, height: H} = Dimensions.get('window');
 
@@ -81,7 +75,7 @@ function abbreviate(n: number): string {
     return n.toString();
 }
 
-function smoothPath(pts: {x: number; y: number}[]): string {
+function smoothPath(pts: { x: number; y: number }[]): string {
     if (pts.length === 0) return '';
     if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
     if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
@@ -102,17 +96,17 @@ function smoothPath(pts: {x: number; y: number}[]): string {
 
 const SHARE_TARGETS = [
     {
-        name: 'Instagram',
-        logo: require('@/assets/images/instagram.png'),
-        social: Share.Social.INSTAGRAM,
-        isStories: false,
-        isNative: false,
-    },
-    {
         name: 'Stories',
         logo: require('@/assets/images/instagram-stories.png'),
         social: Share.Social.INSTAGRAM_STORIES,
         isStories: true,
+        isNative: false,
+    },
+    {
+        name: 'WhatsApp',
+        logo: require('@/assets/images/whatsapp.jpg'),
+        social: Share.Social.WHATSAPP,
+        isStories: false,
         isNative: false,
     },
     {
@@ -150,7 +144,10 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
         <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
             {accent && (
                 <Animated.View pointerEvents="none"
-                    style={[styles.iconBtnDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]}/>
+                               style={[styles.iconBtnDepth, {
+                                   transform: [{translateY: depthTranslateY}],
+                                   opacity: depthOpacity
+                               }]}/>
             )}
             <Animated.View style={{transform: [{translateY}]}}>
                 <Pressable
@@ -208,9 +205,9 @@ function FeltBackground() {
             <Rect width={W} height={H} fill="url(#felt)" opacity={0.6}/>
 
             <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
-                fill="none" stroke="rgba(74,222,128,0.04)" strokeWidth={60}/>
+                     fill="none" stroke="rgba(74,222,128,0.04)" strokeWidth={60}/>
             <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
-                fill="none" stroke="rgba(74,222,128,0.06)" strokeWidth={2}/>
+                     fill="none" stroke="rgba(74,222,128,0.06)" strokeWidth={2}/>
 
             <PokerChip cx={-8} cy={80} r={28} gradient="chipGold" opacity={0.35}/>
             <PokerChip cx={32} cy={48} r={22} gradient="chipRed" opacity={0.28}/>
@@ -314,16 +311,17 @@ function FeltChart({snapshots, startingStack}: {
 
             {startLineY != null && (
                 <Line x1={PAD.left} y1={startLineY} x2={PAD.left + plotW} y2={startLineY}
-                    stroke={FELT_GOLD} strokeWidth={1} strokeDasharray="5,3" opacity={0.45}/>
+                      stroke={FELT_GOLD} strokeWidth={1} strokeDasharray="5,3" opacity={0.45}/>
             )}
 
             <Path d={areaPath} fill="url(#feltArea)"/>
             <Path d={linePath} fill="none" stroke={FELT_ACCENT} strokeWidth={2.5}
-                strokeLinecap="round" strokeLinejoin="round"/>
+                  strokeLinecap="round" strokeLinejoin="round"/>
 
             {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
                 <G>
-                    <Circle cx={troughPt.x} cy={troughPt.y} r={4} fill={FELT_CARD_BG} stroke={DANGER} strokeWidth={1.5}/>
+                    <Circle cx={troughPt.x} cy={troughPt.y} r={4} fill={FELT_CARD_BG} stroke={DANGER}
+                            strokeWidth={1.5}/>
                     <SvgText x={troughPt.x} y={troughPt.y + 13} fill={DANGER} fontSize={8} textAnchor="middle">
                         {abbreviate(troughPt.value)}
                     </SvgText>
@@ -332,8 +330,10 @@ function FeltChart({snapshots, startingStack}: {
 
             {peakIdx !== snapshots.length - 1 && (
                 <G>
-                    <Circle cx={peakPt.x} cy={peakPt.y} r={4} fill={FELT_CARD_BG} stroke={FELT_ACCENT} strokeWidth={1.5}/>
-                    <SvgText x={peakPt.x} y={peakPt.y - 7} fill={FELT_ACCENT} fontSize={8} textAnchor="middle" fontWeight="700">
+                    <Circle cx={peakPt.x} cy={peakPt.y} r={4} fill={FELT_CARD_BG} stroke={FELT_ACCENT}
+                            strokeWidth={1.5}/>
+                    <SvgText x={peakPt.x} y={peakPt.y - 7} fill={FELT_ACCENT} fontSize={8} textAnchor="middle"
+                             fontWeight="700">
                         ▲ {abbreviate(peakPt.value)}
                     </SvgText>
                 </G>
@@ -361,8 +361,8 @@ function FeltChart({snapshots, startingStack}: {
 const SNAP_THRESHOLD = 8;
 
 function DraggableElement({
-    children, initialX, initialY, centerHorizontally = false, onDragStart, onDragEnd,
-}: {
+                              children, initialX, initialY, centerHorizontally = false, onDragStart, onDragEnd,
+                          }: {
     children: React.ReactNode; initialX: number; initialY: number;
     centerHorizontally?: boolean; onDragStart?: () => void; onDragEnd?: () => void;
 }) {
@@ -419,8 +419,10 @@ function DraggableElement({
             onDragEnd?.();
             pan.flattenOffset();
             offset.current = {x: offset.current.x + g.dx, y: offset.current.y + g.dy};
-            setSnapH(false); setSnapV(false);
-            snapHTriggered.current = false; snapVTriggered.current = false;
+            setSnapH(false);
+            setSnapV(false);
+            snapHTriggered.current = false;
+            snapVTriggered.current = false;
             Animated.spring(dragScale, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
         },
     })).current;
@@ -454,8 +456,8 @@ function DraggableElement({
 }
 
 function ShareCanvas({
-    canvasRef, event, snapshots, topBarH, onDragStart, onDragEnd,
-}: {
+                         canvasRef, event, snapshots, topBarH, onDragStart, onDragEnd,
+                     }: {
     canvasRef: React.RefObject<View>;
     event: PokerEvent;
     snapshots: Snapshot[];
@@ -554,7 +556,7 @@ function ShareCanvas({
 }
 
 export default function EventChartShareScreen() {
-    const {id} = useLocalSearchParams<{id: string}>();
+    const {id} = useLocalSearchParams<{ id: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
@@ -575,6 +577,7 @@ export default function EventChartShareScreen() {
     function handleDragStart() {
         Animated.timing(barOpacity, {toValue: 0.1, duration: 200, useNativeDriver: true}).start();
     }
+
     function handleDragEnd() {
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
     }
@@ -584,6 +587,7 @@ export default function EventChartShareScreen() {
         setShowShareModal(true);
         Animated.spring(shareModalAnim, {toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6}).start();
     }
+
     function closeShareModal() {
         Animated.timing(shareModalAnim, {toValue: 0, duration: 220, useNativeDriver: true})
             .start(() => setShowShareModal(false));
@@ -606,6 +610,7 @@ export default function EventChartShareScreen() {
                 setLoading(false);
             }
         }
+
         load();
     }, [id]);
 
@@ -683,14 +688,23 @@ export default function EventChartShareScreen() {
             {showShareModal && (
                 <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
                     <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
-                        transform: [{translateY: shareModalAnim.interpolate({inputRange: [0, 1], outputRange: [400, 0]})}],
+                        transform: [{
+                            translateY: shareModalAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [400, 0]
+                            })
+                        }],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
                         <View style={styles.modalHandle}/>
                         <Text style={styles.modalTitle}>Share to</Text>
                         <View style={styles.shareAppRow}>
-                            {SHARE_TARGETS.map(target => (
-                                <Pressable key={target.name} style={styles.shareAppBtn} onPress={() => handleShareTo(target)}>
+                            {SHARE_TARGETS.filter(target => {
+                                if (Platform.OS === 'android') return !target.isStories;
+                                return true;
+                            }).map(target => (
+                                <Pressable key={target.name} style={styles.shareAppBtn}
+                                           onPress={() => handleShareTo(target)}>
                                     <ExpoImage
                                         source={target.logo}
                                         style={styles.shareAppLogo}
@@ -713,8 +727,24 @@ const styles = StyleSheet.create({
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
     canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H},
     draggable: {position: 'absolute'},
-    snapLineV: {position: 'absolute', left: W / 2, top: 0, width: 1, height: H, backgroundColor: FELT_ACCENT, opacity: 0.5},
-    snapLineH: {position: 'absolute', top: H / 2, left: 0, width: W, height: 1, backgroundColor: FELT_ACCENT, opacity: 0.5},
+    snapLineV: {
+        position: 'absolute',
+        left: W / 2,
+        top: 0,
+        width: 1,
+        height: H,
+        backgroundColor: FELT_ACCENT,
+        opacity: 0.5
+    },
+    snapLineH: {
+        position: 'absolute',
+        top: H / 2,
+        left: 0,
+        width: W,
+        height: 1,
+        backgroundColor: FELT_ACCENT,
+        opacity: 0.5
+    },
     topLeft: {position: 'absolute', left: 16},
     bottomBar: {
         position: 'absolute', left: 0, right: 0,
@@ -725,7 +755,15 @@ const styles = StyleSheet.create({
     zoneCenter: {justifyContent: 'center', gap: 10},
     zoneRight: {justifyContent: 'flex-end', gap: 8},
     iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 999, backgroundColor: ACCENT_DEPTH},
+    iconBtnDepth: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        borderRadius: 999,
+        backgroundColor: ACCENT_DEPTH
+    },
     iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
     iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
     iconBtnAccent: {backgroundColor: ACCENT},
