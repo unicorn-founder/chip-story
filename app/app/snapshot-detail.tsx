@@ -176,12 +176,13 @@ interface CustomStickerElement {
 
 type TopItem = 'eventname' | 'datetime';
 
-type StatsItem = 'stack' | 'bigblind' | 'players';
+type StatsItem = 'stack' | 'bigblind' | 'players' | 'avgstack';
 
 const ALL_STATS_ITEMS: { type: StatsItem; icon: string; label: string }[] = [
     {type: 'stack', icon: '💰', label: 'Stack'},
     {type: 'bigblind', icon: '🎯', label: 'Big Blind'},
-    {type: 'players', icon: '👥', label: 'Players Left'},  // ← add
+    {type: 'players', icon: '👥', label: 'Players Left'},
+    {type: 'avgstack', icon: '📊', label: 'Avg Stack'},
 ];
 
 const ALL_TOP_ITEMS: { type: TopItem; icon: string; label: string }[] = [
@@ -541,7 +542,6 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         const items = el.statsItems ?? ['stack', 'bigblind'];
         const showStack = items.includes('stack');
         const showBB = items.includes('bigblind') && s.big_blind != null;
-        const showPlayers = items.includes('players') && s.players_remaining != null;
         const bbs = s.big_blind != null ? Math.round(s.total_value / s.big_blind) : null;
         const pct = el.prevValue != null && el.prevValue > 0
             ? ((s.total_value - el.prevValue) / el.prevValue) * 100
@@ -557,9 +557,8 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                     (s.event.starting_players * s.event.starting_stack) / s.players_remaining
                 )
                 : null;
-        const vsAvg = avgStack != null && avgStack > 0
-            ? s.total_value / avgStack
-            : null;
+
+        const hasAbove = showStack || (showBB && !showStack);
 
         return (
             <View style={{
@@ -572,6 +571,7 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 minWidth: 200,
                 alignItems: 'center',
             }}>
+                {/* Stack */}
                 {showStack && (
                     <>
                         <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
@@ -595,25 +595,11 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                             )}
                         </View>
                         {diff != null && pct != null && (
-                            <View style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 6,
-                                marginTop: 4,
-                            }}>
-                                <Text style={{
-                                    color: isUp ? '#D4E815' : '#EF4444',
-                                    fontSize: 12,
-                                    fontWeight: '700',
-                                }}>
+                            <View style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4}}>
+                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700'}}>
                                     {isUp ? '▲' : '▼'} {Math.abs(diff).toLocaleString()}
                                 </Text>
-                                <Text style={{
-                                    color: isUp ? '#D4E815' : '#EF4444',
-                                    fontSize: 12,
-                                    fontWeight: '700',
-                                    opacity: 0.8,
-                                }}>
+                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700', opacity: 0.8}}>
                                     {isUp ? '+' : ''}{pct.toFixed(0)}%
                                 </Text>
                             </View>
@@ -621,43 +607,45 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                     </>
                 )}
 
+                {/* Big blind only (no stack) */}
                 {showBB && !showStack && bbs != null && (
                     <Text style={{color: theme.text, fontSize: 20, fontWeight: '800'}}>
                         {bbs} BBs
                     </Text>
                 )}
 
-                {showPlayers && s.players_remaining != null && (
+                {/* Players remaining */}
+                {items.includes('players') && s.players_remaining != null && (
+                    <View style={{
+                        marginTop: hasAbove ? 10 : 0,
+                        paddingTop: hasAbove ? 10 : 0,
+                        borderTopWidth: hasAbove ? 1 : 0,
+                        borderTopColor: 'rgba(255,255,255,0.1)',
+                        alignItems: 'center',
+                    }}>
+                        <Text style={{color: theme.text, fontSize: 14, fontWeight: '700'}}>
+                            {s.players_remaining} / {s.event.starting_players ?? '?'} players left
+                        </Text>
+                    </View>
+                )}
+
+                {/* Avg stack */}
+                {items.includes('avgstack') && avgStack != null && (
                     <View style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 8,
-                        marginTop: (showStack || (showBB && !showStack)) ? 10 : 0,
-                        paddingTop: (showStack || (showBB && !showStack)) ? 10 : 0,
-                        borderTopWidth: (showStack || (showBB && !showStack)) ? 1 : 0,
+                        gap: 6,
+                        marginTop: (hasAbove || (items.includes('players') && s.players_remaining != null)) ? 6 : 0,
+                        paddingTop: (!items.includes('players') && hasAbove) ? 10 : 0,
+                        borderTopWidth: (!items.includes('players') && hasAbove) ? 1 : 0,
                         borderTopColor: 'rgba(255,255,255,0.1)',
                     }}>
-                        <Text style={{color: theme.text, fontSize: 13, fontWeight: '700'}}>
-                            👥 {s.players_remaining} left
+                        <Text style={{color: theme.text, fontSize: 13, opacity: 0.7}}>
+                            Avg stack:
                         </Text>
-                        {vsAvg != null && (
-                            <View style={{
-                                backgroundColor: vsAvg >= 1
-                                    ? 'rgba(212,232,21,0.15)'
-                                    : 'rgba(239,68,68,0.15)',
-                                borderRadius: 10,
-                                paddingHorizontal: 8,
-                                paddingVertical: 3,
-                            }}>
-                                <Text style={{
-                                    color: vsAvg >= 1 ? '#D4E815' : '#EF4444',
-                                    fontSize: 12,
-                                    fontWeight: '800',
-                                }}>
-                                    {vsAvg.toFixed(1)}x avg
-                                </Text>
-                            </View>
-                        )}
+                        <Text style={{color: theme.text, fontSize: 13, fontWeight: '800'}}>
+                            {avgStack.toLocaleString()}
+                        </Text>
                     </View>
                 )}
             </View>
@@ -1087,6 +1075,11 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                             {ALL_STATS_ITEMS.filter(i => {
                                 if (i.type === 'bigblind') return snapshot.big_blind != null;
                                 if (i.type === 'players') return snapshot.players_remaining != null;
+                                if (i.type === 'avgstack') return (
+                                    snapshot.players_remaining != null &&
+                                    snapshot.event.starting_players != null &&
+                                    snapshot.event.starting_stack != null
+                                );
                                 return true;
                             }).map(item => {
                                 const isActive = activeStatsItems.includes(item.type);
