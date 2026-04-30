@@ -2,7 +2,7 @@ import React, {useState, useEffect, useRef} from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
-    Platform, Image, Alert, ActivityIndicator, Modal,
+    Platform, Image, Alert, ActivityIndicator, Modal, LayoutAnimation, UIManager,
 } from 'react-native';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -14,6 +14,10 @@ import PrimaryButton from "@/components/ui/primary-button";
 import WebView from "react-native-webview";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ChipSetupModal from './chip-setup-modal';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+    UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -57,8 +61,17 @@ export default function ChipDetailScreen() {
     );
     const [saving, setSaving] = useState(false);
 
+    // Chip breakdown is now derived from counts (optional/supplementary)
+    const chipBreakdownTotal = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
-    const totalValue = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
+
+    // Mandatory total stack value — user types it directly
+    const [manualTotalValue, setManualTotalValue] = useState<string>('');
+    const parsedTotalValue = parseInt(manualTotalValue, 10);
+    const hasTotalValue = manualTotalValue.trim() !== '' && !isNaN(parsedTotalValue) && parsedTotalValue > 0;
+
+    const [chipBreakdownOpen, setChipBreakdownOpen] = useState(false);
+
     const [bigBlind, setBigBlind] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(false);
@@ -67,7 +80,7 @@ export default function ChipDetailScreen() {
 
     const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
     const needsChipSetup = selectedEvent !== null && selectedEvent.event_chips.length === 0;
-    const canSave = selectedEvent !== null && eventHasChips && !saving;
+    const canSave = selectedEvent !== null && hasTotalValue && !saving;
 
     useEffect(() => {
         async function loadEvents() {
@@ -140,6 +153,20 @@ export default function ChipDetailScreen() {
         }
     }, [selectedEvent]);
 
+    // When chip breakdown total changes, offer to sync it to the total value field
+    // (only if the user hasn't manually set a value yet)
+    useEffect(() => {
+        if (chipBreakdownTotal > 0 && !hasTotalValue) {
+            setManualTotalValue(String(chipBreakdownTotal));
+        }
+    }, [chipBreakdownTotal]);
+
+    function toggleChipBreakdown() {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setChipBreakdownOpen(prev => !prev);
+        Haptics.selectionAsync();
+    }
+
     function updateCount(id: string, delta: number) {
         Haptics.selectionAsync();
         setChips(prev => prev.map(c => c.id === id ? {...c, count: Math.max(0, c.count + delta)} : c));
@@ -211,8 +238,8 @@ export default function ChipDetailScreen() {
                 .insert({
                     event_id: selectedEvent.id,
                     user_id: user.id,
-                    total_value: totalValue,
-                    chip_counts: chipCounts,
+                    total_value: parsedTotalValue,
+                    chip_counts: chipCounts.length > 0 ? chipCounts : null,
                     big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
                     notes: notes.trim() || null,
                 })
@@ -221,7 +248,7 @@ export default function ChipDetailScreen() {
 
             analytics.track('stack_logged', {
                 event_id: selectedEvent.id,
-                total_value: totalValue,
+                total_value: parsedTotalValue,
                 chip_counts: chipCounts,
                 big_blind: bigBlind,
             });
@@ -364,47 +391,100 @@ export default function ChipDetailScreen() {
                         </Pressable>
                     )}
 
-                    {needsChipSetup && (
-                        <Pressable
-                            style={styles.chipSetupPrompt}
-                            onPress={() => setShowChipSetup(true)}
-                        >
-                            <View style={styles.chipSetupIcon}>
-                                <IconSymbol name="camera.fill" size={18} color={ACCENT}/>
-                            </View>
-                            <View style={{flex: 1}}>
-                                <Text style={styles.chipSetupTitle}>Set up chip types first</Text>
-                                <Text style={styles.chipSetupSub}>
-                                    This event has no chips configured. Add them to start tracking.
-                                </Text>
-                            </View>
-                            <IconSymbol name="chevron.right" size={14} color={TEXT_DIM}/>
-                        </Pressable>
-                    )}
+                    {/* ── Total Stack Value (mandatory) ── */}
+                    <Text style={styles.sectionLabel}>TOTAL STACK VALUE</Text>
+                    <TextInput
+                        style={[styles.totalValueInput, hasTotalValue && styles.totalValueInputActive]}
+                        value={manualTotalValue}
+                        onChangeText={setManualTotalValue}
+                        keyboardType="numeric"
+                        placeholder="e.g. 12500"
+                        placeholderTextColor={MUTED}
+                        allowFontScaling={false}
+                        returnKeyType="done"
+                    />
+                    {hasTotalValue && bigBlind ? (
+                        <View style={styles.bbInlineRow}>
+                            <Text style={styles.bbInlineText}>
+                                {(parsedTotalValue / Number(bigBlind)).toFixed(1)} BB
+                            </Text>
+                        </View>
+                    ) : null}
 
-                    {eventHasChips && (
+                    {/* ── Chip Breakdown (optional, collapsible) ── */}
+                    {selectedEvent && (
                         <>
-                            <View style={styles.chipHeader}>
-                                <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
-                                {totalChips > 0 && (
-                                    <Text style={styles.totalBadge}>
-                                        {totalChips} chips · {totalValue.toLocaleString()}
-                                    </Text>
-                                )}
-                            </View>
+                            {needsChipSetup ? (
+                                <Pressable
+                                    style={styles.chipSetupPrompt}
+                                    onPress={() => setShowChipSetup(true)}
+                                >
+                                    <View style={styles.chipSetupIcon}>
+                                        <IconSymbol name="camera.fill" size={18} color={ACCENT}/>
+                                    </View>
+                                    <View style={{flex: 1}}>
+                                        <Text style={styles.chipSetupTitle}>Set up chip types first</Text>
+                                        <Text style={styles.chipSetupSub}>
+                                            This event has no chips configured. Add them to start tracking.
+                                        </Text>
+                                    </View>
+                                    <IconSymbol name="chevron.right" size={14} color={TEXT_DIM}/>
+                                </Pressable>
+                            ) : eventHasChips ? (
+                                <>
+                                    {/* Collapsible header */}
+                                    <Pressable
+                                        style={styles.collapsibleHeader}
+                                        onPress={toggleChipBreakdown}
+                                    >
+                                        <View style={styles.collapsibleLeft}>
+                                            <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
+                                            <Text style={styles.optionalTag}>optional</Text>
+                                        </View>
+                                        <View style={styles.collapsibleRight}>
+                                            {totalChips > 0 && !chipBreakdownOpen && (
+                                                <Text style={styles.totalBadge}>
+                                                    {totalChips} chips · {chipBreakdownTotal.toLocaleString()}
+                                                </Text>
+                                            )}
+                                            <IconSymbol
+                                                name={chipBreakdownOpen ? 'chevron.up' : 'chevron.down'}
+                                                size={14}
+                                                color={MUTED}
+                                            />
+                                        </View>
+                                    </Pressable>
 
-                            <View style={styles.chipList}>
-                                {chips.map((chip, i) => (
-                                    <ChipRow
-                                        key={chip.id}
-                                        chip={chip}
-                                        onIncrement={() => updateCount(chip.id, 1)}
-                                        onDecrement={() => updateCount(chip.id, -1)}
-                                        onChangeText={v => setCountDirect(chip.id, v)}
-                                        isLast={i === chips.length - 1}
-                                    />
-                                ))}
-                            </View>
+                                    {chipBreakdownOpen && (
+                                        <View style={styles.chipList}>
+                                            {chips.map((chip, i) => (
+                                                <ChipRow
+                                                    key={chip.id}
+                                                    chip={chip}
+                                                    onIncrement={() => updateCount(chip.id, 1)}
+                                                    onDecrement={() => updateCount(chip.id, -1)}
+                                                    onChangeText={v => setCountDirect(chip.id, v)}
+                                                    isLast={i === chips.length - 1}
+                                                />
+                                            ))}
+                                            {totalChips > 0 && (
+                                                <Pressable
+                                                    style={styles.syncRow}
+                                                    onPress={() => {
+                                                        setManualTotalValue(String(chipBreakdownTotal));
+                                                        Haptics.selectionAsync();
+                                                    }}
+                                                >
+                                                    <IconSymbol name="arrow.up.circle.fill" size={14} color={ACCENT}/>
+                                                    <Text style={styles.syncText}>
+                                                        Use chip total ({chipBreakdownTotal.toLocaleString()}) as stack value
+                                                    </Text>
+                                                </Pressable>
+                                            )}
+                                        </View>
+                                    )}
+                                </>
+                            ) : null}
                         </>
                     )}
 
@@ -418,10 +498,10 @@ export default function ChipDetailScreen() {
                             placeholder="e.g. 400"
                             placeholderTextColor={MUTED}
                         />
-                        {bigBlind && totalValue > 0 && (
+                        {bigBlind && hasTotalValue && (
                             <View style={styles.bbBadge}>
                                 <Text style={styles.bbBadgeText}>
-                                    {(totalValue / Number(bigBlind)).toFixed(1)} BB
+                                    {(parsedTotalValue / Number(bigBlind)).toFixed(1)} BB
                                 </Text>
                             </View>
                         )}
@@ -441,7 +521,7 @@ export default function ChipDetailScreen() {
 
                     <View style={[styles.ctaGroup, {paddingBottom: insets.bottom + 24}]}>
                         <PrimaryButton
-                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : 'Save Stack'}
+                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : !hasTotalValue ? 'Enter stack value' : 'Save Stack'}
                             onPress={handleSave}
                             disabled={!canSave}
                             loading={saving}
@@ -534,7 +614,6 @@ export default function ChipDetailScreen() {
                         eventId={selectedEvent.id}
                         onClose={() => setShowChipSetup(false)}
                         onComplete={async () => {
-                            // Refetch the event so event_chips is populated
                             const {data, error} = await supabase
                                 .from('events')
                                 .select('id, name, date, event_chips(id, value, color)')
@@ -542,7 +621,6 @@ export default function ChipDetailScreen() {
                                 .single();
 
                             if (!error && data) {
-                                // Update both the selected event and the events list
                                 setSelectedEvent(data);
                                 setEvents(prev => prev.map(e => e.id === data.id ? data : e));
                             }
@@ -600,6 +678,62 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
 }
 
 const styles = StyleSheet.create({
+    // ── Total value ──
+    totalValueInput: {
+        height: 48,
+        backgroundColor: SURFACE, borderRadius: 12,
+        borderWidth: 1, borderColor: BORDER,
+        paddingHorizontal: 14,
+        color: TEXT, fontSize: 15, fontWeight: '600',
+        marginBottom: 8,
+    },
+    totalValueInputActive: {
+        borderColor: ACCENT + '88',
+    },
+    bbInlineRow: {
+        alignSelf: 'flex-start',
+        backgroundColor: ACCENT + '18', borderRadius: 20,
+        paddingHorizontal: 12, paddingVertical: 5,
+        marginBottom: 24,
+    },
+    bbInlineText: {
+        color: ACCENT, fontSize: 13, fontWeight: '700',
+    },
+
+    // ── Collapsible chip breakdown ──
+    collapsibleHeader: {
+        flexDirection: 'row', alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 10,
+        marginBottom: 10,
+    },
+    collapsibleLeft: {
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+    },
+    collapsibleRight: {
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+    },
+    optionalTag: {
+        color: MUTED, fontSize: 10, fontWeight: '600',
+        letterSpacing: 0.8,
+        backgroundColor: SURFACE,
+        borderWidth: 1, borderColor: BORDER,
+        borderRadius: 4,
+        paddingHorizontal: 5, paddingVertical: 2,
+        marginBottom: 10, // align with sectionLabel baseline
+    },
+
+    // Sync row inside chip breakdown
+    syncRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        paddingHorizontal: 14, paddingVertical: 12,
+        borderTopWidth: 1, borderTopColor: BORDER,
+    },
+    syncText: {
+        color: ACCENT, fontSize: 13, fontWeight: '600',
+    },
+
+    // ── Existing styles (unchanged) ──
     chipSetupPrompt: {
         flexDirection: 'row', alignItems: 'center', gap: 12,
         backgroundColor: ACCENT + '10', borderRadius: 12,
@@ -615,53 +749,27 @@ const styles = StyleSheet.create({
     chipSetupTitle: {color: TEXT, fontSize: 14, fontWeight: '700'},
     chipSetupSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2, lineHeight: 16},
     feedbackContainer: {
-        flex: 1,
-        backgroundColor: BG,
+        flex: 1, backgroundColor: BG,
     },
     feedbackHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingVertical: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: BORDER,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+        paddingHorizontal: 20, paddingVertical: 16,
+        borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    feedbackTitle: {
-        color: TEXT,
-        fontSize: 16,
-        fontWeight: '700',
-    },
-    feedbackSub: {
-        color: TEXT_DIM,
-        fontSize: 12,
-        marginTop: 2,
-    },
+    feedbackTitle: {color: TEXT, fontSize: 16, fontWeight: '700'},
+    feedbackSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     feedbackSkip: {
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        backgroundColor: SURFACE,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: BORDER,
+        paddingHorizontal: 12, paddingVertical: 8,
+        backgroundColor: SURFACE, borderRadius: 8,
+        borderWidth: 1, borderColor: BORDER,
     },
-    feedbackSkipText: {
-        color: TEXT_DIM,
-        fontSize: 14,
-        fontWeight: '600',
-    },
+    feedbackSkipText: {color: TEXT_DIM, fontSize: 14, fontWeight: '600'},
     notesInput: {
-        backgroundColor: SURFACE,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: BORDER,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        color: TEXT,
-        fontSize: 14,
-        fontWeight: '500',
-        minHeight: 100,
-        marginBottom: 8,
+        backgroundColor: SURFACE, borderRadius: 12,
+        borderWidth: 1, borderColor: BORDER,
+        paddingHorizontal: 14, paddingVertical: 12,
+        color: TEXT, fontSize: 14, fontWeight: '500',
+        minHeight: 100, marginBottom: 8,
     },
     bbRow: {
         flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8,
@@ -672,13 +780,6 @@ const styles = StyleSheet.create({
         borderWidth: 1, borderColor: BORDER,
         paddingHorizontal: 14,
         color: TEXT, fontSize: 15, fontWeight: '600',
-    },
-    bbBadge: {
-        backgroundColor: ACCENT + '18', borderRadius: 20,
-        paddingHorizontal: 12, paddingVertical: 8,
-    },
-    bbBadgeText: {
-        color: ACCENT, fontSize: 14, fontWeight: '700',
     },
     container: {flex: 1, backgroundColor: BG},
     header: {
@@ -721,10 +822,6 @@ const styles = StyleSheet.create({
     pickerValue: {color: TEXT, fontSize: 15, fontWeight: '600'},
     pickerSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     pickerPlaceholder: {color: MUTED, fontSize: 15},
-    chipHeader: {
-        flexDirection: 'row', alignItems: 'center',
-        justifyContent: 'space-between', marginBottom: 10,
-    },
     totalBadge: {
         color: ACCENT, fontSize: 12, fontWeight: '700',
         backgroundColor: ACCENT + '18', paddingHorizontal: 10,
@@ -733,6 +830,7 @@ const styles = StyleSheet.create({
     chipList: {
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
+        marginBottom: 24,
     },
     chipRow: {
         flexDirection: 'row', alignItems: 'center',
