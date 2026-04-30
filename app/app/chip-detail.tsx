@@ -355,7 +355,7 @@ export default function ChipDetailScreen() {
                                 <Text style={styles.thumbnailLabel}>Captured photo</Text>
                                 <Text style={styles.thumbnailSub}>Tap to view full size</Text>
                             </View>
-                            <Pressable onPress={(e) => { e.stopPropagation(); router.back(); }}>
+                            <Pressable onPress={(e) => { e.stopPropagation(); router.replace({ pathname: '/chipstack-modal', params: eventId ? {eventId} : {} }); }}>
                                 <Text style={styles.retakeText}>Retake</Text>
                             </Pressable>
                         </Pressable>
@@ -673,7 +673,10 @@ export default function ChipDetailScreen() {
                     <View style={[styles.imagePreviewRetakeBar, {paddingBottom: insets.bottom + 16}]}>
                         <Pressable
                             style={styles.imagePreviewRetakeBtn}
-                            onPress={() => router.back()}
+                            onPress={() => router.replace({
+                                pathname: '/chipstack-modal',
+                                params: eventId ? {eventId} : {},
+                            })}
                         >
                             <IconSymbol name="camera.fill" size={16} color={BG}/>
                             <Text style={styles.imagePreviewRetakeBtnText}>Retake Photo</Text>
