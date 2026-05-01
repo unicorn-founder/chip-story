@@ -423,7 +423,7 @@ export default function SupportPage() {
               Email
             </p>
             <a
-              href="mailto:support@chipsstors.com"
+              href="mailto:support@chipsstory.com"
               style={{
                 color: COLORS.greenLight,
                 textDecoration: "none",
@@ -431,7 +431,7 @@ export default function SupportPage() {
                 fontWeight: 600,
               }}
             >
-              support@chipsstors.com
+              support@chipsstory.com
             </a>
           </div>
           <div
