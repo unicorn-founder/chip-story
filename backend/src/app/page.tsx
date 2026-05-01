@@ -455,7 +455,7 @@ function Footer() {
             </div>
             <div style={{ display: "flex", gap: 20 }}>
                 {["Privacy", "Terms", "Contact"].map(l => (
-                    <a key={l} href="#" style={{ color: COLORS.greyDark, textDecoration: "none" }}>{l}</a>
+                    <a key={l} href={l === "Privacy" ? "/privacy" : "#"} style={{ color: COLORS.greyDark, textDecoration: "none" }}>{l}</a>
                 ))}
             </div>
         </footer>
