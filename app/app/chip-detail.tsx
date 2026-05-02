@@ -61,11 +61,10 @@ export default function ChipDetailScreen() {
     );
     const [saving, setSaving] = useState(false);
 
-    // Chip breakdown is now derived from counts (optional/supplementary)
     const chipBreakdownTotal = chips.reduce((sum, c) => sum + c.denomination * c.count, 0);
     const totalChips = chips.reduce((sum, c) => sum + c.count, 0);
 
-    // Mandatory total stack value — user types it directly
+    // Mandatory total stack value
     const [manualTotalValue, setManualTotalValue] = useState<string>('');
     const parsedTotalValue = parseInt(manualTotalValue, 10);
     const hasTotalValue = manualTotalValue.trim() !== '' && !isNaN(parsedTotalValue) && parsedTotalValue > 0;
@@ -73,7 +72,9 @@ export default function ChipDetailScreen() {
     const [chipBreakdownOpen, setChipBreakdownOpen] = useState(false);
 
     const [bigBlind, setBigBlind] = useState<string>('');
+    // Players Left — X of Y layout
     const [playersRemaining, setPlayersRemaining] = useState<string>('');
+    const [totalPlayers, setTotalPlayers] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(false);
     const [showChipSetup, setShowChipSetup] = useState(false);
@@ -117,19 +118,20 @@ export default function ChipDetailScreen() {
                 const lastEventId = lastSnapshotRes.data?.event_id;
                 const lastUsed = lastEventId ? loadedEvents.find(e => e.id === lastEventId) : null;
 
+                const targetEventId = pinned?.id ?? lastUsed?.id ?? loadedEvents[0]?.id;
+
                 const {data: lastSnap} = await supabase
                     .from('stack_snapshots')
-                    .select('big_blind')
-                    .eq('event_id', pinned?.id ?? lastUsed?.id ?? loadedEvents[0]?.id)
+                    .select('big_blind, players_remaining, total_players')
+                    .eq('event_id', targetEventId)
                     .order('created_at', {ascending: false})
                     .limit(1)
                     .maybeSingle();
 
                 // @ts-ignore
-                if (lastSnap?.big_blind) {
-                    // @ts-ignore
-                    setBigBlind(String(lastSnap.big_blind));
-                }
+                if (lastSnap?.big_blind) setBigBlind(String(lastSnap.big_blind));
+                // @ts-ignore
+                if (lastSnap?.total_players) setTotalPlayers(String(lastSnap.total_players));
 
                 setSelectedEvent(pinned ?? lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
@@ -155,8 +157,6 @@ export default function ChipDetailScreen() {
         }
     }, [selectedEvent]);
 
-    // When chip breakdown total changes, offer to sync it to the total value field
-    // (only if the user hasn't manually set a value yet)
     useEffect(() => {
         if (chipBreakdownTotal > 0 && !hasTotalValue) {
             setManualTotalValue(String(chipBreakdownTotal));
@@ -235,6 +235,9 @@ export default function ChipDetailScreen() {
                     subtotal: c.denomination * c.count,
                 }));
 
+            const parsedPlayersRemaining = playersRemaining ? parseInt(playersRemaining, 10) : null;
+            const parsedTotalPlayers = totalPlayers ? parseInt(totalPlayers, 10) : null;
+
             const {data: snapshot, error: snapError} = await supabase
                 .from('stack_snapshots')
                 .insert({
@@ -243,7 +246,8 @@ export default function ChipDetailScreen() {
                     total_value: parsedTotalValue,
                     chip_counts: chipCounts.length > 0 ? chipCounts : null,
                     big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
-                    players_remaining: playersRemaining ? parseInt(playersRemaining, 10) : null,
+                    players_remaining: parsedPlayersRemaining,
+                    total_players: parsedTotalPlayers,
                     notes: notes.trim() || null,
                 })
                 .select('id')
@@ -254,7 +258,8 @@ export default function ChipDetailScreen() {
                 total_value: parsedTotalValue,
                 chip_counts: chipCounts,
                 big_blind: bigBlind,
-                players_remaining: playersRemaining,
+                players_remaining: parsedPlayersRemaining,
+                total_players: parsedTotalPlayers,
             });
 
             if (snapError) throw snapError;
@@ -326,6 +331,11 @@ export default function ChipDetailScreen() {
         return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
     };
 
+    // Derived: big blind count shown inline below stack field
+    const bbCount = hasTotalValue && bigBlind
+        ? (parsedTotalValue / Number(bigBlind)).toFixed(1)
+        : null;
+
     return (
         <KeyboardAvoidingView
             style={{flex: 1}}
@@ -395,7 +405,7 @@ export default function ChipDetailScreen() {
                         </Pressable>
                     )}
 
-                    {/* ── Total Stack Value (mandatory) ── */}
+                    {/* ── Total Stack Value ── */}
                     <Text style={styles.sectionLabel}>TOTAL STACK VALUE</Text>
                     <TextInput
                         style={[styles.totalValueInput, hasTotalValue && styles.totalValueInputActive]}
@@ -407,13 +417,11 @@ export default function ChipDetailScreen() {
                         allowFontScaling={false}
                         returnKeyType="done"
                     />
-                    {hasTotalValue && bigBlind ? (
+                    {bbCount !== null && (
                         <View style={styles.bbInlineRow}>
-                            <Text style={styles.bbInlineText}>
-                                {(parsedTotalValue / Number(bigBlind)).toFixed(1)} BB
-                            </Text>
+                            <Text style={styles.bbInlineText}>{bbCount} BB</Text>
                         </View>
-                    ) : null}
+                    )}
 
                     {/* ── Chip Breakdown (optional, collapsible) ── */}
                     {selectedEvent && (
@@ -436,7 +444,6 @@ export default function ChipDetailScreen() {
                                 </Pressable>
                             ) : eventHasChips ? (
                                 <>
-                                    {/* Collapsible header */}
                                     <Pressable
                                         style={styles.collapsibleHeader}
                                         onPress={toggleChipBreakdown}
@@ -492,6 +499,7 @@ export default function ChipDetailScreen() {
                         </>
                     )}
 
+                    {/* ── Big Blind ── */}
                     <Text style={[styles.sectionLabel, {marginTop: 24}]}>BIG BLIND (optional)</Text>
                     <View style={styles.bbRow}>
                         <TextInput
@@ -511,17 +519,41 @@ export default function ChipDetailScreen() {
                         )}
                     </View>
 
+                    {/* ── Players Left — X of Y layout ── */}
                     <Text style={[styles.sectionLabel, {marginTop: 24}]}>PLAYERS LEFT (optional)</Text>
-                    <TextInput
-                        style={[styles.totalValueInput, playersRemaining ? styles.totalValueInputActive : null]}
-                        value={playersRemaining}
-                        onChangeText={setPlayersRemaining}
-                        keyboardType="numeric"
-                        placeholder="e.g. 24"
-                        placeholderTextColor={MUTED}
-                        returnKeyType="done"
-                    />
+                    <View style={styles.playersCard}>
+                        <View style={styles.playersField}>
+                            <Text style={styles.playersFieldLabel}>REMAINING</Text>
+                            <TextInput
+                                style={styles.playersInput}
+                                value={playersRemaining}
+                                onChangeText={setPlayersRemaining}
+                                keyboardType="numeric"
+                                placeholder="12"
+                                placeholderTextColor={MUTED}
+                                returnKeyType="done"
+                            />
+                        </View>
+                        <View style={styles.playersDivider}/>
+                        <View style={styles.playersOfLabel}>
+                            <Text style={styles.playersOfText}>of</Text>
+                        </View>
+                        <View style={styles.playersDivider}/>
+                        <View style={styles.playersField}>
+                            <Text style={styles.playersFieldLabel}>TOTAL</Text>
+                            <TextInput
+                                style={styles.playersInput}
+                                value={totalPlayers}
+                                onChangeText={setTotalPlayers}
+                                keyboardType="numeric"
+                                placeholder="345"
+                                placeholderTextColor={MUTED}
+                                returnKeyType="done"
+                            />
+                        </View>
+                    </View>
 
+                    {/* ── Notes ── */}
                     <Text style={[styles.sectionLabel, {marginTop: 24}]}>NOTES (optional)</Text>
                     <TextInput
                         style={styles.notesInput}
@@ -644,6 +676,7 @@ export default function ChipDetailScreen() {
                     />
                 )}
             </Modal>
+
             {/* Image preview modal */}
             <Modal
                 visible={showImagePreview}
@@ -657,8 +690,6 @@ export default function ChipDetailScreen() {
                         style={styles.imagePreviewFull}
                         resizeMode="contain"
                     />
-
-                    {/* X close — top left */}
                     <Pressable
                         style={styles.imagePreviewClose}
                         onPress={() => setShowImagePreview(false)}
@@ -668,8 +699,6 @@ export default function ChipDetailScreen() {
                             <IconSymbol name="xmark" size={16} color={TEXT}/>
                         </View>
                     </Pressable>
-
-                    {/* Retake — bottom center */}
                     <View style={[styles.imagePreviewRetakeBar, {paddingBottom: insets.bottom + 16}]}>
                         <Pressable
                             style={styles.imagePreviewRetakeBtn}
@@ -742,17 +771,57 @@ const styles = StyleSheet.create({
         color: TEXT, fontSize: 15, fontWeight: '600',
         marginBottom: 8,
     },
-    totalValueInputActive: {
-        borderColor: ACCENT + '88',
-    },
+    totalValueInputActive: {borderColor: ACCENT + '88'},
     bbInlineRow: {
         alignSelf: 'flex-start',
         backgroundColor: ACCENT + '18', borderRadius: 20,
         paddingHorizontal: 12, paddingVertical: 5,
         marginBottom: 24,
     },
-    bbInlineText: {
-        color: ACCENT, fontSize: 13, fontWeight: '700',
+    bbInlineText: {color: ACCENT, fontSize: 13, fontWeight: '700'},
+
+    // ── Players card — screenshot style ──
+    playersCard: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        backgroundColor: SURFACE,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: BORDER,
+        overflow: 'hidden',
+        marginBottom: 8,
+    },
+    playersField: {
+        flex: 1,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    playersFieldLabel: {
+        color: MUTED,
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        marginBottom: 6,
+    },
+    playersInput: {
+        color: TEXT,
+        fontSize: 15,
+        fontWeight: '600',
+        padding: 0,
+    },
+    playersDivider: {
+        width: 1,
+        backgroundColor: BORDER,
+    },
+    playersOfLabel: {
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 14,
+    },
+    playersOfText: {
+        color: TEXT_DIM,
+        fontSize: 15,
+        fontWeight: '500',
     },
 
     // ── Collapsible chip breakdown ──
@@ -762,33 +831,21 @@ const styles = StyleSheet.create({
         paddingVertical: 10,
         marginBottom: 10,
     },
-    collapsibleLeft: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
-    collapsibleRight: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
+    collapsibleLeft: {flexDirection: 'row', alignItems: 'center', gap: 8},
+    collapsibleRight: {flexDirection: 'row', alignItems: 'center', gap: 8},
     optionalTag: {
-        color: MUTED, fontSize: 10, fontWeight: '600',
-        letterSpacing: 0.8,
-        backgroundColor: SURFACE,
-        borderWidth: 1, borderColor: BORDER,
-        borderRadius: 4,
-        paddingHorizontal: 5, paddingVertical: 2,
-        marginBottom: 10, // align with sectionLabel baseline
+        color: MUTED, fontSize: 10, fontWeight: '600', letterSpacing: 0.8,
+        backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER,
+        borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2,
+        marginBottom: 10,
     },
-
-    // Sync row inside chip breakdown
     syncRow: {
         flexDirection: 'row', alignItems: 'center', gap: 6,
         paddingHorizontal: 14, paddingVertical: 12,
         borderTopWidth: 1, borderTopColor: BORDER,
     },
-    syncText: {
-        color: ACCENT, fontSize: 13, fontWeight: '600',
-    },
+    syncText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
 
-    // ── Existing styles (unchanged) ──
     chipSetupPrompt: {
         flexDirection: 'row', alignItems: 'center', gap: 12,
         backgroundColor: ACCENT + '10', borderRadius: 12,
@@ -803,9 +860,8 @@ const styles = StyleSheet.create({
     },
     chipSetupTitle: {color: TEXT, fontSize: 14, fontWeight: '700'},
     chipSetupSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2, lineHeight: 16},
-    feedbackContainer: {
-        flex: 1, backgroundColor: BG,
-    },
+
+    feedbackContainer: {flex: 1, backgroundColor: BG},
     feedbackHeader: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 20, paddingVertical: 16,
@@ -819,37 +875,6 @@ const styles = StyleSheet.create({
         borderWidth: 1, borderColor: BORDER,
     },
     feedbackSkipText: {color: TEXT_DIM, fontSize: 14, fontWeight: '600'},
-    // ── Players ──
-    playersRow: {
-        flexDirection: 'row', alignItems: 'stretch',
-        backgroundColor: SURFACE, borderRadius: 12,
-        borderWidth: 1, borderColor: BORDER,
-        overflow: 'hidden', marginBottom: 8,
-    },
-    playerField: {
-        flex: 1, paddingHorizontal: 14, paddingVertical: 10,
-    },
-    playerFieldDivider: {
-        width: 1, backgroundColor: BORDER,
-    },
-    playerFieldLabel: {
-        color: MUTED, fontSize: 10, fontWeight: '700',
-        letterSpacing: 0.8, marginBottom: 4,
-    },
-    playerInput: {
-        color: TEXT, fontSize: 15, fontWeight: '600',
-        paddingVertical: 2,
-    },
-    avgStackRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 6,
-        marginBottom: 16, paddingHorizontal: 2,
-    },
-    avgStackText: {
-        color: TEXT_DIM, fontSize: 12, fontWeight: '500',
-    },
-    avgStackMuted: {
-        color: MUTED, fontSize: 12,
-    },
 
     notesInput: {
         backgroundColor: SURFACE, borderRadius: 12,
@@ -858,9 +883,7 @@ const styles = StyleSheet.create({
         color: TEXT, fontSize: 14, fontWeight: '500',
         minHeight: 100, marginBottom: 8,
     },
-    bbRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8,
-    },
+    bbRow: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8},
     bbInput: {
         flex: 1, height: 48,
         backgroundColor: SURFACE, borderRadius: 12,
@@ -868,6 +891,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 14,
         color: TEXT, fontSize: 15, fontWeight: '600',
     },
+    bbBadge: {
+        backgroundColor: ACCENT + '18', borderRadius: 20,
+        paddingHorizontal: 14, paddingVertical: 10,
+    },
+    bbBadgeText: {color: ACCENT, fontSize: 14, fontWeight: '700'},
+
     container: {flex: 1, backgroundColor: BG},
     header: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -892,54 +921,28 @@ const styles = StyleSheet.create({
     thumbnailLabel: {color: TEXT, fontSize: 13, fontWeight: '600'},
     thumbnailSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
     retakeText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
-    imagePreviewContainer: {
-        flex: 1,
-        backgroundColor: '#000',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    imagePreviewFull: {
-        width: '100%',
-        flex: 1,
-    },
-    imagePreviewClose: {
-        position: 'absolute',
-        top: 56,
-        left: 20,
-    },
+
+    imagePreviewContainer: {flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center'},
+    imagePreviewFull: {width: '100%', flex: 1},
+    imagePreviewClose: {position: 'absolute', top: 56, left: 20},
     imagePreviewCloseInner: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
+        width: 36, height: 36, borderRadius: 18,
         backgroundColor: 'rgba(255,255,255,0.15)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
+        borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
+        justifyContent: 'center', alignItems: 'center',
     },
     imagePreviewRetakeBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        alignItems: 'center',
-        paddingTop: 16,
+        position: 'absolute', bottom: 0, left: 0, right: 0,
+        alignItems: 'center', paddingTop: 16,
         backgroundColor: 'rgba(0,0,0,0.5)',
     },
     imagePreviewRetakeBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        backgroundColor: ACCENT,
-        borderRadius: 28,
-        paddingHorizontal: 28,
-        paddingVertical: 14,
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+        backgroundColor: ACCENT, borderRadius: 28,
+        paddingHorizontal: 28, paddingVertical: 14,
     },
-    imagePreviewRetakeBtnText: {
-        color: BG,
-        fontSize: 15,
-        fontWeight: '700',
-    },
+    imagePreviewRetakeBtnText: {color: BG, fontSize: 15, fontWeight: '700'},
+
     sectionLabel: {color: MUTED, fontSize: 11, fontWeight: '700', letterSpacing: 1.2, marginBottom: 10},
     pickerLoading: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20},
     pickerLoadingText: {color: TEXT_DIM, fontSize: 14},
@@ -994,9 +997,8 @@ const styles = StyleSheet.create({
     subtotal: {flex: 1, color: MUTED, fontSize: 13, textAlign: 'right'},
     subtotalActive: {color: ACCENT, fontWeight: '600'},
     ctaGroup: {gap: 10, paddingTop: 24},
-    modalBackdrop: {
-        flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end',
-    },
+
+    modalBackdrop: {flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end'},
     modalSheet: {
         backgroundColor: SURFACE, borderTopLeftRadius: 20, borderTopRightRadius: 20,
         paddingHorizontal: 20, paddingTop: 12, maxHeight: '70%',

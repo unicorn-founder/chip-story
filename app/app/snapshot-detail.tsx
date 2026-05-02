@@ -103,7 +103,6 @@ const POKER_EMOJIS = [
     '👀', '🍀', '📈', '📉',
 ];
 
-// Overrides: display label → actual Giphy search query
 const TAG_QUERIES: Record<string, string> = {
     chips: 'poker chips',
 };
@@ -125,13 +124,16 @@ interface SnapshotDetail {
     created_at: string;
     photo_url: string;
     big_blind: number | null;
-    players_remaining: number | null;  // ← add
+    players_remaining: number | null;
+    // ← total players is now stored on the snapshot, not the event
+    total_players: number | null;
     notes: string | null;
     event: {
         id: string;
         name: string;
         starting_stack: number | null;
-        starting_players: number | null;  // ← add
+        // starting_players kept for backwards-compat but no longer used for avg calc
+        starting_players: number | null;
         event_chips: { id: string; value: number; color: string | null }[];
     };
 }
@@ -386,7 +388,6 @@ function MiniStackGraph({
     const bgFill = theme.id === 'white' ? '#fff' : BG;
     const yTicks = [rawMin, rawMax].map(v => Math.round(v));
 
-    // Peak / trough — computed only over snapshot points (not the synthetic start)
     const snapshotPoints = startingStack != null ? points.slice(1) : points;
     const lastSnapIdx = snapshotPoints.length - 1;
     const peakIdx = snapshotValues.indexOf(Math.max(...snapshotValues));
@@ -397,7 +398,6 @@ function MiniStackGraph({
     const isTroughLast = troughIdx === lastSnapIdx;
     const isSamePt = peakIdx === troughIdx;
 
-    // X-axis labels: show date for first and last snapshot points
     const firstSnapPt = startingStack != null ? points[1] : points[0];
     const lastSnapPt = points[points.length - 1];
     const firstSnapDate = firstSnapPt?.created_at ? formatShortDate(firstSnapPt.created_at) : null;
@@ -420,107 +420,62 @@ function MiniStackGraph({
                     </LinearGradient>
                 </Defs>
 
-                {/* Y-axis grid + labels */}
                 {yTicks.map((tick, i) => {
                     const y = toY(tick);
                     if (y < pad.top || y > pad.top + plotH) return null;
                     return (
                         <G key={i}>
-                            <Line
-                                x1={pad.left} y1={y}
-                                x2={pad.left + plotW} y2={y}
-                                stroke={gridColor} strokeWidth={1}
-                            />
-                            <SvgText
-                                x={pad.left - 4} y={y + 3}
-                                fill={theme.text} fontSize={8}
-                                textAnchor="end" opacity={0.6}>
+                            <Line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke={gridColor} strokeWidth={1}/>
+                            <SvgText x={pad.left - 4} y={y + 3} fill={theme.text} fontSize={8} textAnchor="end" opacity={0.6}>
                                 {abbreviate(tick)}
                             </SvgText>
                         </G>
                     );
                 })}
 
-                {/* Area + line */}
                 <Path d={areaPath} fill="url(#miniAreaGrad)"/>
-                <Path
-                    d={linePath} fill="none"
-                    stroke={lineColor} strokeWidth={2}
-                    strokeLinecap="round" strokeLinejoin="round"
-                />
+                <Path d={linePath} fill="none" stroke={lineColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"/>
 
-                {/* Mid-point dots — skip peak, trough and last (each get their own marker) */}
                 {snapshotPoints.slice(0, -1).map((pt, i) => {
                     if (i === peakIdx || i === troughIdx) return null;
-                    return (
-                        <Circle
-                            key={`mid-${i}`}
-                            cx={pt.x} cy={pt.y} r={2.5}
-                            fill={bgFill} stroke={lineColor} strokeWidth={1.5}
-                        />
-                    );
+                    return <Circle key={`mid-${i}`} cx={pt.x} cy={pt.y} r={2.5} fill={bgFill} stroke={lineColor} strokeWidth={1.5}/>;
                 })}
 
-                {/* Trough marker — only if distinct from peak and not the last point */}
                 {!isSamePt && !isTroughLast && (
                     <G>
                         <Circle cx={troughPt.x} cy={troughPt.y} r={4.5} fill={bgFill} stroke="#EF4444" strokeWidth={1.5}/>
-                        <SvgText
-                            x={troughPt.x} y={troughPt.y + 13}
-                            fill="#EF4444" fontSize={7}
-                            textAnchor="middle">
+                        <SvgText x={troughPt.x} y={troughPt.y + 13} fill="#EF4444" fontSize={7} textAnchor="middle">
                             {abbreviate(troughPt.value)}
                         </SvgText>
                     </G>
                 )}
 
-                {/* Peak marker — only if not the last point */}
                 {!isPeakLast && (
                     <G>
                         <Circle cx={peakPt.x} cy={peakPt.y} r={4.5} fill={bgFill} stroke={lineColor} strokeWidth={1.5}/>
-                        <SvgText
-                            x={peakPt.x} y={peakPt.y - 8}
-                            fill={lineColor} fontSize={7}
-                            textAnchor="middle" fontWeight="700">
+                        <SvgText x={peakPt.x} y={peakPt.y - 8} fill={lineColor} fontSize={7} textAnchor="middle" fontWeight="700">
                             ▲ {abbreviate(peakPt.value)}
                         </SvgText>
                     </G>
                 )}
 
-                {/* Last point — pulsing target */}
                 <Circle cx={lastPt.x} cy={lastPt.y} r={6} fill={lineColor} opacity={0.15}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={3.5} fill={bgFill} stroke={lineColor} strokeWidth={1.5}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={1.5} fill={lineColor}/>
 
-                {/* Value label on last point */}
-                <SvgText
-                    x={lastPt.x - 6} y={lastPt.y - 9}
-                    fill={lineColor} fontSize={8}
-                    textAnchor="end" fontWeight="700">
+                <SvgText x={lastPt.x - 6} y={lastPt.y - 9} fill={lineColor} fontSize={8} textAnchor="end" fontWeight="700">
                     {abbreviate(lastPt.value)}
                 </SvgText>
 
-                {/* Start point */}
-                <Circle
-                    cx={firstPt.x} cy={firstPt.y} r={3}
-                    fill={bgFill}
-                    stroke={theme.text} strokeWidth={1.5} opacity={0.5}
-                />
+                <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={bgFill} stroke={theme.text} strokeWidth={1.5} opacity={0.5}/>
 
-                {/* X-axis date labels */}
                 {firstSnapDate && (
-                    <SvgText
-                        x={pad.left} y={GRAPH_H - 4}
-                        fill={theme.text} fontSize={7}
-                        textAnchor="start" opacity={0.5}>
+                    <SvgText x={pad.left} y={GRAPH_H - 4} fill={theme.text} fontSize={7} textAnchor="start" opacity={0.5}>
                         {firstSnapDate}
                     </SvgText>
                 )}
                 {lastSnapDate && !showSameDate && firstSnapPt !== lastSnapPt && (
-                    <SvgText
-                        x={pad.left + plotW} y={GRAPH_H - 4}
-                        fill={theme.text} fontSize={7}
-                        textAnchor="end" opacity={0.5}>
+                    <SvgText x={pad.left + plotW} y={GRAPH_H - 4} fill={theme.text} fontSize={7} textAnchor="end" opacity={0.5}>
                         {lastSnapDate}
                     </SvgText>
                 )}
@@ -539,12 +494,8 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
     const activeChips = chipCounts.filter(c => c.count > 0).sort((a, b) => b.value - a.value);
 
     const labelStyle = {
-        color: theme.text,
-        fontSize: 9,
-        fontWeight: '700' as const,
-        letterSpacing: 1.2,
-        opacity: 0.7,
-        marginBottom: 4,
+        color: theme.text, fontSize: 9, fontWeight: '700' as const,
+        letterSpacing: 1.2, opacity: 0.7, marginBottom: 4,
     };
     const valueStyle = {color: theme.text, fontSize: 16, fontWeight: '800' as const};
 
@@ -559,12 +510,13 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         const diff = el.prevValue != null ? s.total_value - el.prevValue : null;
         const isUp = diff != null && diff >= 0;
 
+        // ── Avg stack: now uses snapshot.total_players (not event.starting_players) ──
         const avgStack =
             s.players_remaining != null &&
-            s.event.starting_players != null &&
+            s.total_players != null &&
             s.event.starting_stack != null
                 ? Math.round(
-                    (s.event.starting_players * s.event.starting_stack) / s.players_remaining
+                    (s.total_players * s.event.starting_stack) / s.players_remaining
                 )
                 : null;
 
@@ -581,25 +533,14 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 minWidth: 200,
                 alignItems: 'center',
             }}>
-                {/* Stack */}
                 {showStack && (
                     <>
                         <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
-                            <Text style={{
-                                color: theme.text,
-                                fontSize: 28,
-                                fontWeight: '900',
-                                letterSpacing: -0.5,
-                            }}>
+                            <Text style={{color: theme.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5}}>
                                 {s.total_value.toLocaleString()}
                             </Text>
                             {showBB && bbs != null && (
-                                <Text style={{
-                                    color: theme.text,
-                                    fontSize: 14,
-                                    fontWeight: '600',
-                                    opacity: 0.6,
-                                }}>
+                                <Text style={{color: theme.text, fontSize: 14, fontWeight: '600', opacity: 0.6}}>
                                     / {bbs} BBs
                                 </Text>
                             )}
@@ -617,14 +558,12 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                     </>
                 )}
 
-                {/* Big blind only (no stack) */}
                 {showBB && !showStack && bbs != null && (
                     <Text style={{color: theme.text, fontSize: 20, fontWeight: '800'}}>
                         {bbs} BBs
                     </Text>
                 )}
 
-                {/* Players remaining */}
                 {items.includes('players') && s.players_remaining != null && (
                     <View style={{
                         marginTop: hasAbove ? 10 : 0,
@@ -634,25 +573,21 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                         alignItems: 'center',
                     }}>
                         <Text style={{color: theme.text, fontSize: 14, fontWeight: '700'}}>
-                            {s.players_remaining} / {s.event.starting_players ?? '?'} players left
+                            {s.players_remaining}
+                            {s.total_players != null ? ` / ${s.total_players}` : ''} players left
                         </Text>
                     </View>
                 )}
 
-                {/* Avg stack */}
                 {items.includes('avgstack') && avgStack != null && (
                     <View style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
+                        flexDirection: 'row', alignItems: 'center', gap: 6,
                         marginTop: (hasAbove || (items.includes('players') && s.players_remaining != null)) ? 6 : 0,
                         paddingTop: (!items.includes('players') && hasAbove) ? 10 : 0,
                         borderTopWidth: (!items.includes('players') && hasAbove) ? 1 : 0,
                         borderTopColor: 'rgba(255,255,255,0.1)',
                     }}>
-                        <Text style={{color: theme.text, fontSize: 13, opacity: 0.7}}>
-                            Avg stack:
-                        </Text>
+                        <Text style={{color: theme.text, fontSize: 13, opacity: 0.7}}>Avg stack:</Text>
                         <Text style={{color: theme.text, fontSize: 13, fontWeight: '800'}}>
                             {avgStack.toLocaleString()}
                         </Text>
@@ -662,7 +597,6 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         );
     }
 
-    // stackgraph: no outer container — MiniStackGraph renders its own
     if (el.stickerType === 'stackgraph') {
         return (
             <MiniStackGraph
@@ -687,17 +621,9 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 if (!showName && !showDT) return null;
                 return (
                     <>
-                        {showName && (
-                            <Text style={valueStyle} numberOfLines={2}>{s.event.name}</Text>
-                        )}
+                        {showName && <Text style={valueStyle} numberOfLines={2}>{s.event.name}</Text>}
                         {showDT && (
-                            <Text style={{
-                                color: theme.text,
-                                fontSize: 11,
-                                fontWeight: '500',
-                                opacity: 0.6,
-                                marginTop: showName ? 4 : 0,
-                            }}>
+                            <Text style={{color: theme.text, fontSize: 11, fontWeight: '500', opacity: 0.6, marginTop: showName ? 4 : 0}}>
                                 {formatDate(s.created_at)} · {formatTime(s.created_at)}
                             </Text>
                         )}
@@ -723,13 +649,9 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                     {activeChips.slice(0, 4).map(chip => {
                         const color = el.colorMap[chip.chip_id];
                         return (
-                            <View key={chip.chip_id}
-                                  style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3}}>
-                                {color &&
-                                    <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color}}/>}
-                                <Text style={{color: theme.text, fontSize: 12, fontWeight: '600'}}>
-                                    {chip.value.toLocaleString()}
-                                </Text>
+                            <View key={chip.chip_id} style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3}}>
+                                {color && <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color}}/>}
+                                <Text style={{color: theme.text, fontSize: 12, fontWeight: '600'}}>{chip.value.toLocaleString()}</Text>
                                 <Text style={{color: theme.text, fontSize: 12, opacity: 0.6}}>×{chip.count}</Text>
                             </View>
                         );
@@ -737,8 +659,7 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 </>
             )}
             {el.stickerType === 'notes' && s.notes && (
-                <Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}}
-                      numberOfLines={3}>
+                <Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}} numberOfLines={3}>
                     {s.notes}
                 </Text>
             )}
@@ -754,7 +675,7 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
 }
 
 // ─────────────────────────────────────────────
-// Trash zone
+// TrashZone
 // ─────────────────────────────────────────────
 function TrashZone({visible, active}: { visible: boolean; active: boolean }) {
     const opacity = useRef(new Animated.Value(0)).current;
@@ -795,14 +716,10 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
     const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
     return (
         <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
-            {accent && <Animated.View pointerEvents="none" style={[styles.iconBtnDepth, {
-                transform: [{translateY: depthTranslateY}],
-                opacity: depthOpacity,
-            }]}/>}
+            {accent && <Animated.View pointerEvents="none" style={[styles.iconBtnDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]}/>}
             <Animated.View style={{transform: [{translateY}]}}>
                 <Pressable style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]}
-                           onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut}
-                           disabled={disabled}>
+                           onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}>
                     {loading
                         ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY}/>
                         : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY}/>
@@ -819,15 +736,8 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
 const SNAP_THRESHOLD = 8;
 
 function DraggableElement({
-                              children,
-                              initialX,
-                              initialY,
-                              centerHorizontally = false,
-                              onDragStart,
-                              onDragEnd,
-                              onTrashActive,
-                              onDelete,
-                              onTap,
+                              children, initialX, initialY, centerHorizontally = false,
+                              onDragStart, onDragEnd, onTrashActive, onDelete, onTap,
                           }: {
     children: React.ReactNode;
     initialX: number;
@@ -920,7 +830,6 @@ function DraggableElement({
                 currentRotation.current = nextRotation;
                 rotation.setValue(nextRotation);
 
-                // Snap feedback at 0°, 90°, 180°, 270°
                 const ROT_SNAP_THRESHOLD = 6;
                 const normalised = ((nextRotation % 360) + 360) % 360;
                 const isSnapR = [0, 90, 180, 270].some(deg => {
@@ -982,12 +891,8 @@ function DraggableElement({
             onDragEnd?.();
             pan.flattenOffset();
             offset.current = {x: offset.current.x + g.dx, y: offset.current.y + g.dy};
-            setSnapH(false);
-            setSnapV(false);
-            setSnapRot(false);
-            snapHTriggered.current = false;
-            snapVTriggered.current = false;
-            snapRotTriggered.current = false;
+            setSnapH(false); setSnapV(false); setSnapRot(false);
+            snapHTriggered.current = false; snapVTriggered.current = false; snapRotTriggered.current = false;
             inTrash.current = false;
             onTrashActive?.(false);
             Animated.spring(dragScale, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
@@ -1071,8 +976,7 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                                             onPress={() => onToggleTopItem(item.type)}
                                         >
                                             <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                            <Text
-                                                style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                            <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
                                         </Pressable>
                                     );
                                 });
@@ -1085,9 +989,10 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                             {ALL_STATS_ITEMS.filter(i => {
                                 if (i.type === 'bigblind') return snapshot.big_blind != null;
                                 if (i.type === 'players') return snapshot.players_remaining != null;
+                                // ── avgstack: now checks snapshot.total_players ──
                                 if (i.type === 'avgstack') return (
                                     snapshot.players_remaining != null &&
-                                    snapshot.event.starting_players != null &&
+                                    snapshot.total_players != null &&
                                     snapshot.event.starting_stack != null
                                 );
                                 return true;
@@ -1100,8 +1005,7 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                                         onPress={() => onToggleStatsItem(item.type)}
                                     >
                                         <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                        <Text
-                                            style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
+                                        <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
                                     </Pressable>
                                 );
                             })}
@@ -1116,10 +1020,7 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                                     <Pressable
                                         key={cs.type}
                                         style={styles.customStickerPill}
-                                        onPress={() => {
-                                            onCustomSticker(cs.type);
-                                            close();
-                                        }}
+                                        onPress={() => { onCustomSticker(cs.type); close(); }}
                                     >
                                         <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
                                         <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
@@ -1168,38 +1069,16 @@ function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
         <Pressable style={styles.stickerModalBackdrop} onPress={close}>
             <Animated.View style={[
                 styles.stickerModalSheet,
-                {
-                    height: SHEET_HEIGHT,
-                    transform: [
-                        {translateY: slideAnim},
-                        {translateY: keyboardHeight > 0 ? -keyboardHeight : 0},
-                    ],
-                },
+                {height: SHEET_HEIGHT, transform: [{translateY: slideAnim}, {translateY: keyboardHeight > 0 ? -keyboardHeight : 0}]},
             ]}>
                 <Pressable>
                     <View style={styles.modalHandle}/>
 
                     <Text style={styles.stickerSectionLabel}>POKER EMOJIS</Text>
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        style={{marginBottom: 12}}
-                        contentContainerStyle={{
-                            paddingHorizontal: 12,
-                            gap: 4,
-                            flexDirection: 'row',
-                            flexWrap: 'nowrap',
-                        }}
-                    >
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 12}}
+                                contentContainerStyle={{paddingHorizontal: 12, gap: 4, flexDirection: 'row', flexWrap: 'nowrap'}}>
                         {POKER_EMOJIS.map((emoji) => (
-                            <Pressable
-                                key={emoji}
-                                style={styles.emojiBtn}
-                                onPress={() => {
-                                    onEmojiSelect(emoji);
-                                    close();
-                                }}
-                            >
+                            <Pressable key={emoji} style={styles.emojiBtn} onPress={() => { onEmojiSelect(emoji); close(); }}>
                                 <Text style={styles.emojiBtnText}>{emoji}</Text>
                             </Pressable>
                         ))}
@@ -1225,18 +1104,10 @@ function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
                     </View>
 
                     {searchQuery.length === 0 && (
-                        <ScrollView
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            style={{height: 32, marginBottom: 8}}
-                            contentContainerStyle={styles.tagRow}
-                        >
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                                    style={{height: 32, marginBottom: 8}} contentContainerStyle={styles.tagRow}>
                             {POKER_TAGS.map(t => (
-                                <Pressable
-                                    key={t}
-                                    style={[styles.tag, activeTag === t && styles.tagActive]}
-                                    onPress={() => setActiveTag(t)}
-                                >
+                                <Pressable key={t} style={[styles.tag, activeTag === t && styles.tagActive]} onPress={() => setActiveTag(t)}>
                                     <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
                                 </Pressable>
                             ))}
@@ -1247,10 +1118,7 @@ function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
                         content={giphyContent}
                         cellPadding={3}
                         style={{height: GIPHY_HEIGHT}}
-                        onMediaSelect={(e) => {
-                            onGiphySticker(e.nativeEvent.media);
-                            close();
-                        }}
+                        onMediaSelect={(e) => { onGiphySticker(e.nativeEvent.media); close(); }}
                         theme={GiphyThemePreset.Dark}
                     />
                 </Pressable>
@@ -1264,10 +1132,7 @@ function useKeyboardHeight() {
     useEffect(() => {
         const show = Keyboard.addListener('keyboardWillShow', (e: KeyboardEvent) => setKeyboardHeight(e.endCoordinates.height));
         const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardHeight(0));
-        return () => {
-            show.remove();
-            hide.remove();
-        };
+        return () => { show.remove(); hide.remove(); };
     }, []);
     return keyboardHeight;
 }
@@ -1331,12 +1196,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                     style={[
                         teStyles.input, {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
                         font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight},
-                        hasBackground && {
-                            backgroundColor: bgColor,
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 6,
-                        },
+                        hasBackground && {backgroundColor: bgColor, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6},
                     ]}
                 />
             </View>
@@ -1357,8 +1217,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                         {FONTS.map((f, i) => (
                             <Pressable key={f.id} onPress={() => setFontIdx(i)}
                                        style={[teStyles.pill, i === fontIdx && teStyles.pillActive]}>
-                                <Text
-                                    style={[teStyles.pillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight}, i === fontIdx && {color: BG}]}>
+                                <Text style={[teStyles.pillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight}, i === fontIdx && {color: BG}]}>
                                     {f.label}
                                 </Text>
                             </Pressable>
@@ -1382,8 +1241,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                 <View style={teStyles.primaryRow}>
                     <Pressable style={[teStyles.toolbarPill, activePanel === 'font' && teStyles.toolbarPillActive]}
                                onPress={() => togglePanel('font')}>
-                        <Text
-                            style={[teStyles.toolbarPillText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}, activePanel === 'font' && {color: BG}]}>
+                        <Text style={[teStyles.toolbarPillText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}, activePanel === 'font' && {color: BG}]}>
                             Aa
                         </Text>
                     </Pressable>
@@ -1397,8 +1255,7 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                     </Pressable>
                     <Pressable style={[teStyles.toolbarPill, activePanel === 'align' && teStyles.toolbarPillActive]}
                                onPress={() => togglePanel('align')}>
-                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16}
-                                    color={activePanel === 'align' ? BG : '#fff'}/>
+                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16} color={activePanel === 'align' ? BG : '#fff'}/>
                     </Pressable>
                     <Pressable style={[teStyles.toolbarPill, hasBackground && teStyles.toolbarPillActive]}
                                onPress={() => setHasBg(v => !v)}>
@@ -1434,7 +1291,6 @@ export default function SnapshotDetailScreen() {
 
     const [snapshots, setSnapshots] = useState<SnapshotDetail[]>([]);
     const [prevValues, setPrevValues] = useState<Record<string, number | null>>({});
-    // Full ordered event history used by the stackgraph sticker
     const [fullEventHistory, setFullEventHistory] = useState<MiniSnapshot[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -1453,7 +1309,6 @@ export default function SnapshotDetailScreen() {
 
     const compositeRef = useRef<View>(null);
 
-    // ── Add default stickers once data is ready ──
     useEffect(() => {
         if (defaultElementsAdded.current) return;
         if (snapshots.length === 0) return;
@@ -1461,10 +1316,7 @@ export default function SnapshotDetailScreen() {
 
         const snap = snapshots[currentIndex];
         const prev = prevValues[snap.id] ?? null;
-        const colorMap = Object.fromEntries(
-            (snap.event.event_chips ?? []).map(c => [c.id, c.color])
-        );
-
+        const colorMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
         const now = Date.now();
 
         const defaults: AnyElement[] = [
@@ -1491,7 +1343,6 @@ export default function SnapshotDetailScreen() {
         defaultElementsAdded.current = true;
     }, [snapshots, prevValues]);
 
-    // ── Sync custom elements when currentIndex changes ──
     useEffect(() => {
         if (snapshots.length === 0) return;
         const snap = snapshots[currentIndex];
@@ -1506,7 +1357,6 @@ export default function SnapshotDetailScreen() {
                 snapshot: snap,
                 colorMap,
                 ...(cel.stickerType === 'statsstrip' ? {prevValue: prev} : {}),
-                // Slice full history up to and including the current snapshot's timestamp
                 ...(cel.stickerType === 'stackgraph' ? {
                     allSnapshots: fullEventHistory.filter(s => s.created_at <= snap.created_at),
                 } : {}),
@@ -1538,8 +1388,7 @@ export default function SnapshotDetailScreen() {
     function cycleTheme(id: string) {
         Haptics.selectionAsync();
         setElements(prev => prev.map(el => el.id === id && el.type === 'custom' ? {
-            ...el,
-            themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length,
+            ...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length,
         } : el));
     }
 
@@ -1547,14 +1396,7 @@ export default function SnapshotDetailScreen() {
         if (!editingTextId) return undefined;
         const el = elements.find(e => e.id === editingTextId);
         if (!el || el.type !== 'text') return undefined;
-        return {
-            text: el.text,
-            color: el.color,
-            fontIndex: el.fontIndex,
-            align: el.align,
-            hasBackground: el.hasBackground,
-            italic: el.italic,
-        };
+        return {text: el.text, color: el.color, fontIndex: el.fontIndex, align: el.align, hasBackground: el.hasBackground, italic: el.italic};
     }
 
     function handleTextEditorDone(data: TextElementData) {
@@ -1575,10 +1417,14 @@ export default function SnapshotDetailScreen() {
     useEffect(() => {
         async function load() {
             try {
+                // ── select includes total_players from stack_snapshots ──
                 const {data, error} = await supabase
                     .from('stack_snapshots')
-                    .select(`id, total_value, chip_counts, created_at, photo_url, big_blind, notes, players_remaining,
-                        event:events(id, name, starting_stack, starting_players, event_chips(id, value, color))`)
+                    .select(`
+                        id, total_value, chip_counts, created_at, photo_url,
+                        big_blind, notes, players_remaining, total_players,
+                        event:events(id, name, starting_stack, event_chips(id, value, color))
+                    `)
                     .in('id', ids);
                 if (error) throw error;
 
@@ -1587,7 +1433,6 @@ export default function SnapshotDetailScreen() {
                     .filter(Boolean) as SnapshotDetail[];
                 setSnapshots(ordered);
 
-                // Fetch the complete ordered event history for the stackgraph
                 const eventId = ordered[0]?.event?.id;
                 if (eventId) {
                     const {data: histData} = await supabase
@@ -1740,11 +1585,7 @@ export default function SnapshotDetailScreen() {
     }
 
     function closeShareModal() {
-        Animated.timing(shareModalAnim, {
-            toValue: 0,
-            duration: 220,
-            useNativeDriver: true,
-        }).start(() => setShowShareModal(false));
+        Animated.timing(shareModalAnim, {toValue: 0, duration: 220, useNativeDriver: true}).start(() => setShowShareModal(false));
     }
 
     if (loading) return (
@@ -1770,12 +1611,9 @@ export default function SnapshotDetailScreen() {
 
             <View ref={compositeRef} style={styles.canvas} collapsable={false}>
 
-                {/* Background photo + watermark */}
                 <Pressable
                     style={StyleSheet.absoluteFill}
-                    onPress={() => {
-                        if (!isEditorOpen) setShowTextEditor(true);
-                    }}
+                    onPress={() => { if (!isEditorOpen) setShowTextEditor(true); }}
                 >
                     <ExpoImage
                         source={{uri: currentSnapshot.photo_url}}
@@ -1791,7 +1629,6 @@ export default function SnapshotDetailScreen() {
                     </View>
                 </Pressable>
 
-                {/* All draggable elements */}
                 {elements.map(el => {
                     const ix = el.defaultX ?? W / 2 - 100;
                     const iy = el.defaultY ?? H / 2 - 40;
@@ -1809,12 +1646,7 @@ export default function SnapshotDetailScreen() {
                                     font.family ? {fontFamily: font.family} : {},
                                     {fontWeight: font.weight},
                                     el.italic && {fontStyle: 'italic'},
-                                    el.hasBackground && {
-                                        backgroundColor: bgColor,
-                                        paddingHorizontal: 8,
-                                        paddingVertical: 4,
-                                        borderRadius: 6,
-                                    },
+                                    el.hasBackground && {backgroundColor: bgColor, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6},
                                 ]}>
                                     {el.text}
                                 </Text>
@@ -1826,12 +1658,7 @@ export default function SnapshotDetailScreen() {
                             <DraggableElement key={el.id} initialX={ix} initialY={iy}
                                               onDragStart={handleDragStart} onDragEnd={handleDragEnd}
                                               onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}>
-                                <ExpoImage
-                                    source={{uri: el.localUri}}
-                                    style={{width: 120, height: 120}}
-                                    contentFit="contain"
-                                    cachePolicy="memory"
-                                />
+                                <ExpoImage source={{uri: el.localUri}} style={{width: 120, height: 120}} contentFit="contain" cachePolicy="memory"/>
                             </DraggableElement>
                         );
                     }
@@ -1851,19 +1678,17 @@ export default function SnapshotDetailScreen() {
 
             </View>
 
-            {/* Close button */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
                 <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
-            {/* Editor toolbar */}
             {!isEditorOpen && (
                 <Animated.View style={[styles.editorToolbar, {bottom: H / 2 - 80, opacity: barOpacity}]}>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}>
                         <Text style={styles.toolbarAa}>Aa</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}>
-                        <Text style={styles.toolbarEmoji}>🃏</Text>
+                        <Text style={styles.toolbarEmoji}>♠️</Text>
                     </Pressable>
                     <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}>
                         <Text style={styles.toolbarEmoji}>😄</Text>
@@ -1871,10 +1696,8 @@ export default function SnapshotDetailScreen() {
                 </Animated.View>
             )}
 
-            {/* Trash zone */}
             <TrashZone visible={trashVisible} active={trashActive}/>
 
-            {/* Bottom bar */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
                 <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
@@ -1883,16 +1706,13 @@ export default function SnapshotDetailScreen() {
                 <View style={[styles.zone, styles.zoneRight]}>
                     {ids.length > 1 && (
                         <>
-                            <IconBtn name="chevron.left" onPress={() => setCurrentIndex(i => i - 1)}
-                                     disabled={currentIndex === 0}/>
-                            <IconBtn name="chevron.right" onPress={() => setCurrentIndex(i => i + 1)}
-                                     disabled={currentIndex === ids.length - 1}/>
+                            <IconBtn name="chevron.left" onPress={() => setCurrentIndex(i => i - 1)} disabled={currentIndex === 0}/>
+                            <IconBtn name="chevron.right" onPress={() => setCurrentIndex(i => i + 1)} disabled={currentIndex === ids.length - 1}/>
                         </>
                     )}
                 </View>
             </Animated.View>
 
-            {/* Text editor */}
             {(showTextEditor || editingTextId !== null) && (
                 <TextEditorOverlay
                     initial={getEditingTextData()}
@@ -1901,7 +1721,6 @@ export default function SnapshotDetailScreen() {
                 />
             )}
 
-            {/* Chips Story modal */}
             {showChipsModal && (
                 <ChipsStoryModal
                     snapshot={currentSnapshot}
@@ -1912,17 +1731,13 @@ export default function SnapshotDetailScreen() {
                     onCustomSticker={(type) => {
                         const snap = snapshots[currentIndex];
                         const cMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
-                        // For stackgraph: use full event history up to and including this snapshot
                         const graphSnapshots = type === 'stackgraph'
                             ? fullEventHistory.filter(s => s.created_at <= snap.created_at)
                             : undefined;
                         setElements(prev => [...prev, {
                             id: Date.now().toString(),
-                            type: 'custom',
-                            stickerType: type,
-                            themeIndex: 0,
-                            snapshot: snap,
-                            colorMap: cMap,
+                            type: 'custom', stickerType: type,
+                            themeIndex: 0, snapshot: snap, colorMap: cMap,
                             ...(graphSnapshots !== undefined ? {allSnapshots: graphSnapshots} : {}),
                         }]);
                     }}
@@ -1930,43 +1745,28 @@ export default function SnapshotDetailScreen() {
                 />
             )}
 
-            {/* GIF modal */}
             {showGifModal && (
                 <GifModal
                     onGiphySticker={async (media) => {
                         const remoteUrl = media.data.images.fixed_width.url;
                         const localUri = `${FileSystem.cacheDirectory}giphy_${Date.now()}.gif`;
                         await FileSystem.downloadAsync(remoteUrl, localUri);
-                        setElements(prev => [...prev, {
-                            id: Date.now().toString(), type: 'giphy', media, localUri,
-                        }]);
+                        setElements(prev => [...prev, {id: Date.now().toString(), type: 'giphy', media, localUri}]);
                     }}
                     onEmojiSelect={(emoji) => {
                         setElements(prev => [...prev, {
-                            id: Date.now().toString(),
-                            type: 'text',
-                            text: emoji,
-                            color: '#FFFFFF',
-                            fontIndex: 0,
-                            align: 'center',
-                            hasBackground: false,
-                            italic: false,
+                            id: Date.now().toString(), type: 'text', text: emoji,
+                            color: '#FFFFFF', fontIndex: 0, align: 'center', hasBackground: false, italic: false,
                         }]);
                     }}
                     onClose={() => setShowGifModal(false)}
                 />
             )}
 
-            {/* Share modal */}
             {showShareModal && (
                 <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
                     <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
-                        transform: [{
-                            translateY: shareModalAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [400, 0],
-                            }),
-                        }],
+                        transform: [{translateY: shareModalAnim.interpolate({inputRange: [0, 1], outputRange: [400, 0]})}],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
                         <View style={styles.modalHandle}/>
@@ -1976,10 +1776,8 @@ export default function SnapshotDetailScreen() {
                                 if (Platform.OS === 'android') return !target.isStories;
                                 return true;
                             }).map(target => (
-                                <Pressable key={target.name} style={styles.shareAppBtn}
-                                           onPress={() => handleShareTo(target)}>
-                                    <ExpoImage source={target.logo} style={styles.shareAppLogo}
-                                               contentFit="contain" cachePolicy="memory"/>
+                                <Pressable key={target.name} style={styles.shareAppBtn} onPress={() => handleShareTo(target)}>
+                                    <ExpoImage source={target.logo} style={styles.shareAppLogo} contentFit="contain" cachePolicy="memory"/>
                                     <Text style={styles.shareAppName}>{target.name}</Text>
                                     {target.isStories && hasAnimatedContent(elements) && (
                                         <View style={styles.videoBadge}>
@@ -1993,10 +1791,7 @@ export default function SnapshotDetailScreen() {
                 </Pressable>
             )}
 
-            {/* Sharing progress overlay */}
-            {sharing && sharingMessage.length > 0 && (
-                <SharingOverlay message={sharingMessage}/>
-            )}
+            {sharing && sharingMessage.length > 0 && <SharingOverlay message={sharingMessage}/>}
 
         </GestureHandlerRootView>
     );
@@ -2016,50 +1811,27 @@ const teStyles = StyleSheet.create({
     toolbar: {position: 'absolute', left: 16, right: 16, gap: 8},
     panelRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10},
     primaryRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        gap: 8,
-        backgroundColor: '#1a1a1a',
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.08)',
-        justifyContent: 'space-between',
+        flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8,
+        backgroundColor: '#1a1a1a', borderRadius: 20, borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.08)', justifyContent: 'space-between',
     },
     toolbarPill: {
-        flex: 1,
-        paddingVertical: 8,
-        borderRadius: 14,
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.15)',
-        alignItems: 'center',
-        justifyContent: 'center',
+        flex: 1, paddingVertical: 8, borderRadius: 14,
+        backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center',
     },
     toolbarPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     toolbarPillText: {color: '#fff', fontSize: 14, fontWeight: '700'},
     colorDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)'},
     colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent'},
     colorSwatchActive: {borderColor: '#fff'},
-    pill: {
-        paddingHorizontal: 14,
-        paddingVertical: 8,
-        borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.15)',
-    },
+    pill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
     pillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     pillText: {color: '#fff', fontSize: 14},
 });
 
 const styles = StyleSheet.create({
-    customStickerPillActive: {
-        backgroundColor: ACCENT,
-        borderWidth: 1,
-        borderColor: ACCENT,
-    },
+    customStickerPillActive: {backgroundColor: ACCENT, borderWidth: 1, borderColor: ACCENT},
     container: {flex: 1, backgroundColor: BG},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
     errorText: {color: '#7a837a', fontSize: 14},
@@ -2071,215 +1843,97 @@ const styles = StyleSheet.create({
 
     editorToolbar: {position: 'absolute', right: 16, gap: 12, alignItems: 'center'},
     toolbarBtn: {
-        width: 48,
-        height: 48,
-        borderRadius: 22,
-        backgroundColor: 'rgba(14,16,15,0.65)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.15)',
-        alignItems: 'center',
-        justifyContent: 'center',
+        width: 48, height: 48, borderRadius: 22,
+        backgroundColor: 'rgba(14,16,15,0.65)', borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center',
     },
     toolbarAa: {color: '#fff', fontSize: 16, fontWeight: '700'},
     toolbarEmoji: {fontSize: 20},
 
     trashZone: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height: TRASH_ZONE_HEIGHT,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
+        position: 'absolute', bottom: 0, left: 0, right: 0,
+        height: TRASH_ZONE_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 6,
     },
     trashCircle: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        backgroundColor: 'rgba(239,68,68,0.2)',
-        borderWidth: 1,
-        borderColor: '#ef4444',
-        alignItems: 'center',
-        justifyContent: 'center',
+        width: 56, height: 56, borderRadius: 28,
+        backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: '#ef4444',
+        alignItems: 'center', justifyContent: 'center',
     },
     trashCircleActive: {backgroundColor: 'rgba(239,68,68,0.5)'},
     trashIcon: {fontSize: 24},
     trashLabel: {color: '#ef4444', fontSize: 12, fontWeight: '600'},
 
     stickerModalBackdrop: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'flex-end',
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end',
     },
-    stickerModalSheet: {
-        backgroundColor: '#171a17',
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-        paddingTop: 12,
-    },
+    stickerModalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12},
     stickerSectionLabel: {
-        color: TEXT_DIM,
-        fontSize: 11,
-        fontWeight: '700',
-        letterSpacing: 1,
-        marginHorizontal: 16,
-        marginTop: 4,
-        marginBottom: 10,
-        textTransform: 'uppercase',
+        color: TEXT_DIM, fontSize: 11, fontWeight: '700', letterSpacing: 1,
+        marginHorizontal: 16, marginTop: 4, marginBottom: 10, textTransform: 'uppercase',
     },
-    customStickerGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        paddingHorizontal: 12,
-        gap: 10,
-        marginBottom: 16,
-    },
+    customStickerGrid: {flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, gap: 10, marginBottom: 16},
     customStickerPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        backgroundColor: '#ffffff',
-        borderRadius: 50,
-        paddingHorizontal: 16,
-        paddingVertical: 7,
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+        backgroundColor: '#ffffff', borderRadius: 50,
+        paddingHorizontal: 16, paddingVertical: 7,
         width: (W - 44) / 2,
     },
     customStickerPillIcon: {fontSize: 20},
     customStickerPillLabel: {color: '#000000', fontSize: 14, fontWeight: '600'},
-    giphyGrid: {height: 260},
     stickerSearchRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        marginHorizontal: 16,
-        marginBottom: 12,
-        backgroundColor: 'rgba(255,255,255,0.07)',
-        borderRadius: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
+        flexDirection: 'row', alignItems: 'center', gap: 10,
+        marginHorizontal: 16, marginBottom: 12,
+        backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 12,
+        paddingHorizontal: 14, paddingVertical: 10,
     },
     stickerSearchInput: {flex: 1, fontSize: 15, padding: 0},
-    customStickerSection: {marginBottom: 8},
-    customStickerSectionTitle: {
-        color: TEXT_DIM,
-        fontSize: 11,
-        fontWeight: '700',
-        letterSpacing: 1,
-        marginHorizontal: 16,
-        marginBottom: 8,
-        textTransform: 'uppercase',
-    },
-    customStickerRow: {paddingHorizontal: 16, gap: 10},
-    customStickerChip: {alignItems: 'center', gap: 6, width: 72},
-    customStickerChipIcon: {fontSize: 28},
-    customStickerChipLabel: {color: TEXT_PRIMARY, fontSize: 11, fontWeight: '600', textAlign: 'center'},
     tagRow: {paddingHorizontal: 16, gap: 8, marginBottom: 4},
     tag: {
-        paddingHorizontal: 12,
-        paddingVertical: 2,
-        borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.12)',
+        paddingHorizontal: 12, paddingVertical: 2, borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
     },
     tagText: {color: '#aaa', fontSize: 12, fontWeight: '600'},
     tagActive: {backgroundColor: ACCENT, borderColor: ACCENT},
     tagTextActive: {color: BG},
 
-    bottomBar: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 24,
-    },
+    bottomBar: {position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24},
     zone: {width: (W - 48) / 3, alignItems: 'center', flexDirection: 'row'},
     zoneLeft: {justifyContent: 'flex-start'},
     zoneCenter: {justifyContent: 'center', gap: 10},
     zoneRight: {justifyContent: 'flex-end', gap: 8},
 
     iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 999,
-        backgroundColor: ACCENT_DEPTH,
-    },
+    iconBtnDepth: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 999, backgroundColor: ACCENT_DEPTH},
     iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
     iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
     iconBtnAccent: {backgroundColor: ACCENT},
 
     watermarkFixed: {position: 'absolute', right: 16, bottom: 96},
     watermark: {
-        backgroundColor: GLASS,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: GLASS_BORDER,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
+        backgroundColor: GLASS, borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 10, paddingVertical: 5,
     },
     watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
 
-    modalBackdrop: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'flex-end',
-    },
-    modalSheet: {
-        backgroundColor: '#171a17',
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-        paddingHorizontal: 20,
-        paddingTop: 12,
-    },
-    modalHandle: {
-        width: 36,
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: '#2a2e2a',
-        alignSelf: 'center',
-        marginBottom: 20,
-    },
+    modalBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end'},
+    modalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 12},
+    modalHandle: {width: 36, height: 4, borderRadius: 2, backgroundColor: '#2a2e2a', alignSelf: 'center', marginBottom: 20},
     modalTitle: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 16, marginHorizontal: 16},
     shareAppRow: {flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 8},
     shareAppBtn: {alignItems: 'center', gap: 8, flex: 1},
     shareAppLogo: {width: 56, height: 56, borderRadius: 28, overflow: 'hidden'},
     shareAppName: {color: TEXT_DIM, fontSize: 11, fontWeight: '500', textAlign: 'center'},
-
     videoBadge: {backgroundColor: ACCENT, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: -4},
     videoBadgeText: {color: BG, fontSize: 9, fontWeight: '800', letterSpacing: 0.5},
 
-    emojiBtn: {
-        width: 44,
-        height: 44,
-        borderRadius: 12,
-        backgroundColor: 'rgba(255,255,255,0.07)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
+    emojiBtn: {width: 44, height: 44, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)', alignItems: 'center', justifyContent: 'center'},
     emojiBtnText: {fontSize: 24},
 
-    sharingOverlay: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.65)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
+    sharingOverlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center'},
     sharingCard: {
-        backgroundColor: '#171a17',
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: GLASS_BORDER,
-        paddingHorizontal: 32,
-        paddingVertical: 28,
-        alignItems: 'center',
-        gap: 16,
-        minWidth: 200,
+        backgroundColor: '#171a17', borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER,
+        paddingHorizontal: 32, paddingVertical: 28, alignItems: 'center', gap: 16, minWidth: 200,
     },
     sharingMessage: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600', textAlign: 'center'},
 });

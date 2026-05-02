@@ -51,7 +51,6 @@ export default function AddEventScreen() {
     const [eventName, setEventName] = useState('');
     const [buyIn, setBuyIn] = useState('');
     const [startingStack, setStartingStack] = useState('');
-    const [startingPlayers, setStartingPlayers] = useState('');
     const [location, setLocation] = useState('');
     const [date, setDate] = useState(new Date().toLocaleDateString('en-GB'));
     const [locating, setLocating] = useState(false);
@@ -304,7 +303,6 @@ export default function AddEventScreen() {
                     currency,
                     buy_in: buyIn ? parseInt(buyIn, 10) : null,
                     starting_stack: startingStack ? parseInt(startingStack, 10) : null,
-                    starting_players: startingPlayers ? parseInt(startingPlayers, 10) : null,
                 })
                 .select('id')
                 .single();
@@ -313,7 +311,6 @@ export default function AddEventScreen() {
                 event_name: eventName,
                 buy_in: buyIn ? parseInt(buyIn, 10) : null,
                 starting_stack: startingStack ? parseInt(startingStack, 10) : null,
-                starting_players: startingPlayers ? parseInt(startingPlayers, 10) : null,
                 chip_count: chips.length,
             });
 
@@ -498,15 +495,6 @@ export default function AddEventScreen() {
                             </View>
                         </ScrollView>
 
-                        {/* Players — full width on its own row */}
-                        <Field
-                            label="PLAYERS"
-                            placeholder="e.g. 120"
-                            value={startingPlayers}
-                            onChangeText={setStartingPlayers}
-                            keyboardType="numeric"
-                        />
-
                         {/* Buy-in + Starting Stack — side by side */}
                         <View style={styles.row}>
                             <View style={{flex: 1}}>
@@ -660,7 +648,6 @@ export default function AddEventScreen() {
                             <ReviewRow label="Currency" value={currency}/>
                             {buyIn ? <ReviewRow label="Buy-in" value={`$${parseInt(buyIn).toLocaleString()}`}/> : null}
                             {startingStack ? <ReviewRow label="Starting Stack" value={parseInt(startingStack).toLocaleString()}/> : null}
-                            {startingPlayers ? <ReviewRow label="Players" value={parseInt(startingPlayers).toLocaleString()}/> : null}
                         </View>
 
                         <Text style={[styles.sectionLabel, {marginTop: 24}]}>
