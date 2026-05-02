@@ -289,7 +289,22 @@ export default function LoginScreen() {
                 {/* Footer */}
                 <Animated.View style={[styles.footer, { opacity: footerOpacity }]}>
                     <View style={styles.divider} />
-                    <Text style={styles.footerText}>By continuing, you agree to our Terms of Service</Text>
+                    <Text style={styles.footerText}>
+                        By continuing, you agree to our{' '}
+                        <Text
+                            style={styles.footerLink}
+                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/terms')}
+                        >
+                            Terms of Service
+                        </Text>
+                        {' '}and{' '}
+                        <Text
+                            style={styles.footerLink}
+                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/privacy')}
+                        >
+                            Privacy Policy
+                        </Text>
+                    </Text>
                 </Animated.View>
             </ScrollView>
         </KeyboardAvoidingView>
@@ -386,6 +401,7 @@ function GoogleSignInButton({onPress}: {onPress: () => void}) {
 }
 
 const styles = StyleSheet.create({
+    footerLink: { color: ACCENT, fontWeight: '600' },
     appleBtn: {
         width: '100%', height: 56,
         backgroundColor: '#000',
