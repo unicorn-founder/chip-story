@@ -11,6 +11,7 @@ import { supabase } from '@/services/supabase';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import {analytics} from "@/services/mixpanel";
 import WebView from "react-native-webview";
+import * as WebBrowser from 'expo-web-browser';
 
 const ACCENT = '#D4E815';
 const BG = '#111412';
@@ -64,16 +65,24 @@ export default function ProfileScreen() {
     async function handleDelete() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         Alert.alert(
-            'Delete account',
+            'Delete Account',
             'This will permanently delete your account and all data. This cannot be undone.',
             [
                 { text: 'Cancel', style: 'cancel' },
                 {
                     text: 'Delete',
                     style: 'destructive',
-                    onPress: () => {
-                        // TODO: call your delete-account edge function
-                        Alert.alert('Not yet available', 'Account deletion will be available in a future update.');
+                    onPress: async () => {
+                        setLoggingOut(true);
+                        try {
+                            const { error } = await supabase.functions.invoke('delete-account');
+                            if (error) throw error;
+                            analytics.reset();
+                            await supabase.auth.signOut();
+                        } catch (e) {
+                            setLoggingOut(false);
+                            Alert.alert('Error', 'Could not delete account. Please contact support@chipsstory.com');
+                        }
                     },
                 },
             ],
@@ -115,6 +124,18 @@ export default function ProfileScreen() {
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                                 setShowFeedback(true);
                             }}
+                        />
+                        <View style={styles.divider} />
+                        <Row
+                            icon="lock.shield"
+                            label="Privacy Policy"
+                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/privacy')}
+                        />
+                        <View style={styles.divider} />
+                        <Row
+                            icon="doc.text"
+                            label="Terms of Service"
+                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/terms')}
                         />
                         <View style={styles.divider} />
                         <Row
