@@ -68,6 +68,10 @@ export default function RootLayout() {
                     options={{ headerShown: false, presentation: 'card' }}
                 />
                 <Stack.Screen
+                    name="busto-share"
+                    options={{ headerShown: false, presentation: 'card' }}
+                />
+                <Stack.Screen
                     name="snapshot-detail"
                     options={{
                         presentation: 'fullScreenModal',

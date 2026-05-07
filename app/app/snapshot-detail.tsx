@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -37,6 +37,7 @@ import {
     GiphyThemePreset,
 } from '@giphy/react-native-sdk';
 import Svg, {Path, Circle, Line, Text as SvgText, Defs, LinearGradient, Stop, G} from 'react-native-svg';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 GiphySDK.configure({apiKey: process.env.EXPO_PUBLIC_GIPHY_API_KEY!});
 
@@ -125,14 +126,12 @@ interface SnapshotDetail {
     photo_url: string;
     big_blind: number | null;
     players_remaining: number | null;
-    // ← total players is now stored on the snapshot, not the event
     total_players: number | null;
     notes: string | null;
     event: {
         id: string;
         name: string;
         starting_stack: number | null;
-        // starting_players kept for backwards-compat but no longer used for avg calc
         starting_players: number | null;
         event_chips: { id: string; value: number; color: string | null }[];
     };
@@ -177,8 +176,157 @@ interface CustomStickerElement {
 }
 
 type TopItem = 'eventname' | 'datetime';
-
 type StatsItem = 'stack' | 'bigblind' | 'players' | 'avgstack';
+
+// ── Persisted position attached to every element ──
+interface ElementPosition {
+    defaultX?: number;
+    defaultY?: number;
+    centerHorizontally?: boolean;
+    // resolved x/y after the user has dragged the element
+    savedX?: number;
+    savedY?: number;
+    // pinch scale & rotation persisted
+    savedScale?: number;
+    savedRotation?: number;
+}
+
+type AnyElement = (TextElement | GiphyStickerElement | CustomStickerElement) & ElementPosition;
+type TextElementData = Omit<TextElement, 'id' | 'type'>;
+
+// ─────────────────────────────────────────────
+// Persistence helpers
+// ─────────────────────────────────────────────
+
+/**
+ * What we serialise to AsyncStorage.
+ * We strip the live SnapshotDetail from CustomStickerElements (it's large and
+ * gets re-hydrated on load), but keep everything else.
+ */
+interface PersistedElement {
+    id: string;
+    type: 'text' | 'giphy' | 'custom';
+    // common position
+    savedX: number;
+    savedY: number;
+    savedScale: number;
+    savedRotation: number;
+    centerHorizontally?: boolean;
+    // text fields
+    text?: string;
+    color?: string;
+    fontIndex?: number;
+    align?: 'left' | 'center' | 'right';
+    hasBackground?: boolean;
+    italic?: boolean;
+    // giphy fields
+    localUri?: string;
+    // custom fields (snapshot is re-hydrated at load time)
+    stickerType?: CustomStickerType;
+    themeIndex?: number;
+    statsItems?: StatsItem[];
+    topItems?: TopItem[];
+}
+
+function storageKey(eventId: string) {
+    return `chips_story_layout_v1_${eventId}`;
+}
+
+function serialiseElements(
+    elements: AnyElement[],
+    positions: Record<string, { x: number; y: number; scale: number; rotation: number }>,
+): PersistedElement[] {
+    return elements.map(el => {
+        const pos = positions[el.id];
+        const base: PersistedElement = {
+            id: el.id,
+            type: el.type,
+            savedX: pos?.x ?? el.savedX ?? el.defaultX ?? 0,
+            savedY: pos?.y ?? el.savedY ?? el.defaultY ?? 0,
+            savedScale: pos?.scale ?? el.savedScale ?? 1,
+            savedRotation: pos?.rotation ?? el.savedRotation ?? 0,
+            centerHorizontally: el.centerHorizontally,
+        };
+        if (el.type === 'text') {
+            const t = el as TextElement;
+            base.text = t.text;
+            base.color = t.color;
+            base.fontIndex = t.fontIndex;
+            base.align = t.align;
+            base.hasBackground = t.hasBackground;
+            base.italic = t.italic;
+        } else if (el.type === 'giphy') {
+            const g = el as GiphyStickerElement;
+            base.localUri = g.localUri;
+        } else if (el.type === 'custom') {
+            const c = el as CustomStickerElement;
+            base.stickerType = c.stickerType;
+            base.themeIndex = c.themeIndex;
+            base.statsItems = c.statsItems;
+            base.topItems = c.topItems;
+        }
+        return base;
+    });
+}
+
+function deserialiseElements(
+    persisted: PersistedElement[],
+    snapshot: SnapshotDetail,
+    colorMap: Record<string, string | null>,
+    prevValue: number | null,
+    allSnapshots: MiniSnapshot[],
+): AnyElement[] {
+    return persisted.map(p => {
+        const pos: ElementPosition = {
+            savedX: p.savedX,
+            savedY: p.savedY,
+            savedScale: p.savedScale ?? 1,
+            savedRotation: p.savedRotation ?? 0,
+            centerHorizontally: p.centerHorizontally,
+            defaultX: p.savedX,
+            defaultY: p.savedY,
+        };
+        if (p.type === 'text') {
+            return {
+                ...pos,
+                id: p.id,
+                type: 'text',
+                text: p.text ?? '',
+                color: p.color ?? '#FFFFFF',
+                fontIndex: p.fontIndex ?? 0,
+                align: p.align ?? 'center',
+                hasBackground: p.hasBackground ?? false,
+                italic: p.italic ?? false,
+            } as AnyElement;
+        }
+        if (p.type === 'giphy') {
+            return {
+                ...pos,
+                id: p.id,
+                type: 'giphy',
+                // media is not persisted – we keep localUri only for the image
+                media: {} as GiphyMedia,
+                localUri: p.localUri ?? '',
+            } as AnyElement;
+        }
+        // custom
+        return {
+            ...pos,
+            id: p.id,
+            type: 'custom',
+            stickerType: p.stickerType ?? 'stack',
+            themeIndex: p.themeIndex ?? 0,
+            snapshot,
+            colorMap,
+            statsItems: p.statsItems,
+            topItems: p.topItems,
+            prevValue,
+            allSnapshots: p.stickerType === 'stackgraph'
+                ? allSnapshots.filter(s => s.created_at <= snapshot.created_at)
+                : undefined,
+        } as AnyElement;
+    });
+}
 
 const ALL_STATS_ITEMS: { type: StatsItem; icon: string; label: string }[] = [
     {type: 'stack', icon: '💰', label: 'Stack'},
@@ -191,10 +339,6 @@ const ALL_TOP_ITEMS: { type: TopItem; icon: string; label: string }[] = [
     {type: 'eventname', icon: '🏆', label: 'Event Name'},
     {type: 'datetime', icon: '🕐', label: 'Date & Time'},
 ];
-
-type ElementPosition = { defaultX?: number; defaultY?: number; centerHorizontally?: boolean };
-type AnyElement = (TextElement | GiphyStickerElement | CustomStickerElement) & ElementPosition;
-type TextElementData = Omit<TextElement, 'id' | 'type'>;
 
 const SHARE_TARGETS = [
     {
@@ -510,7 +654,6 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         const diff = el.prevValue != null ? s.total_value - el.prevValue : null;
         const isUp = diff != null && diff >= 0;
 
-        // ── Avg stack: now uses snapshot.total_players (not event.starting_players) ──
         const avgStack =
             s.players_remaining != null &&
             s.total_players != null &&
@@ -607,9 +750,12 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
         );
     }
 
+    if (el.stickerType === 'notes' && !s.notes) return null;
+
     const containerStyle = {
         backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border,
         borderRadius: 14, padding: 12, minWidth: 140, maxWidth: 240,
+        alignItems: el.stickerType === 'notes' ? 'center' as const : 'flex-start' as const,
     };
 
     return (
@@ -659,7 +805,7 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 </>
             )}
             {el.stickerType === 'notes' && s.notes && (
-                <Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18}} numberOfLines={3}>
+                <Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18, textAlign: 'center'}} numberOfLines={3}>
                     {s.notes}
                 </Text>
             )}
@@ -737,34 +883,40 @@ const SNAP_THRESHOLD = 8;
 
 function DraggableElement({
                               children, initialX, initialY, centerHorizontally = false,
+                              initialScale = 1, initialRotation = 0,
                               onDragStart, onDragEnd, onTrashActive, onDelete, onTap,
+                              onPositionChange,
                           }: {
     children: React.ReactNode;
     initialX: number;
     initialY: number;
     centerHorizontally?: boolean;
+    initialScale?: number;
+    initialRotation?: number;
     onDragStart?: () => void;
     onDragEnd?: () => void;
     onTrashActive?: (active: boolean) => void;
     onDelete?: () => void;
     onTap?: () => void;
+    // Called whenever position, scale or rotation settles so parent can persist it
+    onPositionChange?: (x: number, y: number, scale: number, rotation: number) => void;
 }) {
     const centred = useRef(false);
     const offset = useRef({x: initialX, y: initialY});
     const pan = useRef(new Animated.ValueXY({x: initialX, y: initialY})).current;
     const dragScale = useRef(new Animated.Value(1)).current;
-    const pinchScale = useRef(new Animated.Value(1)).current;
-    const rotation = useRef(new Animated.Value(0)).current;
-    const currentScale = useRef(1);
-    const currentRotation = useRef(0);
-    const rotationAtGestureStart = useRef(0);
+    const pinchScale = useRef(new Animated.Value(initialScale)).current;
+    const rotation = useRef(new Animated.Value(initialRotation)).current;
+    const currentScale = useRef(initialScale);
+    const currentRotation = useRef(initialRotation);
+    const rotationAtGestureStart = useRef(initialRotation);
     const elementSize = useRef({w: 0, h: 0});
     const inTrash = useRef(false);
     const pressStart = useRef(0);
     const hasMoved = useRef(false);
     const initialDistance = useRef<number | null>(null);
     const initialAngle = useRef<number | null>(null);
-    const scaleAtGestureStart = useRef(1);
+    const scaleAtGestureStart = useRef(initialScale);
     const [snapH, setSnapH] = useState(false);
     const [snapV, setSnapV] = useState(false);
     const snapHTriggered = useRef(false);
@@ -780,6 +932,8 @@ function DraggableElement({
             pan.setValue({x: cx, y: initialY});
             offset.current = {x: cx, y: initialY};
             centred.current = true;
+            // Report the centred position immediately
+            onPositionChange?.(cx, initialY, currentScale.current, currentRotation.current);
         }
     }
 
@@ -890,7 +1044,11 @@ function DraggableElement({
             }
             onDragEnd?.();
             pan.flattenOffset();
-            offset.current = {x: offset.current.x + g.dx, y: offset.current.y + g.dy};
+            const newX = offset.current.x + g.dx;
+            const newY = offset.current.y + g.dy;
+            offset.current = {x: newX, y: newY};
+            // ── Notify parent of settled position + scale + rotation ──
+            onPositionChange?.(newX, newY, currentScale.current, currentRotation.current);
             setSnapH(false); setSnapV(false); setSnapRot(false);
             snapHTriggered.current = false; snapVTriggered.current = false; snapRotTriggered.current = false;
             inTrash.current = false;
@@ -961,7 +1119,6 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                     <Text style={styles.modalTitle}>Chips Story Stickers</Text>
 
                     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: 40}}>
-                        {/* ── Event Card section ── */}
                         <Text style={styles.stickerSectionLabel}>EVENT CARD</Text>
                         <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
                             {(() => {
@@ -983,13 +1140,11 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                             })()}
                         </View>
 
-                        {/* ── Stats Strip section ── */}
                         <Text style={styles.stickerSectionLabel}>STATS STRIP</Text>
                         <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
                             {ALL_STATS_ITEMS.filter(i => {
                                 if (i.type === 'bigblind') return snapshot.big_blind != null;
                                 if (i.type === 'players') return snapshot.players_remaining != null;
-                                // ── avgstack: now checks snapshot.total_players ──
                                 if (i.type === 'avgstack') return (
                                     snapshot.players_remaining != null &&
                                     snapshot.total_players != null &&
@@ -1011,7 +1166,6 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                             })}
                         </View>
 
-                        {/* ── Chips Story sticker chips ── */}
                         <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
                         <View style={styles.customStickerGrid}>
                             {availableStickers
@@ -1306,43 +1460,106 @@ export default function SnapshotDetailScreen() {
     const [trashVisible, setTrashVisible] = useState(false);
     const [trashActive, setTrashActive] = useState(false);
     const defaultElementsAdded = useRef(false);
+    const layoutLoaded = useRef(false);
+
+    // ── Live position/scale/rotation map (updated by DraggableElement callbacks) ──
+    const elementTransforms = useRef<Record<string, {x: number; y: number; scale: number; rotation: number}>>({});
 
     const compositeRef = useRef<View>(null);
 
+    // ── Persist layout to AsyncStorage (debounced, keyed by eventId) ──
+    const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const persistLayout = useCallback((
+        els: AnyElement[],
+        transforms: typeof elementTransforms.current,
+        eventId: string,
+    ) => {
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(async () => {
+            try {
+                const serialised = serialiseElements(els, transforms);
+                await AsyncStorage.setItem(storageKey(eventId), JSON.stringify(serialised));
+            } catch (e) {
+                console.warn('[ChipsStory] Failed to persist layout', e);
+            }
+        }, 600);
+    }, []);
+
+    // ── Load persisted layout once we have the snapshot data ──
+    const tryLoadPersistedLayout = useCallback(async (
+        snap: SnapshotDetail,
+        colorMap: Record<string, string | null>,
+        prevValue: number | null,
+        history: MiniSnapshot[],
+    ): Promise<AnyElement[] | null> => {
+        try {
+            const raw = await AsyncStorage.getItem(storageKey(snap.event.id));
+            if (!raw) return null;
+            const persisted: PersistedElement[] = JSON.parse(raw);
+            if (!Array.isArray(persisted) || persisted.length === 0) return null;
+            return deserialiseElements(persisted, snap, colorMap, prevValue, history);
+        } catch (e) {
+            console.warn('[ChipsStory] Failed to load persisted layout', e);
+            return null;
+        }
+    }, []);
+
+    // ── Build default elements when no persisted layout exists ──
     useEffect(() => {
         if (defaultElementsAdded.current) return;
         if (snapshots.length === 0) return;
         if (Object.keys(prevValues).length === 0) return;
+        if (layoutLoaded.current) return;
 
         const snap = snapshots[currentIndex];
         const prev = prevValues[snap.id] ?? null;
         const colorMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
         const now = Date.now();
 
-        const defaults: AnyElement[] = [
-            {
-                id: `${now}_event`,
-                type: 'custom', stickerType: 'event',
-                themeIndex: 0, snapshot: snap, colorMap,
-                topItems: ['eventname', 'datetime'],
-                defaultX: 0, defaultY: 100,
-                centerHorizontally: true,
-            },
-            {
-                id: `${now}_strip`,
-                type: 'custom', stickerType: 'statsstrip',
-                themeIndex: 0, snapshot: snap, colorMap,
-                statsItems: ['stack', 'bigblind'],
-                prevValue: prev,
-                centerHorizontally: true,
-                defaultX: 0, defaultY: H - 198,
-            },
-        ];
+        // Try to load persisted layout first, fall back to defaults
+        tryLoadPersistedLayout(snap, colorMap, prev, fullEventHistory).then(loaded => {
+            layoutLoaded.current = true;
+            if (loaded) {
+                setElements(loaded);
+                // Initialise transforms map from the saved positions
+                const transforms: typeof elementTransforms.current = {};
+                loaded.forEach(el => {
+                    transforms[el.id] = {
+                        x: el.savedX ?? el.defaultX ?? 0,
+                        y: el.savedY ?? el.defaultY ?? 0,
+                        scale: el.savedScale ?? 1,
+                        rotation: el.savedRotation ?? 0,
+                    };
+                });
+                elementTransforms.current = transforms;
+            } else {
+                const defaults: AnyElement[] = [
+                    {
+                        id: `${now}_event`,
+                        type: 'custom', stickerType: 'event',
+                        themeIndex: 0, snapshot: snap, colorMap,
+                        topItems: ['eventname', 'datetime'],
+                        defaultX: 0, defaultY: 100,
+                        centerHorizontally: true,
+                    },
+                    {
+                        id: `${now}_strip`,
+                        type: 'custom', stickerType: 'statsstrip',
+                        themeIndex: 0, snapshot: snap, colorMap,
+                        statsItems: ['stack', 'bigblind'],
+                        prevValue: prev,
+                        centerHorizontally: true,
+                        defaultX: 0, defaultY: H - 198,
+                    },
+                ];
+                setElements(defaults);
+            }
+            defaultElementsAdded.current = true;
+        });
+    }, [snapshots, prevValues, fullEventHistory]);
 
-        setElements(defaults);
-        defaultElementsAdded.current = true;
-    }, [snapshots, prevValues]);
-
+    // ── Re-hydrate custom sticker snapshots when switching snapshots ──
     useEffect(() => {
         if (snapshots.length === 0) return;
         const snap = snapshots[currentIndex];
@@ -1379,7 +1596,15 @@ export default function SnapshotDetailScreen() {
 
     function deleteElement(id: string) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setElements(prev => prev.filter(el => el.id !== id));
+        setElements(prev => {
+            const next = prev.filter(el => el.id !== id);
+            // Clean up transform entry and persist
+            delete elementTransforms.current[id];
+            if (snapshots.length > 0) {
+                persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+            }
+            return next;
+        });
         setTrashVisible(false);
         setTrashActive(false);
         Animated.timing(barOpacity, {toValue: 1, duration: 200, useNativeDriver: true}).start();
@@ -1387,10 +1612,27 @@ export default function SnapshotDetailScreen() {
 
     function cycleTheme(id: string) {
         Haptics.selectionAsync();
-        setElements(prev => prev.map(el => el.id === id && el.type === 'custom' ? {
-            ...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length,
-        } : el));
+        setElements(prev => {
+            const next = prev.map(el => el.id === id && el.type === 'custom' ? {
+                ...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length,
+            } : el);
+            if (snapshots.length > 0) {
+                persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+            }
+            return next;
+        });
     }
+
+    // ── Called by DraggableElement whenever user lifts finger ──
+    const handlePositionChange = useCallback((id: string, x: number, y: number, scale: number, rotation: number) => {
+        elementTransforms.current[id] = {x, y, scale, rotation};
+        setElements(prev => {
+            if (snapshots.length > 0) {
+                persistLayout(prev, elementTransforms.current, snapshots[currentIndex].event.id);
+            }
+            return prev; // no state mutation needed — we only need the persist side-effect
+        });
+    }, [snapshots, currentIndex, persistLayout]);
 
     function getEditingTextData(): TextElementData | undefined {
         if (!editingTextId) return undefined;
@@ -1401,10 +1643,18 @@ export default function SnapshotDetailScreen() {
 
     function handleTextEditorDone(data: TextElementData) {
         if (editingTextId) {
-            setElements(prev => prev.map(el => el.id === editingTextId ? {...el, ...data} : el));
+            setElements(prev => {
+                const next = prev.map(el => el.id === editingTextId ? {...el, ...data} : el);
+                if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+                return next;
+            });
             setEditingTextId(null);
         } else {
-            setElements(prev => [...prev, {...data, id: Date.now().toString(), type: 'text'}]);
+            setElements(prev => {
+                const next = [...prev, {...data, id: Date.now().toString(), type: 'text' as const}];
+                if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+                return next;
+            });
             setShowTextEditor(false);
         }
     }
@@ -1417,7 +1667,6 @@ export default function SnapshotDetailScreen() {
     useEffect(() => {
         async function load() {
             try {
-                // ── select includes total_players from stack_snapshots ──
                 const {data, error} = await supabase
                     .from('stack_snapshots')
                     .select(`
@@ -1534,11 +1783,12 @@ export default function SnapshotDetailScreen() {
         Haptics.selectionAsync();
         setElements(prev => {
             const stripIdx = prev.findIndex(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip');
+            let next: AnyElement[];
 
             if (stripIdx === -1) {
                 const snap = snapshots[currentIndex];
                 const cMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
-                return [...prev, {
+                next = [...prev, {
                     id: Date.now().toString(),
                     type: 'custom', stickerType: 'statsstrip',
                     themeIndex: 0, snapshot: snap, colorMap: cMap,
@@ -1547,34 +1797,42 @@ export default function SnapshotDetailScreen() {
                     centerHorizontally: true,
                     defaultX: 0, defaultY: H - 198,
                 }];
+            } else {
+                const strip = prev[stripIdx] as CustomStickerElement & ElementPosition;
+                const current = strip.statsItems ?? ['stack', 'bigblind'];
+                const nextItems = current.includes(item)
+                    ? current.filter(i => i !== item)
+                    : [...current, item];
+
+                if (nextItems.length === 0) {
+                    next = prev.filter((_, i) => i !== stripIdx);
+                } else {
+                    next = [...prev];
+                    next[stripIdx] = {...strip, statsItems: nextItems};
+                }
             }
 
-            const strip = prev[stripIdx] as CustomStickerElement & ElementPosition;
-            const current = strip.statsItems ?? ['stack', 'bigblind'];
-            const next = current.includes(item)
-                ? current.filter(i => i !== item)
-                : [...current, item];
-
-            if (next.length === 0) return prev.filter((_, i) => i !== stripIdx);
-
-            const updated = [...prev];
-            updated[stripIdx] = {...strip, statsItems: next};
-            return updated;
+            if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+            return next;
         });
     }
 
     function handleToggleTopItem(item: TopItem) {
         Haptics.selectionAsync();
-        setElements(prev => prev.map(el => {
-            if (el.type !== 'custom') return el;
-            const cel = el as CustomStickerElement & ElementPosition;
-            if (cel.stickerType !== 'event') return el;
-            const current = cel.topItems ?? ['eventname', 'datetime'];
-            const next = current.includes(item)
-                ? current.filter(i => i !== item)
-                : [...current, item];
-            return {...cel, topItems: next};
-        }));
+        setElements(prev => {
+            const next = prev.map(el => {
+                if (el.type !== 'custom') return el;
+                const cel = el as CustomStickerElement & ElementPosition;
+                if (cel.stickerType !== 'event') return el;
+                const current = cel.topItems ?? ['eventname', 'datetime'];
+                const nextItems = current.includes(item)
+                    ? current.filter(i => i !== item)
+                    : [...current, item];
+                return {...cel, topItems: nextItems};
+            });
+            if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+            return next;
+        });
     }
 
     const shareModalAnim = useRef(new Animated.Value(0)).current;
@@ -1630,17 +1888,25 @@ export default function SnapshotDetailScreen() {
                 </Pressable>
 
                 {elements.map(el => {
-                    const ix = el.defaultX ?? W / 2 - 100;
-                    const iy = el.defaultY ?? H / 2 - 40;
+                    // Prefer savedX/Y (from persisted layout), then defaultX/Y
+                    const ix = el.savedX ?? el.defaultX ?? W / 2 - 100;
+                    const iy = el.savedY ?? el.defaultY ?? H / 2 - 40;
+                    const iScale = el.savedScale ?? 1;
+                    const iRotation = el.savedRotation ?? 0;
 
                     if (el.type === 'text') {
                         const font = FONTS[el.fontIndex];
                         const bgColor = el.color + '33';
                         return (
-                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
-                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
-                                              onTap={() => setEditingTextId(el.id)}>
+                            <DraggableElement
+                                key={el.id}
+                                initialX={ix} initialY={iy}
+                                initialScale={iScale} initialRotation={iRotation}
+                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                                onTap={() => setEditingTextId(el.id)}
+                                onPositionChange={(x, y, scale, rotation) => handlePositionChange(el.id, x, y, scale, rotation)}
+                            >
                                 <Text style={[
                                     {color: el.color, fontSize: 26, textAlign: el.align},
                                     font.family ? {fontFamily: font.family} : {},
@@ -1655,20 +1921,30 @@ export default function SnapshotDetailScreen() {
                     }
                     if (el.type === 'giphy') {
                         return (
-                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
-                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}>
+                            <DraggableElement
+                                key={el.id}
+                                initialX={ix} initialY={iy}
+                                initialScale={iScale} initialRotation={iRotation}
+                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                                onPositionChange={(x, y, scale, rotation) => handlePositionChange(el.id, x, y, scale, rotation)}
+                            >
                                 <ExpoImage source={{uri: el.localUri}} style={{width: 120, height: 120}} contentFit="contain" cachePolicy="memory"/>
                             </DraggableElement>
                         );
                     }
                     if (el.type === 'custom') {
                         return (
-                            <DraggableElement key={el.id} initialX={ix} initialY={iy}
-                                              centerHorizontally={el.centerHorizontally ?? false}
-                                              onDragStart={handleDragStart} onDragEnd={handleDragEnd}
-                                              onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
-                                              onTap={() => cycleTheme(el.id)}>
+                            <DraggableElement
+                                key={el.id}
+                                initialX={ix} initialY={iy}
+                                initialScale={iScale} initialRotation={iRotation}
+                                centerHorizontally={!el.savedX && (el.centerHorizontally ?? false)}
+                                onDragStart={handleDragStart} onDragEnd={handleDragEnd}
+                                onTrashActive={setTrashActive} onDelete={() => deleteElement(el.id)}
+                                onTap={() => cycleTheme(el.id)}
+                                onPositionChange={(x, y, scale, rotation) => handlePositionChange(el.id, x, y, scale, rotation)}
+                            >
                                 <CustomStickerContent el={el}/>
                             </DraggableElement>
                         );
@@ -1734,12 +2010,17 @@ export default function SnapshotDetailScreen() {
                         const graphSnapshots = type === 'stackgraph'
                             ? fullEventHistory.filter(s => s.created_at <= snap.created_at)
                             : undefined;
-                        setElements(prev => [...prev, {
-                            id: Date.now().toString(),
-                            type: 'custom', stickerType: type,
-                            themeIndex: 0, snapshot: snap, colorMap: cMap,
-                            ...(graphSnapshots !== undefined ? {allSnapshots: graphSnapshots} : {}),
-                        }]);
+                        setElements(prev => {
+                            const next = [...prev, {
+                                id: Date.now().toString(),
+                                type: 'custom' as const, stickerType: type,
+                                themeIndex: 0, snapshot: snap, colorMap: cMap,
+                                ...(graphSnapshots !== undefined ? {allSnapshots: graphSnapshots} : {}),
+                                ...(type === 'notes' ? {centerHorizontally: true, defaultY: H / 2 - 40} : {}),
+                            }];
+                            persistLayout(next, elementTransforms.current, snap.event.id);
+                            return next;
+                        });
                     }}
                     onClose={() => setShowChipsModal(false)}
                 />
@@ -1751,13 +2032,21 @@ export default function SnapshotDetailScreen() {
                         const remoteUrl = media.data.images.fixed_width.url;
                         const localUri = `${FileSystem.cacheDirectory}giphy_${Date.now()}.gif`;
                         await FileSystem.downloadAsync(remoteUrl, localUri);
-                        setElements(prev => [...prev, {id: Date.now().toString(), type: 'giphy', media, localUri}]);
+                        setElements(prev => {
+                            const next = [...prev, {id: Date.now().toString(), type: 'giphy' as const, media, localUri}];
+                            if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+                            return next;
+                        });
                     }}
                     onEmojiSelect={(emoji) => {
-                        setElements(prev => [...prev, {
-                            id: Date.now().toString(), type: 'text', text: emoji,
-                            color: '#FFFFFF', fontIndex: 0, align: 'center', hasBackground: false, italic: false,
-                        }]);
+                        setElements(prev => {
+                            const next = [...prev, {
+                                id: Date.now().toString(), type: 'text' as const, text: emoji,
+                                color: '#FFFFFF', fontIndex: 0, align: 'center' as const, hasBackground: false, italic: false,
+                            }];
+                            if (snapshots.length > 0) persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+                            return next;
+                        });
                     }}
                     onClose={() => setShowGifModal(false)}
                 />
