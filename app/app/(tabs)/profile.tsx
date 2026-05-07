@@ -117,14 +117,6 @@ export default function ProfileScreen() {
 
                     {/* Actions */}
                     <View style={styles.card}>
-                        <Row
-                            icon="message"
-                            label="Give Feedback"
-                            onPress={() => {
-                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                                setShowFeedback(true);
-                            }}
-                        />
                         <View style={styles.divider} />
                         <Row
                             icon="lock.shield"
