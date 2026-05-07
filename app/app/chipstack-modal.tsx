@@ -148,10 +148,7 @@ export default function CameraModal() {
                     Allow camera access to photograph your chip stack.
                 </Text>
                 <Pressable style={styles.permissionBtn} onPress={requestPermission}>
-                    <Text style={styles.permissionBtnText}>Allow Camera</Text>
-                </Pressable>
-                <Pressable style={styles.dismissBtn} onPress={() => router.back()}>
-                    <Text style={styles.dismissText}>Not now</Text>
+                    <Text style={styles.permissionBtnText}>Continue</Text>
                 </Pressable>
             </View>
         );
