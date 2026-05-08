@@ -110,9 +110,6 @@ export default function ProfileScreen() {
                             <Text style={styles.avatarText}>{initials}</Text>
                         </View>
                         {email && <Text style={styles.email}>{email}</Text>}
-                        <View style={styles.betaBadge}>
-                            <Text style={styles.betaText}>BETA</Text>
-                        </View>
                     </View>
 
                     {/* Actions */}
@@ -144,9 +141,6 @@ export default function ProfileScreen() {
                             destructive
                         />
                     </View>
-
-                    {/* Footer */}
-                    <Text style={styles.version}>Chips Story · Beta</Text>
                 </View>
             )}
             <Modal
@@ -257,13 +251,6 @@ const styles = StyleSheet.create({
     },
     avatarText: { color: ACCENT, fontSize: 24, fontWeight: '800', letterSpacing: 1 },
     email: { color: TEXT_PRIMARY, fontSize: 15, fontWeight: '600' },
-    betaBadge: {
-        backgroundColor: ACCENT + '18', borderRadius: 6,
-        paddingHorizontal: 10, paddingVertical: 3,
-        borderWidth: 1, borderColor: ACCENT + '30',
-    },
-    betaText: { color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
-
     card: {
         backgroundColor: SURFACE, borderRadius: 14,
         borderWidth: 1, borderColor: BORDER, overflow: 'hidden',

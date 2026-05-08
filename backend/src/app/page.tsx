@@ -133,23 +133,6 @@ function Hero() {
                 backgroundSize: "100% 4px",
             }} />
 
-            <FadeIn>
-                <div style={{
-                    display: "inline-flex", alignItems: "center", gap: 8,
-                    padding: "8px 20px", borderRadius: 50,
-                    border: `1px solid rgba(27,140,90,0.25)`,
-                    background: "rgba(27,140,90,0.06)",
-                    fontSize: "0.85rem", color: COLORS.greenLight, fontWeight: 500,
-                    marginBottom: 32,
-                }}>
-          <span style={{
-              width: 6, height: 6, borderRadius: "50%", background: COLORS.greenLight,
-              animation: "pulse 2s infinite",
-          }} />
-                    Beta coming soon
-                </div>
-            </FadeIn>
-
             <FadeIn delay={0.1}>
                 <h1 style={{
                     fontSize: "clamp(2.8rem, 7vw, 5rem)", fontWeight: 900,
