@@ -173,20 +173,15 @@ interface CustomStickerElement {
     topItems?: TopItem[];
     prevValue?: number | null;
     allSnapshots?: MiniSnapshot[];
+    snapshotLimit?: 3 | 5 | 10 | null;
 }
 
-type TopItem = 'eventname' | 'datetime';
-type StatsItem = 'stack' | 'bigblind' | 'players' | 'avgstack';
-
-// ── Persisted position attached to every element ──
 interface ElementPosition {
     defaultX?: number;
     defaultY?: number;
     centerHorizontally?: boolean;
-    // resolved x/y after the user has dragged the element
     savedX?: number;
     savedY?: number;
-    // pinch scale & rotation persisted
     savedScale?: number;
     savedRotation?: number;
 }
@@ -194,38 +189,32 @@ interface ElementPosition {
 type AnyElement = (TextElement | GiphyStickerElement | CustomStickerElement) & ElementPosition;
 type TextElementData = Omit<TextElement, 'id' | 'type'>;
 
+type TopItem = 'eventname' | 'datetime';
+type StatsItem = 'stack' | 'bigblind' | 'players' | 'avgstack';
+
 // ─────────────────────────────────────────────
 // Persistence helpers
 // ─────────────────────────────────────────────
-
-/**
- * What we serialise to AsyncStorage.
- * We strip the live SnapshotDetail from CustomStickerElements (it's large and
- * gets re-hydrated on load), but keep everything else.
- */
 interface PersistedElement {
     id: string;
     type: 'text' | 'giphy' | 'custom';
-    // common position
     savedX: number;
     savedY: number;
     savedScale: number;
     savedRotation: number;
     centerHorizontally?: boolean;
-    // text fields
     text?: string;
     color?: string;
     fontIndex?: number;
     align?: 'left' | 'center' | 'right';
     hasBackground?: boolean;
     italic?: boolean;
-    // giphy fields
     localUri?: string;
-    // custom fields (snapshot is re-hydrated at load time)
     stickerType?: CustomStickerType;
     themeIndex?: number;
     statsItems?: StatsItem[];
     topItems?: TopItem[];
+    snapshotLimit?: 3 | 5 | 10 | null;
 }
 
 function storageKey(eventId: string) {
@@ -264,6 +253,7 @@ function serialiseElements(
             base.themeIndex = c.themeIndex;
             base.statsItems = c.statsItems;
             base.topItems = c.topItems;
+            base.snapshotLimit = c.snapshotLimit ?? null;
         }
         return base;
     });
@@ -304,12 +294,13 @@ function deserialiseElements(
                 ...pos,
                 id: p.id,
                 type: 'giphy',
-                // media is not persisted – we keep localUri only for the image
                 media: {} as GiphyMedia,
                 localUri: p.localUri ?? '',
             } as AnyElement;
         }
-        // custom
+        const limit = p.snapshotLimit ?? null;
+        const base = allSnapshots.filter(s => s.created_at <= snapshot.created_at);
+        const filteredSnaps = limit ? base.slice(-limit) : base;
         return {
             ...pos,
             id: p.id,
@@ -321,9 +312,8 @@ function deserialiseElements(
             statsItems: p.statsItems,
             topItems: p.topItems,
             prevValue,
-            allSnapshots: p.stickerType === 'stackgraph'
-                ? allSnapshots.filter(s => s.created_at <= snapshot.created_at)
-                : undefined,
+            snapshotLimit: limit,
+            allSnapshots: p.stickerType === 'stackgraph' ? filteredSnaps : undefined,
         } as AnyElement;
     });
 }
@@ -629,6 +619,107 @@ function MiniStackGraph({
 }
 
 // ─────────────────────────────────────────────
+// StackGraph Filter Bar
+// ─────────────────────────────────────────────
+const GRAPH_FILTER_OPTIONS: { label: string; value: 3 | 5 | 10 | null }[] = [
+    {label: 'Last 3', value: 3},
+    {label: 'Last 5', value: 5},
+    {label: 'Last 10', value: 10},
+    {label: 'All', value: null},
+];
+
+function StackGraphFilterBar({
+                                 value,
+                                 onChange,
+                             }: {
+    value: 3 | 5 | 10 | null;
+    onChange: (v: 3 | 5 | 10 | null) => void;
+}) {
+    return (
+        <View style={filterBarStyles.row}>
+            {GRAPH_FILTER_OPTIONS.map(opt => {
+                const active = opt.value === value;
+                return (
+                    <Pressable
+                        key={String(opt.value)}
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            onChange(opt.value);
+                        }}
+                        style={[filterBarStyles.pill, active && filterBarStyles.pillActive]}
+                    >
+                        <Text style={[filterBarStyles.pillText, active && filterBarStyles.pillTextActive]}>
+                            {opt.label}
+                        </Text>
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
+const filterBarStyles = StyleSheet.create({
+    row: {
+        flexDirection: 'row',
+        gap: 6,
+        justifyContent: 'center',
+        paddingHorizontal: 20,
+    },
+    pill: {
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+        borderRadius: 20,
+        backgroundColor: GLASS,
+        borderWidth: 1,
+        borderColor: GLASS_BORDER,
+    },
+    pillActive: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    pillText: {
+        color: TEXT_DIM,
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    pillTextActive: {
+        color: BG,
+        fontWeight: '800',
+    },
+});
+
+const modalFilterStyles = StyleSheet.create({
+    row: {
+        flexDirection: 'row',
+        gap: 8,
+        paddingHorizontal: 16,
+        marginBottom: 16,
+    },
+    pill: {
+        flex: 1,
+        alignItems: 'center',
+        paddingVertical: 8,
+        borderRadius: 20,
+        backgroundColor: '#ffffff14',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.12)',
+    },
+    pillActive: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    pillText: {
+        color: TEXT_DIM,
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    pillTextActive: {
+        color: BG,
+        fontWeight: '800',
+    },
+});
+
+// ─────────────────────────────────────────────
 // CustomStickerContent
 // ─────────────────────────────────────────────
 function CustomStickerContent({el}: { el: CustomStickerElement }) {
@@ -658,9 +749,7 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
             s.players_remaining != null &&
             s.total_players != null &&
             s.event.starting_stack != null
-                ? Math.round(
-                    (s.total_players * s.event.starting_stack) / s.players_remaining
-                )
+                ? Math.round((s.total_players * s.event.starting_stack) / s.players_remaining)
                 : null;
 
         const hasAbove = showStack || (showBB && !showStack);
@@ -898,7 +987,6 @@ function DraggableElement({
     onTrashActive?: (active: boolean) => void;
     onDelete?: () => void;
     onTap?: () => void;
-    // Called whenever position, scale or rotation settles so parent can persist it
     onPositionChange?: (x: number, y: number, scale: number, rotation: number) => void;
 }) {
     const centred = useRef(false);
@@ -932,7 +1020,6 @@ function DraggableElement({
             pan.setValue({x: cx, y: initialY});
             offset.current = {x: cx, y: initialY};
             centred.current = true;
-            // Report the centred position immediately
             onPositionChange?.(cx, initialY, currentScale.current, currentRotation.current);
         }
     }
@@ -1047,7 +1134,6 @@ function DraggableElement({
             const newX = offset.current.x + g.dx;
             const newY = offset.current.y + g.dy;
             offset.current = {x: newX, y: newY};
-            // ── Notify parent of settled position + scale + rotation ──
             onPositionChange?.(newX, newY, currentScale.current, currentRotation.current);
             setSnapH(false); setSnapV(false); setSnapRot(false);
             snapHTriggered.current = false; snapVTriggered.current = false; snapRotTriggered.current = false;
@@ -1083,19 +1169,22 @@ function DraggableElement({
 // ─────────────────────────────────────────────
 // ChipsStoryModal
 // ─────────────────────────────────────────────
-function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onToggleTopItem, onClose}: {
+function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onToggleTopItem, onStackGraphFilter, stackGraphFilter, onClose}: {
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
     elements: AnyElement[];
     onCustomSticker: (type: CustomStickerType) => void;
     onToggleStatsItem: (item: StatsItem) => void;
     onToggleTopItem: (item: TopItem) => void;
+    onStackGraphFilter: (v: 3 | 5 | 10 | null) => void;
+    stackGraphFilter: 3 | 5 | 10 | null;
     onClose: () => void;
 }) {
     const slideAnim = useRef(new Animated.Value(H)).current;
 
     const statsStrip = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip') as (CustomStickerElement & ElementPosition) | undefined;
     const activeStatsItems: StatsItem[] = statsStrip?.statsItems ?? ['stack', 'bigblind'];
+    const hasStackGraph = elements.some(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'stackgraph');
 
     useEffect(() => {
         Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
@@ -1182,6 +1271,31 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
                                 ))
                             }
                         </View>
+
+                        {hasStackGraph && (
+                            <>
+                                <Text style={[styles.stickerSectionLabel, {marginTop: 4}]}>STACK GRAPH · RANGE</Text>
+                                <View style={modalFilterStyles.row}>
+                                    {GRAPH_FILTER_OPTIONS.map(opt => {
+                                        const active = opt.value === stackGraphFilter;
+                                        return (
+                                            <Pressable
+                                                key={String(opt.value)}
+                                                onPress={() => {
+                                                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                                    onStackGraphFilter(opt.value);
+                                                }}
+                                                style={[modalFilterStyles.pill, active && modalFilterStyles.pillActive]}
+                                            >
+                                                <Text style={[modalFilterStyles.pillText, active && modalFilterStyles.pillTextActive]}>
+                                                    {opt.label}
+                                                </Text>
+                                            </Pressable>
+                                        );
+                                    })}
+                                </View>
+                            </>
+                        )}
                     </ScrollView>
                 </Pressable>
             </Animated.View>
@@ -1459,15 +1573,12 @@ export default function SnapshotDetailScreen() {
     const [showGifModal, setShowGifModal] = useState(false);
     const [trashVisible, setTrashVisible] = useState(false);
     const [trashActive, setTrashActive] = useState(false);
+    const [stackGraphFilter, setStackGraphFilter] = useState<3 | 5 | 10 | null>(null);
     const defaultElementsAdded = useRef(false);
     const layoutLoaded = useRef(false);
 
-    // ── Live position/scale/rotation map (updated by DraggableElement callbacks) ──
     const elementTransforms = useRef<Record<string, {x: number; y: number; scale: number; rotation: number}>>({});
-
     const compositeRef = useRef<View>(null);
-
-    // ── Persist layout to AsyncStorage (debounced, keyed by eventId) ──
     const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const persistLayout = useCallback((
@@ -1486,7 +1597,6 @@ export default function SnapshotDetailScreen() {
         }, 600);
     }, []);
 
-    // ── Load persisted layout once we have the snapshot data ──
     const tryLoadPersistedLayout = useCallback(async (
         snap: SnapshotDetail,
         colorMap: Record<string, string | null>,
@@ -1505,7 +1615,6 @@ export default function SnapshotDetailScreen() {
         }
     }, []);
 
-    // ── Build default elements when no persisted layout exists ──
     useEffect(() => {
         if (defaultElementsAdded.current) return;
         if (snapshots.length === 0) return;
@@ -1517,12 +1626,17 @@ export default function SnapshotDetailScreen() {
         const colorMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
         const now = Date.now();
 
-        // Try to load persisted layout first, fall back to defaults
         tryLoadPersistedLayout(snap, colorMap, prev, fullEventHistory).then(loaded => {
             layoutLoaded.current = true;
             if (loaded) {
                 setElements(loaded);
-                // Initialise transforms map from the saved positions
+                // Restore stackGraphFilter from persisted stackgraph sticker
+                const graphEl = loaded.find(
+                    el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'stackgraph'
+                ) as (CustomStickerElement & ElementPosition) | undefined;
+                if (graphEl?.snapshotLimit !== undefined) {
+                    setStackGraphFilter(graphEl.snapshotLimit ?? null);
+                }
                 const transforms: typeof elementTransforms.current = {};
                 loaded.forEach(el => {
                     transforms[el.id] = {
@@ -1559,7 +1673,6 @@ export default function SnapshotDetailScreen() {
         });
     }, [snapshots, prevValues, fullEventHistory]);
 
-    // ── Re-hydrate custom sticker snapshots when switching snapshots ──
     useEffect(() => {
         if (snapshots.length === 0) return;
         const snap = snapshots[currentIndex];
@@ -1569,14 +1682,21 @@ export default function SnapshotDetailScreen() {
         setElements(els => els.map(el => {
             if (el.type !== 'custom') return el;
             const cel = el as CustomStickerElement & ElementPosition;
+            if (cel.stickerType === 'stackgraph') {
+                const base = fullEventHistory.filter(s => s.created_at <= snap.created_at);
+                const limit = cel.snapshotLimit ?? null;
+                return {
+                    ...cel,
+                    snapshot: snap,
+                    colorMap,
+                    allSnapshots: limit ? base.slice(-limit) : base,
+                };
+            }
             return {
                 ...cel,
                 snapshot: snap,
                 colorMap,
                 ...(cel.stickerType === 'statsstrip' ? {prevValue: prev} : {}),
-                ...(cel.stickerType === 'stackgraph' ? {
-                    allSnapshots: fullEventHistory.filter(s => s.created_at <= snap.created_at),
-                } : {}),
             };
         }));
     }, [currentIndex, fullEventHistory]);
@@ -1598,7 +1718,6 @@ export default function SnapshotDetailScreen() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setElements(prev => {
             const next = prev.filter(el => el.id !== id);
-            // Clean up transform entry and persist
             delete elementTransforms.current[id];
             if (snapshots.length > 0) {
                 persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
@@ -1614,7 +1733,7 @@ export default function SnapshotDetailScreen() {
         Haptics.selectionAsync();
         setElements(prev => {
             const next = prev.map(el => el.id === id && el.type === 'custom' ? {
-                ...el, themeIndex: (el.themeIndex + 1) % STICKER_THEMES.length,
+                ...el, themeIndex: ((el as CustomStickerElement).themeIndex + 1) % STICKER_THEMES.length,
             } : el);
             if (snapshots.length > 0) {
                 persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
@@ -1623,16 +1742,39 @@ export default function SnapshotDetailScreen() {
         });
     }
 
-    // ── Called by DraggableElement whenever user lifts finger ──
     const handlePositionChange = useCallback((id: string, x: number, y: number, scale: number, rotation: number) => {
         elementTransforms.current[id] = {x, y, scale, rotation};
         setElements(prev => {
             if (snapshots.length > 0) {
                 persistLayout(prev, elementTransforms.current, snapshots[currentIndex].event.id);
             }
-            return prev; // no state mutation needed — we only need the persist side-effect
+            return prev;
         });
     }, [snapshots, currentIndex, persistLayout]);
+
+    // ── Stack graph filter handler ──
+    function handleStackGraphFilter(limit: 3 | 5 | 10 | null) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        setStackGraphFilter(limit);
+        setElements(prev => {
+            const next = prev.map(el => {
+                if (el.type !== 'custom') return el;
+                const cel = el as CustomStickerElement & ElementPosition;
+                if (cel.stickerType !== 'stackgraph') return el;
+                const snap = snapshots[currentIndex];
+                const base = fullEventHistory.filter(s => s.created_at <= snap.created_at);
+                return {
+                    ...cel,
+                    snapshotLimit: limit,
+                    allSnapshots: limit ? base.slice(-limit) : base,
+                };
+            });
+            if (snapshots.length > 0) {
+                persistLayout(next, elementTransforms.current, snapshots[currentIndex].event.id);
+            }
+            return next;
+        });
+    }
 
     function getEditingTextData(): TextElementData | undefined {
         if (!editingTextId) return undefined;
@@ -1867,8 +2009,8 @@ export default function SnapshotDetailScreen() {
     return (
         <GestureHandlerRootView style={styles.container}>
 
+            {/* ── Canvas (captured for sharing) ── */}
             <View ref={compositeRef} style={styles.canvas} collapsable={false}>
-
                 <Pressable
                     style={StyleSheet.absoluteFill}
                     onPress={() => { if (!isEditorOpen) setShowTextEditor(true); }}
@@ -1888,7 +2030,6 @@ export default function SnapshotDetailScreen() {
                 </Pressable>
 
                 {elements.map(el => {
-                    // Prefer savedX/Y (from persisted layout), then defaultX/Y
                     const ix = el.savedX ?? el.defaultX ?? W / 2 - 100;
                     const iy = el.savedY ?? el.defaultY ?? H / 2 - 40;
                     const iScale = el.savedScale ?? 1;
@@ -1951,9 +2092,9 @@ export default function SnapshotDetailScreen() {
                     }
                     return null;
                 })}
-
             </View>
 
+            {/* ── UI chrome (NOT captured) ── */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
                 <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
@@ -2004,18 +2145,21 @@ export default function SnapshotDetailScreen() {
                     elements={elements}
                     onToggleStatsItem={handleToggleStatsItem}
                     onToggleTopItem={handleToggleTopItem}
+                    onStackGraphFilter={handleStackGraphFilter}
+                    stackGraphFilter={stackGraphFilter}
                     onCustomSticker={(type) => {
                         const snap = snapshots[currentIndex];
                         const cMap = Object.fromEntries((snap.event.event_chips ?? []).map(c => [c.id, c.color]));
+                        const base = fullEventHistory.filter(s => s.created_at <= snap.created_at);
                         const graphSnapshots = type === 'stackgraph'
-                            ? fullEventHistory.filter(s => s.created_at <= snap.created_at)
+                            ? (stackGraphFilter ? base.slice(-stackGraphFilter) : base)
                             : undefined;
                         setElements(prev => {
                             const next = [...prev, {
                                 id: Date.now().toString(),
                                 type: 'custom' as const, stickerType: type,
                                 themeIndex: 0, snapshot: snap, colorMap: cMap,
-                                ...(graphSnapshots !== undefined ? {allSnapshots: graphSnapshots} : {}),
+                                ...(graphSnapshots !== undefined ? {allSnapshots: graphSnapshots, snapshotLimit: stackGraphFilter} : {}),
                                 ...(type === 'notes' ? {centerHorizontally: true, defaultY: H / 2 - 40} : {}),
                             }];
                             persistLayout(next, elementTransforms.current, snap.event.id);

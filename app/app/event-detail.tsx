@@ -74,9 +74,13 @@ function formatTime(iso: string) {
 
 function formatDate(iso: string) {
     if (!iso) return '—';
-    return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+    const start = new Date(iso);
+    const end = new Date();
+    const sameYear = start.getFullYear() === end.getFullYear();
+    const startStr = start.toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(!sameYear && {year: 'numeric'})});
+    const endStr = end.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+    return `${startStr} – ${endStr}`;
 }
-
 function abbreviate(n: number): string {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
@@ -300,12 +304,16 @@ function ShareCard({
                        snapshots,
                        latestStack,
                        delta,
+                       snapshotFilter,
+                       onFilterChange,
                    }: {
     cardRef: React.RefObject<View>;
     event: PokerEvent;
     snapshots: Snapshot[];
     latestStack: number | null;
     delta: number | null;
+    snapshotFilter: 3 | 5 | 10 | null;
+    onFilterChange: (v: 3 | 5 | 10 | null) => void;
 }) {
     const values = snapshots.map(s => s.total_value);
     const peak = values.length > 0 ? Math.max(...values) : null;
@@ -345,6 +353,26 @@ function ShareCard({
             </View>
 
             <StackChart snapshots={snapshots} startingStack={event.starting_stack} width={SHARE_CHART_W}/>
+
+            <View style={shareCard.filterRow}>
+                {FILTER_OPTIONS.map(opt => {
+                    const active = opt.value === snapshotFilter;
+                    return (
+                        <Pressable
+                            key={String(opt.value)}
+                            onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                onFilterChange(opt.value);
+                            }}
+                            style={[shareCard.filterPill, active && shareCard.filterPillActive]}
+                        >
+                            <Text style={[shareCard.filterPillText, active && shareCard.filterPillTextActive]}>
+                                {opt.label}
+                            </Text>
+                        </Pressable>
+                    );
+                })}
+            </View>
 
             <View style={shareCard.statStrip}>
                 {event.buy_in != null && (
@@ -708,6 +736,7 @@ export default function EventDetailScreen() {
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
     const [eventChips, setEventChips] = useState<EventChip[]>([]);
+    const [snapshotFilter, setSnapshotFilter] = useState<3 | 5 | 10 | null>(null);
 
     const shareCardRef = useRef<View>(null);
     const stickerRef = useRef<View>(null);
@@ -716,6 +745,8 @@ export default function EventDetailScreen() {
     const [archiving, setArchiving] = useState(false);
     const archivingRef = useRef(false);
     const [scrollEnabled, setScrollEnabled] = useState(true);
+
+    const filteredSnapshots = snapshotFilter ? snapshots.slice(-snapshotFilter) : snapshots;
 
     async function fetchData() {
         try {
@@ -992,13 +1023,17 @@ export default function EventDetailScreen() {
                 )}
 
                 {/* Share card */}
-                <ShareCard
-                    cardRef={shareCardRef}
-                    event={event}
-                    snapshots={snapshots}
-                    latestStack={latestStack}
-                    delta={deltaVsPrev}
-                />
+                <View style={s.section}>
+                    <ShareCard
+                        cardRef={shareCardRef}
+                        event={event}
+                        snapshots={filteredSnapshots}
+                        latestStack={latestStack}
+                        delta={deltaVsPrev}
+                        snapshotFilter={snapshotFilter}
+                        onFilterChange={setSnapshotFilter}
+                    />
+                </View>
 
                 {/* Chip types section */}
                 <View style={s.section}>
@@ -1134,6 +1169,32 @@ const chartStyles = StyleSheet.create({
 
 /* ── Share card styles ── */
 const shareCard = StyleSheet.create({
+    filterRow: {
+        flexDirection: 'row',
+        gap: 6,
+        paddingTop: 4,
+    },
+    filterPill: {
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 20,
+        backgroundColor: SURFACE2,
+        borderWidth: 1,
+        borderColor: BORDER,
+    },
+    filterPillActive: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    filterPillText: {
+        color: TEXT_DIM,
+        fontSize: 11,
+        fontWeight: '600',
+    },
+    filterPillTextActive: {
+        color: BG,
+        fontWeight: '800',
+    },
     shareInlineBtnDepth: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
         borderRadius: 20, backgroundColor: '#8aac00',
@@ -1345,3 +1406,68 @@ function Fab({onPress, bottom}: {onPress: () => void; bottom: number}) {
         </View>
     );
 }
+
+const FILTER_OPTIONS: { label: string; value: 3 | 5 | 10 | null }[] = [
+    {label: 'Last 3', value: 3},
+    {label: 'Last 5', value: 5},
+    {label: 'Last 10', value: 10},
+    {label: 'All', value: null},
+];
+
+function ChartFilterBar({
+                            value,
+                            onChange,
+                        }: {
+    value: 3 | 5 | 10 | null;
+    onChange: (v: 3 | 5 | 10 | null) => void;
+}) {
+    return (
+        <View style={filterStyles.row}>
+            {FILTER_OPTIONS.map(opt => {
+                const active = opt.value === value;
+                return (
+                    <Pressable
+                        key={String(opt.value)}
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            onChange(opt.value);
+                        }}
+                        style={[filterStyles.pill, active && filterStyles.pillActive]}
+                    >
+                        <Text style={[filterStyles.pillText, active && filterStyles.pillTextActive]}>
+                            {opt.label}
+                        </Text>
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
+const filterStyles = StyleSheet.create({
+    row: {
+        flexDirection: 'row',
+        gap: 6,
+    },
+    pill: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        backgroundColor: SURFACE2,
+        borderWidth: 1,
+        borderColor: BORDER,
+    },
+    pillActive: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    pillText: {
+        color: TEXT_DIM,
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    pillTextActive: {
+        color: BG,
+        fontWeight: '800',
+    },
+});

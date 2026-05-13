@@ -62,7 +62,12 @@ interface Snapshot {
 
 function formatDate(iso: string) {
     if (!iso) return '—';
-    return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+    const start = new Date(iso);
+    const end = new Date();
+    const sameYear = start.getFullYear() === end.getFullYear();
+    const startStr = start.toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(!sameYear && {year: 'numeric'})});
+    const endStr = end.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+    return `${startStr} – ${endStr}`;
 }
 
 function formatTime(iso: string) {
@@ -93,6 +98,13 @@ function smoothPath(pts: { x: number; y: number }[]): string {
     }
     return d;
 }
+
+const FILTER_OPTIONS: { label: string; value: 3 | 5 | 10 | null }[] = [
+    {label: 'Last 3', value: 3},
+    {label: 'Last 5', value: 5},
+    {label: 'Last 10', value: 10},
+    {label: 'All', value: null},
+];
 
 const SHARE_TARGETS = [
     {
@@ -146,7 +158,7 @@ function IconBtn({name, onPress, accent = false, disabled = false, loading = fal
                 <Animated.View pointerEvents="none"
                                style={[styles.iconBtnDepth, {
                                    transform: [{translateY: depthTranslateY}],
-                                   opacity: depthOpacity
+                                   opacity: depthOpacity,
                                }]}/>
             )}
             <Animated.View style={{transform: [{translateY}]}}>
@@ -467,8 +479,6 @@ function ShareCanvas({
 }) {
     const latestStack = snapshots.length > 0 ? snapshots[snapshots.length - 1].total_value : null;
     const prevStack = snapshots.length > 1 ? snapshots[snapshots.length - 2].total_value : null;
-
-    // Delta vs previous snapshot (not starting stack)
     const delta = latestStack != null && prevStack != null ? latestStack - prevStack : null;
     const isUp = delta != null && delta >= 0;
     const roi = delta != null && prevStack != null && prevStack > 0 ? (delta / prevStack) * 100 : null;
@@ -562,6 +572,7 @@ export default function EventChartShareScreen() {
 
     const [event, setEvent] = useState<PokerEvent | null>(null);
     const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+    const [snapshotFilter, setSnapshotFilter] = useState<3 | 5 | 10 | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
@@ -573,6 +584,9 @@ export default function EventChartShareScreen() {
 
     const TOP_BAR_H = insets.top + 56;
     const bottomY = insets.bottom + 24;
+
+    // Filtered snapshots passed into the canvas — filter bar stays outside
+    const filteredSnapshots = snapshotFilter ? snapshots.slice(-snapshotFilter) : snapshots;
 
     function handleDragStart() {
         Animated.timing(barOpacity, {toValue: 0.1, duration: 200, useNativeDriver: true}).start();
@@ -664,19 +678,44 @@ export default function EventChartShareScreen() {
 
     return (
         <GestureHandlerRootView style={[styles.container, {backgroundColor: FELT_BG}]}>
+
+            {/* Canvas — captured for sharing, no filter UI inside */}
             <ShareCanvas
                 canvasRef={canvasRef}
                 event={event}
-                snapshots={snapshots}
+                snapshots={filteredSnapshots}
                 topBarH={TOP_BAR_H}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
             />
 
+            {/* Close button */}
             <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
                 <IconBtn name="xmark" onPress={() => router.back()}/>
             </Animated.View>
 
+            {/* Filter bar — outside canvas, never captured */}
+            <Animated.View style={[styles.filterBar, {bottom: bottomY + 72, opacity: barOpacity}]}>
+                {FILTER_OPTIONS.map(opt => {
+                    const active = opt.value === snapshotFilter;
+                    return (
+                        <Pressable
+                            key={String(opt.value)}
+                            onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                setSnapshotFilter(opt.value);
+                            }}
+                            style={[styles.filterPill, active && styles.filterPillActive]}
+                        >
+                            <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                                {opt.label}
+                            </Text>
+                        </Pressable>
+                    );
+                })}
+            </Animated.View>
+
+            {/* Share button */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
                 <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
@@ -685,14 +724,15 @@ export default function EventChartShareScreen() {
                 <View style={[styles.zone, styles.zoneRight]}/>
             </Animated.View>
 
+            {/* Share modal */}
             {showShareModal && (
                 <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
                     <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
                         transform: [{
                             translateY: shareModalAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [400, 0]
-                            })
+                                outputRange: [400, 0],
+                            }),
                         }],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
@@ -728,24 +768,35 @@ const styles = StyleSheet.create({
     canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H},
     draggable: {position: 'absolute'},
     snapLineV: {
-        position: 'absolute',
-        left: W / 2,
-        top: 0,
-        width: 1,
-        height: H,
-        backgroundColor: FELT_ACCENT,
-        opacity: 0.5
+        position: 'absolute', left: W / 2, top: 0,
+        width: 1, height: H, backgroundColor: FELT_ACCENT, opacity: 0.5,
     },
     snapLineH: {
-        position: 'absolute',
-        top: H / 2,
-        left: 0,
-        width: W,
-        height: 1,
-        backgroundColor: FELT_ACCENT,
-        opacity: 0.5
+        position: 'absolute', top: H / 2, left: 0,
+        width: W, height: 1, backgroundColor: FELT_ACCENT, opacity: 0.5,
     },
     topLeft: {position: 'absolute', left: 16},
+    filterBar: {
+        position: 'absolute', left: 0, right: 0,
+        flexDirection: 'row', justifyContent: 'center', gap: 8,
+        paddingHorizontal: 24,
+    },
+    filterPill: {
+        paddingHorizontal: 16, paddingVertical: 8,
+        borderRadius: 20,
+        backgroundColor: GLASS,
+        borderWidth: 1, borderColor: GLASS_BORDER,
+    },
+    filterPillActive: {
+        backgroundColor: ACCENT,
+        borderColor: ACCENT,
+    },
+    filterPillText: {
+        color: TEXT_DIM, fontSize: 13, fontWeight: '600',
+    },
+    filterPillTextActive: {
+        color: BG, fontWeight: '800',
+    },
     bottomBar: {
         position: 'absolute', left: 0, right: 0,
         flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24,
@@ -756,13 +807,8 @@ const styles = StyleSheet.create({
     zoneRight: {justifyContent: 'flex-end', gap: 8},
     iconBtnWrapper: {position: 'relative'},
     iconBtnDepth: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        borderRadius: 999,
-        backgroundColor: ACCENT_DEPTH
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        borderRadius: 999, backgroundColor: ACCENT_DEPTH,
     },
     iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
     iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
