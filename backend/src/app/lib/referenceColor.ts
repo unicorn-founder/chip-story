@@ -26,6 +26,11 @@ const MAX_DIM = 512;
 const BORDER_FRACTION = 0.08; // width of the border frame used for background
 const BG_DELTA = 28; // Lab distance beyond which a pixel is "not background"
 const GLARE_MIN_CHANNEL = 230; // min(r,g,b) above this = specular highlight
+// A specular highlight can be TINTED by the chip/light (e.g. pale yellow on a
+// rounded rim): min-channel below 230 and chroma above WHITE_CHROMA, so it slips
+// past both the glare and white filters, yet sits at L~95 and dominates the
+// histogram. Anything brighter than this is a highlight, not chip body — drop it.
+const HIGHLIGHT_L = 90;
 const SHADOW_MAX_CHANNEL = 30; // max(r,g,b) below this = deep shadow
 const WHITE_L = 78; // L above this with low chroma = label/white
 const WHITE_CHROMA = 14;
@@ -126,7 +131,7 @@ export async function deriveReferenceColor(buffer: Buffer): Promise<ReferenceCol
       const chroma = Math.hypot(A, B);
       const nearWhite = L > WHITE_L && chroma < WHITE_CHROMA;
       const nearBlack = L < BLACK_L;
-      if (nearWhite || nearBlack) continue;
+      if (nearWhite || nearBlack || L > HIGHLIGHT_L) continue;
       bodyCount++;
       add(bodyHist, r, g, b);
     }
@@ -177,8 +182,15 @@ export async function deriveReferenceColor(buffer: Buffer): Promise<ReferenceCol
 // what shows on a chip's edge in a stack — so it matches the stack domain. The
 // white center label and glare are excluded.
 
-const RIM_INNER = 0.55; // fraction of guide radius: inside this is the label
+const RIM_INNER = 0.7; // fraction of guide radius: inside this is the label
 const RIM_OUTER = 0.92; // outside this is the chip edge / background seam
+// Same idea for the detector-polygon path: a poker chip's identifying colour is
+// the rim / outer ring of the face, while the CENTRE is the printed inlay
+// (often cream/white/artwork). Sampling the whole face lets the inlay dominate
+// the histogram (silver -> cream, light-blue -> beige). Sampling only the outer
+// ring matches what the stack edge shows. Fraction of chip radius; inside this
+// is treated as inlay and skipped.
+const POLY_RING_INNER = 0.55;
 
 export interface GuideOptions {
   centerX?: number; // relative [0..1], default 0.5
@@ -221,6 +233,7 @@ export async function deriveReferenceColorFromGuide(
       const [L, A, B] = labOf(r, g, b);
       const chroma = Math.hypot(A, B);
       if ((L > WHITE_L && chroma < WHITE_CHROMA) || L < BLACK_L) continue; // label/text
+      if (L > HIGHLIGHT_L) continue; // tinted specular highlight, not body
       const key = ((r >> SHIFT) << (2 * HIST_BITS)) | ((g >> SHIFT) << HIST_BITS) | (b >> SHIFT);
       const e = hist.get(key);
       if (e) { e[0]++; e[1] += r; e[2] += g; e[3] += b; }
@@ -298,6 +311,17 @@ export function deriveReferenceColorFromPolygon(
   maxX = Math.min(W - 1, Math.ceil(maxX));
   maxY = Math.min(H - 1, Math.ceil(maxY));
 
+  // Chip centre + radius from the polygon, so we can sample the outer ring only
+  // and skip the central inlay. For a roughly-circular chip outline the vertex
+  // average is a good centre and the mean vertex distance a good radius.
+  let cx = 0, cy = 0;
+  for (const p of polygon) { cx += p.x; cy += p.y; }
+  cx /= polygon.length; cy /= polygon.length;
+  let rSum = 0;
+  for (const p of polygon) rSum += Math.hypot(p.x - cx, p.y - cy);
+  const rChip = rSum / polygon.length;
+  const rInnerSq = (POLY_RING_INNER * rChip) ** 2;
+
   const SHIFT = 8 - HIST_BITS;
   const bodyHist = new Map<number, [number, number, number, number]>();
   const fgHist = new Map<number, [number, number, number, number]>();
@@ -312,6 +336,8 @@ export function deriveReferenceColorFromPolygon(
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       if (!pointInPolygon(x + 0.5, y + 0.5, polygon)) continue;
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      if (dx * dx + dy * dy < rInnerSq) continue; // central inlay — skip, sample the rim
       const i = (y * W + x) * channels;
       if (channels === 4 && data[i + 3] < 128) continue;
       const r = data[i], g = data[i + 1], b = data[i + 2];
@@ -322,6 +348,7 @@ export function deriveReferenceColorFromPolygon(
       const [L, A, B] = labOf(r, g, b);
       const chroma = Math.hypot(A, B);
       if ((L > WHITE_L && chroma < WHITE_CHROMA) || L < BLACK_L) continue;
+      if (L > HIGHLIGHT_L) continue; // tinted specular highlight, not body
       bodyCount++;
       add(bodyHist, r, g, b);
     }

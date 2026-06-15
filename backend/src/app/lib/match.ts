@@ -91,6 +91,16 @@ const W_NEUTRAL_CHROMA = 2.0;
 const W_NEUTRAL_LIGHT = 0.5;
 const W_HUE = 1.0;
 const W_GRAY_PENALTY = 4.0;
+// A sample whose chroma is below this is penalized when matching a CHROMATIC
+// reference — it's too desaturated to confidently be a vivid colour. Higher
+// than NEUTRAL_CHROMA so that dull, dark, warm-tinted chips (e.g. black chips
+// that pick up a brown cast in-stack, chroma ~8–15) are pushed toward the
+// neutral/black reference instead of matching a vivid orange by hue alone.
+const GRAY_PENALTY_FLOOR = 20;
+// Penalty per unit the sample is DULLER than the chromatic reference. Stops a
+// low-chroma sample from matching a far more saturated reference; one-sided, so
+// a sample more saturated than its (often over-saturated) reference isn't hurt.
+const W_CHROMA_DEFICIT = 0.1;
 const STACK_GAP_FACTOR = 0.6; // new stack when x-gap exceeds this * median width
 // A chip whose sampled chroma is >= this keeps its own match UNLESS it's a
 // near-tie with its column (see CONSENSUS_TIE_MARGIN). Below it, the chip is
@@ -134,8 +144,9 @@ function scoreAgainst(sampleLab: Lab, refLab: Lab): number {
     return cS * W_NEUTRAL_CHROMA + Math.abs(sampleLab.L - refLab.L) * W_NEUTRAL_LIGHT;
   }
   const dh = hueDiff(hueDeg(sampleLab), hueDeg(refLab));
-  const grayPenalty = Math.max(0, NEUTRAL_CHROMA - cS) * W_GRAY_PENALTY;
-  return dh * W_HUE + grayPenalty;
+  const grayPenalty = Math.max(0, GRAY_PENALTY_FLOOR - cS) * W_GRAY_PENALTY;
+  const chromaDeficit = Math.max(0, cR - cS) * W_CHROMA_DEFICIT;
+  return dh * W_HUE + grayPenalty + chromaDeficit;
 }
 
 function sampleLabFor(color: ColorResult, source: SampleSource): Lab {
@@ -451,7 +462,7 @@ export async function resolveEventChipColors(
   return Promise.all(
       eventChips.map(async (ec) => {
         if (!ec.photo_url) return ec;
-        if (onlyMissing && ec.color) return ec;
+        // if (onlyMissing && ec.color) return ec;
         try {
           const hex = await deriveColorFromPhotoUrl(ec.photo_url, opts);
           return hex ? { ...ec, color: hex } : ec;

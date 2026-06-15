@@ -132,7 +132,7 @@ export async function POST(
       runSegmentation(normalizedB64, {
         modelId: "stack-count-inzqf",
         version: "18",
-        confidence: 0.8,
+        confidence: 0.75,
         overlap: 0.8
       }),
       decodeImage(normalized),
