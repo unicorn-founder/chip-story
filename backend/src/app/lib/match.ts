@@ -9,21 +9,7 @@
 // This prevents an over-merged stack (two columns that got clustered together)
 // from steamrolling a whole denomination into its neighbour.
 
-import sharp from "sharp";
-import {
-  ColorResult,
-  Lab,
-  hexToRgb,
-  rgbToLab,
-  decodeImage,
-  DecodedImage,
-  Point,
-} from "@/app/lib/color";
-import { runSegmentation, RoboflowResponse } from "@/app/lib/roboflow";
-import {
-  deriveReferenceColorFromPolygon,
-  deriveReferenceColorFromGuide,
-} from "@/app/lib/referenceColor";
+import { ColorResult, Lab, hexToRgb, rgbToLab } from "@/app/lib/color";
 
 /** Row shape from public.event_chips. */
 export interface EventChip {
@@ -31,7 +17,6 @@ export interface EventChip {
   value: number;
   color: string | null;
   color_name: string | null;
-  photo_url?: string | null; // used by resolveEventChipColors()
 }
 
 /** A chip produced by inference + color sampling. */
@@ -91,16 +76,6 @@ const W_NEUTRAL_CHROMA = 2.0;
 const W_NEUTRAL_LIGHT = 0.5;
 const W_HUE = 1.0;
 const W_GRAY_PENALTY = 4.0;
-// A sample whose chroma is below this is penalized when matching a CHROMATIC
-// reference — it's too desaturated to confidently be a vivid colour. Higher
-// than NEUTRAL_CHROMA so that dull, dark, warm-tinted chips (e.g. black chips
-// that pick up a brown cast in-stack, chroma ~8–15) are pushed toward the
-// neutral/black reference instead of matching a vivid orange by hue alone.
-const GRAY_PENALTY_FLOOR = 20;
-// Penalty per unit the sample is DULLER than the chromatic reference. Stops a
-// low-chroma sample from matching a far more saturated reference; one-sided, so
-// a sample more saturated than its (often over-saturated) reference isn't hurt.
-const W_CHROMA_DEFICIT = 0.1;
 const STACK_GAP_FACTOR = 0.6; // new stack when x-gap exceeds this * median width
 // A chip whose sampled chroma is >= this keeps its own match UNLESS it's a
 // near-tie with its column (see CONSENSUS_TIE_MARGIN). Below it, the chip is
@@ -144,9 +119,8 @@ function scoreAgainst(sampleLab: Lab, refLab: Lab): number {
     return cS * W_NEUTRAL_CHROMA + Math.abs(sampleLab.L - refLab.L) * W_NEUTRAL_LIGHT;
   }
   const dh = hueDiff(hueDeg(sampleLab), hueDeg(refLab));
-  const grayPenalty = Math.max(0, GRAY_PENALTY_FLOOR - cS) * W_GRAY_PENALTY;
-  const chromaDeficit = Math.max(0, cR - cS) * W_CHROMA_DEFICIT;
-  return dh * W_HUE + grayPenalty + chromaDeficit;
+  const grayPenalty = Math.max(0, NEUTRAL_CHROMA - cS) * W_GRAY_PENALTY;
+  return dh * W_HUE + grayPenalty;
 }
 
 function sampleLabFor(color: ColorResult, source: SampleSource): Lab {
@@ -344,132 +318,4 @@ export function classifyChips(
       byDenomination,
     },
   };
-}
-
-// ============================================================================
-// Reference-color resolution (async, network + image decode).
-//
-// Derives each reference chip's MATCH color from its own photo, using your
-// Roboflow reference detector to locate the chip and the pixel sampler to read
-// its rim. This puts references in the same color domain as stack samples.
-//
-// WHERE TO RUN THIS — important: do it ONCE at registration (you already have
-// the analysis route for that) or as a one-time backfill, and store the result
-// in event_chips.color. classifyChips() then just reads that stored color with
-// zero network cost. Calling resolveEventChipColors() on every snapshot would
-// re-detect every reference on every count — N extra Roboflow round-trips per
-// classification. The default `onlyMissing: true` guards against that, but the
-// right pattern is: resolve -> persist to event_chips.color -> classify reads it.
-// ============================================================================
-
-export interface ResolveReferenceOptions {
-  modelId?: string; // Roboflow reference-detector model id (defaults to env)
-  version?: string; // reference-detector version (defaults to env)
-  confidence?: number; // 0–100
-  overlap?: number; // 0–100
-  maxDim?: number; // normalize longest side before inference (default 1600)
-  onlyMissing?: boolean; // only derive chips with no color yet (default true)
-  fetchImpl?: typeof fetch; // injectable fetch (tests)
-}
-
-const REF_MAX_DIM = 1600;
-
-async function normalizeForInference(buffer: Buffer, maxDim: number) {
-  const out = await sharp(buffer)
-      .rotate()
-      .resize({ width: maxDim, height: maxDim, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 90 })
-      .toBuffer();
-  return { buffer: out, b64: out.toString("base64") };
-}
-
-// The reference photo's subject is the chip nearest the image center (the
-// capture guide centers it), tie-broken by larger area. Points are scaled from
-// the detector's coordinate space into the decoded image's space.
-function pickSubjectPolygon(seg: RoboflowResponse, img: DecodedImage): Point[] | null {
-  if (!seg.predictions.length) return null;
-  const sx = seg.image.width ? img.width / seg.image.width : 1;
-  const sy = seg.image.height ? img.height / seg.image.height : 1;
-  const cx0 = img.width / 2;
-  const cy0 = img.height / 2;
-  const best = seg.predictions
-      .map((p) => ({
-        p,
-        dist: Math.hypot(p.x * sx - cx0, p.y * sy - cy0),
-        area: p.width * sx * (p.height * sy),
-      }))
-      .sort((a, b) => a.dist - b.dist || b.area - a.area)[0].p;
-  return best.points.map((pt) => ({ x: pt.x * sx, y: pt.y * sy }));
-}
-
-/**
- * Fetch a single reference photo and return its photo-derived rim color (hex),
- * using the Roboflow reference detector to locate the chip, then the pixel
- * sampler. Falls back to the centered-guide sampler if detection finds nothing.
- * Returns null only if no color could be sampled at all.
- */
-export async function deriveColorFromPhotoUrl(
-    photoUrl: string,
-    opts: ResolveReferenceOptions = {}
-): Promise<string | null> {
-  const doFetch = opts.fetchImpl ?? fetch;
-  const res = await doFetch(photoUrl);
-  if (!res.ok) throw new Error(`fetch ${res.status}`);
-  const input = Buffer.from(await res.arrayBuffer());
-
-  const { buffer: normalized, b64 } = await normalizeForInference(
-      input,
-      opts.maxDim ?? REF_MAX_DIM
-  );
-
-  const seg = await runSegmentation(b64, {
-    modelId: opts.modelId,
-    version: opts.version,
-    confidence: opts.confidence,
-    overlap: opts.overlap,
-  }).catch((e) => {
-    console.error("[deriveColorFromPhotoUrl] segmentation failed", e);
-    return null;
-  });
-
-  const img = await decodeImage(normalized);
-
-  let color = null;
-  if (seg) {
-    const polygon = pickSubjectPolygon(seg, img);
-    if (polygon) color = deriveReferenceColorFromPolygon(img, polygon);
-  }
-  if (!color) color = await deriveReferenceColorFromGuide(normalized); // fallback
-  return color?.hex ?? null;
-}
-
-/**
- * Resolve photo-derived colors for a set of event chips. Returns a NEW array;
- * a chip keeps its existing color when it has no photo_url, when `onlyMissing`
- * is true and it already has a color, or when derivation fails. References are
- * processed concurrently.
- *
- * Typical use (resolve once, then persist):
- *   const resolved = await resolveEventChipColors(eventChips, { modelId, version });
- *   // write resolved[i].color back to event_chips, then:
- *   const { summary } = classifyChips(detected, resolved);
- */
-export async function resolveEventChipColors(
-    eventChips: EventChip[],
-    opts: ResolveReferenceOptions = {}
-): Promise<EventChip[]> {
-  const onlyMissing = opts.onlyMissing ?? true;
-  return Promise.all(
-      eventChips.map(async (ec) => {
-        if (!ec.photo_url) return ec;
-        // if (onlyMissing && ec.color) return ec;
-        try {
-          const hex = await deriveColorFromPhotoUrl(ec.photo_url, opts);
-          return hex ? { ...ec, color: hex } : ec;
-        } catch (e) {
-          console.error(`[resolveEventChipColors] ${ec.id}`, e);
-          return ec;
-        }
-      })
-  );
 }
