@@ -141,31 +141,6 @@ export async function POST(
         // , { sampleSource: "mean", maxDistance: 25 } // tune here
     );
 
-    // 7. Persist the result onto the snapshot.
-    const { error: updErr } = await supabase
-        .from("stack_snapshots")
-        .update({
-          total_value: summary.totalValue,
-          chip_counts: summary.byDenomination,
-        })
-        .eq("id", snapshotId);
-
-    if (updErr) {
-      // Computation succeeded; surface the persistence failure but still return data.
-      return NextResponse.json(
-          {
-            warning: `Computed but failed to persist: ${updErr.message}`,
-            snapshotId,
-            eventId: snapshot.event_id,
-            count: chips.length,
-            image: { width: img.width, height: img.height },
-            summary,
-            chips,
-          },
-          { status: 200 }
-      );
-    }
-
     // 8. Respond — full per-chip metadata preserved, plus match + summary.
     return NextResponse.json({
       snapshotId,
