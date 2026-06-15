@@ -10,8 +10,8 @@ const ROBOFLOW_API_KEY = process.env.ROBOFLOW_API_KEY;
 const ROBOFLOW_DATASET = process.env.ROBOFLOW_DATASET;
 const ROBOFLOW_BATCH = process.env.ROBOFLOW_BATCH || "beta-upload";
 
-const OUTPUT_DIR = "./chip-images";
-const METADATA_FILE = "./chip-metadata.json";
+const OUTPUT_DIR = "./stack-images";
+const METADATA_FILE = "./stack-metadata.json";
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
@@ -88,7 +88,7 @@ async function downloadImage(snapshot) {
 }
 
 // ─── Step 3: Upload to Roboflow ───────────────────────────────────────────────
-async function uploadToRoboflow(filepath, filename, tags) {
+async function uploadStacksToRoboflow(filepath, filename, tags) {
     try {
         const image = fs.readFileSync(filepath, { encoding: "base64" });
 
@@ -172,7 +172,7 @@ async function main() {
         ];
 
         console.log(`${progress} Uploading to Roboflow...`);
-        const success = await uploadToRoboflow(filepath, filename, tags);
+        const success = await uploadStacksToRoboflow(filepath, filename, tags);
 
         metadata.push({
             id: snapshot.id,
