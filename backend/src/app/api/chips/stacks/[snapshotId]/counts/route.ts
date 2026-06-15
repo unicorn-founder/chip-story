@@ -3,8 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { runSegmentation, RoboflowResponse } from "@/app/lib/roboflow";
 import { decodeImage, sampleColorInPolygon, DecodedImage } from "@/app/lib/color";
-import { classifyChips, DetectedChip, EventChip } from "@/app/lib/match";
-import {getSupabaseAdmin} from "@/app/lib/supabase";
+import {
+  classifyChips,
+  resolveEventChipColors,
+  DetectedChip,
+  EventChip,
+} from "@/app/lib/match";
+import { getSupabaseAdmin } from "@/app/lib/supabase";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -59,11 +64,18 @@ async function fetchImage(url: URL): Promise<Buffer> {
 
 // Next.js 15: params is a Promise. (On Next 14 use `{ params }: { params: { snapshotId: string } }`.)
 export async function POST(
-    _req: NextRequest,
+    req: NextRequest,
     { params }: { params: Promise<{ snapshotId: string }> }
 ) {
   try {
     const { snapshotId } = await params;
+    // ?rederive=1 forces every reference color to be re-derived from its photo
+    // (use it to migrate events whose references still hold idealized colors).
+    // Default: only references lacking a color are derived, then cached.
+    const rederive = ["1", "true"].includes(
+        (new URL(req.url).searchParams.get("rederive") ?? "").toLowerCase()
+    );
+
     const supabase = getSupabaseAdmin();
 
     // 1. Load the snapshot.
@@ -77,16 +89,13 @@ export async function POST(
       return NextResponse.json({ error: "Snapshot not found." }, { status: 404 });
     }
     if (!snapshot.photo_url) {
-      return NextResponse.json(
-          { error: "Snapshot has no photo_url." },
-          { status: 400 }
-      );
+      return NextResponse.json({ error: "Snapshot has no photo_url." }, { status: 400 });
     }
 
-    // 2. Load the event's reference chips.
+    // 2. Load the event's reference chips (incl. photo_url so we can derive color).
     const { data: eventChips, error: chipsErr } = await supabase
         .from("event_chips")
-        .select("id, value, color, color_name")
+        .select("id, value, color, color_name, photo_url")
         .eq("event_id", snapshot.event_id);
 
     if (chipsErr) {
@@ -99,6 +108,15 @@ export async function POST(
       );
     }
 
+    // 2b. Resolve reference colors from their photos via the REFERENCE model.
+    // Kicked off now so it runs concurrently with the snapshot's own inference.
+    // onlyMissing (default) => no-op once colors are cached; rederive forces it.
+    const refsPromise = resolveEventChipColors(eventChips as EventChip[], {
+      modelId: "chip-references",
+      version: "2",
+      onlyMissing: !rederive,
+    });
+
     // 3. Fetch + normalize the snapshot photo.
     const url = assertAllowedUrl(snapshot.photo_url);
     const original = await fetchImage(url);
@@ -109,9 +127,14 @@ export async function POST(
         .toBuffer();
     const normalizedB64 = normalized.toString("base64");
 
-    // 4. Inference + pixel decode (concurrent, same bytes).
+    // 4. Stack inference + pixel decode (concurrent, same bytes).
     const [seg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
-      runSegmentation(normalizedB64),
+      runSegmentation(normalizedB64, {
+        modelId: "stack-count-inzqf",
+        version: "18",
+        confidence: 0.8,
+        overlap: 0.8
+      }),
       decodeImage(normalized),
     ]);
 
@@ -134,19 +157,39 @@ export async function POST(
       };
     });
 
-    // 6. Classify against the reference chips.
+    // 5b. Await the resolved reference colors, then cache any that changed.
+    const resolvedChips = await refsPromise;
+    const changed = resolvedChips.filter(
+        (c, idx) => c.color && c.color !== eventChips[idx].color
+    );
+    if (changed.length > 0) {
+      // Best-effort persist; never fail the count because a cache write failed.
+      await Promise.all(
+          changed.map((c) =>
+              supabase.from("event_chips").update({ color: c.color }).eq("id", c.id)
+          )
+      ).catch((e) => console.error("[counts] caching derived colors failed", e));
+    }
+
+    // 6. Classify against the (photo-derived) reference chips.
     const { chips, summary } = classifyChips(
         detected,
-        eventChips as EventChip[]
-        // , { sampleSource: "mean", maxDistance: 25 } // tune here
+        resolvedChips
+        // , { sampleSource: "mean", maxScore: 25 } // tune here
     );
 
-    // 8. Respond — full per-chip metadata preserved, plus match + summary.
+    // 7. Respond — full per-chip metadata preserved, plus match + summary.
     return NextResponse.json({
       snapshotId,
       eventId: snapshot.event_id,
       count: chips.length,
       image: { width: img.width, height: img.height },
+      references: resolvedChips.map((c) => ({
+        id: c.id,
+        value: c.value,
+        colorName: c.color_name,
+        color: c.color,
+      })),
       summary,
       chips,
     });
