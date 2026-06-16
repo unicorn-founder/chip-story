@@ -114,7 +114,7 @@ export async function POST(
     const refsPromise = resolveEventChipColors(eventChips as EventChip[], {
       modelId: "chip-references",
       version: "2",
-      onlyMissing: !rederive,
+      onlyMissing: true,
     });
 
     // 3. Fetch + normalize the snapshot photo.

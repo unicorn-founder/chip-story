@@ -56,10 +56,22 @@ export type ClassifiedChip = DetectedChip & {
   match: ChipMatch | null; // final assignment (per-chip, with conservative stack fill)
   selfMatch: ChipMatch | null; // this chip's own color match, before any stack fill
   stackId: number | null;
-  // Set when this chip's cluster was a near-tie between two references — i.e. the
-  // assigned colour beat the runner-up by less than REVIEW_MARGIN. `alternative`
-  // is that runner-up. Surface these for tap-to-confirm rather than trusting them.
-  review?: { margin: number; alternative: ChipMatch } | null;
+  // Set when this chip's cluster looks unreliable and should be tap-confirmed.
+  // `reasons` lists every check that tripped:
+  //  - "near-tie": assigned colour beat the runner-up by < REVIEW_MARGIN
+  //  - "high-variance": member colours too spread out to be one denomination
+  //    (e.g. a wrong merge fused two differently-coloured stacks)
+  //  - "no-match": even the best reference costs more than NO_MATCH_COST, i.e.
+  //    nothing actually fits this colour (usually a missing/garbage reference)
+  // `cost` is the assigned reference's cost (single digits = good; ~100 = nothing fit).
+  // `alternative` is the runner-up reference (null only if there is a single reference).
+  review?: {
+    reasons: Array<"near-tie" | "high-variance" | "no-match">;
+    margin: number;
+    spread: number;
+    cost: number;
+    alternative: ChipMatch | null;
+  } | null;
 };
 
 export interface DenominationTally {
@@ -123,10 +135,26 @@ const MERGE_NEUTRAL_L = 15; // neutral stacks merge if lightness within this
 // choice is a coin-flip (e.g. a warm chip sitting between Red and Orange refs).
 // Flag it for tap-to-confirm instead of silently committing.
 const REVIEW_MARGIN = 4;
+// A single denomination's chips cluster tightly in colour. If a cluster's members
+// spread further than this from their centroid, it's almost certainly a wrong merge
+// (two differently-coloured stacks fused) or a badly-contaminated read — flag it.
+// Clean stacks measure <=20 ΔLab; a fused red+teal stack measures ~54.
+const CLUSTER_SPREAD_REVIEW = 30;
+// If even the assigned (best) reference costs more than this, nothing actually fits
+// the cluster's colour — almost always a missing or garbage reference (e.g. vivid
+// blue chips with no blue reference score ~100). Good matches are single digits;
+// neutral matches top out around the mid-20s; so this sits well clear of both.
+const NO_MATCH_COST = 50;
 // ---------------------------------------------------------------------------
 
 function chroma(lab: Lab): number {
   return Math.hypot(lab.a, lab.b);
+}
+
+// Plain Euclidean distance in Lab. Used only for intra-cluster spread, where a
+// simple, predictable metric is what the CLUSTER_SPREAD_REVIEW threshold is tuned to.
+function labDistance(p: Lab, q: Lab): number {
+  return Math.hypot(p.L - q.L, p.a - q.a, p.b - q.b);
 }
 
 function hueDeg(lab: Lab): number {
@@ -355,9 +383,36 @@ export function classifyChips(
         }
       }
       const margin = runnerUpCost - assignedCost;
+      const nearTie = !!runnerUp && margin < REVIEW_MARGIN;
+
+      // High-variance check: how far do the cluster's member colours spread from
+      // their centroid? A real single-denomination stack is tight; a wrong merge
+      // (two differently-coloured stacks fused) is not.
+      let spread = 0;
+      for (const idx of cluster.members) {
+        const lab = sampleLabs[idx];
+        if (lab) spread = Math.max(spread, labDistance(lab, cluster.centroid));
+      }
+      const highVariance = spread > CLUSTER_SPREAD_REVIEW;
+
+      // No-match check: even the best reference is a poor fit, so nothing here
+      // actually matches a registered colour (typically a missing/garbage reference).
+      const noMatch = assignedCost > NO_MATCH_COST;
+
+      const reasons: Array<"near-tie" | "high-variance" | "no-match"> = [];
+      if (nearTie) reasons.push("near-tie");
+      if (highVariance) reasons.push("high-variance");
+      if (noMatch) reasons.push("no-match");
+
       const review =
-          runnerUp && margin < REVIEW_MARGIN
-              ? { margin: Number(margin.toFixed(2)), alternative: matchFor(runnerUp, runnerUpCost) }
+          reasons.length > 0
+              ? {
+                reasons,
+                margin: Number(margin.toFixed(2)),
+                spread: Number(spread.toFixed(1)),
+                cost: Number(assignedCost.toFixed(2)),
+                alternative: runnerUp ? matchFor(runnerUp, runnerUpCost) : null,
+              }
               : null;
 
       for (const idx of cluster.members) {
@@ -547,7 +602,6 @@ export async function resolveEventChipColors(
   return Promise.all(
       eventChips.map(async (ec) => {
         if (!ec.photo_url) return ec;
-        // if (onlyMissing && ec.color) return ec;
         try {
           const hex = await deriveColorFromPhotoUrl(ec.photo_url, opts);
           return hex ? { ...ec, color: hex } : ec;
