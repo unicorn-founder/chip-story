@@ -56,6 +56,10 @@ export type ClassifiedChip = DetectedChip & {
   match: ChipMatch | null; // final assignment (per-chip, with conservative stack fill)
   selfMatch: ChipMatch | null; // this chip's own color match, before any stack fill
   stackId: number | null;
+  // Set when this chip's cluster was a near-tie between two references — i.e. the
+  // assigned colour beat the runner-up by less than REVIEW_MARGIN. `alternative`
+  // is that runner-up. Surface these for tap-to-confirm rather than trusting them.
+  review?: { margin: number; alternative: ChipMatch } | null;
 };
 
 export interface DenominationTally {
@@ -65,6 +69,8 @@ export interface DenominationTally {
   color: string;
   count: number;
   subtotal: number;
+  needsReview: boolean; // a contributing cluster was a near-tie (see ClassifiedChip.review)
+  alternative?: { value: number; colorName: string | null; color: string } | null;
 }
 
 export interface StackSummary {
@@ -91,28 +97,32 @@ const W_NEUTRAL_CHROMA = 2.0;
 const W_NEUTRAL_LIGHT = 0.5;
 const W_HUE = 1.0;
 const W_GRAY_PENALTY = 4.0;
-// A sample whose chroma is below this is penalized when matching a CHROMATIC
-// reference — it's too desaturated to confidently be a vivid colour. Higher
-// than NEUTRAL_CHROMA so that dull, dark, warm-tinted chips (e.g. black chips
-// that pick up a brown cast in-stack, chroma ~8–15) are pushed toward the
-// neutral/black reference instead of matching a vivid orange by hue alone.
-const GRAY_PENALTY_FLOOR = 20;
+// How saturated a sample must be to match a CHROMATIC reference, as a FRACTION
+// of that reference's own chroma. A vivid reference (orange, chroma ~85) demands
+// a saturated sample (~25+) so dull dark chips fall to the neutral/black ref; a
+// muted reference (purple, chroma ~27) accepts a desaturated sample (~8+) so a
+// washed-out purple chip still matches Purple instead of Black. Replaces the old
+// absolute floor, which wrongly demanded the same chroma for every colour.
+const GRAY_PENALTY_FRACTION = 0.3;
 // Penalty per unit the sample is DULLER than the chromatic reference. Stops a
 // low-chroma sample from matching a far more saturated reference; one-sided, so
 // a sample more saturated than its (often over-saturated) reference isn't hurt.
 const W_CHROMA_DEFICIT = 0.1;
 const STACK_GAP_FACTOR = 0.6; // new stack when x-gap exceeds this * median width
-// A chip whose sampled chroma is >= this keeps its own match UNLESS it's a
-// near-tie with its column (see CONSENSUS_TIE_MARGIN). Below it, the chip is
-// too gray to trust its own hue, so the stack may fill it in regardless.
-const CONSENSUS_PROTECT_CHROMA = 12;
-// Even a chromatic, "reliable" chip is snapped to its column's consensus when
-// its own best score and its score against the consensus differ by no more
-// than this. This resolves coin-flips between near-identical references
-// (e.g. Gold #c8960c vs Yellow #ffd700, only ~8 deg apart) toward what the
-// rest of the column says, without flipping a chip that's a confident,
-// clearly-different colour (which has a large gap and stays put).
-const CONSENSUS_TIE_MARGIN = 3.0;
+// Two stacks are the SAME denomination when their colours match. Compared by
+// HUE for chromatic colours (lighting-stable, so a shadowed red column still
+// merges with a lit one) and by LIGHTNESS for neutrals. The hue window sits
+// below the gap between genuinely-distinct-but-close denominations (e.g. gold
+// vs yellow, ~11 deg apart) so those stay separate, yet well above the spread
+// between two columns of the same chip (~3-5 deg) so they merge and count
+// together.
+const MERGE_HUE_DEG = 8;
+const MERGE_MIN_CHROMA_RATIO = 0.5; // and chroma not wildly different
+const MERGE_NEUTRAL_L = 15; // neutral stacks merge if lightness within this
+// When a cluster's assigned reference beats the runner-up by less than this, the
+// choice is a coin-flip (e.g. a warm chip sitting between Red and Orange refs).
+// Flag it for tap-to-confirm instead of silently committing.
+const REVIEW_MARGIN = 4;
 // ---------------------------------------------------------------------------
 
 function chroma(lab: Lab): number {
@@ -144,7 +154,7 @@ function scoreAgainst(sampleLab: Lab, refLab: Lab): number {
     return cS * W_NEUTRAL_CHROMA + Math.abs(sampleLab.L - refLab.L) * W_NEUTRAL_LIGHT;
   }
   const dh = hueDiff(hueDeg(sampleLab), hueDeg(refLab));
-  const grayPenalty = Math.max(0, GRAY_PENALTY_FLOOR - cS) * W_GRAY_PENALTY;
+  const grayPenalty = Math.max(0, GRAY_PENALTY_FRACTION * cR - cS) * W_GRAY_PENALTY;
   const chromaDeficit = Math.max(0, cR - cS) * W_CHROMA_DEFICIT;
   return dh * W_HUE + grayPenalty + chromaDeficit;
 }
@@ -198,7 +208,6 @@ export function classifyChips(
   const consolidate = opts.consolidateStacks ?? true;
 
   const references: Reference[] = [];
-  const refById = new Map<string, Reference>();
   for (const ec of eventChips) {
     if (!ec.color) continue;
     const rgb = hexToRgb(ec.color);
@@ -211,7 +220,6 @@ export function classifyChips(
       lab: rgbToLab(rgb),
     };
     references.push(ref);
-    refById.set(ref.id, ref);
   }
 
   const matchFor = (ref: Reference, score: number | null): ChipMatch => ({
@@ -245,64 +253,123 @@ export function classifyChips(
     return { ...chip, match: selfMatch, selfMatch, stackId: null };
   });
 
-  // Pass 2: stack consensus — ONLY fills unreliable (gray / missing-color) chips.
+  // Pass 2: cluster-level assignment.
+  // The per-chip matches above are kept as `selfMatch` for diagnostics, but the
+  // DECISION is made per colour-cluster, not per chip. Chips are grouped into
+  // stacks; stacks with near-identical colour are merged into one denomination
+  // cluster; each cluster is assigned to ONE reference via a single global
+  // (one-to-one) optimisation; every chip in the cluster inherits that
+  // reference. This removes two whole failure classes: a single noisy chip can
+  // no longer escape its column (edge spots / glare / inlay), and several
+  // distinct colours can no longer collapse onto one reference, because each
+  // reference is claimed by the cluster that fits it best.
   if (consolidate && references.length > 0) {
-    const clusters = clusterByX(detected);
-    clusters.forEach((group, stackId) => {
-      const weight = new Map<string, number>();
-      for (const idx of group) {
-        const sm = chips[idx].selfMatch;
+    const stacks = clusterByX(detected);
+
+    const med = (xs: number[]) =>
+        xs.length ? [...xs].sort((a, b) => a - b)[xs.length >> 1] : 0;
+    const centroidOf = (members: number[]): Lab | null => {
+      const labs = members.map((i) => sampleLabs[i]).filter((l): l is Lab => !!l);
+      if (!labs.length) return null;
+      return { L: med(labs.map((l) => l.L)), a: med(labs.map((l) => l.a)), b: med(labs.map((l) => l.b)) };
+    };
+
+    type Cluster = { members: number[]; centroid: Lab };
+    const clusters: Cluster[] = [];
+    const colorless: number[][] = []; // stacks with no usable sample
+    for (const st of stacks) {
+      const c = centroidOf(st);
+      if (c) clusters.push({ members: [...st], centroid: c });
+      else colorless.push(st);
+    }
+
+    // Merge stacks that are the same colour (one denomination split in two).
+    // Hue-based for chromatic colours so lighting/shadow doesn't split a column;
+    // lightness-based for neutrals; never merge a chromatic with a neutral.
+    const sameColor = (p: Lab, q: Lab): boolean => {
+      const cp = chroma(p);
+      const cq = chroma(q);
+      if (cp >= NEUTRAL_CHROMA && cq >= NEUTRAL_CHROMA) {
+        return (
+            hueDiff(hueDeg(p), hueDeg(q)) <= MERGE_HUE_DEG &&
+            Math.min(cp, cq) / Math.max(cp, cq) >= MERGE_MIN_CHROMA_RATIO
+        );
+      }
+      if (cp < NEUTRAL_CHROMA && cq < NEUTRAL_CHROMA) {
+        return Math.abs(p.L - q.L) <= MERGE_NEUTRAL_L;
+      }
+      return false;
+    };
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = clusters.length - 1; j > i; j--) {
+        if (sameColor(clusters[i].centroid, clusters[j].centroid)) {
+          clusters[i].members.push(...clusters[j].members);
+          const c = centroidOf(clusters[i].members);
+          if (c) clusters[i].centroid = c;
+          clusters.splice(j, 1);
+        }
+      }
+    }
+
+    const nearestRef = (lab: Lab): Reference =>
+        references.reduce((best, r) =>
+            scoreAgainst(lab, r.lab) < scoreAgainst(lab, best.lab) ? r : best
+        );
+
+    // One global one-to-one assignment of clusters -> distinct references,
+    // minimising total cost. Sizes are tiny, so enumerate injective maps
+    // exactly. (Only feasible when clusters <= references, which holds whenever
+    // every chip belongs to a registered denomination; otherwise fall back to
+    // nearest-reference per cluster.)
+    let bestAssign: number[] | null = null;
+    if (clusters.length <= references.length) {
+      let bestCost = Infinity;
+      const refIdx = references.map((_, i) => i);
+      const search = (ci: number, used: boolean[], acc: number[], cost: number) => {
+        if (cost >= bestCost) return;
+        if (ci === clusters.length) { bestCost = cost; bestAssign = [...acc]; return; }
+        for (const r of refIdx) {
+          if (used[r]) continue;
+          used[r] = true; acc.push(r);
+          search(ci + 1, used, acc, cost + scoreAgainst(clusters[ci].centroid, references[r].lab));
+          acc.pop(); used[r] = false;
+        }
+      };
+      search(0, new Array(references.length).fill(false), [], 0);
+    }
+
+    // Commit: every chip in a cluster takes the cluster's assigned reference.
+    clusters.forEach((cluster, ci) => {
+      const ref = bestAssign ? references[bestAssign[ci]] : nearestRef(cluster.centroid);
+      // Near-tie check: how much better is the assigned reference than the best
+      // OTHER reference for this cluster's colour? A thin margin = coin-flip.
+      const assignedCost = scoreAgainst(cluster.centroid, ref.lab);
+      let runnerUp: Reference | null = null;
+      let runnerUpCost = Infinity;
+      for (const r of references) {
+        if (r.id === ref.id) continue;
+        const c = scoreAgainst(cluster.centroid, r.lab);
+        if (c < runnerUpCost) {
+          runnerUpCost = c;
+          runnerUp = r;
+        }
+      }
+      const margin = runnerUpCost - assignedCost;
+      const review =
+          runnerUp && margin < REVIEW_MARGIN
+              ? { margin: Number(margin.toFixed(2)), alternative: matchFor(runnerUp, runnerUpCost) }
+              : null;
+
+      for (const idx of cluster.members) {
+        chips[idx].stackId = ci;
         const lab = sampleLabs[idx];
-        if (!sm || !lab) continue;
-        weight.set(sm.eventChipId, (weight.get(sm.eventChipId) ?? 0) + chroma(lab));
+        chips[idx].match = matchFor(ref, lab ? scoreAgainst(lab, ref.lab) : null);
+        chips[idx].review = review;
       }
-
-      let consensusId: string | null = null;
-      let bestW = -1;
-      for (const [id, w] of weight) {
-        if (w > bestW) {
-          bestW = w;
-          consensusId = id;
-        }
-      }
-      const consensusRef = consensusId ? refById.get(consensusId) ?? null : null;
-
-      for (const idx of group) {
-        chips[idx].stackId = stackId;
-        if (!consensusRef) continue;
-
-        const sm = chips[idx].selfMatch;
-        // Already agrees with the column — nothing to do.
-        if (sm && sm.eventChipId === consensusRef.id) continue;
-
-        const lab = sampleLabs[idx];
-
-        // Colorless chip (no usable sample): let the stack fill it in.
-        if (lab === null) {
-          chips[idx].match = matchFor(consensusRef, null);
-          continue;
-        }
-
-        const consScore = scoreAgainst(lab, consensusRef.lab);
-        const reliable = chroma(lab) >= CONSENSUS_PROTECT_CHROMA;
-
-        if (!reliable) {
-          // Too gray to trust its own hue: the stack decides.
-          chips[idx].match = matchFor(consensusRef, consScore);
-          continue;
-        }
-
-        // Reliable, chromatic chip whose own match differs from the column.
-        // Snap to the column ONLY if it's a near-tie (its own best score and
-        // the consensus score are within CONSENSUS_TIE_MARGIN). selfMatch.score
-        // is this chip's global-best score, so consScore >= selfScore always.
-        const selfScore = sm?.score ?? Infinity;
-        if (consScore - selfScore <= CONSENSUS_TIE_MARGIN) {
-          chips[idx].match = matchFor(consensusRef, consScore);
-        }
-        // Otherwise it's a confident, clearly-different colour — keep its own
-        // match so an over-merged column can't steamroll a real denomination.
-      }
+    });
+    // Colorless stacks keep their per-chip selfMatch; just give them a stackId.
+    colorless.forEach((st, k) => {
+      for (const idx of st) chips[idx].stackId = clusters.length + k;
     });
   }
 
@@ -320,6 +387,16 @@ export function classifyChips(
     if (cur) {
       cur.count += 1;
       cur.subtotal += c.match.value;
+      if (c.review && !cur.needsReview) {
+        cur.needsReview = true;
+        cur.alternative = c.review.alternative
+            ? {
+              value: c.review.alternative.value,
+              colorName: c.review.alternative.colorName,
+              color: c.review.alternative.color,
+            }
+            : null;
+      }
     } else {
       tallies.set(c.match.eventChipId, {
         eventChipId: c.match.eventChipId,
@@ -328,6 +405,14 @@ export function classifyChips(
         color: c.match.color,
         count: 1,
         subtotal: c.match.value,
+        needsReview: !!c.review,
+        alternative: c.review?.alternative
+            ? {
+              value: c.review.alternative.value,
+              colorName: c.review.alternative.colorName,
+              color: c.review.alternative.color,
+            }
+            : null,
       });
     }
   }
