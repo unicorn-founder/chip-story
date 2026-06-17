@@ -7,16 +7,62 @@ import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import {Image} from 'expo-image';
+import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {isImageBlurry} from '@/lib/blur-detection';
+import {isFramingBad} from '@/lib/frame-check';
 
 const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
 const REQUIRED_TILT_FROM_UPRIGHT = 45;
 
+// Grow the crop slightly beyond the drawn frame so chips that touch the guide
+// aren't clipped at the edge. Set to 0 for an exact-frame crop.
+const CROP_PADDING_RATIO = 0.04;
+
 function getTiltAngle(x: number, y: number, z: number): number {
     const angleFromVertical = Math.atan2(Math.sqrt(x * x + y * y), Math.abs(z)) * (180 / Math.PI);
     return 90 - angleFromVertical;
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+type Crop = { originX: number; originY: number; width: number; height: number };
+
+/**
+ * Map the on-screen viewfinder rectangle (dp, window coords) to a pixel crop on
+ * the captured photo. The preview fills the screen with a COVER fit; the captured
+ * photo is the full sensor frame, so we invert that transform. Assumes the photo
+ * and screen share orientation; the caller guards the mismatched case.
+ */
+function viewfinderToCrop(frame: Rect, photoW: number, photoH: number): Crop | null {
+    const {width: screenW, height: screenH} = Dimensions.get('window');
+    if (!photoW || !photoH || !screenW || !screenH) return null;
+
+    const scale = Math.max(screenW / photoW, screenH / photoH);
+    const offsetX = (screenW - photoW * scale) / 2;
+    const offsetY = (screenH - photoH * scale) / 2;
+
+    const padX = frame.width * CROP_PADDING_RATIO;
+    const padY = frame.height * CROP_PADDING_RATIO;
+
+    let originX = (frame.x - padX - offsetX) / scale;
+    let originY = (frame.y - padY - offsetY) / scale;
+    let width = (frame.width + padX * 2) / scale;
+    let height = (frame.height + padY * 2) / scale;
+
+    originX = Math.max(0, Math.min(originX, photoW));
+    originY = Math.max(0, Math.min(originY, photoH));
+    width = Math.min(width, photoW - originX);
+    height = Math.min(height, photoH - originY);
+
+    if (width <= 0 || height <= 0) return null;
+
+    return {
+        originX: Math.round(originX),
+        originY: Math.round(originY),
+        width: Math.round(width),
+        height: Math.round(height),
+    };
 }
 
 export default function CameraModal() {
@@ -28,9 +74,11 @@ export default function CameraModal() {
     const [captured, setCaptured] = useState(false);
     const [permission, setPermission] = useState<{ granted: boolean } | null>(null);
     const [tiltAngle, setTiltAngle] = useState(0);
-    const [blurWarning, setBlurWarning] = useState(false);
+    // One toast drives both reject reasons (blur / framing).
+    const [retakeReason, setRetakeReason] = useState<string | null>(null);
     const [showTip, setShowTip] = useState(false);
     const cameraRef = useRef<CameraView>(null);
+    const viewfinderRef = useRef<View>(null);
 
     const flashAnim = useRef(new Animated.Value(0)).current;
     const shutterScale = useRef(new Animated.Value(1)).current;
@@ -51,8 +99,7 @@ export default function CameraModal() {
     useEffect(() => {
         Accelerometer.setUpdateInterval(100);
         const sub = Accelerometer.addListener(({x, y, z}) => {
-            const angle = getTiltAngle(x, y, z);
-            setTiltAngle(Math.round(angle));
+            setTiltAngle(Math.round(getTiltAngle(x, y, z)));
         });
         return () => sub.remove();
     }, []);
@@ -83,11 +130,51 @@ export default function CameraModal() {
 
     const triggerFlash = () => {
         flashAnim.setValue(1);
-        Animated.timing(flashAnim, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: true,
-        }).start();
+        Animated.timing(flashAnim, {toValue: 0, duration: 300, useNativeDriver: true}).start();
+    };
+
+    // Show a retake toast for a few seconds, re-enable the shutter.
+    const rejectWithRetake = (reason: string) => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        setRetakeReason(reason);
+        setCaptured(false);
+        setTimeout(() => setRetakeReason(null), 3000);
+    };
+
+    const measureViewfinder = (): Promise<Rect | null> =>
+        new Promise(resolve => {
+            const node = viewfinderRef.current;
+            if (!node) return resolve(null);
+            node.measureInWindow((x, y, width, height) => {
+                if (width && height) resolve({x, y, width, height});
+                else resolve(null);
+            });
+        });
+
+    // Crop the photo to the viewfinder. Falls back to the full photo if anything
+    // is off (no measurement, orientation mismatch, manipulator error).
+    const cropToViewfinder = async (uri: string, photoW: number, photoH: number): Promise<string> => {
+        try {
+            const frame = await measureViewfinder();
+            if (!frame) return uri;
+
+            const {width: screenW, height: screenH} = Dimensions.get('window');
+            const photoPortrait = photoH >= photoW;
+            const screenPortrait = screenH >= screenW;
+            if (photoPortrait !== screenPortrait) return uri;
+
+            const crop = viewfinderToCrop(frame, photoW, photoH);
+            if (!crop) return uri;
+
+            const result = await ImageManipulator.manipulateAsync(
+                uri,
+                [{crop}],
+                {compress: 0.9, format: ImageManipulator.SaveFormat.JPEG},
+            );
+            return result.uri;
+        } catch {
+            return uri;
+        }
     };
 
     const handleShutter = async () => {
@@ -111,19 +198,27 @@ export default function CameraModal() {
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 1});
 
-            const blurry = await isImageBlurry(photo.uri);
-            if (blurry) {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-                setBlurWarning(true);
-                setCaptured(false);
-                setTimeout(() => setBlurWarning(false), 3000);
+            // Crop to the alignment frame first, so both checks (and Roboflow) run on
+            // the same reduced-noise region.
+            const croppedUri = await cropToViewfinder(photo.uri, photo.width, photo.height);
+
+            // Gate 1 - blur (unchanged).
+            if (await isImageBlurry(croppedUri)) {
+                rejectWithRetake('Photo is too blurry. Please retake.');
                 return;
             }
 
-            Image.prefetch(photo.uri);
+            // Gate 2 - framing (option 2). Same calibrated check the live gate used,
+            // run once here. Fail-open inside, so a decode error never blocks a shot.
+            if (await isFramingBad(croppedUri)) {
+                rejectWithRetake('Line your stacks up in one row, side by side, then retake.');
+                return;
+            }
+
+            Image.prefetch(croppedUri);
             router.replace({
                 pathname: '/chip-detail',
-                params: {uri: photo.uri, ...(eventId ? {eventId} : {})},
+                params: {uri: croppedUri, ...(eventId ? {eventId} : {})},
             });
         } catch (e) {
             setCaptured(false);
@@ -145,7 +240,7 @@ export default function CameraModal() {
                 <IconSymbol name="camera.fill" size={48} color="#D4E815"/>
                 <Text style={styles.permissionTitle}>Camera Access</Text>
                 <Text style={styles.permissionBody}>
-                    Allow camera access to photograph your chip stack.
+                    Allow camera access to photograph your chip stacks.
                 </Text>
                 <Pressable style={styles.permissionBtn} onPress={requestPermission}>
                     <Text style={styles.permissionBtnText}>Continue</Text>
@@ -179,15 +274,15 @@ export default function CameraModal() {
                 <Pressable style={styles.iconBtn} onPress={() => router.back()}>
                     <IconSymbol name="xmark" size={20} color="#fff"/>
                 </Pressable>
-                <Text style={styles.topTitle}>Chip Stack</Text>
+                <Text style={styles.topTitle}>Chip Stacks</Text>
                 <Pressable style={styles.iconBtn} onPress={handleFlip}>
                     <IconSymbol name="arrow.triangle.2.circlepath.camera" size={22} color="#fff"/>
                 </Pressable>
             </View>
 
-            {/* Viewfinder + angle feedback */}
+            {/* Wide, short alignment slot (option 1): its shape says "one row, left to right". */}
             <View style={styles.viewfinderWrapper} pointerEvents="none">
-                <View style={[styles.viewfinder, {borderColor: angleColor}]}>
+                <View ref={viewfinderRef} style={[styles.viewfinder, {borderColor: angleColor}]}>
                     {(['tl', 'tr', 'bl', 'br'] as const).map(corner => (
                         <View key={corner} style={[styles.corner, styles[corner], {borderColor: angleColor}]}/>
                     ))}
@@ -199,21 +294,21 @@ export default function CameraModal() {
                     <View style={[styles.angleDot, {backgroundColor: angleColor}]}/>
                     <Text style={[styles.angleText, {color: angleColor}]}>
                         {isAngleOk
-                            ? `${tiltAngle}° — good angle`
-                            : `${tiltAngle}° — point down more`}
+                            ? `${tiltAngle}\u00b0 \u2014 good angle`
+                            : `${tiltAngle}\u00b0 \u2014 point down more`}
                     </Text>
                 </Animated.View>
 
                 <Text style={styles.instructionText}>
-                    Separate your stacks by color
+                    Lay your stacks in one row, side by side
                 </Text>
             </View>
 
-            {/* Blur warning toast */}
-            {blurWarning && (
+            {/* Retake toast (blur or framing) */}
+            {retakeReason && (
                 <View style={styles.blurToast}>
                     <IconSymbol name="exclamationmark.triangle.fill" size={16} color="#ff6b6b"/>
-                    <Text style={styles.blurToastText}>Photo is too blurry. Please retake.</Text>
+                    <Text style={styles.blurToastText}>{retakeReason}</Text>
                 </View>
             )}
 
@@ -245,7 +340,8 @@ export default function CameraModal() {
                         <IconSymbol name="lightbulb.fill" size={28} color="#D4E815"/>
                         <Text style={styles.tipTitle}>Quick tip</Text>
                         <Text style={styles.tipBody}>
-                            Separate your chips by color before taking the photo. This helps us count them accurately.
+                            Lay your stacks in a single row, side by side, one color per stack — and fit
+                            them inside the box. We'll check the shot and ask for a retake if it's off.
                         </Text>
                         <Text style={styles.tipDismiss}>Tap anywhere to continue</Text>
                     </View>
@@ -255,8 +351,9 @@ export default function CameraModal() {
     );
 }
 
-const VIEWFINDER_SIZE = SCREEN_WIDTH * 0.78;
-const CORNER_SIZE = 28;
+const SLOT_WIDTH = SCREEN_WIDTH * 0.9;
+const SLOT_HEIGHT = SLOT_WIDTH * 0.34; // wide + short: a single horizontal row
+const CORNER_SIZE = 26;
 const CORNER_THICKNESS = 3;
 
 const styles = StyleSheet.create({
@@ -273,8 +370,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 36,
     },
     permissionBtnText: {color: '#000', fontWeight: '700', fontSize: 16},
-    dismissBtn: {paddingVertical: 10},
-    dismissText: {color: '#666', fontSize: 14},
     flashOverlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 20},
     topBar: {
         position: 'absolute', top: 0, left: 0, right: 0,
@@ -288,8 +383,8 @@ const styles = StyleSheet.create({
         justifyContent: 'center', alignItems: 'center',
     },
     topTitle: {color: '#fff', fontSize: 16, fontWeight: '600', letterSpacing: 0.4},
-    viewfinderWrapper: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 20},
-    viewfinder: {width: VIEWFINDER_SIZE, height: VIEWFINDER_SIZE * 0.72, position: 'relative'},
+    viewfinderWrapper: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 18},
+    viewfinder: {width: SLOT_WIDTH, height: SLOT_HEIGHT, position: 'relative'},
     corner: {position: 'absolute', width: CORNER_SIZE, height: CORNER_SIZE, borderRadius: 3},
     tl: {top: 0, left: 0, borderTopWidth: CORNER_THICKNESS, borderLeftWidth: CORNER_THICKNESS},
     tr: {top: 0, right: 0, borderTopWidth: CORNER_THICKNESS, borderRightWidth: CORNER_THICKNESS},
@@ -321,11 +416,13 @@ const styles = StyleSheet.create({
         borderRadius: 24,
         borderWidth: 1,
         borderColor: '#ff6b6b33',
+        maxWidth: SCREEN_WIDTH * 0.85,
     },
     blurToastText: {
         color: '#ff6b6b',
         fontSize: 13,
         fontWeight: '600',
+        flexShrink: 1,
     },
     bottomBar: {
         position: 'absolute', bottom: 0, left: 0, right: 0,
@@ -358,20 +455,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: '#D4E81520',
     },
-    tipTitle: {
-        color: '#fff',
-        fontSize: 20,
-        fontWeight: '700',
-    },
-    tipBody: {
-        color: '#aaa',
-        fontSize: 15,
-        textAlign: 'center',
-        lineHeight: 22,
-    },
-    tipDismiss: {
-        color: '#666',
-        fontSize: 12,
-        marginTop: 8,
-    },
+    tipTitle: {color: '#fff', fontSize: 20, fontWeight: '700'},
+    tipBody: {color: '#aaa', fontSize: 15, textAlign: 'center', lineHeight: 22},
+    tipDismiss: {color: '#666', fontSize: 12, marginTop: 8},
 });
