@@ -19,7 +19,7 @@ const TEXT_DIM = '#8a918a';
 const ERROR = '#ff6b6b';
 
 // -- Backend wiring: point these at your Vercel routes --
-const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? '';
+const API_BASE = "https://chip-story.vercel.app" ?? '';
 const FRAME_VALIDITY_PATH = '/api/chips/frame-validity';
 const COUNT_PATH = '/api/chips/count';
 

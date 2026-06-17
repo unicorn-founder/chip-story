@@ -8,6 +8,11 @@
 // color keeps its own confident per-chip match — consensus never flips it.
 // This prevents an over-merged stack (two columns that got clustered together)
 // from steamrolling a whole denomination into its neighbour.
+//
+// Grouping: chips are grouped into stacks either by the framing-detector boxes
+// (opts.stackBoxes, "option A") when provided, or by gap-based x-clustering
+// (clusterByX) as the fallback. Box grouping gives cleaner stacks than x-gaps,
+// which feeds a cleaner per-stack centroid and a better match.
 
 import sharp from "sharp";
 import {
@@ -42,6 +47,15 @@ export interface DetectedChip {
   center: { x: number; y: number };
   bbox: { width: number; height: number };
   color: ColorResult | null;
+}
+
+/** A stack bounding box from the framing detector, in the SAME coordinate space
+ *  as DetectedChip.center (decoded-image pixels). Center-based (x,y = center). */
+export interface StackBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface ChipMatch {
@@ -218,6 +232,55 @@ function clusterByX(chips: DetectedChip[]): number[][] {
 }
 
 /**
+ * Group chips into stacks using framing-detector boxes (option A). Each chip is
+ * assigned to the box that contains its center; if several boxes contain it the
+ * nearest box center wins, and a chip outside every box falls to its nearest box.
+ * Boxes that end up with no chips are dropped. Returns the same shape as
+ * clusterByX (arrays of chip indices), so the rest of the pipeline is unchanged.
+ *
+ * NOTE: chips outside every box are still assigned to the nearest box. In a
+ * cropped, framing-validated single row that's fine; if strays become a problem,
+ * add a distance cap here and route the leftovers to their own clusters.
+ */
+function groupByBoxes(chips: DetectedChip[], boxes: StackBox[]): number[][] {
+  const d2 = (cx: number, cy: number, b: StackBox) =>
+      (cx - b.x) * (cx - b.x) + (cy - b.y) * (cy - b.y);
+
+  const groups: number[][] = boxes.map(() => []);
+  chips.forEach((chip, i) => {
+    const cx = chip.center.x;
+    const cy = chip.center.y;
+
+    const containing: number[] = [];
+    boxes.forEach((b, bi) => {
+      const left = b.x - b.width / 2;
+      const right = b.x + b.width / 2;
+      const top = b.y - b.height / 2;
+      const bottom = b.y + b.height / 2;
+      if (cx >= left && cx <= right && cy >= top && cy <= bottom) containing.push(bi);
+    });
+
+    let target: number;
+    if (containing.length === 1) {
+      target = containing[0];
+    } else if (containing.length > 1) {
+      target = containing.reduce(
+          (best, bi) => (d2(cx, cy, boxes[bi]) < d2(cx, cy, boxes[best]) ? bi : best),
+          containing[0]
+      );
+    } else {
+      target = boxes.reduce(
+          (best, _b, bi) => (d2(cx, cy, boxes[bi]) < d2(cx, cy, boxes[best]) ? bi : best),
+          0
+      );
+    }
+    groups[target].push(i);
+  });
+
+  return groups.filter((g) => g.length > 0);
+}
+
+/**
  * Classify detected chips against the event's reference chips.
  *
  * @param sampleSource which sampled color to match on ("auto" default).
@@ -225,11 +288,19 @@ function clusterByX(chips: DetectedChip[]): number[][] {
  *   won't contribute to its stack's vote (default: no cutoff).
  * @param consolidateStacks whether stack consensus may fill unreliable chips
  *   (default: true). Confident, chromatic chips are never overridden regardless.
+ * @param stackBoxes framing-detector stack boxes (option A). When provided, chips
+ *   are grouped by box instead of by x-gap; falls back to clusterByX when omitted
+ *   or empty. Must be in the same coordinate space as DetectedChip.center.
  */
 export function classifyChips(
     detected: DetectedChip[],
     eventChips: EventChip[],
-    opts: { sampleSource?: SampleSource; maxScore?: number; consolidateStacks?: boolean } = {}
+    opts: {
+      sampleSource?: SampleSource;
+      maxScore?: number;
+      consolidateStacks?: boolean;
+      stackBoxes?: StackBox[];
+    } = {}
 ): { chips: ClassifiedChip[]; summary: StackSummary } {
   const sampleSource = opts.sampleSource ?? "auto";
   const maxScore = opts.maxScore ?? Infinity;
@@ -292,7 +363,11 @@ export function classifyChips(
   // distinct colours can no longer collapse onto one reference, because each
   // reference is claimed by the cluster that fits it best.
   if (consolidate && references.length > 0) {
-    const stacks = clusterByX(detected);
+    // Group by framing-detector boxes when given (option A), else by x-gap.
+    const stacks =
+        opts.stackBoxes && opts.stackBoxes.length
+            ? groupByBoxes(detected, opts.stackBoxes)
+            : clusterByX(detected);
 
     const med = (xs: number[]) =>
         xs.length ? [...xs].sort((a, b) => a - b)[xs.length >> 1] : 0;
