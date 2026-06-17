@@ -19,8 +19,8 @@ export const runtime = 'nodejs';
 
 // The detector is a separate model from your segmentation models, hence its own env.
 // e.g. ROBOFLOW_FRAMING_MODEL_ID = "chips-story-framing", ROBOFLOW_FRAMING_VERSION = "3"
-const FRAMING_MODEL_ID = "framing-detector" ?? '';
-const FRAMING_VERSION = "2" ?? '';
+const FRAMING_MODEL_ID = "framing-detector";
+const FRAMING_VERSION = "2";
 
 // -- Tunable thresholds --
 const MIN_CONFIDENCE = 0.40;        // drop low-confidence detections (response confidence is 0-1)
