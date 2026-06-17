@@ -25,7 +25,7 @@ const FRAMING_VERSION = "2";
 // -- Tunable thresholds --
 const MIN_CONFIDENCE = 0.40;        // drop low-confidence detections (response confidence is 0-1)
 const MIN_BOX_AREA_FRAC = 0.004;    // drop specks / distant background chips (frac of image area)
-const BASE_SPREAD_FACTOR = 1.2;     // stack bottoms must sit within ~1.2 chip-widths of a common line
+const BASE_SPREAD_FACTOR = 0.7;     // stack bottoms must sit within ~1.2 chip-widths of a common line
 const OVERLAP_MAX = 0.6;            // adjacent horizontal overlap beyond this = bunched / behind each other
 const WIDTH_CV_MAX = 0.55;          // width spread (perspective) beyond this = receding / mixed distances
 
