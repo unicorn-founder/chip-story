@@ -10,7 +10,6 @@ import {Image} from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {isImageBlurry} from '@/lib/blur-detection';
-import {isFramingBad} from '@/lib/frame-check';
 
 const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
@@ -65,8 +64,11 @@ function viewfinderToCrop(frame: Rect, photoW: number, photoH: number): Crop | n
     };
 }
 
-export default function CameraModal() {
-    const {eventId} = useLocalSearchParams<{ eventId?: string }>();
+export default function ChipstackModal() {
+    // Event is always chosen before the camera opens, so eventId is required.
+    // retakeReason arrives when the processing screen bounces a bad-framing shot back.
+    const {eventId, retakeReason: incomingRetakeReason} =
+        useLocalSearchParams<{ eventId: string; retakeReason?: string }>();
 
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -74,7 +76,7 @@ export default function CameraModal() {
     const [captured, setCaptured] = useState(false);
     const [permission, setPermission] = useState<{ granted: boolean } | null>(null);
     const [tiltAngle, setTiltAngle] = useState(0);
-    // One toast drives both reject reasons (blur / framing).
+    // Drives the retake toast (local blur reject, or a reason handed back by processing).
     const [retakeReason, setRetakeReason] = useState<string | null>(null);
     const [showTip, setShowTip] = useState(false);
     const cameraRef = useRef<CameraView>(null);
@@ -89,6 +91,16 @@ export default function CameraModal() {
     useEffect(() => {
         Camera.getCameraPermissionsAsync().then(setPermission);
     }, []);
+
+    // Surface a retake reason handed back from the processing screen (frame invalid).
+    useEffect(() => {
+        if (incomingRetakeReason) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            setRetakeReason(incomingRetakeReason);
+            const t = setTimeout(() => setRetakeReason(null), 4000);
+            return () => clearTimeout(t);
+        }
+    }, [incomingRetakeReason]);
 
     useEffect(() => {
         AsyncStorage.getItem('camera_tip_seen').then(val => {
@@ -198,27 +210,21 @@ export default function CameraModal() {
         try {
             const photo = await cameraRef.current.takePictureAsync({quality: 1});
 
-            // Crop to the alignment frame first, so both checks (and Roboflow) run on
-            // the same reduced-noise region.
+            // Crop to the alignment frame; this cropped image is what gets uploaded
+            // and sent to the backend for framing validation + counting.
             const croppedUri = await cropToViewfinder(photo.uri, photo.width, photo.height);
 
-            // Gate 1 - blur (unchanged).
+            // Cheap local pre-filter: reject an obviously blurry shot before we upload
+            // it. Framing validation + counting happen server-side in the next screen.
             if (await isImageBlurry(croppedUri)) {
                 rejectWithRetake('Photo is too blurry. Please retake.');
                 return;
             }
 
-            // Gate 2 - framing (option 2). Same calibrated check the live gate used,
-            // run once here. Fail-open inside, so a decode error never blocks a shot.
-            if (await isFramingBad(croppedUri)) {
-                rejectWithRetake('Line your stacks up in one row, side by side, then retake.');
-                return;
-            }
-
             Image.prefetch(croppedUri);
             router.replace({
-                pathname: '/chip-detail',
-                params: {uri: croppedUri, ...(eventId ? {eventId} : {})},
+                pathname: '/chip-processing',
+                params: {uri: croppedUri, eventId},
             });
         } catch (e) {
             setCaptured(false);
@@ -280,7 +286,7 @@ export default function CameraModal() {
                 </Pressable>
             </View>
 
-            {/* Wide, short alignment slot (option 1): its shape says "one row, left to right". */}
+            {/* Wide, short alignment slot: its shape says "one row, left to right". */}
             <View style={styles.viewfinderWrapper} pointerEvents="none">
                 <View ref={viewfinderRef} style={[styles.viewfinder, {borderColor: angleColor}]}>
                     {(['tl', 'tr', 'bl', 'br'] as const).map(corner => (
@@ -304,7 +310,7 @@ export default function CameraModal() {
                 </Text>
             </View>
 
-            {/* Retake toast (blur or framing) */}
+            {/* Retake toast (blur reject, or a reason handed back from processing) */}
             {retakeReason && (
                 <View style={styles.blurToast}>
                     <IconSymbol name="exclamationmark.triangle.fill" size={16} color="#ff6b6b"/>
@@ -340,7 +346,7 @@ export default function CameraModal() {
                         <IconSymbol name="lightbulb.fill" size={28} color="#D4E815"/>
                         <Text style={styles.tipTitle}>Quick tip</Text>
                         <Text style={styles.tipBody}>
-                            Lay your stacks in a single row, side by side, one color per stack — and fit
+                            Lay your stacks in a single row, side by side, one color per stack \u2014 and fit
                             them inside the box. We'll check the shot and ask for a retake if it's off.
                         </Text>
                         <Text style={styles.tipDismiss}>Tap anywhere to continue</Text>

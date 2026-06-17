@@ -45,7 +45,21 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen name="login" options={{ headerShown: false }} />
                 <Stack.Screen
+                    name="select-event"
+                    options={{
+                        presentation: 'modal',
+                        headerShown: false,
+                    }}
+                />
+                <Stack.Screen
                     name="chipstack-modal"
+                    options={{
+                        presentation: 'modal',
+                        headerShown: false,
+                    }}
+                />
+                <Stack.Screen
+                    name="chip-processing"
                     options={{
                         presentation: 'modal',
                         headerShown: false,

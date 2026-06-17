@@ -78,7 +78,7 @@ export function CustomTabBar({state, navigation}: BottomTabBarProps) {
     };
 
     const handleFabPress = () => {
-        router.push('/chipstack-modal');
+        router.push('/select-event');
     };
 
     // FAB translates DOWN by DEPTH_OFFSET when pressed (sinks into the depth layer)
