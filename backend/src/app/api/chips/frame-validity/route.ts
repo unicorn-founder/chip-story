@@ -100,6 +100,7 @@ async function fetchAsBase64(imageUrl: string): Promise<string> {
 export async function POST(req: NextRequest) {
     try {
         const {imageUrl} = await req.json();
+        console.log(imageUrl)
         if (!imageUrl) {
             return NextResponse.json({error: 'imageUrl is required'}, {status: 400});
         }
