@@ -673,7 +673,6 @@ export async function resolveEventChipColors(
     eventChips: EventChip[],
     opts: ResolveReferenceOptions = {}
 ): Promise<EventChip[]> {
-  const onlyMissing = opts.onlyMissing ?? true;
   return Promise.all(
       eventChips.map(async (ec) => {
         if (!ec.photo_url) return ec;

@@ -4,7 +4,7 @@
     "slug": "app",
     "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/chipsstory-icon.jpeg",
     "scheme": "chipstory",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,

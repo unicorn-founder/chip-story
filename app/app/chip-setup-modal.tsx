@@ -125,7 +125,7 @@ export default function ChipSetupModal({eventId, onClose, onComplete}: Props) {
 
     async function doAnalysis(batchId: string, placeholderId: string, uri: string, base64: string) {
         try {
-            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis', {
+            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis/new', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({image: base64}),

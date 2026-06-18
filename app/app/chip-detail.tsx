@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useRef} from 'react';
+import React, {useState, useEffect, useRef, useMemo} from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
@@ -26,6 +26,7 @@ const BORDER = '#2a2e2a';
 const MUTED = '#555e55';
 const TEXT = '#eef0ee';
 const TEXT_DIM = '#8a918a';
+const REVIEW = '#E8B84E'; // amber: AI wasn't sure, user should check
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 const FEEDBACK_STORAGE_KEY = 'feedback_shown';
 const FEEDBACK_TRIGGER_COUNT = 5;
@@ -37,6 +38,7 @@ interface ChipEntry {
     denomination: number;
     count: number;
     color: string | null;
+    needsReview?: boolean; // AI flagged this denomination as uncertain
 }
 
 interface Event {
@@ -46,10 +48,38 @@ interface Event {
     event_chips: { id: string; value: number; color: string | null }[];
 }
 
+// Shape passed from the processing screen (JSON-stringified in route params).
+interface AiDenomination {
+    value: number;
+    count: number;
+    color: string | null;
+    needsReview: boolean;
+}
+
 export default function ChipDetailScreen() {
-    const {uri, eventId} = useLocalSearchParams<{ uri: string; eventId?: string }>();
+    const {uri, eventId, captureId, aiTotal, aiCounts} = useLocalSearchParams<{
+        uri: string;
+        eventId?: string;
+        captureId?: string;
+        aiTotal?: string;
+        aiCounts?: string;
+    }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
+
+    // ── Parse the AI result (if this came through the count flow) ──
+    const aiDenoms = useMemo<AiDenomination[]>(() => {
+        if (!aiCounts) return [];
+        try {
+            const parsed = JSON.parse(aiCounts);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }, [aiCounts]);
+    const aiTotalNum = aiTotal != null && aiTotal !== '' ? parseInt(aiTotal, 10) : null;
+    const hasAi = aiDenoms.length > 0 || (aiTotalNum != null && !isNaN(aiTotalNum));
+    const anyReview = aiDenoms.some(d => d.needsReview);
 
     const [events, setEvents] = useState<Event[]>([]);
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
@@ -80,6 +110,7 @@ export default function ChipDetailScreen() {
     const [showChipSetup, setShowChipSetup] = useState(false);
     const [showImagePreview, setShowImagePreview] = useState(false);
     const pendingSnapshotId = useRef<string | null>(null);
+    const aiAppliedRef = useRef(false); // apply the AI total once; never fight the user
 
     const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
     const needsChipSetup = selectedEvent !== null && selectedEvent.event_chips.length === 0;
@@ -144,21 +175,46 @@ export default function ChipDetailScreen() {
         loadEvents();
     }, [eventId]);
 
+    // Build chip rows from the event, overlaying AI counts when the selected event
+    // is the one the AI actually counted (match by denomination value).
     useEffect(() => {
         if (!selectedEvent) return;
+        const applyAi = selectedEvent.id === eventId && aiDenoms.length > 0;
         if (selectedEvent.event_chips.length > 0) {
             setChips(
                 selectedEvent.event_chips
                     .sort((a, b) => a.value - b.value)
-                    .map(c => ({id: c.id, denomination: c.value, count: 0, color: c.color}))
+                    .map(c => {
+                        const ai = applyAi ? aiDenoms.find(d => d.value === c.value) : undefined;
+                        return {
+                            id: c.id,
+                            denomination: c.value,
+                            count: ai?.count ?? 0,
+                            color: c.color,
+                            needsReview: ai?.needsReview ?? false,
+                        };
+                    })
             );
         } else {
             setChips(DEFAULT_CHIP_DENOMS.map(d => ({id: String(d), denomination: d, count: 0, color: null})));
         }
-    }, [selectedEvent]);
+    }, [selectedEvent, eventId, aiDenoms]);
 
+    // Pre-fill the total from the AI count (once) and open the breakdown so the
+    // user sees the per-denomination numbers they're confirming.
     useEffect(() => {
-        if (chipBreakdownTotal > 0 && !hasTotalValue) {
+        if (aiAppliedRef.current) return;
+        if (aiTotalNum != null && !isNaN(aiTotalNum)) {
+            setManualTotalValue(String(aiTotalNum));
+            aiAppliedRef.current = true;
+        }
+        if (aiDenoms.length > 0) setChipBreakdownOpen(true);
+    }, [aiTotalNum, aiDenoms]);
+
+    // Manual fallback: if no AI total, auto-fill the total from the breakdown the
+    // user is entering by hand.
+    useEffect(() => {
+        if (!hasAi && chipBreakdownTotal > 0 && !hasTotalValue) {
             setManualTotalValue(String(chipBreakdownTotal));
         }
     }, [chipBreakdownTotal]);
@@ -238,9 +294,12 @@ export default function ChipDetailScreen() {
             const parsedPlayersRemaining = playersRemaining ? parseInt(playersRemaining, 10) : null;
             const parsedTotalPlayers = totalPlayers ? parseInt(totalPlayers, 10) : null;
 
+            // Pin the snapshot id to captureId so it matches the photo the processing
+            // screen already uploaded at <event>/snapshots/<captureId>.jpg.
             const {data: snapshot, error: snapError} = await supabase
                 .from('stack_snapshots')
                 .insert({
+                    ...(captureId ? {id: captureId} : {}),
                     event_id: selectedEvent.id,
                     user_id: user.id,
                     total_value: parsedTotalValue,
@@ -260,10 +319,14 @@ export default function ChipDetailScreen() {
                 big_blind: bigBlind,
                 players_remaining: parsedPlayersRemaining,
                 total_players: parsedTotalPlayers,
+                ai_total: aiTotalNum ?? null,
+                ai_adjusted: aiTotalNum != null ? parsedTotalValue !== aiTotalNum : null,
             });
 
             if (snapError) throw snapError;
 
+            // Upserts to the captureId path, so it's a no-op rewrite when the photo
+            // is already there, and still correct if we arrived via manual fallback.
             const photoUrl = await uploadStackPhoto(snapshot.id);
             if (photoUrl) {
                 await supabase
@@ -336,6 +399,9 @@ export default function ChipDetailScreen() {
         ? (parsedTotalValue / Number(bigBlind)).toFixed(1)
         : null;
 
+    const aiDiverges =
+        hasAi && aiTotalNum != null && hasTotalValue && parsedTotalValue !== aiTotalNum;
+
     return (
         <KeyboardAvoidingView
             style={{flex: 1}}
@@ -369,6 +435,24 @@ export default function ChipDetailScreen() {
                                 <Text style={styles.retakeText}>Retake</Text>
                             </Pressable>
                         </Pressable>
+                    )}
+
+                    {/* ── AI count summary (tap-to-confirm) ── */}
+                    {hasAi && (
+                        <View style={styles.aiBanner}>
+                            <View style={styles.aiBannerHeader}>
+                                <IconSymbol name="sparkles" size={14} color={ACCENT}/>
+                                <Text style={styles.aiBannerLabel}>AI COUNT</Text>
+                            </View>
+                            <Text style={styles.aiTotal}>
+                                {(aiTotalNum ?? chipBreakdownTotal).toLocaleString()}
+                            </Text>
+                            <Text style={anyReview ? styles.aiHintReview : styles.aiHint}>
+                                {anyReview
+                                    ? 'We weren\u2019t sure on the highlighted chips below \u2014 check those, then save.'
+                                    : 'Review the breakdown below and adjust anything that\u2019s off, then save.'}
+                            </Text>
+                        </View>
                     )}
 
                     <Text style={styles.sectionLabel}>EVENT</Text>
@@ -417,7 +501,21 @@ export default function ChipDetailScreen() {
                         allowFontScaling={false}
                         returnKeyType="done"
                     />
-                    {bbCount !== null && (
+                    {aiDiverges && (
+                        <Pressable
+                            style={styles.aiDivergeRow}
+                            onPress={() => {
+                                Haptics.selectionAsync();
+                                setManualTotalValue(String(aiTotalNum));
+                            }}
+                        >
+                            <IconSymbol name="sparkles" size={12} color={ACCENT}/>
+                            <Text style={styles.aiDivergeText}>
+                                AI counted {aiTotalNum!.toLocaleString()} — tap to use
+                            </Text>
+                        </Pressable>
+                    )}
+                    {bbCount !== null && !aiDiverges && (
                         <View style={styles.bbInlineRow}>
                             <Text style={styles.bbInlineText}>{bbCount} BB</Text>
                         </View>
@@ -450,9 +548,16 @@ export default function ChipDetailScreen() {
                                     >
                                         <View style={styles.collapsibleLeft}>
                                             <Text style={styles.sectionLabel}>CHIP BREAKDOWN</Text>
-                                            <Text style={styles.optionalTag}>optional</Text>
+                                            {hasAi ? (
+                                                <Text style={styles.aiTag}>AI</Text>
+                                            ) : (
+                                                <Text style={styles.optionalTag}>optional</Text>
+                                            )}
                                         </View>
                                         <View style={styles.collapsibleRight}>
+                                            {anyReview && !chipBreakdownOpen && (
+                                                <Text style={styles.reviewPill}>check</Text>
+                                            )}
                                             {totalChips > 0 && !chipBreakdownOpen && (
                                                 <Text style={styles.totalBadge}>
                                                     {totalChips} chips · {chipBreakdownTotal.toLocaleString()}
@@ -568,7 +673,7 @@ export default function ChipDetailScreen() {
 
                     <View style={[styles.ctaGroup, {paddingBottom: insets.bottom + 24}]}>
                         <PrimaryButton
-                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : !hasTotalValue ? 'Enter stack value' : 'Save Stack'}
+                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : !hasTotalValue ? 'Enter stack value' : hasAi ? 'Confirm & Save' : 'Save Stack'}
                             onPress={handleSave}
                             disabled={!canSave}
                             loading={saving}
@@ -727,11 +832,17 @@ interface ChipRowProps {
 
 function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRowProps) {
     const hasCount = chip.count > 0;
+    const review = !!chip.needsReview;
     return (
-        <View style={[styles.chipRow, !isLast && styles.chipRowBorder]}>
+        <View style={[styles.chipRow, !isLast && styles.chipRowBorder, review && styles.chipRowReview]}>
             <View style={styles.chipLabel}>
                 {chip.color && <View style={[styles.chipDot, {backgroundColor: chip.color}]}/>}
                 <Text style={styles.chipDenom}>{chip.denomination.toLocaleString()}</Text>
+                {review && (
+                    <View style={styles.reviewBadge}>
+                        <Text style={styles.reviewBadgeText}>CHECK</Text>
+                    </View>
+                )}
             </View>
             <View style={styles.stepper}>
                 <Pressable
@@ -742,7 +853,7 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
                     <Text style={styles.stepBtnText}>−</Text>
                 </Pressable>
                 <TextInput
-                    style={[styles.countInput, hasCount && styles.countInputActive]}
+                    style={[styles.countInput, hasCount && styles.countInputActive, review && styles.countInputReview]}
                     value={chip.count === 0 ? '' : String(chip.count)}
                     onChangeText={onChangeText}
                     keyboardType="numeric"
@@ -762,6 +873,33 @@ function ChipRow({chip, onIncrement, onDecrement, onChangeText, isLast}: ChipRow
 }
 
 const styles = StyleSheet.create({
+    // ── AI banner ──
+    aiBanner: {
+        backgroundColor: ACCENT + '10',
+        borderWidth: 1, borderColor: ACCENT + '40',
+        borderRadius: 14, padding: 16, marginBottom: 24,
+    },
+    aiBannerHeader: {flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6},
+    aiBannerLabel: {color: ACCENT, fontSize: 11, fontWeight: '700', letterSpacing: 1.2},
+    aiTotal: {color: TEXT, fontSize: 30, fontWeight: '800', letterSpacing: 0.3},
+    aiHint: {color: TEXT_DIM, fontSize: 13, lineHeight: 18, marginTop: 6},
+    aiHintReview: {color: REVIEW, fontSize: 13, lineHeight: 18, marginTop: 6, fontWeight: '600'},
+    aiTag: {
+        color: ACCENT, fontSize: 10, fontWeight: '700', letterSpacing: 0.8,
+        backgroundColor: ACCENT + '18', borderWidth: 1, borderColor: ACCENT + '40',
+        borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2,
+        marginBottom: 10,
+    },
+    aiDivergeRow: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        alignSelf: 'flex-start', marginBottom: 24,
+    },
+    aiDivergeText: {color: ACCENT, fontSize: 13, fontWeight: '600'},
+    reviewPill: {
+        color: REVIEW, fontSize: 11, fontWeight: '700',
+        backgroundColor: REVIEW + '1f', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12,
+    },
+
     // ── Total value ──
     totalValueInput: {
         height: 48,
@@ -975,9 +1113,15 @@ const styles = StyleSheet.create({
         paddingHorizontal: 14, paddingVertical: 12, gap: 10,
     },
     chipRowBorder: {borderBottomWidth: 1, borderBottomColor: BORDER},
-    chipLabel: {flexDirection: 'row', alignItems: 'center', gap: 8, width: 80},
+    chipRowReview: {backgroundColor: REVIEW + '0d', borderLeftWidth: 2, borderLeftColor: REVIEW},
+    chipLabel: {flexDirection: 'row', alignItems: 'center', gap: 8, width: 110},
     chipDot: {width: 10, height: 10, borderRadius: 5},
     chipDenom: {color: TEXT, fontSize: 14, fontWeight: '600'},
+    reviewBadge: {
+        backgroundColor: REVIEW + '22', borderRadius: 4,
+        paddingHorizontal: 5, paddingVertical: 2,
+    },
+    reviewBadgeText: {color: REVIEW, fontSize: 9, fontWeight: '700', letterSpacing: 0.5},
     stepper: {flexDirection: 'row', alignItems: 'center', gap: 4},
     stepBtn: {
         width: 38, height: 38, borderRadius: 8,
@@ -994,6 +1138,7 @@ const styles = StyleSheet.create({
         color: MUTED, fontSize: 16, fontWeight: '600',
     },
     countInputActive: {color: TEXT, borderColor: ACCENT + '66'},
+    countInputReview: {borderColor: REVIEW + '88'},
     subtotal: {flex: 1, color: MUTED, fontSize: 13, textAlign: 'right'},
     subtotalActive: {color: ACCENT, fontWeight: '600'},
     ctaGroup: {gap: 10, paddingTop: 24},

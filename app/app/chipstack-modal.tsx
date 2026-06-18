@@ -7,7 +7,6 @@ import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import {Image} from 'expo-image';
-import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {isImageBlurry} from '@/lib/blur-detection';
 
@@ -15,53 +14,9 @@ const {width: SCREEN_WIDTH} = Dimensions.get('window');
 
 const REQUIRED_TILT_FROM_UPRIGHT = 45;
 
-// Grow the crop slightly beyond the drawn frame so chips that touch the guide
-// aren't clipped at the edge. Set to 0 for an exact-frame crop.
-const CROP_PADDING_RATIO = 0.04;
-
 function getTiltAngle(x: number, y: number, z: number): number {
     const angleFromVertical = Math.atan2(Math.sqrt(x * x + y * y), Math.abs(z)) * (180 / Math.PI);
     return 90 - angleFromVertical;
-}
-
-type Rect = { x: number; y: number; width: number; height: number };
-type Crop = { originX: number; originY: number; width: number; height: number };
-
-/**
- * Map the on-screen viewfinder rectangle (dp, window coords) to a pixel crop on
- * the captured photo. The preview fills the screen with a COVER fit; the captured
- * photo is the full sensor frame, so we invert that transform. Assumes the photo
- * and screen share orientation; the caller guards the mismatched case.
- */
-function viewfinderToCrop(frame: Rect, photoW: number, photoH: number): Crop | null {
-    const {width: screenW, height: screenH} = Dimensions.get('window');
-    if (!photoW || !photoH || !screenW || !screenH) return null;
-
-    const scale = Math.max(screenW / photoW, screenH / photoH);
-    const offsetX = (screenW - photoW * scale) / 2;
-    const offsetY = (screenH - photoH * scale) / 2;
-
-    const padX = frame.width * CROP_PADDING_RATIO;
-    const padY = frame.height * CROP_PADDING_RATIO;
-
-    let originX = (frame.x - padX - offsetX) / scale;
-    let originY = (frame.y - padY - offsetY) / scale;
-    let width = (frame.width + padX * 2) / scale;
-    let height = (frame.height + padY * 2) / scale;
-
-    originX = Math.max(0, Math.min(originX, photoW));
-    originY = Math.max(0, Math.min(originY, photoH));
-    width = Math.min(width, photoW - originX);
-    height = Math.min(height, photoH - originY);
-
-    if (width <= 0 || height <= 0) return null;
-
-    return {
-        originX: Math.round(originX),
-        originY: Math.round(originY),
-        width: Math.round(width),
-        height: Math.round(height),
-    };
 }
 
 export default function ChipstackModal() {
@@ -80,7 +35,6 @@ export default function ChipstackModal() {
     const [retakeReason, setRetakeReason] = useState<string | null>(null);
     const [showTip, setShowTip] = useState(false);
     const cameraRef = useRef<CameraView>(null);
-    const viewfinderRef = useRef<View>(null);
 
     const flashAnim = useRef(new Animated.Value(0)).current;
     const shutterScale = useRef(new Animated.Value(1)).current;
@@ -153,42 +107,6 @@ export default function ChipstackModal() {
         setTimeout(() => setRetakeReason(null), 3000);
     };
 
-    const measureViewfinder = (): Promise<Rect | null> =>
-        new Promise(resolve => {
-            const node = viewfinderRef.current;
-            if (!node) return resolve(null);
-            node.measureInWindow((x, y, width, height) => {
-                if (width && height) resolve({x, y, width, height});
-                else resolve(null);
-            });
-        });
-
-    // Crop the photo to the viewfinder. Falls back to the full photo if anything
-    // is off (no measurement, orientation mismatch, manipulator error).
-    const cropToViewfinder = async (uri: string, photoW: number, photoH: number): Promise<string> => {
-        try {
-            const frame = await measureViewfinder();
-            if (!frame) return uri;
-
-            const {width: screenW, height: screenH} = Dimensions.get('window');
-            const photoPortrait = photoH >= photoW;
-            const screenPortrait = screenH >= screenW;
-            if (photoPortrait !== screenPortrait) return uri;
-
-            const crop = viewfinderToCrop(frame, photoW, photoH);
-            if (!crop) return uri;
-
-            const result = await ImageManipulator.manipulateAsync(
-                uri,
-                [{crop}],
-                {compress: 0.9, format: ImageManipulator.SaveFormat.JPEG},
-            );
-            return result.uri;
-        } catch {
-            return uri;
-        }
-    };
-
     const handleShutter = async () => {
         if (!cameraRef.current || captured) return;
 
@@ -208,23 +126,22 @@ export default function ChipstackModal() {
         setCaptured(true);
 
         try {
+            // Full frame, no crop. The slot is a framing guide only; cropping to it
+            // clipped tall stacks before the detector saw them. The detector localises
+            // stacks itself, so we upload the whole photo.
             const photo = await cameraRef.current.takePictureAsync({quality: 1});
-
-            // Crop to the alignment frame; this cropped image is what gets uploaded
-            // and sent to the backend for framing validation + counting.
-            const croppedUri = await cropToViewfinder(photo.uri, photo.width, photo.height);
 
             // Cheap local pre-filter: reject an obviously blurry shot before we upload
             // it. Framing validation + counting happen server-side in the next screen.
-            if (await isImageBlurry(croppedUri)) {
+            if (await isImageBlurry(photo.uri)) {
                 rejectWithRetake('Photo is too blurry. Please retake.');
                 return;
             }
 
-            Image.prefetch(croppedUri);
+            Image.prefetch(photo.uri);
             router.replace({
                 pathname: '/chip-processing',
-                params: {uri: croppedUri, eventId},
+                params: {uri: photo.uri, eventId},
             });
         } catch (e) {
             setCaptured(false);
@@ -286,9 +203,9 @@ export default function ChipstackModal() {
                 </Pressable>
             </View>
 
-            {/* Wide, short alignment slot: its shape says "one row, left to right". */}
+            {/* Wide, short alignment slot: a framing guide (no longer a crop boundary). */}
             <View style={styles.viewfinderWrapper} pointerEvents="none">
-                <View ref={viewfinderRef} style={[styles.viewfinder, {borderColor: angleColor}]}>
+                <View style={[styles.viewfinder, {borderColor: angleColor}]}>
                     {(['tl', 'tr', 'bl', 'br'] as const).map(corner => (
                         <View key={corner} style={[styles.corner, styles[corner], {borderColor: angleColor}]}/>
                     ))}
@@ -346,8 +263,8 @@ export default function ChipstackModal() {
                         <IconSymbol name="lightbulb.fill" size={28} color="#D4E815"/>
                         <Text style={styles.tipTitle}>Quick tip</Text>
                         <Text style={styles.tipBody}>
-                            Lay your stacks in a single row, side by side, one color per stack \u2014 and fit
-                            them inside the box. We'll check the shot and ask for a retake if it's off.
+                            Lay your stacks in a single row, side by side, one color per stack \u2014 keep
+                            them roughly inside the frame. We'll check the shot and ask for a retake if it's off.
                         </Text>
                         <Text style={styles.tipDismiss}>Tap anywhere to continue</Text>
                     </View>
