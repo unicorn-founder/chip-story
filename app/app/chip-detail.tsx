@@ -56,6 +56,8 @@ interface AiDenomination {
     needsReview: boolean;
 }
 
+interface Correction { value: number; ai_count: number; final_count: number; needs_review: boolean; }
+
 export default function ChipDetailScreen() {
     const {uri, eventId, captureId, aiTotal, aiCounts} = useLocalSearchParams<{
         uri: string;
@@ -297,6 +299,25 @@ export default function ChipDetailScreen() {
                 photoUrl = supabase.storage.from('chip-photos').getPublicUrl(path).data.publicUrl;
             }
 
+            const aiCountFor = (value: number) => aiDenoms.find(d => d.value === value)?.count ?? 0;
+            const corrections: Correction[] = hasAi
+                ? chips
+                    .map((c): Correction | null => {
+                        const aiCount = aiCountFor(c.denomination);
+                        if (aiCount === c.count) return null;            // user left the AI value untouched
+                        return {
+                            value: c.denomination,
+                            ai_count: aiCount,                            // what the model predicted (0 if it didn't list this denom)
+                            final_count: c.count,                         // what the user confirmed as truth
+                            needs_review: aiDenoms.find(d => d.value === c.denomination)?.needsReview ?? false,
+                        };
+                    })
+                    .filter((x): x is Correction => x !== null)
+                : [];
+
+            const aiChipCounts = aiDenoms.map(d => ({ value: d.value, count: d.count }));
+            const countCorrect = hasAi ? corrections.length === 0 : null;
+
             const {data: snapshot, error: snapError} = await supabase
                 .from('stack_snapshots')
                 .insert({
@@ -310,6 +331,10 @@ export default function ChipDetailScreen() {
                     total_players: parsedTotalPlayers,
                     notes: notes.trim() || null,
                     photo_url: photoUrl,            // ← written on insert when we came through processing
+                    ai_total: aiTotalNum ?? null,
+                    ai_chip_counts: hasAi ? aiChipCounts : null,
+                    count_correct: countCorrect,
+                    corrections: corrections.length > 0 ? corrections : null,
                 })
                 .select('id')
                 .single();
