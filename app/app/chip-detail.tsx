@@ -348,6 +348,9 @@ export default function ChipDetailScreen() {
                 total_players: parsedTotalPlayers,
                 ai_total: aiTotalNum ?? null,
                 ai_adjusted: aiTotalNum != null ? parsedTotalValue !== aiTotalNum : null,
+                count_correct: countCorrect,
+                corrections_count: corrections.length,
+                corrected_denoms: corrections.map(c => c.value),
             });
 
             if (snapError) throw snapError;
