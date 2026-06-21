@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import * as Crypto from 'expo-crypto';
 import {supabase} from '@/services/supabase';
 import PrimaryButton from '@/components/ui/primary-button';
+import {fetch as expoFetch} from 'expo/fetch';
 
 // -- Design tokens (match chip-detail) --
 const ACCENT = '#D4E815';
@@ -51,18 +52,34 @@ const PHASE_LABEL: Record<Exclude<Phase, 'error'>, string> = {
 
 const PHASE_ORDER: Exclude<Phase, 'error'>[] = ['uploading', 'checking', 'counting'];
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-    const {data: {session}} = await supabase.auth.getSession();
-    const res = await fetch(`${API_BASE}${path}`, {
+async function postStream(path: string, body: unknown, onEvent: (ev: any) => void): Promise<void> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await expoFetch(`${API_BASE}${path}`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            ...(session?.access_token ? {Authorization: `Bearer ${session.access_token}`} : {}),
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`Request failed (${res.status})`);
-    return res.json() as Promise<T>;
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) onEvent(JSON.parse(line));
+        }
+    }
+    const tail = buffer.trim();
+    if (tail) onEvent(JSON.parse(tail));
 }
 
 // Upload the cropped capture once. Path is keyed by captureId so it doubles as the
@@ -107,6 +124,7 @@ export default function ChipProcessingScreen() {
         });
     }, [router, uri, eventId]);
 
+    const SCAN_PATH = '/api/chips/scan';
     const run = useCallback(async () => {
         if (!uri || !eventId) {
             setPhase('error');
@@ -123,21 +141,32 @@ export default function ChipProcessingScreen() {
             const imageUrl = uploadedUrlRef.current;
 
             setPhase('checking');
-            const validity = await postJson<FrameValidityResponse>(FRAME_VALIDITY_PATH, {imageUrl, eventId});
-            if (!validity.valid) {
+            let invalidReason: string | null = null;
+            let invalid = false;
+            let count: CountResponse | null = null;
+
+            await postStream(SCAN_PATH, { imageUrl, eventId }, (ev) => {
+                if (ev.phase === 'framing') {
+                    if (!ev.valid) { invalid = true; invalidReason = ev.reason ?? null; }
+                    else setPhase('counting');                 // ← real flip when framing passes
+                } else if (ev.phase === 'count') {
+                    count = { total: ev.total, denominations: ev.denominations };
+                } else if (ev.phase === 'error') {
+                    throw new Error(ev.error ?? 'Something went wrong.');
+                }
+            });
+
+            if (invalid) {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                goToCamera(validity.reason ?? 'Line your stacks up in one row, side by side, then retake.');
+                goToCamera(invalidReason ?? 'Line your stacks up in one row, side by side, then retake.');
                 return;
             }
-
-            setPhase('counting');
-            const counts = await postJson<CountResponse>(COUNT_PATH, {imageUrl, eventId});
-
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            goToDetail({
-                aiTotal: String(counts.total),
-                aiCounts: JSON.stringify(counts.denominations),
-            });
+            if (count) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                goToDetail({ aiTotal: String(count.total), aiCounts: JSON.stringify(count.denominations) });
+                return;
+            }
+            throw new Error('No result returned.');
         } catch (e: any) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             setPhase('error');

@@ -284,18 +284,19 @@ export default function ChipDetailScreen() {
 
             const chipCounts = chips
                 .filter(c => c.count > 0)
-                .map(c => ({
-                    chip_id: c.id,
-                    value: c.denomination,
-                    count: c.count,
-                    subtotal: c.denomination * c.count,
-                }));
+                .map(c => ({chip_id: c.id, value: c.denomination, count: c.count, subtotal: c.denomination * c.count}));
 
             const parsedPlayersRemaining = playersRemaining ? parseInt(playersRemaining, 10) : null;
             const parsedTotalPlayers = totalPlayers ? parseInt(totalPlayers, 10) : null;
 
-            // Pin the snapshot id to captureId so it matches the photo the processing
-            // screen already uploaded at <event>/snapshots/<captureId>.jpg.
+            // Processing already uploaded the photo to <event>/snapshots/<captureId>.jpg,
+            // so resolve its URL now and write it on the INSERT — no fragile second update.
+            let photoUrl: string | null = null;
+            if (captureId) {
+                const path = `${selectedEvent.id}/snapshots/${captureId}.jpg`;
+                photoUrl = supabase.storage.from('chip-photos').getPublicUrl(path).data.publicUrl;
+            }
+
             const {data: snapshot, error: snapError} = await supabase
                 .from('stack_snapshots')
                 .insert({
@@ -308,6 +309,7 @@ export default function ChipDetailScreen() {
                     players_remaining: parsedPlayersRemaining,
                     total_players: parsedTotalPlayers,
                     notes: notes.trim() || null,
+                    photo_url: photoUrl,            // ← written on insert when we came through processing
                 })
                 .select('id')
                 .single();
@@ -325,14 +327,17 @@ export default function ChipDetailScreen() {
 
             if (snapError) throw snapError;
 
-            // Upserts to the captureId path, so it's a no-op rewrite when the photo
-            // is already there, and still correct if we arrived via manual fallback.
-            const photoUrl = await uploadStackPhoto(snapshot.id);
-            if (photoUrl) {
-                await supabase
-                    .from('stack_snapshots')
-                    .update({photo_url: photoUrl})
-                    .eq('id', snapshot.id);
+            // Fallback ONLY for the manual path (no captureId => no pre-upload). Needs the
+            // generated id first, then upload + patch — but now guarded so it can't fail silently.
+            if (!captureId) {
+                const uploaded = await uploadStackPhoto(snapshot.id);
+                if (uploaded) {
+                    const {error: photoErr} = await supabase
+                        .from('stack_snapshots')
+                        .update({photo_url: uploaded})
+                        .eq('id', snapshot.id);
+                    if (photoErr) console.error('photo_url update failed:', photoErr);
+                }
             }
 
             const showingFeedback = await checkFeedbackTrigger(user.id);
