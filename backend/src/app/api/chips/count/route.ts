@@ -172,13 +172,13 @@ export async function POST(req: NextRequest) {
         const changed = resolvedChips.filter(
             (c, idx) => c.color && c.color !== eventChips[idx].color
         );
-        /*if (changed.length > 0) {
+        if (changed.length > 0) {
             await Promise.all(
                 changed.map((c) =>
                     supabase.from('event_chips').update({color: c.color}).eq('id', c.id)
                 )
             ).catch((e) => console.error('[count] caching derived colors failed', e));
-        }*/
+        }
 
         // 5. Classify, grouping by framing-detector boxes (falls back to x-gap if empty).
         const {chips, summary} = classifyChips(detected, resolvedChips, {stackBoxes});
