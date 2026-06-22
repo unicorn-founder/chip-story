@@ -676,6 +676,7 @@ export async function resolveEventChipColors(
   return Promise.all(
       eventChips.map(async (ec) => {
         if (!ec.photo_url) return ec;
+        if (opts.onlyMissing && ec.color) return ec;
         try {
           const hex = await deriveColorFromPhotoUrl(ec.photo_url, opts);
           return hex ? { ...ec, color: hex } : ec;
