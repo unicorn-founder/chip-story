@@ -17,17 +17,21 @@ type Api = (p: string, i?: RequestInit) => Promise<Response>;
 const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString());
 
 export default function ReviewPage() {
-
-
+    const [mounted, setMounted] = useState(false);
     const [key, setKey] = useState('');
     const [authed, setAuthed] = useState(false);
     const [filter, setFilter] = useState<'all' | 'incorrect' | 'pending' | 'ignored'>('all');
     const [snaps, setSnaps] = useState<Snapshot[]>([]);
     const [events, setEvents] = useState<EventOpt[]>([]);
     const [loading, setLoading] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [cursor, setCursor] = useState<string | null>(null);
     const [err, setErr] = useState<string | null>(null);
     const [selected, setSelected] = useState<Snapshot | null>(null);
     const [showTest, setShowTest] = useState(false);
+    const cursorRef = useRef<string | null>(null);
+
+    useEffect(() => { setMounted(true); }, []);
 
     useEffect(() => {
         const saved = typeof window !== 'undefined' ? localStorage.getItem('reviewKey') : null;
@@ -40,15 +44,23 @@ export default function ReviewPage() {
         return res;
     }, [key]);
 
-    const load = useCallback(async () => {
-        setLoading(true); setErr(null);
+    const fetchPage = useCallback(async (append: boolean) => {
+        append ? setLoadingMore(true) : setLoading(true);
+        setErr(null);
         try {
-            const res = await api(`/api/review/snapshots?filter=${filter}&limit=40`);
+            const before = append && cursorRef.current ? `&before=${encodeURIComponent(cursorRef.current)}` : '';
+            const res = await api(`/api/review/snapshots?filter=${filter}&limit=40${before}`);
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Failed');
-            setSnaps(data.snapshots);
-        } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
+            setSnaps((prev) => (append ? [...prev, ...data.snapshots] : data.snapshots));
+            cursorRef.current = data.nextBefore;
+            setCursor(data.nextBefore);
+        } catch (e: any) { setErr(e.message); }
+        finally { append ? setLoadingMore(false) : setLoading(false); }
     }, [api, filter]);
+
+    const load = useCallback(() => fetchPage(false), [fetchPage]);
+    const loadMore = useCallback(() => fetchPage(true), [fetchPage]);
 
     useEffect(() => { if (authed) load(); }, [authed, filter, load]);
     useEffect(() => {
@@ -63,13 +75,15 @@ export default function ReviewPage() {
         catch { load(); }
     }, [api, load]);
 
+    if (!mounted) return null;
+
     if (!authed) {
         const unlock = () => { if (!key) return; localStorage.setItem('reviewKey', key); setAuthed(true); };
         return (
             <div className="rv-gate"><style>{CSS}</style>
                 <div className="rv-card" style={{ maxWidth: 360, gap: 14 }}>
                     <h1 className="rv-h1">Chip Review</h1>
-                    <input className="rv-input" type="password" placeholder="Review key" value={key}
+                    <input className="rv-input" type="password" placeholder="Review key" value={key} suppressHydrationWarning
                            onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && unlock()} />
                     <button className="rv-btn rv-primary" onClick={unlock}>Unlock</button>
                 </div>
@@ -118,6 +132,14 @@ export default function ReviewPage() {
                 {!loading && snaps.length === 0 && <div className="rv-dim" style={{ padding: 24 }}>Nothing here.</div>}
             </div>
 
+            {cursor && (
+                <div className="rv-more">
+                    <button className="rv-btn" onClick={loadMore} disabled={loadingMore}>
+                        {loadingMore ? 'Loading…' : 'Load more'}
+                    </button>
+                </div>
+            )}
+
             {selected && <Detail snap={selected} api={api} onClose={() => setSelected(null)} onUploaded={load} onIgnore={ignore} />}
             {showTest && <TestCount api={api} events={events} onClose={() => setShowTest(false)} />}
         </div>
@@ -164,7 +186,7 @@ function BoxOverlay({ photoUrl, result }: { photoUrl: string | null; result: any
             const px = e.clientX - rect.left, py = e.clientY - rect.top;
             const prev = tRef.current;
             const min = fitScale(n, vpRefSize.current) * 0.5;
-            const ns = Math.min(14, Math.max(min, prev.s * Math.exp(-e.deltaY * 0.005)));
+            const ns = Math.min(14, Math.max(min, prev.s * Math.exp(-e.deltaY * 0.0025)));
             const k = ns / prev.s;
             setT({ s: ns, x: px - (px - prev.x) * k, y: py - (py - prev.y) * k });
         };
@@ -399,6 +421,7 @@ const CSS = `
 .rv-row{display:flex;justify-content:space-between;font-size:13px;font-weight:600;gap:8px;cursor:pointer}
 .rv-totals{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px}
 .rv-dim{color:${DIM}}
+.rv-more{display:flex;justify-content:center;padding:20px}
 .rv-overlay{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
 .rv-modal{background:${SURFACE};border:1px solid ${BORDER};border-radius:16px;width:96vw;max-width:1600px;height:94vh;display:flex;flex-direction:column;overflow:hidden}
 .rv-modalhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid ${BORDER};font-size:13px;color:${DIM};flex:none}
