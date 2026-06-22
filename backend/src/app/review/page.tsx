@@ -1,0 +1,428 @@
+'use client';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+const ACCENT = '#D4E815', BG = '#111412', SURFACE = '#1c1f1c', BORDER = '#2a2e2a';
+const TEXT = '#eef0ee', DIM = '#8a918a', RED = '#ff6b6b', AMBER = '#E8B84E', GOOD = '#4ade80';
+
+interface Correction { value: number; ai_count: number; final_count: number; needs_review?: boolean; }
+interface Snapshot {
+    id: string; eventName: string | null; eventId: string; createdAt: string; photoUrl: string | null;
+    finalTotal: number | null; aiTotal: number | null; countCorrect: boolean | null;
+    corrections: Correction[]; aiChipCounts: { value: number; count: number }[];
+    chipCounts: { value: number; count: number }[]; roboflowUploadedAt: string | null; ignoredAt: string | null;
+}
+interface EventOpt { id: string; name: string; }
+type Api = (p: string, i?: RequestInit) => Promise<Response>;
+
+const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString());
+
+export default function ReviewPage() {
+
+
+    const [key, setKey] = useState('');
+    const [authed, setAuthed] = useState(false);
+    const [filter, setFilter] = useState<'all' | 'incorrect' | 'pending' | 'ignored'>('all');
+    const [snaps, setSnaps] = useState<Snapshot[]>([]);
+    const [events, setEvents] = useState<EventOpt[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+    const [selected, setSelected] = useState<Snapshot | null>(null);
+    const [showTest, setShowTest] = useState(false);
+
+    useEffect(() => {
+        const saved = typeof window !== 'undefined' ? localStorage.getItem('reviewKey') : null;
+        if (saved) { setKey(saved); setAuthed(true); }
+    }, []);
+
+    const api: Api = useCallback(async (path, init) => {
+        const res = await fetch(path, { ...init, headers: { 'x-review-key': key, ...(init?.headers || {}) } });
+        if (res.status === 401) { setAuthed(false); localStorage.removeItem('reviewKey'); throw new Error('Bad key'); }
+        return res;
+    }, [key]);
+
+    const load = useCallback(async () => {
+        setLoading(true); setErr(null);
+        try {
+            const res = await api(`/api/review/snapshots?filter=${filter}&limit=40`);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed');
+            setSnaps(data.snapshots);
+        } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
+    }, [api, filter]);
+
+    useEffect(() => { if (authed) load(); }, [authed, filter, load]);
+    useEffect(() => {
+        if (!authed) return;
+        api('/api/review/events').then((r) => r.json()).then((d) => setEvents(d.events || [])).catch(() => {});
+    }, [authed, api]);
+
+    const ignore = useCallback(async (id: string, ignored: boolean) => {
+        setSnaps((prev) => prev.filter((s) => s.id !== id));
+        setSelected(null);
+        try { await api('/api/review/ignore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ snapshotId: id, ignored }) }); }
+        catch { load(); }
+    }, [api, load]);
+
+    if (!authed) {
+        const unlock = () => { if (!key) return; localStorage.setItem('reviewKey', key); setAuthed(true); };
+        return (
+            <div className="rv-gate"><style>{CSS}</style>
+                <div className="rv-card" style={{ maxWidth: 360, gap: 14 }}>
+                    <h1 className="rv-h1">Chip Review</h1>
+                    <input className="rv-input" type="password" placeholder="Review key" value={key}
+                           onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && unlock()} />
+                    <button className="rv-btn rv-primary" onClick={unlock}>Unlock</button>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="rv-root"><style>{CSS}</style>
+            <div className="rv-bar">
+                <h1 className="rv-h1">Chip Review</h1>
+                <div className="rv-tabs">
+                    {(['all', 'incorrect', 'pending', 'ignored'] as const).map((f) => (
+                        <button key={f} className={`rv-tab ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
+                            {f === 'all' ? 'All' : f === 'incorrect' ? 'Misses' : f === 'pending' ? 'To upload' : 'Ignored'}
+                        </button>
+                    ))}
+                </div>
+                <button className="rv-btn rv-primary" onClick={() => setShowTest(true)}>Test a count</button>
+                <button className="rv-btn" onClick={load} disabled={loading}>{loading ? '…' : 'Refresh'}</button>
+            </div>
+
+            {err && <div className="rv-err">{err}</div>}
+
+            <div className="rv-grid">
+                {snaps.map((s) => {
+                    const off = s.aiTotal != null && s.finalTotal != null ? s.finalTotal - s.aiTotal : null;
+                    const status = s.countCorrect == null ? 'manual' : s.countCorrect ? 'correct' : 'off';
+                    return (
+                        <div key={s.id} className="rv-tile">
+                            <div className="rv-thumbwrap" onClick={() => setSelected(s)}>
+                                {s.photoUrl ? <img className="rv-thumb" src={s.photoUrl} alt="" loading="lazy" /> : <div className="rv-thumb rv-noimg">no photo</div>}
+                                <span className={`rv-badge rv-${status}`}>{status === 'correct' ? '✓' : status === 'off' ? `off ${off! > 0 ? '+' : ''}${off}` : 'manual'}</span>
+                                {s.roboflowUploadedAt && <span className="rv-badge rv-sent">sent</span>}
+                            </div>
+                            <div className="rv-meta">
+                                <div className="rv-row" onClick={() => setSelected(s)}><span>{s.eventName ?? 'Event'}</span><span className="rv-dim">{new Date(s.createdAt).toLocaleDateString()}</span></div>
+                                <div className="rv-totals">
+                                    <span className="rv-dim">AI {fmt(s.aiTotal)} → {fmt(s.finalTotal)}</span>
+                                    <button className="rv-link" onClick={() => ignore(s.id, !s.ignoredAt)}>{s.ignoredAt ? 'restore' : 'ignore'}</button>
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })}
+                {!loading && snaps.length === 0 && <div className="rv-dim" style={{ padding: 24 }}>Nothing here.</div>}
+            </div>
+
+            {selected && <Detail snap={selected} api={api} onClose={() => setSelected(null)} onUploaded={load} onIgnore={ignore} />}
+            {showTest && <TestCount api={api} events={events} onClose={() => setShowTest(false)} />}
+        </div>
+    );
+}
+
+function BoxOverlay({ photoUrl, result }: { photoUrl: string | null; result: any }) {
+    const vpRef = useRef<HTMLDivElement>(null);
+    const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+    const [vp, setVp] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+    const [t, setT] = useState({ s: 1, x: 0, y: 0 });
+    const [boxesOn, setBoxesOn] = useState(true);
+    const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean } | null>(null);
+    const tRef = useRef(t); tRef.current = t;
+    const natRef = useRef(nat); natRef.current = nat;
+    const vpRefSize = useRef(vp); vpRefSize.current = vp;
+
+    const fitScale = (n: { w: number; h: number }, v: { w: number; h: number }) => (v.w && v.h ? Math.min(v.w / n.w, v.h / n.h) : 1);
+
+    const fit = useCallback(() => {
+        const n = natRef.current, v = vpRefSize.current;
+        if (!n || !v.w || !v.h) return;
+        const s = fitScale(n, v);
+        setT({ s, x: (v.w - n.w * s) / 2, y: (v.h - n.h * s) / 2 });
+    }, []);
+
+    useEffect(() => {
+        const el = vpRef.current; if (!el) return;
+        const measure = () => { const r = el.getBoundingClientRect(); setVp({ w: r.width, h: r.height }); };
+        measure();
+        const ro = new ResizeObserver(measure); ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    useEffect(() => { setNat(null); setT({ s: 1, x: 0, y: 0 }); }, [photoUrl]);
+    useEffect(() => { if (nat && vp.w && vp.h) fit(); }, [nat, vp.w, vp.h, fit]);
+
+    useEffect(() => {
+        const el = vpRef.current; if (!el) return;
+        const onWheel = (e: WheelEvent) => {
+            e.preventDefault();
+            const n = natRef.current; if (!n) return;
+            const rect = el.getBoundingClientRect();
+            const px = e.clientX - rect.left, py = e.clientY - rect.top;
+            const prev = tRef.current;
+            const min = fitScale(n, vpRefSize.current) * 0.5;
+            const ns = Math.min(14, Math.max(min, prev.s * Math.exp(-e.deltaY * 0.005)));
+            const k = ns / prev.s;
+            setT({ s: ns, x: px - (px - prev.x) * k, y: py - (py - prev.y) * k });
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
+    }, []);
+
+    const zoomCenter = (f: number) => {
+        const v = vpRefSize.current, n = natRef.current;
+        const cx = v.w / 2, cy = v.h / 2;
+        setT(prev => {
+            const min = n ? fitScale(n, v) * 0.5 : 0.1;
+            const ns = Math.min(14, Math.max(min, prev.s * f));
+            const k = ns / prev.s;
+            return { s: ns, x: cx - (cx - prev.x) * k, y: cy - (cy - prev.y) * k };
+        });
+    };
+    const onDown = (e: React.MouseEvent) => { drag.current = { x: e.clientX, y: e.clientY, tx: t.x, ty: t.y, moved: false }; };
+    const onMove = (e: React.MouseEvent) => {
+        if (!drag.current) return;
+        const dx = e.clientX - drag.current.x, dy = e.clientY - drag.current.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) drag.current.moved = true;
+        setT(p => ({ ...p, x: drag.current!.tx + dx, y: drag.current!.ty + dy }));
+    };
+    const onUp = () => { drag.current = null; };
+
+    const hasBoxes = !!result?.chips?.length && !!result?.image;
+    const pct = nat ? Math.round((t.s / fitScale(nat, vp)) * 100) : 100;
+
+    return (
+        <div ref={vpRef} className="rv-viewport"
+             onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={onUp} onDoubleClick={fit}
+             style={{ cursor: drag.current?.moved ? 'grabbing' : 'grab' }}>
+            {photoUrl && nat && (
+                <div className="rv-zlayer" style={{ width: nat.w, height: nat.h, transform: `translate(${t.x}px,${t.y}px) scale(${t.s})`, transformOrigin: '0 0' }}>
+                    <img src={photoUrl} alt="" draggable={false} style={{ width: '100%', height: '100%', display: 'block' }} />
+                    {hasBoxes && result.chips.map((c: any, i: number) => (
+                        <div key={i} className="rv-box" style={{
+                            left: `${(c.center.x - c.bbox.width / 2) / result.image.width * 100}%`,
+                            top: `${(c.center.y - c.bbox.height / 2) / result.image.height * 100}%`,
+                            width: `${c.bbox.width / result.image.width * 100}%`,
+                            height: `${c.bbox.height / result.image.height * 100}%`,
+                            borderColor: c.match?.color ?? '#fff',
+                            borderWidth: `${1.5 / t.s}px`,
+                            opacity: boxesOn ? 1 : 0,
+                        }} title={c.match ? `${c.match.value} (score ${c.match.score})` : 'no match'} />
+                    ))}
+                </div>
+            )}
+            {photoUrl && !nat && <img src={photoUrl} alt="" style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />}
+            {!photoUrl && <div className="rv-dim rv-vpempty">No image yet</div>}
+
+            <div className="rv-toolbar" onMouseDown={(e) => e.stopPropagation()}>
+                <button className="rv-tbtn" onClick={() => zoomCenter(1.25)} title="Zoom in">+</button>
+                <button className="rv-tbtn" onClick={() => zoomCenter(1 / 1.25)} title="Zoom out">–</button>
+                <button className="rv-tbtn" onClick={fit} title="Fit to view">⤢</button>
+                {hasBoxes && <button className={`rv-tbtn ${boxesOn ? 'on' : ''}`} onClick={() => setBoxesOn(b => !b)} title="Toggle annotations">▦</button>}
+                <div className="rv-tpct">{pct}%</div>
+            </div>
+        </div>
+    );
+}
+
+function Denoms({ result }: { result: any }) {
+    if (!result?.denominations) return null;
+    return (
+        <table className="rv-table">
+            <thead><tr><th>Denom</th><th>Count</th><th></th></tr></thead>
+            <tbody>
+            {result.denominations.map((d: any) => (
+                <tr key={d.value} className={d.needsReview ? 'rv-diff' : ''}>
+                    <td><span className="rv-dot" style={{ background: d.color || '#888' }} />{d.value.toLocaleString()}</td>
+                    <td>{d.count}</td><td className="rv-dim">{d.needsReview ? 'review' : ''}</td>
+                </tr>
+            ))}
+            </tbody>
+        </table>
+    );
+}
+
+function Detail({ snap, api, onClose, onUploaded, onIgnore }: { snap: Snapshot; api: Api; onClose: () => void; onUploaded: () => void; onIgnore: (id: string, v: boolean) => void; }) {
+    const [uploadState, setUploadState] = useState<'idle' | 'busy' | 'done' | 'dupe' | 'err'>(snap.roboflowUploadedAt ? 'done' : 'idle');
+    const [live, setLive] = useState<any | null>(null);
+    const [liveBusy, setLiveBusy] = useState(false);
+
+    const denoms = new Map<number, { ai: number; final: number }>();
+    for (const a of snap.aiChipCounts) denoms.set(a.value, { ai: a.count, final: 0 });
+    for (const c of snap.chipCounts) { const e = denoms.get(c.value) || { ai: 0, final: 0 }; e.final = c.count; denoms.set(c.value, e); }
+    const rows = [...denoms.entries()].sort((a, b) => b[0] - a[0]);
+
+    async function upload() {
+        setUploadState('busy');
+        try {
+            const res = await api('/api/review/roboflow-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ snapshotId: snap.id }) });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error || 'failed');
+            setUploadState(d.duplicate ? 'dupe' : 'done'); onUploaded();
+        } catch { setUploadState('err'); }
+    }
+    async function runLive() {
+        if (!snap.photoUrl) return;
+        setLiveBusy(true);
+        try {
+            const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: snap.photoUrl, eventId: snap.eventId }) });
+            setLive(await res.json());
+        } catch {} finally { setLiveBusy(false); }
+    }
+
+    return (
+        <div className="rv-overlay" onClick={onClose}>
+            <div className="rv-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="rv-modalhead">
+                    <span>{snap.eventName ?? 'Event'} · {new Date(snap.createdAt).toLocaleString()}</span>
+                    <button className="rv-x" onClick={onClose}>✕</button>
+                </div>
+                <div className="rv-modalbody">
+                    <div className="rv-imgcol">
+                        <BoxOverlay photoUrl={snap.photoUrl} result={live} />
+                    </div>
+                    <div className="rv-info">
+                        <div className="rv-accuracy">
+                            <div><span className="rv-dim">AI total</span><b>{fmt(snap.aiTotal)}</b></div>
+                            <div><span className="rv-dim">Confirmed</span><b>{fmt(snap.finalTotal)}</b></div>
+                            <div><span className="rv-dim">Delta</span>
+                                <b style={{ color: snap.aiTotal != null && snap.finalTotal != null ? (snap.finalTotal === snap.aiTotal ? GOOD : RED) : DIM }}>
+                                    {snap.aiTotal != null && snap.finalTotal != null ? (snap.finalTotal - snap.aiTotal) : '—'}
+                                </b>
+                            </div>
+                        </div>
+
+                        <table className="rv-table">
+                            <thead><tr><th>Denom</th><th>AI</th><th>Final</th></tr></thead>
+                            <tbody>{rows.map(([v, d]) => (<tr key={v} className={d.ai !== d.final ? 'rv-diff' : ''}><td>{v.toLocaleString()}</td><td>{d.ai}</td><td>{d.final}</td></tr>))}</tbody>
+                        </table>
+
+                        <div className="rv-actions">
+                            <button className="rv-btn rv-primary" onClick={upload} disabled={uploadState === 'busy' || uploadState === 'done' || !snap.photoUrl}>
+                                {uploadState === 'busy' ? 'Uploading…' : uploadState === 'done' ? 'In Roboflow ✓' : uploadState === 'dupe' ? 'Already in dataset' : uploadState === 'err' ? 'Failed — retry' : 'Add to Roboflow'}
+                            </button>
+                            <button className="rv-btn" onClick={() => onIgnore(snap.id, !snap.ignoredAt)}>{snap.ignoredAt ? 'Restore' : 'Ignore'}</button>
+                        </div>
+
+                        <button className="rv-btn" style={{ width: '100%' }} onClick={runLive} disabled={liveBusy}>
+                            {liveBusy ? 'Analyzing…' : live ? 'Re-run analysis' : 'Run live count (overlay)'}
+                        </button>
+                        {live && <div className="rv-dim" style={{ fontSize: 12 }}>Live: {live.count} chips · {live.stackCount} stacks · total {fmt(live.total)}</div>}
+                        {live?.denominations && <Denoms result={live} />}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function TestCount({ api, events, onClose }: { api: Api; events: EventOpt[]; onClose: () => void; }) {
+    const [eventId, setEventId] = useState(events[0]?.id ?? '');
+    const [file, setFile] = useState<File | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    const [result, setResult] = useState<any | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+
+    async function run() {
+        if (!file || !eventId) { setErr('Pick an event and an image.'); return; }
+        setBusy(true); setErr(null); setResult(null);
+        try {
+            const fd = new FormData(); fd.append('file', file);
+            const up = await api('/api/review/test-upload', { method: 'POST', body: fd });
+            const upd = await up.json();
+            if (!up.ok) throw new Error(upd.error || 'upload failed');
+            setPreviewUrl(upd.imageUrl);
+            const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: upd.imageUrl, eventId }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'count failed');
+            setResult(data);
+        } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    }
+
+    return (
+        <div className="rv-overlay" onClick={onClose}>
+            <div className="rv-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="rv-modalhead"><span>Test a count</span><button className="rv-x" onClick={onClose}>✕</button></div>
+                <div className="rv-modalbody">
+                    <div className="rv-imgcol">
+                        <BoxOverlay photoUrl={previewUrl} result={result} />
+                    </div>
+                    <div className="rv-info">
+                        <div className="rv-formrow"><label className="rv-dim">Event (references)</label>
+                            <select className="rv-input" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                                {events.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            </select>
+                        </div>
+                        <div className="rv-formrow"><label className="rv-dim">Image</label>
+                            <input className="rv-input" type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                        </div>
+                        {err && <div className="rv-err">{err}</div>}
+                        <button className="rv-btn rv-primary" onClick={run} disabled={busy}>{busy ? 'Counting…' : 'Run count'}</button>
+                        {result && <div className="rv-dim" style={{ fontSize: 12 }}>{result.count} chips · {result.stackCount} stacks · total {fmt(result.total)}</div>}
+                        {result?.denominations && <Denoms result={result} />}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+const CSS = `
+.rv-root{min-height:100vh;background:${BG};color:${TEXT};font-family:-apple-system,system-ui,sans-serif;padding:16px}
+.rv-gate{min-height:100vh;background:${BG};display:flex;align-items:center;justify-content:center}
+.rv-card{background:${SURFACE};border:1px solid ${BORDER};border-radius:14px;padding:24px;display:flex;flex-direction:column}
+.rv-h1{font-size:18px;font-weight:800;margin:0;color:${TEXT}}
+.rv-input{background:${BG};border:1px solid ${BORDER};border-radius:8px;padding:10px 12px;color:${TEXT};font-size:14px;width:100%}
+.rv-bar{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.rv-tabs{display:flex;gap:6px;margin-left:auto}
+.rv-tab{background:${SURFACE};border:1px solid ${BORDER};color:${DIM};border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
+.rv-tab.on{color:${BG};background:${ACCENT};border-color:${ACCENT};font-weight:700}
+.rv-btn{background:${SURFACE};border:1px solid ${BORDER};color:${TEXT};border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}
+.rv-btn:disabled{opacity:.5;cursor:default}
+.rv-primary{background:${ACCENT};color:${BG};border-color:${ACCENT};font-weight:700}
+.rv-link{background:none;border:none;color:${DIM};font-size:12px;cursor:pointer;text-decoration:underline;padding:0}
+.rv-err{background:#ff6b6b22;border:1px solid #ff6b6b55;color:${RED};padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px}
+.rv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.rv-tile{background:${SURFACE};border:1px solid ${BORDER};border-radius:12px;overflow:hidden}
+.rv-tile:hover{border-color:${ACCENT}66}
+.rv-thumbwrap{position:relative;aspect-ratio:1;background:#000;cursor:pointer}
+.rv-thumb{width:100%;height:100%;object-fit:cover;display:block}
+.rv-noimg{display:flex;align-items:center;justify-content:center;color:${DIM};font-size:12px}
+.rv-badge{position:absolute;top:8px;left:8px;font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px;background:#000a;color:#fff}
+.rv-correct{color:${GOOD}}.rv-off{color:${RED}}.rv-manual{color:${DIM}}
+.rv-sent{left:auto;right:8px;background:${ACCENT};color:${BG}}
+.rv-meta{padding:10px}
+.rv-row{display:flex;justify-content:space-between;font-size:13px;font-weight:600;gap:8px;cursor:pointer}
+.rv-totals{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px}
+.rv-dim{color:${DIM}}
+.rv-overlay{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.rv-modal{background:${SURFACE};border:1px solid ${BORDER};border-radius:16px;width:96vw;max-width:1600px;height:94vh;display:flex;flex-direction:column;overflow:hidden}
+.rv-modalhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid ${BORDER};font-size:13px;color:${DIM};flex:none}
+.rv-x{background:none;border:none;color:${TEXT};font-size:16px;cursor:pointer}
+.rv-modalbody{display:grid;grid-template-columns:1fr 360px;gap:18px;padding:18px;flex:1;min-height:0}
+.rv-imgcol{display:flex;min-width:0;min-height:0}
+.rv-viewport{position:relative;flex:1;min-width:0;min-height:0;background:#000;border-radius:10px;overflow:hidden;user-select:none;touch-action:none}
+.rv-vpempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.rv-zlayer{position:absolute;top:0;left:0;will-change:transform}
+.rv-box{position:absolute;border:1.5px solid #fff;border-radius:3px;box-sizing:border-box;pointer-events:none;transition:opacity .12s}
+.rv-toolbar{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:6px;background:#000b;border:1px solid ${BORDER};border-radius:10px;padding:6px;backdrop-filter:blur(8px)}
+.rv-tbtn{width:30px;height:30px;display:flex;align-items:center;justify-content:center;background:${SURFACE};border:1px solid ${BORDER};color:${TEXT};border-radius:7px;font-size:15px;font-weight:700;cursor:pointer;line-height:1}
+.rv-tbtn:hover{border-color:${ACCENT}66}
+.rv-tbtn.on{background:${ACCENT};color:${BG};border-color:${ACCENT}}
+.rv-tpct{color:${DIM};font-size:12px;padding:0 8px;min-width:46px;text-align:center}
+.rv-info{display:flex;flex-direction:column;gap:14px;overflow:auto}
+.rv-formrow{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.rv-accuracy{display:flex;gap:14px}
+.rv-accuracy>div{display:flex;flex-direction:column;font-size:12px}.rv-accuracy b{font-size:18px}
+.rv-table{width:100%;border-collapse:collapse;font-size:13px}
+.rv-table th{text-align:left;color:${DIM};font-weight:600;padding:6px;border-bottom:1px solid ${BORDER}}
+.rv-table td{padding:6px;border-bottom:1px solid ${BORDER}22}
+.rv-dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px;vertical-align:middle}
+.rv-diff{color:${AMBER}}
+.rv-actions{display:flex;gap:8px}.rv-actions .rv-btn{flex:1}
+@media(max-width:720px){.rv-modalbody{grid-template-columns:1fr;grid-template-rows:60vh auto;overflow:auto}}
+`;
