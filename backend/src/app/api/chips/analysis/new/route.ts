@@ -1,15 +1,15 @@
-
 // app/api/chips/analysis/route.ts
 //
 // Single reference-chip analyzer for chip registration.
 //   1. Normalize the uploaded image once.
 //   2. Locate the chip with your Roboflow reference model (returns a mask).
-//   3. Sample the REAL rim color from the pixels inside that mask.
-//   4. Use Claude only to READ the printed value and NAME the color.
+//   3. Enforce ONE chip per photo — reject multi-chip / stack shots.
+//   4. Sample the REAL rim color from the pixels inside that mask.
+//   5. Use Claude only to READ the printed value and NAME the color.
 //
-// Color (hex/lab) now comes from the photo, in the same domain as your stack
-// samples — not from the vision model. Claude is kept for what it's good at:
-// reading the denomination and giving a human color label.
+// Color (hex/lab) comes from the photo, in the same domain as your stack samples
+// — not from the vision model. Claude is kept for what it's good at: reading the
+// denomination and giving a human color label.
 //
 // Env:
 //   ROBOFLOW_API_KEY            (required)
@@ -21,14 +21,16 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { z } from "zod";
 import { generateText, Output } from "ai";
-import { runSegmentation, RoboflowResponse } from "@/app/lib/roboflow";
+import { runSegmentation, RoboflowResponse, RoboflowPrediction } from "@/app/lib/roboflow";
 import { decodeImage, DecodedImage, Point } from "@/app/lib/color";
-import {deriveReferenceColorFromGuide, deriveReferenceColorFromPolygon, ReferenceColor} from "@/app/lib/referenceColor";
+import { deriveReferenceColorFromGuide, deriveReferenceColorFromPolygon, ReferenceColor } from "@/app/lib/referenceColor";
 
 export const runtime = "nodejs"; // sharp + Buffer need Node, not edge
 export const maxDuration = 30;
 
 const MAX_DIM = 1600;
+const REF_MIN_CONF = 0.45;       // ignore weak detections when counting chips
+const REF_MIN_AREA_FRAC = 0.02;  // ignore specks / far background chips (frac of image area)
 
 // Claude reads the chip face. value optional (may be unreadable); NO hex here —
 // the color comes from pixels.
@@ -89,31 +91,11 @@ Do NOT return a hex color. Be conservative: if the value is blurred or cropped, 
     }
 }
 
-// Choose the chip the user is registering: the detection nearest the image
-// center (the guide centers the subject), breaking ties by larger area.
-function pickSubject(
-    seg: RoboflowResponse,
-    img: DecodedImage
-): { polygon: Point[] } | null {
-    if (!seg.predictions.length) return null;
+// Scale a prediction's mask polygon into decoded-image space.
+function scaledPolygon(p: RoboflowPrediction, seg: RoboflowResponse, img: DecodedImage): Point[] {
     const sx = seg.image.width ? img.width / seg.image.width : 1;
     const sy = seg.image.height ? img.height / seg.image.height : 1;
-    const cx0 = img.width / 2, cy0 = img.height / 2;
-
-    const ranked = seg.predictions
-        .map((p) => {
-            const cx = p.x * sx, cy = p.y * sy;
-            return {
-                p,
-                dist: Math.hypot(cx - cx0, cy - cy0),
-                area: p.width * sx * (p.height * sy),
-            };
-        })
-        .sort((a, b) => a.dist - b.dist || b.area - a.area);
-
-    const best = ranked[0].p;
-    const polygon = best.points.map((pt) => ({ x: pt.x * sx, y: pt.y * sy }));
-    return { polygon };
+    return p.points.map((pt) => ({ x: pt.x * sx, y: pt.y * sy }));
 }
 
 export async function POST(req: NextRequest) {
@@ -153,13 +135,38 @@ export async function POST(req: NextRequest) {
             readLabel(normalizedB64),
         ]);
 
-        // Color from pixels: prefer the detected mask; fall back to the centered
-        // guide circle if the detector returned nothing.
+        // Count confident, sizeable chips. "Fill the frame" => the real subject is
+        // large; a second sizeable detection means a stack / multiple chips in frame.
+        const imageArea = seg ? seg.image.width * seg.image.height : 0;
+        const confident = seg
+            ? seg.predictions.filter(
+                (p) =>
+                    p.confidence >= REF_MIN_CONF &&
+                    (imageArea <= 0 || (p.width * p.height) / imageArea >= REF_MIN_AREA_FRAC)
+            )
+            : [];
+
+        // One-chip-at-a-time gate: reject multi-chip shots outright.
+        if (confident.length > 1) {
+            return NextResponse.json(
+                {
+                    status: "multiple",
+                    error: "We detected more than one chip. Photograph a single chip at a time.",
+                    chip: null,
+                    chips: [],
+                    total: 0,
+                },
+                { status: 200 }
+            );
+        }
+
+        // Color from pixels: the single detected chip's mask, else the centered guide.
+        // The guide only fires at zero detections — a real single chip the detector
+        // missed, NOT a stack (a stack would have produced >1 and been rejected above).
         let color: ReferenceColor | null = null;
         let source: "polygon" | "guide" = "polygon";
-        const subject = seg ? pickSubject(seg, img) : null;
-        if (subject) {
-            color = deriveReferenceColorFromPolygon(img, subject.polygon);
+        if (confident.length === 1 && seg) {
+            color = deriveReferenceColorFromPolygon(img, scaledPolygon(confident[0], seg, img));
         }
         if (!color) {
             source = "guide";
@@ -168,7 +175,13 @@ export async function POST(req: NextRequest) {
 
         if (!color) {
             return NextResponse.json(
-                { error: "Could not locate a chip in the image", chip: null, chips: [], total: 0 },
+                {
+                    status: "none",
+                    error: "Could not locate a chip in the image",
+                    chip: null,
+                    chips: [],
+                    total: 0,
+                },
                 { status: 200 }
             );
         }
@@ -188,6 +201,7 @@ export async function POST(req: NextRequest) {
         const total = chip.value ?? 0;
 
         return NextResponse.json({
+            status: "ok",
             chip,
             chips,
             total,
@@ -196,7 +210,7 @@ export async function POST(req: NextRequest) {
     } catch (error: any) {
         console.error("[chips/analysis]", error);
         return NextResponse.json(
-            { error: error?.message ?? "Internal server error", chip: null, chips: [], total: 0 },
+            { status: "error", error: error?.message ?? "Internal server error", chip: null, chips: [], total: 0 },
             { status: 200 }
         );
     }
