@@ -2,15 +2,22 @@
 //
 // Assigns each detected stack box a DENOMINATION (and a human colour name) by
 // asking Claude to read the value printed on its top-facing chip, and a COUNT
-// from the per-chip segmentation. Colour MATCHING has been removed: denomination
-// comes from the lit, printed top face, not the shadowed rim.
+// from the per-chip segmentation. Denomination resolution is now tiered:
+//   1. OCR  — the printed value, read clearly (trusted blind).
+//   2. colorName — Claude's holistic colour read, accepted only when that name
+//      uniquely identifies a registered denomination (flagged needsReview).
+//   3. colorMatch — Delta-E edge sampling fallback for whatever's left (flagged
+//      needsReview).
 //
 // Pipeline per stack box:
-//   1. crop the top-face region of the box (colour JPEG)
+//   1. crop + DESKEW the top-face region of the box (colour JPEG). The deskew
+//      vertically un-foreshortens the elliptical face to recover reads Claude
+//      would otherwise abstain on.
 //   2. Claude reads { value?, colorName } off it
-//   3. snap the value to one of the event's registered denominations
+//   3. resolve value via the tiers above
 //   4. count = number of detected chips whose centre falls in the box
-// A stack whose value can't be read returns value=null + needsReview=true.
+// A stack whose value can't be resolved by any tier returns value=null +
+// needsReview=true.
 //
 // Contract (unchanged from the colour-matching version, so the review page and
 // app screen keep working):
@@ -58,6 +65,14 @@ const FACE_PAD_FRAC = 0.06;
 const FACE_WIDTH_FRAC = 0.7;
 const FACE_OUT_WIDTH = 384;     // resize crop to this width before sending (cost/clarity balance)
 const SNAP_MAX_LOG_RATIO = 0.4; // accept a non-exact value only within ~1.5x of a known denom
+
+// Deskew: the top face is a foreshortened ellipse (minor axis = viewing depth).
+// We vertically stretch the crop to push that ellipse back toward a circle,
+// which un-foreshortens the printed number and recovers reads Claude would
+// otherwise abstain on. Stretch is derived per-stack from box geometry and
+// clamped so a near-flat face doesn't just get upscale-blurred.
+const FACE_DESKEW_MIN = 1.0;
+const FACE_DESKEW_MAX = 2.4;
 
 const labelSchema = z.object({
     value: z.number().int().positive().optional(),
@@ -107,7 +122,8 @@ async function fetchImage(url: URL): Promise<Buffer> {
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
-/** Crop the top-face region of a stack box to a colour JPEG, base64-encoded. */
+/** Crop the top-face region of a stack box to a colour JPEG, base64-encoded.
+ *  Applies a per-stack vertical deskew to un-foreshorten the elliptical face. */
 async function cropTopFaceB64(
     normalized: Buffer,
     box: StackBox,
@@ -125,9 +141,23 @@ async function cropTopFaceB64(
         H - top
     );
 
+    // Estimate foreshortening: major axis ~ box.width (chip diameter), minor axis
+    // ~ visible face height. stretch maps minor back up toward major.
+    const faceMinor = Math.min(box.height, box.width * FACE_HEIGHT_FRAC);
+    const stretch = Math.max(
+        FACE_DESKEW_MIN,
+        Math.min(FACE_DESKEW_MAX, faceMinor > 0 ? box.width / faceMinor : 1)
+    );
+
+    // Scale horizontally to FACE_OUT_WIDTH, apply the extra vertical stretch on
+    // top (fit:'fill' => non-uniform resize). Sharpen to claw back upscale softness.
+    const baseScale = FACE_OUT_WIDTH / width;
+    const outHeight = clampInt(height * baseScale * stretch, 1, 4096);
+
     const out = await sharp(normalized)
         .extract({left, top, width, height})
-        .resize({width: FACE_OUT_WIDTH, withoutEnlargement: false})
+        .resize({width: FACE_OUT_WIDTH, height: outHeight, fit: 'fill'})
+        .sharpen()
         .jpeg({quality: 85})
         .toBuffer();
     return out.toString('base64');
@@ -135,8 +165,17 @@ async function cropTopFaceB64(
 
 /** Ask Claude only for the denomination + human colour name of one chip face. */
 async function readLabel(
-    base64: string
+    base64: string,
+    knownValues: number[]
 ): Promise<{value?: number; colorName: string} | null> {
+    // Present the allowed denominations as a closed set so the model must choose
+    // one rather than free-reading digits — this is what stops the repeatable
+    // "5,000 read as 500" digit-drop, since 500 and 5000 sit side by side as
+    // distinct choices and the model has to commit to the digit count.
+    const allowed = [...knownValues]
+        .sort((a, b) => a - b)
+        .map((v) => v.toLocaleString('en-US'))
+        .join(', ');
     try {
         const {output} = await generateText({
             model: 'anthropic/claude-sonnet-4.6',
@@ -148,11 +187,33 @@ async function readLabel(
                         {
                             type: 'text',
                             text: `
-This image shows a single poker chip. Return:
-- "value": the printed denomination as an integer (omit it if not clearly readable).
-- "colorName": a simple English name for the chip's dominant edge/rim color
-  (e.g. Red, Orange, Pink, Gold, Yellow, Green, Blue, Purple, Black, White, Gray).
-Do NOT return a hex color. Be conservative: if the value is blurred or cropped, omit it.
+This image shows the printed face of a single poker chip, cropped from a photo of
+a stack on a table. Read its denomination.
+
+The denomination is EXACTLY ONE of these allowed values: ${allowed}.
+Return that value as an integer with no commas (e.g. 5000, not "5,000").
+
+The face may be hard to read, and that is expected:
+- It may be ROTATED — sideways or fully upside-down. Read the number in whatever
+  orientation it appears; do not assume it is upright.
+- It may have GLARE or a specular highlight covering part of the number. Read only
+  the digits you can actually see.
+- It may be too blurred, too angled, too small, or too obscured to read at all.
+
+Read the full printed number carefully, including EVERY trailing zero. These
+values differ only by digit count — 500 vs 5000 vs 25000 — so count the zeros and
+commas before deciding. "5,000" is 5000, not 500.
+
+Do NOT guess. It is correct and expected to leave the value out when you are not
+sure. OMIT "value" entirely if: glare or blur hides any digit, the number is only
+partially visible, you are inferring digits you cannot clearly see, or you would
+otherwise be picking between two allowed values. A confident wrong number is far
+worse than no number — when in doubt, omit it. Only return "value" when you can
+clearly read the whole number and it matches one of the allowed values.
+
+Always return "colorName": a simple English name for the chip's dominant edge/rim
+colour (e.g. Red, Orange, Pink, Gold, Yellow, Green, Blue, Purple, Black, White,
+Gray). Do NOT return a hex colour.
               `.trim(),
                         },
                     ],
@@ -181,6 +242,25 @@ function snapToKnownValue(parsed: number | undefined | null, known: number[]): n
         }
     }
     return bestErr <= SNAP_MAX_LOG_RATIO ? best : null;
+}
+
+/** Map Claude's read colour NAME to a denomination, but only when that name
+ *  uniquely identifies one registered chip. Sits between OCR (printed value) and
+ *  Delta-E edge sampling: it trusts the model's holistic read of the chip
+ *  ("White") over noisy rim-pixel sampling, while refusing to commit when a
+ *  colour is shared by multiple denominations (e.g. two Oranges). */
+function snapByColorName(
+    name: string | null | undefined,
+    eventChips: {value: number; color_name: string | null}[]
+): number | null {
+    if (!name) return null;
+    const target = name.trim().toLowerCase();
+    const values = new Set(
+        eventChips
+            .filter((c) => (c.color_name ?? '').trim().toLowerCase() === target)
+            .map((c) => Number(c.value))
+    );
+    return values.size === 1 ? [...values][0] : null;
 }
 
 /** Assign each detected chip centre to a box (containment, else nearest box).
@@ -230,9 +310,10 @@ interface StackSummary {
     byDenomination: DenominationTally[];
 }
 
-/** Rebuild the legacy summary block from per-stack OCR results. A stack with a
- *  read value contributes its whole count to that denomination; an unread stack
- *  (value=null) contributes only to `unmatched` and appears in no denomination. */
+/** Rebuild the legacy summary block from per-stack results. A stack with a
+ *  resolved value contributes its whole count to that denomination; an unresolved
+ *  stack (value=null) contributes only to `unmatched` and appears in no
+ *  denomination. */
 function buildSummary(
     stacks: {value: number | null; count: number; needsReview?: boolean}[],
     eventChips: {id: string; value: number; color: string | null; color_name: string | null}[]
@@ -287,9 +368,21 @@ function buildSummary(
 
 export async function POST(req: NextRequest) {
     try {
-        const {imageUrl, eventId} = await req.json();
+        const body = await req.json();
+        const {imageUrl, eventId} = body;
         if (!imageUrl) return NextResponse.json({error: 'imageUrl is required.'}, {status: 400});
         if (!eventId) return NextResponse.json({error: 'eventId is required.'}, {status: 400});
+
+        // Debug flag: from the JSON body ({ debug: true }) OR a ?debug=1 query
+        // param. Body is the reliable path since callers POST without a query
+        // string; the query parse is wrapped because req.url may be relative.
+        let debug = body?.debug === true || body?.debug === 1 || body?.debug === '1';
+        try {
+            const qp = new URL(req.url, 'http://localhost').searchParams.get('debug') ?? '';
+            if (['1', 'true'].includes(qp.toLowerCase())) debug = true;
+        } catch {
+            /* req.url not absolute — body flag still applies */
+        }
 
         const supabase = getSupabaseAdmin();
 
@@ -356,12 +449,29 @@ export async function POST(req: NextRequest) {
         const chipBox = assignToBoxes(detected.map((c) => c.center), stackBoxes);
         const counts = stackBoxes.map((_, bi) => chipBox.filter((b) => b === bi).length);
 
-        // 4. Read each stack's top face with Claude (concurrent — independent calls).
+        // 4. Read each stack's top face with Claude (concurrent — independent calls),
+        //    then resolve a denomination via the tiered logic:
+        //      tier 1 OCR -> tier 2 colorName -> (tier 3 colorMatch runs in 4b).
         const stacks = await Promise.all(
             stackBoxes.map(async (box, i) => {
                 const b64 = await cropTopFaceB64(normalized, box, img.width, img.height);
-                const label = await readLabel(b64);
-                const value = snapToKnownValue(label?.value, knownValues);
+                const label = await readLabel(b64, knownValues);
+
+                // Tier 1: a clearly-read printed value.
+                let value = snapToKnownValue(label?.value, knownValues);
+                let source: 'ocr' | 'colorName' | 'colorMatch' | null =
+                    value != null ? 'ocr' : null;
+
+                // Tier 2: OCR abstained — accept Claude's colour NAME iff it
+                // uniquely names a denomination. (Tier 3, Delta-E, runs later.)
+                if (value == null) {
+                    const byName = snapByColorName(label?.colorName, eventChips);
+                    if (byName != null) {
+                        value = byName;
+                        source = 'colorName';
+                    }
+                }
+
                 const count = counts[i];
                 return {
                     box,
@@ -370,16 +480,20 @@ export async function POST(req: NextRequest) {
                     rawValue: label?.value ?? null,
                     count,
                     subtotal: value != null ? value * count : 0,
-                    needsReview: value == null, // unread -> review (no colour fallback for now)
+                    // Only a read printed value is trusted blind; name/Delta-E are
+                    // inferences the user confirms.
+                    needsReview: source !== 'ocr',
+                    source,
+                    cropB64: b64, // kept for ?debug=1; stripped from the normal response
                 };
             })
         );
 
-        // 4b. Colour-match fallback for stacks OCR couldn't read (value == null).
-        // Only those stacks' chips are sampled + classified, against ALL
-        // references. The per-chip dominant match within each unread box votes
-        // (majority value) for the stack's denomination. Every fallback stack is
-        // flagged needsReview so the user confirms it.
+        // 4b. Colour-match fallback (tier 3) for stacks still unresolved
+        // (value == null after OCR + colorName). Only those stacks' chips are
+        // sampled + classified, against ALL references. The per-chip dominant
+        // match within each unread box votes (majority value) for the stack's
+        // denomination. Every fallback stack is flagged needsReview.
         const fallbackValue = new Array<number | null>(stacks.length).fill(null);
         const unreadBoxes = stacks
             .map((s, i) => (s.value == null ? i : -1))
@@ -428,17 +542,18 @@ export async function POST(req: NextRequest) {
             }
         }
 
-        // Merge fallback into the stacks: an unread stack adopts its colour-matched
-        // value (if any) and stays needsReview=true.
+        // Merge fallback into the stacks: an unresolved stack adopts its
+        // colour-matched value (if any) and stays needsReview=true.
         stacks.forEach((s, i) => {
             if (s.value == null && fallbackValue[i] != null) {
                 s.value = fallbackValue[i];
                 s.subtotal = s.value! * s.count;
                 s.needsReview = true; // colour fallback is never trusted blind
+                s.source = 'colorMatch';
             }
         });
 
-        // 5. Assemble the ORIGINAL response contract from the OCR results.
+        // 5. Assemble the ORIGINAL response contract from the resolved results.
         // `event_chips` row keyed by value -> id/colour/colour_name for each denom.
         const metaByValue = new Map<number, {id: string; color: string | null; colorName: string | null}>();
         for (const ec of eventChips) {
@@ -477,8 +592,8 @@ export async function POST(req: NextRequest) {
         });
 
         // denominations[]: aggregate stacks by value (descending). A denomination
-        // is flagged needsReview if ANY contributing stack came from the colour
-        // fallback (stack.needsReview true).
+        // is flagged needsReview if ANY contributing stack came from a non-OCR
+        // tier (stack.needsReview true).
         const denomMap = new Map<number, {value: number; count: number; color: string | null; needsReview: boolean}>();
         for (const s of stacks) {
             if (s.value == null) continue;
@@ -503,6 +618,24 @@ export async function POST(req: NextRequest) {
 
         const summary = buildSummary(stacks, eventChips);
 
+        // Per-stack diagnostics. Only included when ?debug=1, and the heavy
+        // base64 crop is ONLY attached in that case — the normal response never
+        // carries it. Open `debug[i].cropDataUrl` in a browser to see exactly
+        // what Claude was shown for that stack.
+        const debugStacks = debug
+            ? stacks.map((s, i) => ({
+                stackId: i,
+                box: s.box,
+                count: s.count,
+                rawValue: s.rawValue,        // what Claude actually read (pre-snap)
+                colorName: s.colorName,
+                value: s.value,              // after snap + colorName + fallback
+                source: s.source,            // which tier resolved this stack
+                needsReview: s.needsReview,
+                cropDataUrl: `data:image/jpeg;base64,${s.cropB64}`,
+            }))
+            : undefined;
+
         return NextResponse.json({
             eventId,
             total,
@@ -513,10 +646,10 @@ export async function POST(req: NextRequest) {
             references,
             summary,
             chips,
+            ...(debugStacks ? {debug: debugStacks} : {}),
         });
     } catch (err) {
         const message = err instanceof Error ? err.message : 'Unknown error';
-        console.log(message)
         return NextResponse.json({error: message}, {status: 500});
     }
 }

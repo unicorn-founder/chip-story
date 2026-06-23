@@ -314,7 +314,7 @@ function Detail({ snap, api, onClose, onUploaded, onIgnore }: { snap: Snapshot; 
         if (!snap.photoUrl) return;
         setLiveBusy(true);
         try {
-            const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: snap.photoUrl, eventId: snap.eventId }) });
+            const res = await fetch('/api/chips/count?debug=true', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: snap.photoUrl, eventId: snap.eventId }) });
             setLive(await res.json());
         } catch {} finally { setLiveBusy(false); }
     }
