@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
-const nextConfig = {
+const nextConfig: NextConfig = {
     serverExternalPackages: ['sharp'],
     outputFileTracingIncludes: {
-        '/api/chips/count': ['./node_modules/@img/**/*'],
+        '/api/chips/count/route': ['./node_modules/@img/**/*'],
     },
 };
-module.exports = nextConfig;
+
+export default nextConfig;
