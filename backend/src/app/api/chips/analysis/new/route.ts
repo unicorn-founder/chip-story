@@ -167,6 +167,7 @@ export async function POST(req: NextRequest) {
 
         // One-chip-at-a-time gate: reject multi-chip shots outright.
         if (confident.length > 1) {
+            console.log("Here")
             return NextResponse.json(
                 {
                     status: "multiple",
