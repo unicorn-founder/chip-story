@@ -214,7 +214,7 @@ export async function POST(req: NextRequest) {
             chip,
             chips,
             total,
-            meta: { colorSource: source, ...color.debug },
+            meta: { colorSource: "none", ...color.debug },
         });
     } catch (error: any) {
         console.error("[chips/analysis]", error);
