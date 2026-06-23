@@ -101,7 +101,7 @@ function scaledPolygon(p: RoboflowPrediction, seg: RoboflowResponse, img: Decode
 export async function POST(req: NextRequest) {
     try {
         const body = await req.json();
-        const { image, modelId, modelVersion } = body ?? {};
+        const { image } = body ?? {};
         if (!image || typeof image !== "string") {
             return NextResponse.json(
                 { error: "Missing or invalid image field" },
@@ -120,8 +120,8 @@ export async function POST(req: NextRequest) {
             .toBuffer();
         const normalizedB64 = normalized.toString("base64");
 
-        const refModelId = modelId ?? process.env.ROBOFLOW_REF_MODEL_ID;
-        const refVersion = modelVersion ?? process.env.ROBOFLOW_REF_MODEL_VERSION;
+        const refModelId = "chip-references";
+        const refVersion = "2";
 
         // Detection + pixel decode + label read, concurrently.
         const [seg, img, label] = await Promise.all([
