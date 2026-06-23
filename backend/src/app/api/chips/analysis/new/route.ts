@@ -166,13 +166,20 @@ export async function POST(req: NextRequest) {
         // The guide only fires at zero detections — a real single chip the detector
         // missed, NOT a stack (a stack would have produced >1 and been rejected above).
         let color: ReferenceColor | null = null;
-        let source: "polygon" | "guide" = "polygon";
         if (confident.length === 1 && seg) {
             color = deriveReferenceColorFromPolygon(img, scaledPolygon(confident[0], seg, img));
         }
         if (!color) {
-            source = "guide";
-            color = await deriveReferenceColorFromGuide(normalized);
+            return NextResponse.json(
+                {
+                    status: "none",
+                    error: "Could not locate a chip in the image",
+                    chip: null,
+                    chips: [],
+                    total: 0,
+                },
+                { status: 200 }
+            );
         }
 
         if (!color) {
