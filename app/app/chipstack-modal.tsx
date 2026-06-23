@@ -40,7 +40,7 @@ export default function ChipstackModal() {
     const shutterScale = useRef(new Animated.Value(1)).current;
     const angleIndicatorAnim = useRef(new Animated.Value(0)).current;
 
-    const isAngleOk = tiltAngle <= REQUIRED_TILT_FROM_UPRIGHT;
+    const isAngleOk = tiltAngle <= REQUIRED_TILT_FROM_UPRIGHT && tiltAngle >= 15;
 
     useEffect(() => {
         Camera.getCameraPermissionsAsync().then(setPermission);
