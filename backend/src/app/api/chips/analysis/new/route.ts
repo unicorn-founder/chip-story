@@ -137,8 +137,6 @@ export async function POST(req: NextRequest) {
             .toBuffer();
         const normalizedB64 = normalized.toString("base64");
 
-        console.log(normalizedB64)
-
         const refModelId = "chip-references";
         const refVersion = "2";
 
@@ -164,6 +162,8 @@ export async function POST(req: NextRequest) {
                     (imageArea <= 0 || (p.width * p.height) / imageArea >= REF_MIN_AREA_FRAC)
             )
             : [];
+
+        console.log(confident)
 
         // One-chip-at-a-time gate: reject multi-chip shots outright.
         if (confident.length > 1) {
