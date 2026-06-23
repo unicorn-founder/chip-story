@@ -319,7 +319,7 @@ export async function POST(req: NextRequest) {
             await Promise.all([
                 runSegmentation(normalizedB64, {
                     modelId: 'stack-count-inzqf',
-                    version: '20',
+                    version: '18',
                     confidence: 0.75,
                     overlap: 0.8,
                 }),
@@ -516,6 +516,7 @@ export async function POST(req: NextRequest) {
         });
     } catch (err) {
         const message = err instanceof Error ? err.message : 'Unknown error';
+        console.log(message)
         return NextResponse.json({error: message}, {status: 500});
     }
 }
