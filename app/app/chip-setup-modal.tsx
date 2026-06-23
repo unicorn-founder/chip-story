@@ -131,8 +131,17 @@ export default function ChipSetupModal({eventId, onClose, onComplete}: Props) {
                 body: JSON.stringify({image: base64}),
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
             const data = await response.json();
+
+            if (data.status === 'multiple') {
+                setChips(prev => prev.filter(c => c.id !== placeholderId));   // no junk reference row
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                Alert.alert(
+                    'One chip at a time',
+                    'We detected more than one chip. Photograph a single chip so the reference stays clean.'
+                );
+                return;
+            }
             const chipList: Array<{value: number | null; color: string | null; colorName: string | null}> =
                 Array.isArray(data.chips) ? data.chips : [data];
 

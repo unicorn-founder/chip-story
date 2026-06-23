@@ -172,10 +172,12 @@ export default function AddEventScreen() {
         ]).start();
 
         try {
-            const photo = await cameraRef.current.takePictureAsync({quality: 0.85, base64: true});
+            // Full frame, no base64. We upload the file bytes as multipart so the
+            // image can't be truncated by a JSON body limit.
+            const photo = await cameraRef.current.takePictureAsync({quality: 1});
             closeCamera();
             setCapturing(false);
-            if (photo) analyzeChip(photo.uri, photo.base64 ?? '');
+            if (photo) analyzeChip(photo.uri);
         } catch (e) {
             console.error('capture error:', e);
             setCapturing(false);
@@ -183,27 +185,53 @@ export default function AddEventScreen() {
     };
 
     // ── Analysis ─────────────────────────────────────────────
-    function analyzeChip(uri: string, base64: string) {
+    function analyzeChip(uri: string) {
         const batchId = Date.now().toString();
         const placeholderId = `${batchId}-pending`;
         setChips(prev => [...prev, {
             id: placeholderId, uri, value: null, color: null,
             colorName: null, analyzing: true, error: null,
         }]);
-        doAnalysis(batchId, placeholderId, uri, base64);
+        doAnalysis(batchId, placeholderId, uri);
     }
 
-    async function doAnalysis(batchId: string, placeholderId: string, uri: string, base64: string) {
+    async function doAnalysis(batchId: string, placeholderId: string, uri: string) {
         try {
-            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis', {
+            // Multipart upload — send the file bytes, not a base64 JSON string.
+            // Do NOT set Content-Type manually; fetch adds the multipart boundary.
+            const form = new FormData();
+            form.append('image', {uri, name: 'chip.jpg', type: 'image/jpeg'} as any);
+
+            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis/new', {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({image: base64}),
+                body: form,
             });
 
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
             const data = await response.json();
+
+            console.log(data)
+
+            if (data.status === 'multiple') {
+                setChips(prev => prev.filter(c => c.id !== placeholderId));   // no junk reference row
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                Alert.alert(
+                    'One chip at a time',
+                    'We detected more than one chip. Photograph a single chip so the reference stays clean.'
+                );
+                return;
+            }
+
+            if (data.status === 'none') {
+                setChips(prev => prev.filter(c => c.id !== placeholderId));
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                Alert.alert(
+                    'No chip detected',
+                    'We couldn\'t find a chip in the photo. Fill the frame with a single chip and try again.'
+                );
+                return;
+            }
+
             const chipList: Array<{ value: number | null; color: string | null; colorName: string | null }> =
                 Array.isArray(data.chips) ? data.chips : [data];
 
