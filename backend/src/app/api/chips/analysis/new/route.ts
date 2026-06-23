@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
     try {
         const body = await req.json();
         const { image } = body ?? {};
+        console.log(image)
         if (!image || typeof image !== "string") {
             return NextResponse.json(
                 { error: "Missing or invalid image field" },
