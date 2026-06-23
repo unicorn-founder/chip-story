@@ -12,14 +12,30 @@ interface Snapshot {
     chipCounts: { value: number; count: number }[]; roboflowUploadedAt: string | null; ignoredAt: string | null;
 }
 interface EventOpt { id: string; name: string; }
+interface TestCase { id: string; eventId: string; eventName: string | null; imageUrl: string; label: string | null; expected: { totalChips?: number; totalValue?: number; denoms?: { value: number; count: number }[] }; createdAt: string; }
+type Cmp = { pass: boolean; totalChips: { exp: number; act: number; ok: boolean } | null; totalValue: { exp: number; act: number; ok: boolean } | null; denoms: { value: number; exp: number; act: number; ok: boolean }[] };
 type Api = (p: string, i?: RequestInit) => Promise<Response>;
 
 const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString());
+
+function compareCase(tc: TestCase, data: any): Cmp {
+    const exp = tc.expected || {};
+    const act = new Map<number, number>();
+    for (const d of data.denominations || []) act.set(d.value, d.count);
+    const denoms = (exp.denoms || []).map((d) => ({ value: d.value, exp: d.count, act: act.get(d.value) ?? 0, ok: (act.get(d.value) ?? 0) === d.count }));
+    for (const [v, c] of act) if (!(exp.denoms || []).some((d) => d.value === v)) denoms.push({ value: v, exp: 0, act: c, ok: c === 0 });
+    denoms.sort((a, b) => b.value - a.value);
+    const totalChips = exp.totalChips != null ? { exp: exp.totalChips, act: data.count, ok: data.count === exp.totalChips } : null;
+    const totalValue = exp.totalValue != null ? { exp: exp.totalValue, act: data.total, ok: data.total === exp.totalValue } : null;
+    const pass = (!totalChips || totalChips.ok) && (!totalValue || totalValue.ok) && denoms.every((r) => r.ok);
+    return { pass, totalChips, totalValue, denoms };
+}
 
 export default function ReviewPage() {
     const [mounted, setMounted] = useState(false);
     const [key, setKey] = useState('');
     const [authed, setAuthed] = useState(false);
+    const [view, setView] = useState<'review' | 'tests'>('review');
     const [filter, setFilter] = useState<'all' | 'incorrect' | 'pending' | 'ignored'>('all');
     const [snaps, setSnaps] = useState<Snapshot[]>([]);
     const [events, setEvents] = useState<EventOpt[]>([]);
@@ -95,49 +111,56 @@ export default function ReviewPage() {
         <div className="rv-root"><style>{CSS}</style>
             <div className="rv-bar">
                 <h1 className="rv-h1">Chip Review</h1>
-                <div className="rv-tabs">
+                <div className="rv-seg">
+                    <button className={`rv-segbtn ${view === 'review' ? 'on' : ''}`} onClick={() => setView('review')}>Review</button>
+                    <button className={`rv-segbtn ${view === 'tests' ? 'on' : ''}`} onClick={() => setView('tests')}>Tests</button>
+                </div>
+                {view === 'review' && <div className="rv-tabs">
                     {(['all', 'incorrect', 'pending', 'ignored'] as const).map((f) => (
                         <button key={f} className={`rv-tab ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
                             {f === 'all' ? 'All' : f === 'incorrect' ? 'Misses' : f === 'pending' ? 'To upload' : 'Ignored'}
                         </button>
                     ))}
-                </div>
-                <button className="rv-btn rv-primary" onClick={() => setShowTest(true)}>Test a count</button>
-                <button className="rv-btn" onClick={load} disabled={loading}>{loading ? '…' : 'Refresh'}</button>
+                </div>}
+                {view === 'review' && <button className="rv-btn rv-primary" onClick={() => setShowTest(true)}>Test a count</button>}
+                {view === 'review' && <button className="rv-btn" onClick={load} disabled={loading}>{loading ? '…' : 'Refresh'}</button>}
             </div>
 
             {err && <div className="rv-err">{err}</div>}
 
-            <div className="rv-grid">
-                {snaps.map((s) => {
-                    const off = s.aiTotal != null && s.finalTotal != null ? s.finalTotal - s.aiTotal : null;
-                    const status = s.countCorrect == null ? 'manual' : s.countCorrect ? 'correct' : 'off';
-                    return (
-                        <div key={s.id} className="rv-tile">
-                            <div className="rv-thumbwrap" onClick={() => setSelected(s)}>
-                                {s.photoUrl ? <img className="rv-thumb" src={s.photoUrl} alt="" loading="lazy" /> : <div className="rv-thumb rv-noimg">no photo</div>}
-                                <span className={`rv-badge rv-${status}`}>{status === 'correct' ? '✓' : status === 'off' ? `off ${off! > 0 ? '+' : ''}${off}` : 'manual'}</span>
-                                {s.roboflowUploadedAt && <span className="rv-badge rv-sent">sent</span>}
-                            </div>
-                            <div className="rv-meta">
-                                <div className="rv-row" onClick={() => setSelected(s)}><span>{s.eventName ?? 'Event'}</span><span className="rv-dim">{new Date(s.createdAt).toLocaleDateString()}</span></div>
-                                <div className="rv-totals">
-                                    <span className="rv-dim">AI {fmt(s.aiTotal)} → {fmt(s.finalTotal)}</span>
-                                    <button className="rv-link" onClick={() => ignore(s.id, !s.ignoredAt)}>{s.ignoredAt ? 'restore' : 'ignore'}</button>
+            {view === 'review' ? (
+                <>
+                    <div className="rv-grid">
+                        {snaps.map((s) => {
+                            const off = s.aiTotal != null && s.finalTotal != null ? s.finalTotal - s.aiTotal : null;
+                            const status = s.countCorrect == null ? 'manual' : s.countCorrect ? 'correct' : 'off';
+                            return (
+                                <div key={s.id} className="rv-tile">
+                                    <div className="rv-thumbwrap" onClick={() => setSelected(s)}>
+                                        {s.photoUrl ? <img className="rv-thumb" src={s.photoUrl} alt="" loading="lazy" /> : <div className="rv-thumb rv-noimg">no photo</div>}
+                                        <span className={`rv-badge rv-${status}`}>{status === 'correct' ? '✓' : status === 'off' ? `off ${off! > 0 ? '+' : ''}${off}` : 'manual'}</span>
+                                        {s.roboflowUploadedAt && <span className="rv-badge rv-sent">sent</span>}
+                                    </div>
+                                    <div className="rv-meta">
+                                        <div className="rv-row" onClick={() => setSelected(s)}><span>{s.eventName ?? 'Event'}</span><span className="rv-dim">{new Date(s.createdAt).toLocaleDateString()}</span></div>
+                                        <div className="rv-totals">
+                                            <span className="rv-dim">AI {fmt(s.aiTotal)} → {fmt(s.finalTotal)}</span>
+                                            <button className="rv-link" onClick={() => ignore(s.id, !s.ignoredAt)}>{s.ignoredAt ? 'restore' : 'ignore'}</button>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
+                            );
+                        })}
+                        {!loading && snaps.length === 0 && <div className="rv-dim" style={{ padding: 24 }}>Nothing here.</div>}
+                    </div>
+                    {cursor && (
+                        <div className="rv-more">
+                            <button className="rv-btn" onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more'}</button>
                         </div>
-                    );
-                })}
-                {!loading && snaps.length === 0 && <div className="rv-dim" style={{ padding: 24 }}>Nothing here.</div>}
-            </div>
-
-            {cursor && (
-                <div className="rv-more">
-                    <button className="rv-btn" onClick={loadMore} disabled={loadingMore}>
-                        {loadingMore ? 'Loading…' : 'Load more'}
-                    </button>
-                </div>
+                    )}
+                </>
+            ) : (
+                <TestSuite api={api} events={events} />
             )}
 
             {selected && <Detail snap={selected} api={api} onClose={() => setSelected(null)} onUploaded={load} onIgnore={ignore} />}
@@ -271,6 +294,7 @@ function Detail({ snap, api, onClose, onUploaded, onIgnore }: { snap: Snapshot; 
     const [uploadState, setUploadState] = useState<'idle' | 'busy' | 'done' | 'dupe' | 'err'>(snap.roboflowUploadedAt ? 'done' : 'idle');
     const [live, setLive] = useState<any | null>(null);
     const [liveBusy, setLiveBusy] = useState(false);
+    const [tcState, setTcState] = useState<'idle' | 'busy' | 'done' | 'err'>('idle');
 
     const denoms = new Map<number, { ai: number; final: number }>();
     for (const a of snap.aiChipCounts) denoms.set(a.value, { ai: a.count, final: 0 });
@@ -293,6 +317,19 @@ function Detail({ snap, api, onClose, onUploaded, onIgnore }: { snap: Snapshot; 
             const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: snap.photoUrl, eventId: snap.eventId }) });
             setLive(await res.json());
         } catch {} finally { setLiveBusy(false); }
+    }
+    async function saveAsTestCase() {
+        if (!snap.photoUrl) return;
+        setTcState('busy');
+        try {
+            const totalChips = snap.chipCounts.reduce((s, c) => s + (c.count || 0), 0);
+            const expected: any = { denoms: snap.chipCounts.map((c) => ({ value: c.value, count: c.count })) };
+            if (totalChips) expected.totalChips = totalChips;
+            if (snap.finalTotal != null) expected.totalValue = snap.finalTotal;
+            const res = await api('/api/review/test-cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: snap.eventId, imageUrl: snap.photoUrl, label: snap.eventName, expected }) });
+            if (!res.ok) throw new Error();
+            setTcState('done');
+        } catch { setTcState('err'); }
     }
 
     return (
@@ -331,6 +368,9 @@ function Detail({ snap, api, onClose, onUploaded, onIgnore }: { snap: Snapshot; 
 
                         <button className="rv-btn" style={{ width: '100%' }} onClick={runLive} disabled={liveBusy}>
                             {liveBusy ? 'Analyzing…' : live ? 'Re-run analysis' : 'Run live count (overlay)'}
+                        </button>
+                        <button className="rv-btn" style={{ width: '100%' }} onClick={saveAsTestCase} disabled={tcState === 'busy' || tcState === 'done' || !snap.photoUrl || !snap.chipCounts.length}>
+                            {tcState === 'busy' ? 'Saving…' : tcState === 'done' ? 'Saved as test case ✓' : tcState === 'err' ? 'Failed — retry' : 'Save as test case'}
                         </button>
                         {live && <div className="rv-dim" style={{ fontSize: 12 }}>Live: {live.count} chips · {live.stackCount} stacks · total {fmt(live.total)}</div>}
                         {live?.denominations && <Denoms result={live} />}
@@ -393,6 +433,173 @@ function TestCount({ api, events, onClose }: { api: Api; events: EventOpt[]; onC
     );
 }
 
+function TestSuite({ api, events }: { api: Api; events: EventOpt[] }) {
+    const [cases, setCases] = useState<TestCase[]>([]);
+    const [results, setResults] = useState<Record<string, { cmp: Cmp; raw: any } | { error: true }>>({});
+    const [running, setRunning] = useState<string | null>(null);
+    const [showForm, setShowForm] = useState(false);
+    const [viewer, setViewer] = useState<{ tc: TestCase; raw: any } | null>(null);
+    const [err, setErr] = useState<string | null>(null);
+
+    const load = useCallback(async () => {
+        try { const res = await api('/api/review/test-cases'); const d = await res.json(); if (!res.ok) throw new Error(d.error); setCases(d.cases || []); }
+        catch (e: any) { setErr(e.message); }
+    }, [api]);
+    useEffect(() => { load(); }, [load]);
+
+    async function runOne(tc: TestCase) {
+        setRunning(tc.id);
+        try {
+            const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: tc.imageUrl, eventId: tc.eventId }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error();
+            setResults((p) => ({ ...p, [tc.id]: { cmp: compareCase(tc, data), raw: data } }));
+        } catch { setResults((p) => ({ ...p, [tc.id]: { error: true } })); }
+        finally { setRunning(null); }
+    }
+    async function runAll() {
+        setRunning('all');
+        for (const tc of cases) {
+            try {
+                const res = await fetch('/api/chips/count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageUrl: tc.imageUrl, eventId: tc.eventId }) });
+                const data = await res.json();
+                setResults((p) => ({ ...p, [tc.id]: res.ok ? { cmp: compareCase(tc, data), raw: data } : { error: true } }));
+            } catch { setResults((p) => ({ ...p, [tc.id]: { error: true } })); }
+        }
+        setRunning(null);
+    }
+    async function del(id: string) {
+        setCases((p) => p.filter((c) => c.id !== id));
+        await api(`/api/review/test-cases?id=${id}`, { method: 'DELETE' }).catch(() => load());
+    }
+
+    const passCount = cases.filter((c) => { const r = results[c.id]; return r && !('error' in r) && r.cmp.pass; }).length;
+    const ranCount = cases.filter((c) => results[c.id]).length;
+
+    return (
+        <div className="rv-tests">
+            {err && <div className="rv-err">{err}</div>}
+            <div className="rv-testshead">
+                <button className="rv-btn rv-primary" onClick={() => setShowForm(true)}>New test case</button>
+                <button className="rv-btn" onClick={runAll} disabled={!cases.length || running !== null}>{running === 'all' ? 'Running…' : 'Run all'}</button>
+                {ranCount > 0 && <span className="rv-dim">{passCount}/{ranCount} passing</span>}
+                <span className="rv-dim" style={{ marginLeft: 'auto' }}>{cases.length} case{cases.length === 1 ? '' : 's'}</span>
+            </div>
+
+            {cases.map((tc) => {
+                const r = results[tc.id];
+                const exp = tc.expected || {};
+                return (
+                    <div key={tc.id} className="rv-tc">
+                        <img className="rv-tcimg" src={tc.imageUrl} alt="" onClick={() => r && !('error' in r) && setViewer({ tc, raw: r.raw })} title={r && !('error' in r) ? 'View overlay' : ''} />
+                        <div className="rv-tcbody">
+                            <div className="rv-tchead">
+                                <b>{tc.label || tc.eventName || 'Test case'}
+                                    {r && ('error' in r ? <span className="rv-fail"> · ERROR</span> : <span className={r.cmp.pass ? 'rv-pass' : 'rv-fail'}> · {r.cmp.pass ? 'PASS' : 'FAIL'}</span>)}
+                                </b>
+                                <div className="rv-tcactions">
+                                    <button className="rv-btn" onClick={() => runOne(tc)} disabled={running !== null}>{running === tc.id ? '…' : 'Run'}</button>
+                                    <button className="rv-btn" onClick={() => del(tc.id)}>Delete</button>
+                                </div>
+                            </div>
+                            <div className="rv-dim" style={{ fontSize: 12 }}>
+                                {tc.eventName ?? 'event'} · expects{exp.totalChips != null ? ` ${exp.totalChips} chips` : ''}{exp.totalValue != null ? ` · ${exp.totalValue.toLocaleString()} value` : ''}{exp.denoms?.length ? ` · ${exp.denoms.length} denom(s)` : ''}
+                            </div>
+                            {r && !('error' in r) && (
+                                <table className="rv-table">
+                                    <thead><tr><th></th><th>Expected</th><th>Actual</th></tr></thead>
+                                    <tbody>
+                                    {r.cmp.totalChips && <tr className={r.cmp.totalChips.ok ? 'rv-okrow' : 'rv-badrow'}><td>Total chips</td><td>{r.cmp.totalChips.exp}</td><td>{r.cmp.totalChips.act}</td></tr>}
+                                    {r.cmp.totalValue && <tr className={r.cmp.totalValue.ok ? 'rv-okrow' : 'rv-badrow'}><td>Total value</td><td>{r.cmp.totalValue.exp.toLocaleString()}</td><td>{r.cmp.totalValue.act.toLocaleString()}</td></tr>}
+                                    {r.cmp.denoms.map((d) => <tr key={d.value} className={d.ok ? 'rv-okrow' : 'rv-badrow'}><td>{d.value.toLocaleString()}</td><td>{d.exp}</td><td>{d.act}</td></tr>)}
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
+                    </div>
+                );
+            })}
+            {!cases.length && <div className="rv-dim" style={{ padding: 16 }}>No test cases yet. Create one, or use “Save as test case” on a confirmed snapshot.</div>}
+
+            {showForm && <TestCaseForm api={api} events={events} onClose={() => setShowForm(false)} onSaved={load} />}
+            {viewer && (
+                <div className="rv-overlay" onClick={() => setViewer(null)}>
+                    <div className="rv-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="rv-modalhead"><span>{viewer.tc.label || viewer.tc.eventName || 'Test case'}</span><button className="rv-x" onClick={() => setViewer(null)}>✕</button></div>
+                        <div className="rv-modalbody">
+                            <div className="rv-imgcol"><BoxOverlay photoUrl={viewer.tc.imageUrl} result={viewer.raw} /></div>
+                            <div className="rv-info"><div className="rv-dim" style={{ fontSize: 12 }}>{viewer.raw.count} chips · total {fmt(viewer.raw.total)}</div><Denoms result={viewer.raw} /></div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function TestCaseForm({ api, events, onClose, onSaved }: { api: Api; events: EventOpt[]; onClose: () => void; onSaved: () => void; }) {
+    const [eventId, setEventId] = useState(events[0]?.id ?? '');
+    const [file, setFile] = useState<File | null>(null);
+    const [label, setLabel] = useState('');
+    const [totalChips, setTotalChips] = useState('');
+    const [totalValue, setTotalValue] = useState('');
+    const [denoms, setDenoms] = useState<{ value: string; count: string }[]>([{ value: '', count: '' }]);
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+
+    const setDenom = (i: number, k: 'value' | 'count', v: string) => setDenoms((p) => p.map((d, j) => (j === i ? { ...d, [k]: v } : d)));
+
+    async function save() {
+        if (!file || !eventId) { setErr('Pick an event and image.'); return; }
+        setBusy(true); setErr(null);
+        try {
+            const fd = new FormData(); fd.append('file', file);
+            const up = await api('/api/review/test-upload', { method: 'POST', body: fd });
+            const upd = await up.json(); if (!up.ok) throw new Error(upd.error || 'upload failed');
+            const expected: any = {};
+            if (totalChips !== '') expected.totalChips = Number(totalChips);
+            if (totalValue !== '') expected.totalValue = Number(totalValue);
+            const dl = denoms.filter((d) => d.value !== '' && d.count !== '').map((d) => ({ value: Number(d.value), count: Number(d.count) }));
+            if (dl.length) expected.denoms = dl;
+            const res = await api('/api/review/test-cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId, imageUrl: upd.imageUrl, label: label || null, expected }) });
+            const d = await res.json(); if (!res.ok) throw new Error(d.error || 'save failed');
+            onSaved(); onClose();
+        } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    }
+
+    return (
+        <div className="rv-overlay" onClick={onClose}>
+            <div className="rv-modal sm" onClick={(e) => e.stopPropagation()}>
+                <div className="rv-modalhead"><span>New test case</span><button className="rv-x" onClick={onClose}>✕</button></div>
+                <div className="rv-formbody">
+                    <div className="rv-formrow"><label className="rv-dim">Event (references)</label>
+                        <select className="rv-input" value={eventId} onChange={(e) => setEventId(e.target.value)}>{events.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+                    </div>
+                    <div className="rv-formrow"><label className="rv-dim">Image</label><input className="rv-input" type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
+                    <div className="rv-formrow"><label className="rv-dim">Label (optional)</label><input className="rv-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Aria 3 stacks" /></div>
+                    <div className="rv-formgrid">
+                        <div className="rv-formrow" style={{ flex: 1 }}><label className="rv-dim">Expected total chips</label><input className="rv-input" type="number" value={totalChips} onChange={(e) => setTotalChips(e.target.value)} /></div>
+                        <div className="rv-formrow" style={{ flex: 1 }}><label className="rv-dim">Expected total value</label><input className="rv-input" type="number" value={totalValue} onChange={(e) => setTotalValue(e.target.value)} /></div>
+                    </div>
+                    <div className="rv-formrow">
+                        <label className="rv-dim">Expected per denomination</label>
+                        {denoms.map((d, i) => (
+                            <div key={i} className="rv-denrow">
+                                <input className="rv-input" type="number" placeholder="denom" value={d.value} onChange={(e) => setDenom(i, 'value', e.target.value)} />
+                                <input className="rv-input" type="number" placeholder="count" value={d.count} onChange={(e) => setDenom(i, 'count', e.target.value)} />
+                                <button className="rv-btn" onClick={() => setDenoms((p) => p.filter((_, j) => j !== i))}>✕</button>
+                            </div>
+                        ))}
+                        <button className="rv-btn" onClick={() => setDenoms((p) => [...p, { value: '', count: '' }])}>+ denom</button>
+                    </div>
+                    {err && <div className="rv-err">{err}</div>}
+                    <button className="rv-btn rv-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save test case'}</button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 const CSS = `
 .rv-root{min-height:100vh;background:${BG};color:${TEXT};font-family:-apple-system,system-ui,sans-serif;padding:16px}
 .rv-gate{min-height:100vh;background:${BG};display:flex;align-items:center;justify-content:center}
@@ -400,6 +607,9 @@ const CSS = `
 .rv-h1{font-size:18px;font-weight:800;margin:0;color:${TEXT}}
 .rv-input{background:${BG};border:1px solid ${BORDER};border-radius:8px;padding:10px 12px;color:${TEXT};font-size:14px;width:100%}
 .rv-bar{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.rv-seg{display:flex;gap:4px;background:${SURFACE};border:1px solid ${BORDER};border-radius:9px;padding:3px}
+.rv-segbtn{background:none;border:none;color:${DIM};border-radius:7px;padding:5px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.rv-segbtn.on{background:${ACCENT};color:${BG}}
 .rv-tabs{display:flex;gap:6px;margin-left:auto}
 .rv-tab{background:${SURFACE};border:1px solid ${BORDER};color:${DIM};border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
 .rv-tab.on{color:${BG};background:${ACCENT};border-color:${ACCENT};font-weight:700}
@@ -424,9 +634,11 @@ const CSS = `
 .rv-more{display:flex;justify-content:center;padding:20px}
 .rv-overlay{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
 .rv-modal{background:${SURFACE};border:1px solid ${BORDER};border-radius:16px;width:96vw;max-width:1600px;height:94vh;display:flex;flex-direction:column;overflow:hidden}
+.rv-modal.sm{width:auto;max-width:540px;height:auto;max-height:90vh}
 .rv-modalhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid ${BORDER};font-size:13px;color:${DIM};flex:none}
 .rv-x{background:none;border:none;color:${TEXT};font-size:16px;cursor:pointer}
 .rv-modalbody{display:grid;grid-template-columns:1fr 360px;gap:18px;padding:18px;flex:1;min-height:0}
+.rv-formbody{padding:18px;display:flex;flex-direction:column;gap:14px;overflow:auto}
 .rv-imgcol{display:flex;min-width:0;min-height:0}
 .rv-viewport{position:relative;flex:1;min-width:0;min-height:0;background:#000;border-radius:10px;overflow:hidden;user-select:none;touch-action:none}
 .rv-vpempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
@@ -439,6 +651,9 @@ const CSS = `
 .rv-tpct{color:${DIM};font-size:12px;padding:0 8px;min-width:46px;text-align:center}
 .rv-info{display:flex;flex-direction:column;gap:14px;overflow:auto}
 .rv-formrow{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.rv-formgrid{display:flex;gap:10px}
+.rv-denrow{display:flex;gap:6px;align-items:center}
+.rv-denrow .rv-input{padding:6px 8px}
 .rv-accuracy{display:flex;gap:14px}
 .rv-accuracy>div{display:flex;flex-direction:column;font-size:12px}.rv-accuracy b{font-size:18px}
 .rv-table{width:100%;border-collapse:collapse;font-size:13px}
@@ -447,5 +662,15 @@ const CSS = `
 .rv-dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px;vertical-align:middle}
 .rv-diff{color:${AMBER}}
 .rv-actions{display:flex;gap:8px}.rv-actions .rv-btn{flex:1}
-@media(max-width:720px){.rv-modalbody{grid-template-columns:1fr;grid-template-rows:60vh auto;overflow:auto}}
+.rv-tests{display:flex;flex-direction:column;gap:12px}
+.rv-testshead{display:flex;align-items:center;gap:10px}
+.rv-tc{display:flex;gap:14px;background:${SURFACE};border:1px solid ${BORDER};border-radius:12px;padding:12px}
+.rv-tcimg{width:120px;height:120px;object-fit:cover;border-radius:8px;background:#000;cursor:pointer;flex:none}
+.rv-tcbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.rv-tchead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rv-tchead b{font-size:14px}
+.rv-tcactions{display:flex;gap:6px}
+.rv-pass{color:${GOOD}}.rv-fail{color:${RED}}
+.rv-okrow td{color:${GOOD}}.rv-badrow td{color:${RED}}
+@media(max-width:720px){.rv-modalbody{grid-template-columns:1fr;grid-template-rows:60vh auto;overflow:auto}.rv-tc{flex-direction:column}.rv-tcimg{width:100%;height:160px}}
 `;

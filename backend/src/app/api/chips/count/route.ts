@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
         const [seg, frameSeg, img]: [RoboflowResponse, RoboflowResponse, DecodedImage] = await Promise.all([
             runSegmentation(normalizedB64, {
                 modelId: 'stack-count-inzqf',
-                version: '20',
+                version: '23',
                 confidence: 0.75,
                 overlap: 0.8,
             }),
