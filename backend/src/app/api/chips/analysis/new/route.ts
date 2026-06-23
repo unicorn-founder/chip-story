@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
                     chips: [],
                     total: 0,
                 },
-                { status: 422 }
+                { status: 200 }
             );
         }
 
