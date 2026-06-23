@@ -137,6 +137,8 @@ export async function POST(req: NextRequest) {
             .toBuffer();
         const normalizedB64 = normalized.toString("base64");
 
+        console.log(normalizedB64)
+
         const refModelId = "chip-references";
         const refVersion = "2";
 
