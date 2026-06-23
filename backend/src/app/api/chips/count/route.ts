@@ -517,6 +517,8 @@ export async function POST(req: NextRequest) {
                 s.value = fallbackValue[i];
                 s.subtotal = s.value! * s.count;
                 s.needsReview = true;
+
+                // @ts-ignore
                 s.source = 'colorMatch';
             }
         });
