@@ -2,19 +2,31 @@
 //
 // Assigns each detected stack box a DENOMINATION (and a human colour name) by
 // asking Claude to read the value printed on its top-facing chip, and a COUNT
-// from the per-chip segmentation. Denomination resolution is now tiered:
-//   1. OCR  — the printed value, read clearly (trusted blind).
+// from the per-chip segmentation. Denomination resolution is tiered:
+//   1. OCR  — the printed value, read clearly. Trusted UNLESS it fails the
+//      colour-consistency gate (see below).
 //   2. colorName — Claude's holistic colour read, accepted only when that name
 //      uniquely identifies a registered denomination (flagged needsReview).
 //   3. colorMatch — Delta-E edge sampling fallback for whatever's left (flagged
 //      needsReview).
+//
+// Colour-consistency gate (NEW):
+//   An OCR-read value implies a colour — the registered colour of that
+//   denomination in event_chips. If Claude's reported colorName for the same
+//   face CONTRADICTS that implied colour, the read is treated as suspect:
+//   a 1,000 chip is yellow, so OCR returning 1000 on a face Claude calls "Red"
+//   is a misread, not a 1,000. In that case we either re-resolve via the colour
+//   name (if it uniquely names a different denom) or drop the read and let the
+//   colour-name / colour-match tiers handle the stack (flagged needsReview).
+//   This catches confident-but-wrong OCR reads that land on a different-coloured
+//   denomination (e.g. red 5,000 misread as 1,000).
 //
 // Pipeline per stack box:
 //   1. crop + DESKEW the top-face region of the box (colour JPEG). The deskew
 //      vertically un-foreshortens the elliptical face to recover reads Claude
 //      would otherwise abstain on.
 //   2. Claude reads { value?, colorName } off it
-//   3. resolve value via the tiers above
+//   3. resolve value via the tiers above (+ colour-consistency gate)
 //   4. count = number of detected chips whose centre falls in the box
 // A stack whose value can't be resolved by any tier returns value=null +
 // needsReview=true.
@@ -237,6 +249,54 @@ function snapByColorName(
     return values.size === 1 ? [...values][0] : null;
 }
 
+/** The registered colour name(s) for a given denomination value. A denom is
+ *  normally one colour, but we return a set to be safe against duplicate rows. */
+function colorNamesForValue(
+    value: number,
+    eventChips: {value: number; color_name: string | null}[]
+): Set<string> {
+    return new Set(
+        eventChips
+            .filter((c) => Number(c.value) === value)
+            .map((c) => (c.color_name ?? '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+}
+
+/** Colour-consistency gate for an OCR-read value.
+ *
+ *  Given an OCR value and the colour Claude actually reported for the face,
+ *  decide whether the read is trustworthy. The OCR value implies a colour (the
+ *  registered colour of that denomination). If the seen colour contradicts it,
+ *  the read is a misread.
+ *
+ *  Returns one of:
+ *    { ok: true }                       — colours agree (or no colour info), trust OCR
+ *    { ok: false, value, source }       — re-resolved via colour name to a different denom
+ *    { ok: false, value: null }         — read rejected, can't re-resolve; fall through
+ */
+function gateOcrByColor(
+    ocrValue: number,
+    seenColorName: string | null | undefined,
+    eventChips: {value: number; color_name: string | null}[]
+): {ok: true} | {ok: false; value: number | null; source: 'colorName' | null} {
+    const seen = (seenColorName ?? '').trim().toLowerCase();
+    if (!seen) return {ok: true}; // no colour to check against — trust the read
+
+    const expected = colorNamesForValue(ocrValue, eventChips);
+    if (expected.size === 0) return {ok: true}; // no registered colour for this denom
+    if (expected.has(seen)) return {ok: true}; // colours agree — trust OCR
+
+    // Conflict: OCR value's colour doesn't match what Claude saw.
+    // Prefer the seen colour name if it uniquely names a DIFFERENT denomination.
+    const byName = snapByColorName(seenColorName, eventChips);
+    if (byName != null && byName !== ocrValue) {
+        return {ok: false, value: byName, source: 'colorName'};
+    }
+    // Can't confidently re-resolve — drop the read and let later tiers try.
+    return {ok: false, value: null, source: null};
+}
+
 /** Assign each detected chip centre to a box (containment, else nearest box).
  *  Returns the box index per chip (-1 if there are no boxes). */
 function assignToBoxes(centers: {x: number; y: number}[], boxes: StackBox[]): number[] {
@@ -417,11 +477,7 @@ export async function POST(req: NextRequest) {
         const counts = stackBoxes.map((_, bi) => chipBox.filter((b) => b === bi).length);
 
         // 4. Crop all stack faces in parallel (pure CPU/sharp), then fire all
-        //    Claude label reads concurrently. Previously crop and readLabel were
-        //    chained sequentially inside a single Promise.all, meaning each stack
-        //    awaited its own crop before starting its Claude call. Now all crops
-        //    complete first, then all Claude calls fire simultaneously — ensuring
-        //    no stack's Claude call is delayed waiting for another stack's crop.
+        //    Claude label reads concurrently.
         const crops = await Promise.all(
             stackBoxes.map((box) => cropTopFaceB64(normalized, box, img.width, img.height))
         );
@@ -429,7 +485,8 @@ export async function POST(req: NextRequest) {
             crops.map((b64) => readLabel(b64, knownValues))
         );
 
-        // 4a. Resolve denominations via the tiered logic (OCR → colorName → colorMatch).
+        // 4a. Resolve denominations via the tiered logic
+        //     (OCR → colour-consistency gate → colorName → colorMatch).
         const stacks = stackBoxes.map((box, i) => {
             const label = labels[i];
 
@@ -438,7 +495,22 @@ export async function POST(req: NextRequest) {
             let source: 'ocr' | 'colorName' | 'colorMatch' | null =
                 value != null ? 'ocr' : null;
 
-            // Tier 2: OCR abstained — accept colour NAME iff it uniquely names a denom.
+            // Colour-consistency gate: an OCR value implies a colour (its
+            // registered chip colour). If that contradicts the colour Claude
+            // actually reported for this face, the read is suspect — a 1,000
+            // chip is yellow, so OCR saying 1000 on a "Red" face is a misread,
+            // not a 1,000. Re-resolve via colour name where possible, else drop
+            // the read so the later tiers can try.
+            if (value != null) {
+                const gate = gateOcrByColor(value, label?.colorName, eventChips);
+                if (!gate.ok) {
+                    value = gate.value;
+                    source = gate.source; // 'colorName' or null
+                }
+            }
+
+            // Tier 2: OCR abstained or was rejected — accept colour NAME iff it
+            // uniquely names a denomination.
             if (value == null) {
                 const byName = snapByColorName(label?.colorName, eventChips);
                 if (byName != null) {
