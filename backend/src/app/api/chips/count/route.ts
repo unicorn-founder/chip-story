@@ -442,7 +442,7 @@ export async function POST(req: NextRequest) {
                 runSegmentation(normalizedB64, {
                     modelId: 'stack-count-inzqf',
                     version: '23',
-                    confidence: 0.75,
+                    confidence: 0.8,
                     overlap: 0.8,
                 }),
                 runSegmentation(normalizedB64, {
