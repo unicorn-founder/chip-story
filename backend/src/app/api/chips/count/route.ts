@@ -396,6 +396,32 @@ function buildSummary(
     };
 }
 
+/** Colour-consistency check for an OCR-read value.
+ *
+ *  A confidently-read OCR value is trusted. If the colour Claude reported for
+ *  the face contradicts the registered colour of that denomination, we DON'T
+ *  drop the read — we keep the value and just flag it for human review.
+ *
+ *  Returns:
+ *    { needsReview: false }  — colours agree (or no colour info)
+ *    { needsReview: true }   — colour conflict; OCR value kept but flagged
+ */
+function checkOcrColor(
+    ocrValue: number,
+    seenColorName: string | null | undefined,
+    eventChips: {value: number; color_name: string | null}[]
+): {needsReview: boolean} {
+    const seen = (seenColorName ?? '').trim().toLowerCase();
+    if (!seen) return {needsReview: false}; // no colour to check against
+
+    const expected = colorNamesForValue(ocrValue, eventChips);
+    if (expected.size === 0) return {needsReview: false}; // no registered colour
+    if (expected.has(seen)) return {needsReview: false}; // colours agree
+
+    // Conflict: trust the OCR value but flag for review.
+    return {needsReview: true};
+}
+
 export async function POST(req: NextRequest) {
     try {
         const body = await req.json();
@@ -495,22 +521,16 @@ export async function POST(req: NextRequest) {
             let source: 'ocr' | 'colorName' | 'colorMatch' | null =
                 value != null ? 'ocr' : null;
 
-            // Colour-consistency gate: an OCR value implies a colour (its
-            // registered chip colour). If that contradicts the colour Claude
-            // actually reported for this face, the read is suspect — a 1,000
-            // chip is yellow, so OCR saying 1000 on a "Red" face is a misread,
-            // not a 1,000. Re-resolve via colour name where possible, else drop
-            // the read so the later tiers can try.
+            // Colour-consistency check: a confident OCR read is kept even when the
+            // reported colour disagrees with the denomination's registered colour —
+            // the mismatch only flags the stack for review.
+            let colorConflict = false;
             if (value != null) {
-                const gate = gateOcrByColor(value, label?.colorName, eventChips);
-                if (!gate.ok) {
-                    value = gate.value;
-                    source = gate.source; // 'colorName' or null
-                }
+                const check = checkOcrColor(value, label?.colorName, eventChips);
+                colorConflict = check.needsReview;
             }
 
-            // Tier 2: OCR abstained or was rejected — accept colour NAME iff it
-            // uniquely names a denomination.
+            // Tier 2: OCR abstained — accept colour NAME iff it uniquely names a denom.
             if (value == null) {
                 const byName = snapByColorName(label?.colorName, eventChips);
                 if (byName != null) {
@@ -527,7 +547,7 @@ export async function POST(req: NextRequest) {
                 rawValue: label?.value ?? null,
                 count,
                 subtotal: value != null ? value * count : 0,
-                needsReview: source !== 'ocr',
+                needsReview: source !== 'ocr' || colorConflict,
                 source,
                 cropB64: crops[i],
             };
