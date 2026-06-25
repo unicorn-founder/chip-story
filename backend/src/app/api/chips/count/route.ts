@@ -467,7 +467,7 @@ export async function POST(req: NextRequest) {
             await Promise.all([
                 runSegmentation(normalizedB64, {
                     modelId: 'stack-count-inzqf',
-                    version: '23',
+                    version: '31',
                     confidence: 0.8,
                     overlap: 0.8,
                 }),
