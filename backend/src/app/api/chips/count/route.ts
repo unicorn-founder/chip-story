@@ -2,43 +2,35 @@
 //
 // Assigns each detected stack box a DENOMINATION (and a human colour name) by
 // asking Claude to read the value printed on its top-facing chip, and a COUNT
-// from the per-chip segmentation. Denomination resolution is tiered:
+// from per-chip segmentation. Denomination resolution is tiered:
 //   1. OCR  — the printed value, read clearly. Trusted UNLESS it fails the
-//      colour-consistency gate (see below).
+//      colour-consistency gate.
 //   2. colorName — Claude's holistic colour read, accepted only when that name
 //      uniquely identifies a registered denomination (flagged needsReview).
 //   3. colorMatch — Delta-E edge sampling fallback for whatever's left (flagged
 //      needsReview).
 //
-// Colour-consistency gate (NEW):
-//   An OCR-read value implies a colour — the registered colour of that
-//   denomination in event_chips. If Claude's reported colorName for the same
-//   face CONTRADICTS that implied colour, the read is treated as suspect:
-//   a 1,000 chip is yellow, so OCR returning 1000 on a face Claude calls "Red"
-//   is a misread, not a 1,000. In that case we either re-resolve via the colour
-//   name (if it uniquely names a different denom) or drop the read and let the
-//   colour-name / colour-match tiers handle the stack (flagged needsReview).
-//   This catches confident-but-wrong OCR reads that land on a different-coloured
-//   denomination (e.g. red 5,000 misread as 1,000).
+// COUNTING (per-stack inference):
+//   Rather than running the chip segmentation once over the whole frame, each
+//   stack is cropped into its own isolated band and segmented on its own. The
+//   crop's horizontal extent is clamped to the midpoint between this stack's
+//   near edge and its nearest neighbour's near edge on each side, so a stack's
+//   crop never reaches into the stack beside it. Each crop is then composited
+//   onto a black canvas the size of the whole normalised frame, with the stack
+//   SCALED so its height occupies a fixed target fraction of the canvas (~18%),
+//   centred. This reproduces the standalone black image that counts correctly:
+//   the model fires on "a small stack in a large frame" at a consistent apparent
+//   size, regardless of the stack's physical height. Native scale tied apparent
+//   size to physical height, so short stacks (~11%) fell under the model's
+//   detection threshold and returned 0 even when OCR read the face fine; the
+//   per-stack scale normalises that out. Detections are mapped back to
+//   full-image coordinates (undo scale + paste offset) and merged; a chip's
+//   stack is known by construction (the crop it came from).
 //
-// Pipeline per stack box:
-//   1. crop + DESKEW the top-face region of the box (colour JPEG). The deskew
-//      vertically un-foreshortens the elliptical face to recover reads Claude
-//      would otherwise abstain on.
-//   2. Claude reads { value?, colorName } off it
-//   3. resolve value via the tiers above (+ colour-consistency gate)
-//   4. count = number of detected chips whose centre falls in the box
-// A stack whose value can't be resolved by any tier returns value=null +
-// needsReview=true.
-//
-// Contract (unchanged from the colour-matching version, so the review page and
-// app screen keep working):
+// Contract (unchanged):
 //   POST { imageUrl: string, eventId: string }
 //   -> { eventId, total, denominations[], count, stackCount, image, references[],
 //        summary, chips[] }
-// `chips[].match` is reconstructed from the chip's STACK value (OCR has no
-// per-chip match); `match.score` is always null. Unread stacks contribute no
-// denomination and their chips get match=null.
 
 import {NextRequest, NextResponse} from 'next/server';
 import sharp from 'sharp';
@@ -50,7 +42,7 @@ import {classifyChips, StackBox, DetectedChip, EventChip} from '@/app/lib/match'
 import {getSupabaseAdmin} from '@/app/lib/supabase';
 
 export const runtime = 'nodejs';
-export const maxDuration = 45;
+export const maxDuration = 60; // per-stack segmentations run concurrently; allow headroom
 
 const MAX_DIM = 1600;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -69,6 +61,25 @@ const SNAP_MAX_LOG_RATIO = 0.4;
 
 const FACE_DESKEW_MIN = 1.0;
 const FACE_DESKEW_MAX = 2.4;
+
+// Per-stack chip segmentation.
+const STACK_COUNT_MODEL_ID = 'stack-count-inzqf';
+const STACK_COUNT_VERSION = '23';
+const STACK_SEG_CONFIDENCE = 0.8; // unchanged from the global-seg version
+const STACK_SEG_OVERLAP = 0.8;
+const STACK_CROP_PAD_X_FRAC = 0.18; // horizontal padding, capped by neighbour midpoint
+const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
+
+// Apparent-size normalisation. Each stack crop is composited onto a black canvas
+// the size of the whole normalised frame, but first SCALED so the stack box's
+// height is STACK_TARGET_HEIGHT_FRAC of the canvas height — the apparent size at
+// which the model counts reliably (measured from the standalone that worked).
+// The scale is clamped to [1, STACK_SCALE_MAX]: never downscale, and cap upscale
+// so short stacks don't blur into mush. If counts drop, these are the two knobs —
+// nudge TARGET toward 0.15 if 0.18 overshoots; lower SCALE_MAX if short stacks
+// over-segment when blown up.
+const STACK_TARGET_HEIGHT_FRAC = 0.18;
+const STACK_SCALE_MAX = 2.5;
 
 const labelSchema = z.object({
     value: z.number().int().positive().optional(),
@@ -153,6 +164,117 @@ async function cropTopFaceB64(
         .jpeg({quality: 85})
         .toBuffer();
     return out.toString('base64');
+}
+
+interface CropRegion {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+}
+
+/** Compute an isolated crop band for one stack: its framing box plus padding,
+ *  with the horizontal extent clamped to the midpoint between this stack's NEAR
+ *  edge and its nearest neighbour's NEAR edge on each side, so adjacent stacks
+ *  never share pixels. Edge-midpoints (not centre-midpoints): when two boxes are
+ *  separated this splits the gap, giving each crop breathing room; when they
+ *  overlap it splits the overlap, which is the closest each can get without
+ *  leaking. This avoids the artefact where a centre-midpoint clamp cut a few px
+ *  INTO a stack's own box when neighbours overlapped. */
+function stackCropRegion(
+    box: StackBox,
+    boxes: StackBox[],
+    selfIdx: number,
+    W: number,
+    H: number
+): CropRegion {
+    const cx = box.x;
+    const ownLeftEdge = box.x - box.width / 2;
+    const ownRightEdge = box.x + box.width / 2;
+
+    let left = ownLeftEdge - box.width * STACK_CROP_PAD_X_FRAC;
+    let right = ownRightEdge + box.width * STACK_CROP_PAD_X_FRAC;
+    const top = box.y - box.height / 2 - box.height * STACK_CROP_PAD_Y_FRAC;
+    const bottom = box.y + box.height / 2 + box.height * STACK_CROP_PAD_Y_FRAC;
+
+    let leftBound = -Infinity;
+    let rightBound = Infinity;
+    boxes.forEach((b, j) => {
+        if (j === selfIdx) return;
+        if (b.x < cx) {
+            // left neighbour: split between its right edge and our left edge
+            const bound = ((b.x + b.width / 2) + ownLeftEdge) / 2;
+            leftBound = Math.max(leftBound, bound);
+        } else if (b.x > cx) {
+            // right neighbour: split between our right edge and its left edge
+            const bound = (ownRightEdge + (b.x - b.width / 2)) / 2;
+            rightBound = Math.min(rightBound, bound);
+        }
+    });
+    left = Math.max(left, leftBound);
+    right = Math.min(right, rightBound);
+
+    const L = clampInt(left, 0, W - 1);
+    const T = clampInt(top, 0, H - 1);
+    const R = clampInt(right, L + 1, W);
+    const B = clampInt(bottom, T + 1, H);
+    return {left: L, top: T, width: R - L, height: B - T};
+}
+
+interface StackCrop {
+    seg: RoboflowResponse;
+    s: number; // scale applied to the crop before pasting (crop-px -> canvas-px)
+    mx: number; // x offset of the SCALED crop within the full-frame canvas (px)
+    my: number; // y offset of the SCALED crop within the full-frame canvas (px)
+}
+
+/** Crop one stack band, SCALE it so the stack box's height occupies
+ *  STACK_TARGET_HEIGHT_FRAC of the canvas, and composite it centred onto a black
+ *  canvas the size of the whole normalised frame (W×H). This reproduces the
+ *  standalone black image that counts correctly — a small stack in a large frame
+ *  — at a CONSISTENT apparent size across stacks of differing physical height,
+ *  which is what native-scale pasting failed to do (short stacks landed too
+ *  small to detect). Returns the scale + paste offset so detections map back. */
+async function segmentStackCrop(
+    normalized: Buffer,
+    cr: CropRegion,
+    box: StackBox,
+    W: number,
+    H: number
+): Promise<StackCrop> {
+    // Scale so the STACK (box.height, not the padded crop) hits the target
+    // fraction. Clamp to [1, SCALE_MAX] and to whatever still fits the canvas.
+    const targetH = STACK_TARGET_HEIGHT_FRAC * H;
+    const sByStack = box.height > 0 ? targetH / box.height : 1;
+    const sFit = Math.min(W / cr.width, H / cr.height);
+    const s = Math.max(1, Math.min(sByStack, STACK_SCALE_MAX, sFit));
+
+    const sw = Math.max(1, Math.round(cr.width * s));
+    const sh = Math.max(1, Math.round(cr.height * s));
+
+    const scaledCrop = await sharp(normalized)
+        .extract({left: cr.left, top: cr.top, width: cr.width, height: cr.height})
+        .resize({width: sw, height: sh, fit: 'fill'})
+        .png()
+        .toBuffer();
+
+    const mx = Math.round((W - sw) / 2);
+    const my = Math.round((H - sh) / 2);
+
+    const canvas = await sharp({
+        create: {width: W, height: H, channels: 3, background: {r: 0, g: 0, b: 0}},
+    })
+        .composite([{input: scaledCrop, left: mx, top: my}])
+        .jpeg({quality: 90})
+        .toBuffer();
+
+    const seg = await runSegmentation(canvas.toString('base64'), {
+        modelId: STACK_COUNT_MODEL_ID,
+        version: STACK_COUNT_VERSION,
+        confidence: STACK_SEG_CONFIDENCE,
+        overlap: STACK_SEG_OVERLAP,
+    });
+    return {seg, s, mx, my};
 }
 
 /** Ask Claude only for the denomination + human colour name of one chip face.
@@ -249,8 +371,7 @@ function snapByColorName(
     return values.size === 1 ? [...values][0] : null;
 }
 
-/** The registered colour name(s) for a given denomination value. A denom is
- *  normally one colour, but we return a set to be safe against duplicate rows. */
+/** The registered colour name(s) for a given denomination value. */
 function colorNamesForValue(
     value: number,
     eventChips: {value: number; color_name: string | null}[]
@@ -263,66 +384,24 @@ function colorNamesForValue(
     );
 }
 
-/** Colour-consistency gate for an OCR-read value.
- *
- *  Given an OCR value and the colour Claude actually reported for the face,
- *  decide whether the read is trustworthy. The OCR value implies a colour (the
- *  registered colour of that denomination). If the seen colour contradicts it,
- *  the read is a misread.
- *
- *  Returns one of:
- *    { ok: true }                       — colours agree (or no colour info), trust OCR
- *    { ok: false, value, source }       — re-resolved via colour name to a different denom
- *    { ok: false, value: null }         — read rejected, can't re-resolve; fall through
- */
+/** Colour-consistency gate for an OCR-read value (re-resolve variant). */
 function gateOcrByColor(
     ocrValue: number,
     seenColorName: string | null | undefined,
     eventChips: {value: number; color_name: string | null}[]
 ): {ok: true} | {ok: false; value: number | null; source: 'colorName' | null} {
     const seen = (seenColorName ?? '').trim().toLowerCase();
-    if (!seen) return {ok: true}; // no colour to check against — trust the read
+    if (!seen) return {ok: true};
 
     const expected = colorNamesForValue(ocrValue, eventChips);
-    if (expected.size === 0) return {ok: true}; // no registered colour for this denom
-    if (expected.has(seen)) return {ok: true}; // colours agree — trust OCR
+    if (expected.size === 0) return {ok: true};
+    if (expected.has(seen)) return {ok: true};
 
-    // Conflict: OCR value's colour doesn't match what Claude saw.
-    // Prefer the seen colour name if it uniquely names a DIFFERENT denomination.
     const byName = snapByColorName(seenColorName, eventChips);
     if (byName != null && byName !== ocrValue) {
         return {ok: false, value: byName, source: 'colorName'};
     }
-    // Can't confidently re-resolve — drop the read and let later tiers try.
     return {ok: false, value: null, source: null};
-}
-
-/** Assign each detected chip centre to a box (containment, else nearest box).
- *  Returns the box index per chip (-1 if there are no boxes). */
-function assignToBoxes(centers: {x: number; y: number}[], boxes: StackBox[]): number[] {
-    const d2 = (cx: number, cy: number, b: StackBox) =>
-        (cx - b.x) * (cx - b.x) + (cy - b.y) * (cy - b.y);
-    return centers.map((c) => {
-        let containedIdx = -1;
-        let containedD = Infinity;
-        let nearestIdx = -1;
-        let nearestD = Infinity;
-        boxes.forEach((b, bi) => {
-            const dist = d2(c.x, c.y, b);
-            const inside =
-                c.x >= b.x - b.width / 2 && c.x <= b.x + b.width / 2 &&
-                c.y >= b.y - b.height / 2 && c.y <= b.y + b.height / 2;
-            if (inside && dist < containedD) {
-                containedD = dist;
-                containedIdx = bi;
-            }
-            if (dist < nearestD) {
-                nearestD = dist;
-                nearestIdx = bi;
-            }
-        });
-        return containedIdx >= 0 ? containedIdx : nearestIdx;
-    });
 }
 
 interface DenominationTally {
@@ -396,29 +475,19 @@ function buildSummary(
     };
 }
 
-/** Colour-consistency check for an OCR-read value.
- *
- *  A confidently-read OCR value is trusted. If the colour Claude reported for
- *  the face contradicts the registered colour of that denomination, we DON'T
- *  drop the read — we keep the value and just flag it for human review.
- *
- *  Returns:
- *    { needsReview: false }  — colours agree (or no colour info)
- *    { needsReview: true }   — colour conflict; OCR value kept but flagged
- */
+/** Colour-consistency check for an OCR-read value (flag-only variant). */
 function checkOcrColor(
     ocrValue: number,
     seenColorName: string | null | undefined,
     eventChips: {value: number; color_name: string | null}[]
 ): {needsReview: boolean} {
     const seen = (seenColorName ?? '').trim().toLowerCase();
-    if (!seen) return {needsReview: false}; // no colour to check against
+    if (!seen) return {needsReview: false};
 
     const expected = colorNamesForValue(ocrValue, eventChips);
-    if (expected.size === 0) return {needsReview: false}; // no registered colour
-    if (expected.has(seen)) return {needsReview: false}; // colours agree
+    if (expected.size === 0) return {needsReview: false};
+    if (expected.has(seen)) return {needsReview: false};
 
-    // Conflict: trust the OCR value but flag for review.
     return {needsReview: true};
 }
 
@@ -440,7 +509,6 @@ export async function POST(req: NextRequest) {
         const supabase = getSupabaseAdmin();
 
         // 1. Load event denominations + fetch the image concurrently.
-        //    No dependency between them — previously sequential.
         const validatedUrl = assertAllowedUrl(imageUrl);
         const [eventChipsResult, original] = await Promise.all([
             supabase.from('event_chips').select('id, value, color, color_name').eq('event_id', eventId),
@@ -462,75 +530,103 @@ export async function POST(req: NextRequest) {
             .toBuffer();
         const normalizedB64 = normalized.toString('base64');
 
-        // 3. Segmentation + framing + image decode — all three fire concurrently.
-        const [seg, frameSeg, img]: [RoboflowResponse, RoboflowResponse, DecodedImage] =
-            await Promise.all([
-                runSegmentation(normalizedB64, {
-                    modelId: 'stack-count-inzqf',
-                    version: '23',
-                    confidence: 0.8,
-                    overlap: 0.8,
-                }),
-                runSegmentation(normalizedB64, {
-                    modelId: FRAMING_MODEL_ID,
-                    version: FRAMING_VERSION,
-                    confidence: Math.round(FRAMING_MIN_CONF * 100),
-                }),
-                decodeImage(normalized),
-            ]);
+        // 3. Framing + image decode concurrently. Chip segmentation now runs
+        //    PER STACK (3b–3d), not once over the whole frame.
+        const [frameSeg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
+            runSegmentation(normalizedB64, {
+                modelId: FRAMING_MODEL_ID,
+                version: FRAMING_VERSION,
+                confidence: Math.round(FRAMING_MIN_CONF * 100),
+            }),
+            decodeImage(normalized),
+        ]);
 
-        // 3a. Detected chips in decoded-image space.
-        const sx = seg.image.width ? img.width / seg.image.width : 1;
-        const sy = seg.image.height ? img.height / seg.image.height : 1;
-        const needsScale = Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6;
-        const detected = seg.predictions.map((p, i) => ({
-            id: p.detection_id ?? String(i),
-            class: p.class,
-            confidence: p.confidence,
-            center: {x: p.x * sx, y: p.y * sy},
-            bbox: {width: p.width * sx, height: p.height * sy},
-            polygon: needsScale ? p.points.map((pt) => ({x: pt.x * sx, y: pt.y * sy})) : p.points,
-        }));
-
-        // 3b. Stack boxes in the same decoded-image space.
+        // 3a. Stack boxes in decoded-image space.
         const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
         const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
         const stackBoxes: StackBox[] = frameSeg.predictions
             .filter((p) => p.class === FRAMING_STACK_CLASS && p.confidence >= FRAMING_MIN_CONF)
             .map((p) => ({x: p.x * fx, y: p.y * fy, width: p.width * fx, height: p.height * fy}));
 
-        const chipBox = assignToBoxes(detected.map((c) => c.center), stackBoxes);
-        const counts = stackBoxes.map((_, bi) => chipBox.filter((b) => b === bi).length);
+        // 3b. Per-stack crop bands (neighbour-edge-midpoint clamped — see stackCropRegion).
+        const cropRegions = stackBoxes.map((b, i) =>
+            stackCropRegion(b, stackBoxes, i, img.width, img.height)
+        );
 
-        // 4. Crop all stack faces in parallel (pure CPU/sharp), then fire all
-        //    Claude label reads concurrently.
+        // Top-face crops (CPU/sharp) for OCR — needed before we fire the reads.
         const crops = await Promise.all(
             stackBoxes.map((box) => cropTopFaceB64(normalized, box, img.width, img.height))
         );
-        const labels = await Promise.all(
-            crops.map((b64) => readLabel(b64, knownValues))
-        );
 
-        // 4a. Resolve denominations via the tiered logic
-        //     (OCR → colour-consistency gate → colorName → colorMatch).
+        // 3c. Counting segmentations (per stack, scaled + black-padded) and OCR
+        //     label reads run CONCURRENTLY — two network phases overlapped into one
+        //     round trip.
+        const [cropSegs, labels] = await Promise.all([
+            Promise.all(
+                cropRegions.map((cr, i) =>
+                    segmentStackCrop(normalized, cr, stackBoxes[i], img.width, img.height)
+                )
+            ),
+            Promise.all(crops.map((b64) => readLabel(b64, knownValues))),
+        ]);
+
+        // 3d. Map each crop's detections back into full decoded-image space and
+        //     merge. Coordinates come back in the W×H black canvas, so we undo the
+        //     resize to img-px (sc/scy), remove the paste offset (mx/my), undo the
+        //     per-stack scale (/s) to land in crop-local px, then offset by the
+        //     crop's position. A chip's stack is known by construction (its crop).
+        const detected: {
+            id: string;
+            class: string;
+            confidence: number;
+            center: {x: number; y: number};
+            bbox: {width: number; height: number};
+            polygon: {x: number; y: number}[];
+        }[] = [];
+        const chipStack: number[] = [];
+        cropSegs.forEach(({seg: cseg, s, mx, my}, si) => {
+            const cr = cropRegions[si];
+            const sc = cseg.image.width ? img.width / cseg.image.width : 1;
+            const scy = cseg.image.height ? img.height / cseg.image.height : 1;
+            cseg.predictions.forEach((p, k) => {
+                // canvas (sent) -> img-px -> paste offset removed -> unscale -> crop-local
+                const lx = (p.x * sc - mx) / s;
+                const ly = (p.y * scy - my) / s;
+                // Drop anything whose centre lands in the black border (a spurious
+                // detection, or a sliver of a neighbour) rather than on the stack.
+                if (lx < -2 || ly < -2 || lx > cr.width + 2 || ly > cr.height + 2) return;
+                detected.push({
+                    id: `${si}-${p.detection_id ?? k}`,
+                    class: p.class,
+                    confidence: p.confidence,
+                    center: {x: cr.left + lx, y: cr.top + ly},
+                    bbox: {width: (p.width * sc) / s, height: (p.height * scy) / s},
+                    polygon: (p.points ?? []).map((pt) => ({
+                        x: cr.left + (pt.x * sc - mx) / s,
+                        y: cr.top + (pt.y * scy - my) / s,
+                    })),
+                });
+                chipStack.push(si);
+            });
+        });
+
+        // Stack membership by construction; counts are per-crop tallies.
+        const chipBox = chipStack;
+        const counts = stackBoxes.map((_, bi) => chipStack.filter((s) => s === bi).length);
+
+        // 4a. Resolve denominations via the tiered logic.
         const stacks = stackBoxes.map((box, i) => {
             const label = labels[i];
 
-            // Tier 1: clearly-read printed value.
             let value = snapToKnownValue(label?.value, knownValues);
-            let source: 'ocr' | 'colorName' | 'colorMatch' | null =
-                value != null ? 'ocr' : null;
+            let source: 'ocr' | 'colorName' | 'colorMatch' | null = value != null ? 'ocr' : null;
 
-            // Colour-consistency check: a confident OCR read is kept even when the
-            // reported colour disagrees with the denomination's registered colour —
-            // the mismatch only flags the stack for review.
             let colorConflict = false;
             if (value != null) {
                 const check = checkOcrColor(value, label?.colorName, eventChips);
                 colorConflict = check.needsReview;
             }
 
-            // Tier 2: OCR abstained — accept colour NAME iff it uniquely names a denom.
             if (value == null) {
                 const byName = snapByColorName(label?.colorName, eventChips);
                 if (byName != null) {
@@ -553,9 +649,7 @@ export async function POST(req: NextRequest) {
             };
         });
 
-        // 4b. Colour-match fallback (tier 3) — only runs if at least one stack is
-        //     still unresolved after OCR + colorName. Skipped entirely on clean
-        //     shots where the first two tiers handled everything.
+        // 4b. Colour-match fallback (tier 3) — only for stacks still unresolved.
         const unreadBoxes = stacks
             .map((s, i) => (s.value == null ? i : -1))
             .filter((i) => i >= 0);
@@ -603,19 +697,17 @@ export async function POST(req: NextRequest) {
             }
         }
 
-        // Merge fallback into stacks.
         stacks.forEach((s, i) => {
             if (s.value == null && fallbackValue[i] != null) {
                 s.value = fallbackValue[i];
                 s.subtotal = s.value! * s.count;
                 s.needsReview = true;
-
                 // @ts-ignore
                 s.source = 'colorMatch';
             }
         });
 
-        // 5. Assemble response (unchanged).
+        // 5. Assemble response (unchanged shape).
         const metaByValue = new Map<number, {id: string; color: string | null; colorName: string | null}>();
         for (const ec of eventChips) {
             if (!metaByValue.has(ec.value)) {
@@ -677,6 +769,7 @@ export async function POST(req: NextRequest) {
             ? stacks.map((s, i) => ({
                 stackId: i,
                 box: s.box,
+                chipCropRegion: cropRegions[i],
                 count: s.count,
                 rawValue: s.rawValue,
                 colorName: s.colorName,
