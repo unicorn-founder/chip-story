@@ -64,7 +64,7 @@ const FACE_DESKEW_MAX = 2.4;
 
 // Per-stack chip segmentation.
 const STACK_COUNT_MODEL_ID = 'stack-count-inzqf';
-const STACK_COUNT_VERSION = '24';
+const STACK_COUNT_VERSION = '23';
 const STACK_SEG_CONFIDENCE = 0.8; // unchanged from the global-seg version
 const STACK_SEG_OVERLAP = 0.8;
 const STACK_CROP_PAD_X_FRAC = 0.18; // horizontal padding, capped by neighbour midpoint
