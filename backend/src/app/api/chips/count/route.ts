@@ -62,10 +62,12 @@ const SNAP_MAX_LOG_RATIO = 0.4;
 const FACE_DESKEW_MIN = 1.0;
 const FACE_DESKEW_MAX = 2.4;
 
+// const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
+// const STACK_COUNT_VERSION = 'stack-count-inzqf-48-yolov8s-seg-t1';
 // Per-stack chip segmentation.
-const STACK_COUNT_MODEL_ID = 'stack-count-inzqf';
-const STACK_COUNT_VERSION = '23';
-const STACK_SEG_CONFIDENCE = 0.8; // unchanged from the global-seg version
+const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
+const STACK_COUNT_VERSION = 'stack-count-inzqf-44-yolov8s-seg-t1';
+const STACK_SEG_CONFIDENCE = 0.7; // unchanged from the global-seg version
 const STACK_SEG_OVERLAP = 0.8;
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
