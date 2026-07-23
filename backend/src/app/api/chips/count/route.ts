@@ -67,7 +67,7 @@ const STACK_COUNT_MODEL_ID = 'stack-count-inzqf';
 const STACK_COUNT_VERSION = '23';
 const STACK_SEG_CONFIDENCE = 0.8; // unchanged from the global-seg version
 const STACK_SEG_OVERLAP = 0.8;
-const STACK_CROP_PAD_X_FRAC = 0.18; // horizontal padding, capped by neighbour midpoint
+const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
 
 // Apparent-size normalisation. Each stack crop is composited onto a black canvas
