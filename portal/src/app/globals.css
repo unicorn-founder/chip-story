@@ -1,0 +1,45 @@
+/* Minimal reset. The portal styles inline (matching the marketing site's
+   approach in backend/src/app/page.tsx), so there is no utility framework here
+   and nothing to configure. */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+figure {
+    margin: 0;
+}
+
+a {
+    color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+table {
+    border-collapse: collapse;
+}
+
+::selection {
+    background: rgba(34, 181, 115, 0.3);
+}
