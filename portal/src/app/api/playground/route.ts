@@ -38,17 +38,38 @@ const fail = (status: number, error: string, retryAfter?: number) =>
         { status, ...(retryAfter ? { headers: { 'Retry-After': String(retryAfter) } } : {}) }
     );
 
+/**
+ * Names only, never values. "The demo is not configured" is indistinguishable
+ * from a dozen deployment mistakes — wrong Vercel project, wrong environment
+ * scope, a typo'd variable name, a redeploy that didn't pick the change up —
+ * and none of those are visible from outside. This reports which variables the
+ * running function can actually see so the answer takes one request instead of
+ * a guessing round trip.
+ *
+ * Safe to expose: booleans and a public URL. A `true` here leaks nothing that
+ * a successful demo run wouldn't already imply.
+ */
+function configReport() {
+    return {
+        api_key_present: !!process.env.PLAYGROUND_API_KEY,
+        ip_salt_present: !!process.env.PLAYGROUND_IP_SALT,
+        api_base: API_BASE,
+        samples: SAMPLES.length,
+    };
+}
+
+export async function GET() {
+    // Health check. Lets you confirm configuration without spending a demo run.
+    return NextResponse.json({ ok: !!process.env.PLAYGROUND_API_KEY, ...configReport() });
+}
+
 export async function POST(req: NextRequest) {
     if (SAMPLES.length === 0) {
         return fail(503, 'The demo has no samples configured yet.');
     }
 
-    const key = process.env.PLAYGROUND_API_KEY;
-    if (!key) {
-        console.error('[playground] PLAYGROUND_API_KEY is not set');
-        return fail(503, 'The demo is not configured.');
-    }
-
+    // Validate the request before the environment, so a bad sample id reports
+    // as a bad sample id rather than as a configuration problem.
     let sampleId: string;
     try {
         const body = await req.json();
@@ -59,6 +80,15 @@ export async function POST(req: NextRequest) {
 
     const sample = findSample(sampleId);
     if (!sample) return fail(400, 'Unknown sample.');
+
+    const key = process.env.PLAYGROUND_API_KEY;
+    if (!key) {
+        console.error('[playground] PLAYGROUND_API_KEY is not set', configReport());
+        return NextResponse.json(
+            { error: 'The demo is not configured.', config: configReport() },
+            { status: 503 }
+        );
+    }
 
     // Rate limit AFTER validating the sample, so a typo doesn't burn a run.
     const clientKey = await clientKeyFromRequest(req);
