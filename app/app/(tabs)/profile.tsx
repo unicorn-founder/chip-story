@@ -8,6 +8,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
+import {TERMS_URL, PRIVACY_URL} from '@/services/config';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import {analytics} from "@/services/mixpanel";
 import WebView from "react-native-webview";
@@ -118,13 +119,13 @@ export default function ProfileScreen() {
                         <Row
                             icon="lock.shield"
                             label="Privacy Policy"
-                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/privacy')}
+                            onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}
                         />
                         <View style={styles.divider} />
                         <Row
                             icon="doc.text"
                             label="Terms of Service"
-                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/terms')}
+                            onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}
                         />
                         <View style={styles.divider} />
                         <Row

@@ -11,6 +11,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
+import {TERMS_URL, PRIVACY_URL} from '@/services/config';
 import PrimaryButton from "@/components/ui/primary-button";
 import * as AuthSession from 'expo-auth-session';
 import Svg, {Path} from 'react-native-svg';
@@ -293,14 +294,14 @@ export default function LoginScreen() {
                         By continuing, you agree to our{' '}
                         <Text
                             style={styles.footerLink}
-                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/terms')}
+                            onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}
                         >
                             Terms of Service
                         </Text>
                         {' '}and{' '}
                         <Text
                             style={styles.footerLink}
-                            onPress={() => WebBrowser.openBrowserAsync('https://chip-story.vercel.app/privacy')}
+                            onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}
                         >
                             Privacy Policy
                         </Text>

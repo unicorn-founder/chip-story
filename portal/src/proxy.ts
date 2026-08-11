@@ -17,8 +17,10 @@ import { createServerClient } from '@supabase/ssr';
 // Reachable without a session. `/auth` must be here: the OAuth and
 // confirmation-link callbacks arrive with no session yet — bouncing them to
 // /login would make sign-in impossible. `/docs` is public so prospective
-// customers can read the API reference before signing up.
-const PUBLIC_PATHS = ['/login', '/signup', '/docs', '/auth'];
+// customers can read the API reference before signing up, and
+// `/api/playground` is the demo that page calls — gating it behind a session
+// would mean only existing customers could try the product.
+const PUBLIC_PATHS = ['/login', '/signup', '/docs', '/auth', '/api/playground'];
 
 const isPublic = (pathname: string) =>
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

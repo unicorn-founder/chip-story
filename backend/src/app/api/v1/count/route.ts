@@ -26,7 +26,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateApiRequest, apiError } from '@/app/lib/api-auth';
-import { runChipCount, MAX_SOURCE_BYTES, type PipelineChip } from '@/app/lib/count-pipeline';
+import {
+    runChipCount,
+    FramingError,
+    MAX_SOURCE_BYTES,
+    type PipelineChip,
+} from '@/app/lib/count-pipeline';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -53,6 +58,16 @@ type DenominationInput = z.infer<typeof denominationSchema>;
 interface ParsedRequest {
     image: Buffer;
     denominations: DenominationInput[];
+    /** Reject photos that aren't a single row of side-by-side stacks. */
+    strictFraming: boolean;
+}
+
+/** Default ON. A confidently wrong total is a worse failure than a clear
+ *  rejection, so callers must opt OUT of the check rather than into it. */
+function parseStrictFraming(raw: unknown): boolean {
+    if (raw == null || raw === '') return true;
+    if (typeof raw === 'boolean') return raw;
+    return !['false', '0', 'no', 'off'].includes(String(raw).trim().toLowerCase());
 }
 
 class BadRequest extends Error {
@@ -101,7 +116,11 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
         }
         const image = Buffer.from(await file.arrayBuffer());
         if (image.byteLength === 0) throw new BadRequest('`image` is empty.');
-        return { image, denominations: parseDenominations(form.get('denominations')) };
+        return {
+            image,
+            denominations: parseDenominations(form.get('denominations')),
+            strictFraming: parseStrictFraming(form.get('strict_framing')),
+        };
     }
 
     if (contentType.includes('application/json')) {
@@ -126,7 +145,11 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
                 'payload_too_large'
             );
         }
-        return { image, denominations: parseDenominations(obj.denominations) };
+        return {
+            image,
+            denominations: parseDenominations(obj.denominations),
+            strictFraming: parseStrictFraming(obj.strict_framing),
+        };
     }
 
     throw new BadRequest(
@@ -162,7 +185,9 @@ export async function POST(req: NextRequest) {
     if (!gate.ok) return gate.response;
 
     try {
-        const result = await runChipCount(parsed.image, toPipelineChips(parsed.denominations));
+        const result = await runChipCount(parsed.image, toPipelineChips(parsed.denominations), {
+            framingCheck: parsed.strictFraming ? 'strict' : 'none',
+        });
 
         return gate.finish(
             NextResponse.json({
@@ -199,6 +224,13 @@ export async function POST(req: NextRequest) {
             })
         );
     } catch (err) {
+        // The caller's photo is the problem, not our service. 422 keeps it out
+        // of the 5xx bucket, and gate.fail only refunds on 5xx — which is right:
+        // we ran the framing model, and a clear rejection is the product working.
+        if (err instanceof FramingError) {
+            return gate.fail(422, 'invalid_framing', err.message);
+        }
+
         const message = err instanceof Error ? err.message : 'Unknown error';
         console.error('[v1/count] pipeline failed', err);
         // 5xx: gate.fail refunds the reserved unit — we took the request and

@@ -11,6 +11,7 @@ import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import {supabase} from '@/services/supabase';
+import {API_BASE_URL} from '@/services/config';
 import PrimaryButton from '@/components/ui/primary-button';
 
 const ACCENT = '#D4E815';
@@ -125,7 +126,7 @@ export default function ChipSetupModal({eventId, onClose, onComplete}: Props) {
 
     async function doAnalysis(batchId: string, placeholderId: string, uri: string, base64: string) {
         try {
-            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis/new', {
+            const response = await fetch(`${API_BASE_URL}/api/chips/analysis/new`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({image: base64}),

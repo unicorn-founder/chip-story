@@ -126,3 +126,7 @@ app.*.symbols
 /roboflow/stack-images/
 /roboflow/framing-stacks/
 /roboflow/chip-references/
+
+# Uncropped demo photo originals — contain identifiable people.
+# Kept locally for reference; must never be committed or served.
+/.sample-originals/

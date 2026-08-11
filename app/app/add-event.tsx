@@ -14,6 +14,7 @@ import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import * as Location from 'expo-location';
 import {supabase} from '@/services/supabase';
+import {API_BASE_URL} from '@/services/config';
 import {analytics} from "@/services/mixpanel";
 import PrimaryButton from "@/components/ui/primary-button";
 
@@ -202,7 +203,7 @@ export default function AddEventScreen() {
             const form = new FormData();
             form.append('image', {uri, name: 'chip.jpg', type: 'image/jpeg'} as any);
 
-            const response = await fetch('https://chip-story.vercel.app/api/chips/analysis/new', {
+            const response = await fetch(`${API_BASE_URL}/api/chips/analysis/new`, {
                 method: 'POST',
                 body: form,
             });

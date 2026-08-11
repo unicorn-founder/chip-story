@@ -39,14 +39,33 @@ import { z } from 'zod';
 import { runSegmentation, RoboflowResponse } from '@/app/lib/roboflow';
 import { decodeImage, sampleColorInPolygon, DecodedImage } from '@/app/lib/color';
 import { classifyChips, StackBox, DetectedChip, EventChip } from '@/app/lib/match';
+import {
+    filterStacks,
+    validateArrangement,
+    FRAMING_MODEL_ID,
+    FRAMING_VERSION,
+    FRAMING_STACK_CLASS,
+    FRAMING_MIN_CONF,
+} from '@/app/lib/framing';
 
 export const MAX_DIM = 1600;
 export const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
-const FRAMING_MODEL_ID = 'framing-detector';
-const FRAMING_VERSION = '2';
-const FRAMING_STACK_CLASS = 'Framing-Detector';
-const FRAMING_MIN_CONF = 0.40;
+/**
+ * Thrown when `framingCheck: 'strict'` and the photo isn't a single row of
+ * side-by-side stacks. Raised BEFORE the per-stack segmentation and OCR calls,
+ * so a rejected photo costs one framing inference rather than a full count.
+ */
+export class FramingError extends Error {
+    readonly code = 'invalid_framing';
+    constructor(
+        message: string,
+        readonly stackCount: number
+    ) {
+        super(message);
+        this.name = 'FramingError';
+    }
+}
 
 const FACE_HEIGHT_FRAC = 0.85;
 const FACE_PAD_FRAC = 0.06;
@@ -498,8 +517,34 @@ export interface CountResult {
 export async function runChipCount(
     original: Buffer,
     eventChips: PipelineChip[],
-    opts: { debug?: boolean } = {}
+    opts: {
+        debug?: boolean;
+        /**
+         * 'strict' — drop sub-threshold specks and require a single row of
+         *   side-by-side stacks, throwing FramingError otherwise. What the
+         *   public API uses: the counting model is calibrated for that
+         *   arrangement, and on anything else it returns a confident wrong
+         *   number rather than an obvious failure.
+         *
+         * 'none' (default) — no arrangement check and no minimum-area filter.
+         *   Preserves the historical behaviour of /api/chips/count, which the
+         *   review tooling relies on to inspect deliberately awkward shots.
+         */
+        framingCheck?: 'none' | 'strict';
+        /**
+         * Fired once framing has passed, immediately before the expensive phase
+         * (per-stack segmentation + OCR, several seconds). /api/chips/scan uses
+         * it to flush a "framing ok" line to the app so the UI can flip from
+         * "Checking framing…" to "Counting chips…" at the moment it's true,
+         * rather than guessing.
+         *
+         * Rejections do not call this — they throw FramingError instead, which
+         * carries the same stackCount.
+         */
+        onFramingPassed?: (stackCount: number) => void;
+    } = {}
 ): Promise<CountResult> {
+    const framingCheck = opts.framingCheck ?? 'none';
     if (eventChips.length === 0) {
         throw new Error('At least one denomination is required.');
     }
@@ -525,11 +570,43 @@ export async function runChipCount(
     ]);
 
     // 3. Stack boxes in decoded-image space.
+    //
+    //    Under 'strict', filterStacks additionally drops boxes below
+    //    MIN_BOX_AREA_FRAC — specks and chip stacks on a neighbouring table
+    //    that would otherwise be counted as if they were the subject.
+    const frameArea = frameSeg.image.width * frameSeg.image.height;
+    const framePreds =
+        framingCheck === 'strict'
+            ? filterStacks(frameSeg.predictions, frameArea)
+            : frameSeg.predictions.filter(
+                  (p) => p.class === FRAMING_STACK_CLASS && p.confidence >= FRAMING_MIN_CONF
+              );
+
+    if (framingCheck === 'strict') {
+        // Judge arrangement in the detector's own pixel space, before scaling —
+        // the same space frame-validity and /api/chips/scan use, so all three
+        // agree on a given photo.
+        const validity = validateArrangement(framePreds);
+        if (!validity.valid) {
+            throw new FramingError(
+                validity.reason ?? 'The photo is not a single row of side-by-side stacks.',
+                framePreds.length
+            );
+        }
+    }
+
     const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
     const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
-    const stackBoxes: StackBox[] = frameSeg.predictions
-        .filter((p) => p.class === FRAMING_STACK_CLASS && p.confidence >= FRAMING_MIN_CONF)
-        .map((p) => ({ x: p.x * fx, y: p.y * fy, width: p.width * fx, height: p.height * fy }));
+    const stackBoxes: StackBox[] = framePreds.map((p) => ({
+        x: p.x * fx,
+        y: p.y * fy,
+        width: p.width * fx,
+        height: p.height * fy,
+    }));
+
+    // Everything above is one framing inference; everything below is N stack
+    // segmentations plus N OCR reads. This is the seam a streaming caller wants.
+    opts.onFramingPassed?.(stackBoxes.length);
 
     // 4. Per-stack crop bands (neighbour-edge-midpoint clamped — see stackCropRegion).
     const cropRegions = stackBoxes.map((b, i) =>

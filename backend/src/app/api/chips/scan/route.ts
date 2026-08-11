@@ -1,28 +1,40 @@
 // app/api/chips/scan/route.ts
-// One round trip: gate framing, then (if valid) count. Streams NDJSON so the app
-// can show "checking framing" then "counting chips" as real phases.
+//
+// The mobile app's counting endpoint. One round trip: gate framing, then (if
+// valid) count. Streams NDJSON so the app can show "checking framing" then
+// "counting chips" as real phases rather than a single six-second spinner.
+//
 //   line 1: { phase:"framing", valid, reason?, stackCount }
 //   line 2: { phase:"count", total, denominations, ...rich }   (only if valid)
 //   on error: { phase:"error", error }
+//
+// Counting runs through app/lib/count-pipeline — the same code as the public
+// /api/v1/count. It previously carried its own inline implementation against
+// stack-count-inzqf v20 with colour-only denomination matching, while the newer
+// per-stack v49 + OCR pipeline was reachable only from /api/chips/count. That
+// meant the app and the API were measured on different code and model
+// upgrades landed in one but not the other.
+//
+// What the app gains from the move: OCR-first denomination reading (the printed
+// value, rather than inferring from colour alone), per-stack apparent-size
+// normalisation so short stacks are still detected, and the minimum-box-area
+// filter that stops a neighbouring table's chips being counted as yours.
+//
+// What it keeps: streaming phases, reference-photo colour derivation, and the
+// response shape.
 
 import { NextRequest } from 'next/server';
-import sharp from 'sharp';
-import { runSegmentation, RoboflowResponse } from '@/app/lib/roboflow';
-import { decodeImage, sampleColorInPolygon, DecodedImage } from '@/app/lib/color';
-import { classifyChips, resolveEventChipColors, DetectedChip, EventChip, StackBox } from '@/app/lib/match';
+import { resolveEventChipColors, EventChip } from '@/app/lib/match';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
-import {
-    validateArrangement, filterStacks,
-    FRAMING_MODEL_ID, FRAMING_VERSION,
-} from '@/app/lib/framing';
+import { runChipCount, FramingError, MAX_SOURCE_BYTES } from '@/app/lib/count-pipeline';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 30;
+// Was 30. The per-stack pipeline fires N segmentations and N OCR reads
+// concurrently; /api/chips/count has always allowed 60 for the same work.
+export const maxDuration = 60;
 
-const MAX_DIM = 1600;
 const FETCH_TIMEOUT_MS = 10_000;
-const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
 function assertAllowedUrl(rawUrl: string): URL {
     let url: URL;
@@ -67,58 +79,18 @@ export async function POST(req: NextRequest) {
                 if (chipsErr) throw new Error(chipsErr.message);
                 if (!eventChips?.length) throw new Error('No event_chips defined for this event.');
 
-                // Kick off reference resolution early; we only need it if framing passes.
-                const refsPromise = resolveEventChipColors(eventChips as EventChip[], {
-                    modelId: 'chip-references', version: '2', onlyMissing: !rederive,
-                });
-
-                // Fetch + normalize ONCE.
-                const original = await fetchImage(assertAllowedUrl(imageUrl));
-                const normalized = await sharp(original)
-                    .rotate().resize({ width: MAX_DIM, height: MAX_DIM, fit: 'inside', withoutEnlargement: true })
-                    .jpeg({ quality: 90 }).toBuffer();
-                const normalizedB64 = normalized.toString('base64');
-
-                // Framing detector + pixel decode, concurrently.
-                const [frameSeg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
-                    runSegmentation(normalizedB64, {
-                        modelId: FRAMING_MODEL_ID, version: FRAMING_VERSION,
-                        confidence: 40,
+                // Reference-photo colour derivation and the image fetch are
+                // independent; overlap them. Colours feed the pipeline's
+                // colour-match fallback tier, so they must be ready before it runs.
+                const [resolvedChips, original] = await Promise.all([
+                    resolveEventChipColors(eventChips as EventChip[], {
+                        modelId: 'chip-references', version: '2', onlyMissing: !rederive,
                     }),
-                    decodeImage(normalized),
+                    fetchImage(assertAllowedUrl(imageUrl)),
                 ]);
 
-                // ── PHASE 1: framing ──
-                const frameArea = frameSeg.image.width * frameSeg.image.height;
-                const filtered = filterStacks(frameSeg.predictions, frameArea);
-                const validity = validateArrangement(filtered);
-                send({ phase: 'framing', valid: validity.valid, reason: validity.reason, stackCount: filtered.length });
-                if (!validity.valid) { controller.close(); return; }   // short-circuit: no counting
-
-                // ── PHASE 2: count (reuses the SAME framing boxes for grouping) ──
-                const seg = await runSegmentation(normalizedB64, {
-                    modelId: 'stack-count-inzqf', version: '20', confidence: 0.75, overlap: 0.8,
-                });
-
-                const sx = seg.image.width ? img.width / seg.image.width : 1;
-                const sy = seg.image.height ? img.height / seg.image.height : 1;
-                const needsScale = Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6;
-                const detected: DetectedChip[] = seg.predictions.map((p, i) => ({
-                    id: p.detection_id ?? String(i),
-                    class: p.class,
-                    confidence: p.confidence,
-                    center: { x: p.x * sx, y: p.y * sy },
-                    bbox: { width: p.width * sx, height: p.height * sy },
-                    color: sampleColorInPolygon(img, needsScale ? p.points.map((pt) => ({ x: pt.x * sx, y: pt.y * sy })) : p.points),
-                }));
-
-                const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
-                const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
-                const stackBoxes: StackBox[] = filtered.map((p) => ({
-                    x: p.x * fx, y: p.y * fy, width: p.width * fx, height: p.height * fy,
-                }));
-
-                const resolvedChips = await refsPromise;
+                // Cache any newly derived colours back, so the next scan of this
+                // event skips the reference inference entirely.
                 const changed = resolvedChips.filter((c, idx) => c.color && c.color !== eventChips[idx].color);
                 if (changed.length > 0) {
                     await Promise.all(changed.map((c) =>
@@ -126,21 +98,38 @@ export async function POST(req: NextRequest) {
                     )).catch((e) => console.error('[scan] caching derived colors failed', e));
                 }
 
-                const { chips, summary } = classifyChips(detected, resolvedChips, { stackBoxes });
-                const denominations = summary.byDenomination.map((d) => ({
-                    value: d.value, count: d.count, color: d.color ?? null, needsReview: !!d.needsReview,
-                }));
-                const total = denominations.reduce((s, d) => s + d.value * d.count, 0);
+                const result = await runChipCount(original, resolvedChips, {
+                    framingCheck: 'strict',
+                    // Fires between the framing inference and the per-stack work,
+                    // which is exactly when the app should flip to "counting".
+                    onFramingPassed: (stackCount) =>
+                        send({ phase: 'framing', valid: true, stackCount }),
+                });
 
                 send({
-                    phase: 'count', total, denominations,
-                    count: chips.length, stackCount: stackBoxes.length,
-                    image: { width: img.width, height: img.height },
-                    references: resolvedChips.map((c) => ({ id: c.id, value: c.value, colorName: c.color_name, color: c.color })),
-                    summary, chips,
+                    phase: 'count',
+                    total: result.total,
+                    denominations: result.denominations,
+                    count: result.count,
+                    stackCount: result.stackCount,
+                    image: result.image,
+                    references: resolvedChips.map((c) => ({
+                        id: c.id, value: c.value, colorName: c.color_name, color: c.color,
+                    })),
+                    summary: result.summary,
+                    chips: result.chips,
+                    stacks: result.stacks,
                 });
                 controller.close();
             } catch (e) {
+                // A framing rejection is a normal outcome, not a failure: the app
+                // shows the reason and sends the user back to retake. Keeping it
+                // on the `framing` phase preserves the existing client contract.
+                if (e instanceof FramingError) {
+                    send({ phase: 'framing', valid: false, reason: e.message, stackCount: e.stackCount });
+                    controller.close();
+                    return;
+                }
                 send({ phase: 'error', error: e instanceof Error ? e.message : 'Unknown error' });
                 controller.close();
             }

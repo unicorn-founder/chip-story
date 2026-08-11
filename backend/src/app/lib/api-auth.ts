@@ -30,6 +30,7 @@ export type ApiErrorCode =
     | 'invalid_request'
     | 'payload_too_large'
     | 'unsupported_media_type'
+    | 'invalid_framing'
     | 'upstream_error'
     | 'internal_error';
 
@@ -54,6 +55,7 @@ const STATUS_FOR: Record<ApiErrorCode, number> = {
     invalid_request: 400,
     payload_too_large: 413,
     unsupported_media_type: 415,
+    invalid_framing: 422,
     upstream_error: 502,
     internal_error: 500,
 };
@@ -68,6 +70,8 @@ const MESSAGE_FOR: Partial<Record<ApiErrorCode, string>> = {
     rate_limited: 'Rate limit exceeded. Slow down and retry.',
     quota_exceeded:
         'Monthly request quota exhausted. Upgrade your plan or wait for the next period.',
+    invalid_framing:
+        'The photo is not a single row of side-by-side chip stacks. See the framing requirements in the docs.',
 };
 
 export interface GateContext {

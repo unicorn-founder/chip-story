@@ -6,6 +6,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Card, PageHead } from '../ui';
+import { Playground } from './Playground';
+import { SAMPLES } from '../playground/samples';
 
 export const metadata = {
     title: 'API reference',
@@ -29,6 +31,7 @@ function C({ children }: { children: ReactNode }) {
 
 const SECTIONS = [
     { id: 'auth', label: 'Authentication' },
+    { id: 'framing', label: 'Framing rules' },
     { id: 'count', label: 'Count chips' },
     { id: 'response', label: 'Response' },
     { id: 'limits', label: 'Limits' },
@@ -103,6 +106,7 @@ const ERRORS: [string, string, string][] = [
     ['403', 'org_suspended', 'The account is suspended.'],
     ['413', 'payload_too_large', 'Image exceeds 15 MB.'],
     ['415', 'unsupported_media_type', 'Content-Type was neither multipart nor JSON.'],
+    ['422', 'invalid_framing', 'The photo is not a single row of side-by-side stacks. Message says which rule failed.'],
     ['429', 'rate_limited', 'Per-minute limit exceeded. Honour Retry-After.'],
     ['502', 'upstream_error', 'Counting failed. Safe to retry; not billed.'],
     ['500', 'internal_error', 'Unexpected failure. Not billed.'],
@@ -133,6 +137,10 @@ export default function DocsPage() {
                     }
                 />
 
+                {/* Renders only once photos are configured — an empty demo on a
+                    public page is worse than no demo. See playground/samples.ts. */}
+                {SAMPLES.length > 0 && <Playground samples={SAMPLES} apiBase={API} />}
+
                 <Card title="Authentication" hint="Every request needs a key.">
                     <div id="auth" />
                     <Pre>{`Authorization: Bearer cs_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx`}</Pre>
@@ -143,6 +151,92 @@ export default function DocsPage() {
                     <p className="prose">
                         There are <strong>no CORS headers</strong> on this API, deliberately: a key in a
                         browser bundle is a key every visitor has. Call it from your server.
+                    </p>
+                </Card>
+
+
+                <Card
+                    title="Framing rules"
+                    hint="Not style advice — the API rejects photos that break these."
+                >
+                    <div id="framing" />
+                    <p className="prose">
+                        The counting model is calibrated for <strong>one horizontal row of
+                        side-by-side stacks, photographed side-on at a consistent
+                        distance</strong>. That is the arrangement it was trained on, and on
+                        anything else it does not fail loudly — it returns a confident,
+                        wrong number. So we check the arrangement first and reject the photo
+                        rather than hand you a total you cannot trust.
+                    </p>
+
+                    <p className="prose">
+                        A rejected request returns <C>422</C> with{' '}
+                        <C>invalid_framing</C> and a message naming the specific rule that
+                        failed, which is safe to show to your end user verbatim.
+                    </p>
+
+                    <div className="table-wrap" style={{ marginTop: 16 }}>
+                        <table className="table" style={{ minWidth: 520 }}>
+                            <thead>
+                                <tr>
+                                    <th>Rule</th>
+                                    <th>Why</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td className="td-strong" style={{ whiteSpace: 'normal' }}>
+                                        One row, side by side
+                                    </td>
+                                    <td style={{ whiteSpace: 'normal' }}>
+                                        Stack bases must sit on a common line. Stacks arranged in
+                                        depth, or in a second row behind the first, are rejected —
+                                        the far row is both occluded and at a different scale.
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td className="td-strong" style={{ whiteSpace: 'normal' }}>
+                                        Not bunched together
+                                    </td>
+                                    <td style={{ whiteSpace: 'normal' }}>
+                                        Neighbouring stacks may touch but must not substantially
+                                        overlap. Each stack is cropped and counted in isolation, and
+                                        a stack hidden behind another cannot be.
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td className="td-strong" style={{ whiteSpace: 'normal' }}>
+                                        Even distance
+                                    </td>
+                                    <td style={{ whiteSpace: 'normal' }}>
+                                        All stacks roughly the same distance from the camera. Wildly
+                                        differing apparent widths mean a receding shot, where the
+                                        far stacks are too small to segment reliably.
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td className="td-strong" style={{ whiteSpace: 'normal' }}>
+                                        Subject fills the frame
+                                    </td>
+                                    <td style={{ whiteSpace: 'normal' }}>
+                                        Stacks smaller than ~0.4% of the image area are ignored, so
+                                        chips on a neighbouring table are not counted as yours.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <p className="prose" style={{ marginTop: 16 }}>
+                        A single stack is always accepted — the rules above only apply once
+                        there are two or more.
+                    </p>
+
+                    <p className="prose">
+                        You can opt out with <C>strict_framing=false</C>, which skips the check
+                        and counts whatever it finds. Only do this if you are showing the
+                        result to a human who will sanity-check it; the totals are not
+                        reliable on arrangements the model was not built for.
                     </p>
                 </Card>
 
@@ -322,7 +416,8 @@ X-Quota-Remaining: 243`}</Pre>
                         </li>
                         <li>
                             Leave a little space between stacks. Touching stacks are separated
-                            automatically, but a gap makes it cleaner.
+                            automatically, but a gap makes it cleaner — and heavy overlap is
+                            rejected outright, see <a href="#framing" className="link">Framing rules</a>.
                         </li>
                         <li>
                             Pass every denomination that could be present, and no more. Extra values the

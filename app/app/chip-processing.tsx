@@ -7,6 +7,7 @@ import {IconSymbol} from '@/components/ui/icon-symbol';
 import * as Haptics from 'expo-haptics';
 import * as Crypto from 'expo-crypto';
 import {supabase} from '@/services/supabase';
+import {API_BASE_URL} from '@/services/config';
 import PrimaryButton from '@/components/ui/primary-button';
 import {fetch as expoFetch} from 'expo/fetch';
 
@@ -19,17 +20,10 @@ const TEXT = '#eef0ee';
 const TEXT_DIM = '#8a918a';
 const ERROR = '#ff6b6b';
 
-// -- Backend wiring: point these at your Vercel routes --
-const API_BASE = "https://chip-story.vercel.app" ?? '';
-const FRAME_VALIDITY_PATH = '/api/chips/frame-validity';
-const COUNT_PATH = '/api/chips/count';
+// -- Backend wiring: hosts live in services/config.ts --
+const SCAN_PATH = '/api/chips/scan';
 
 // -- Endpoint contracts --
-interface FrameValidityResponse {
-    valid: boolean;
-    reason?: string;
-}
-
 interface AiDenomination {
     value: number;
     count: number;
@@ -54,7 +48,7 @@ const PHASE_ORDER: Exclude<Phase, 'error'>[] = ['uploading', 'checking', 'counti
 
 async function postStream(path: string, body: unknown, onEvent: (ev: any) => void): Promise<void> {
     const { data: { session } } = await supabase.auth.getSession();
-    const res = await expoFetch(`${API_BASE}${path}`, {
+    const res = await expoFetch(`${API_BASE_URL}${path}`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -124,7 +118,6 @@ export default function ChipProcessingScreen() {
         });
     }, [router, uri, eventId]);
 
-    const SCAN_PATH = '/api/chips/scan';
     const run = useCallback(async () => {
         if (!uri || !eventId) {
             setPhase('error');
