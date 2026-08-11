@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, ReactNode } from "react";
+import { useState } from "react";
+import Link from "next/link";
 
 const COLORS = {
   bg: "#0B0E0F",
@@ -147,15 +148,10 @@ export default function SupportPage() {
         background: COLORS.bg,
         color: COLORS.white,
         minHeight: "100vh",
-        fontFamily: "'Outfit', 'Sora', system-ui, sans-serif",
+        fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif",
         WebkitFontSmoothing: "antialiased",
       }}
     >
-      <link
-        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap"
-        rel="stylesheet"
-      />
-
       {/* Nav */}
       <nav
         style={{
@@ -166,7 +162,7 @@ export default function SupportPage() {
           borderBottom: `1px solid ${COLORS.border}`,
         }}
       >
-        <a
+        <Link
           href="/"
           style={{
             display: "flex",
@@ -200,8 +196,8 @@ export default function SupportPage() {
           >
             Chips Story
           </span>
-        </a>
-        <a
+        </Link>
+        <Link
           href="/"
           style={{
             color: COLORS.greyLight,
@@ -211,7 +207,7 @@ export default function SupportPage() {
           }}
         >
           ← Back to home
-        </a>
+        </Link>
       </nav>
 
       {/* Content */}
@@ -485,24 +481,24 @@ export default function SupportPage() {
         >
           <span>© 2026 Smaipa AI UG (haftungsbeschränkt)</span>
           <div style={{ display: "flex", gap: 20 }}>
-            <a
+            <Link
               href="/privacy"
               style={{ color: COLORS.greyDark, textDecoration: "none" }}
             >
               Privacy
-            </a>
-            <a
+            </Link>
+            <Link
               href="/terms"
               style={{ color: COLORS.greyDark, textDecoration: "none" }}
             >
               Terms
-            </a>
-            <a
+            </Link>
+            <Link
               href="/"
               style={{ color: COLORS.greyDark, textDecoration: "none" }}
             >
               Home
-            </a>
+            </Link>
           </div>
         </div>
       </main>

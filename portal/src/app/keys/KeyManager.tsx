@@ -2,165 +2,84 @@
 
 // src/app/keys/KeyManager.tsx
 //
-// Create / reveal-once / revoke. The plaintext secret only ever exists in the
-// `created` state below, which is dropped as soon as the panel is dismissed —
+// Create / reveal-once / revoke. The plaintext secret exists only in the
+// `created` action result below, dropped as soon as the panel is dismissed —
 // there is no way to fetch it again, by design, and the copy says so.
 
 import { useActionState, useState } from 'react';
 import { createApiKey, revokeApiKey, type ActionResult, type CreateKeyResult } from '../actions';
-import { COLORS, MONO_STACK, formatDateTime } from '../theme';
-import { Badge, Card, Mono, SectionTitle, EmptyState } from '../ui';
+import { formatDateTime, formatRelative } from '../theme';
+import { Badge, Card, EmptyState } from '../ui';
 import { maskedKey } from '@/lib/api-keys';
 import type { PortalKey } from '../data';
 
-function RevealPanel({ plaintext, name, onDone }: { plaintext: string; name: string; onDone: () => void }) {
+function RevealPanel({
+    plaintext,
+    name,
+    onDone,
+}: {
+    plaintext: string;
+    name: string;
+    onDone: () => void;
+}) {
     const [copied, setCopied] = useState(false);
 
     return (
-        <Card style={{ borderColor: 'rgba(27,140,90,0.4)', background: 'rgba(27,140,90,0.06)' }}>
-            <SectionTitle hint="This is the only time it will be shown. Store it somewhere safe before closing this panel.">
-                {`Key "${name}" created`}
-            </SectionTitle>
-
-            <div
-                style={{
-                    display: 'flex',
-                    gap: 10,
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    padding: '14px 16px',
-                    borderRadius: 10,
-                    background: COLORS.bg,
-                    border: `1px solid ${COLORS.border}`,
-                }}
-            >
-                <code
-                    style={{
-                        fontFamily: MONO_STACK,
-                        fontSize: '0.85rem',
-                        color: COLORS.greenLight,
-                        wordBreak: 'break-all',
-                        flex: 1,
-                        minWidth: 220,
-                    }}
-                >
-                    {plaintext}
-                </code>
+        <Card
+            variant="accent"
+            title={`Key “${name}” created`}
+            hint="This is the only time it will be shown. Store it somewhere safe before closing this panel."
+        >
+            <div className="secret">
+                <code className="secret__value">{plaintext}</code>
                 <button
                     type="button"
+                    className="btn btn--secondary btn--sm"
                     onClick={async () => {
                         try {
                             await navigator.clipboard.writeText(plaintext);
                             setCopied(true);
                             setTimeout(() => setCopied(false), 2000);
                         } catch {
+                            // Clipboard access can be blocked; the value is
+                            // selectable on screen either way.
                             setCopied(false);
                         }
-                    }}
-                    style={{
-                        padding: '9px 16px',
-                        borderRadius: 8,
-                        border: `1px solid ${COLORS.border}`,
-                        background: COLORS.bgCard,
-                        color: COLORS.white,
-                        fontSize: '0.84rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        fontFamily: 'inherit',
                     }}
                 >
                     {copied ? 'Copied' : 'Copy'}
                 </button>
             </div>
 
-            <button
-                type="button"
-                onClick={onDone}
-                style={{
-                    marginTop: 16,
-                    padding: '10px 18px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                    color: '#fff',
-                    fontWeight: 600,
-                    fontSize: '0.88rem',
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                }}
-            >
+            <button type="button" className="btn btn--primary btn--sm" onClick={onDone} style={{ marginTop: 14 }}>
                 I&apos;ve saved it
             </button>
         </Card>
     );
 }
 
-function RevokeButton({ keyId }: { keyId: string }) {
-    const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
-        revokeApiKey,
-        null
-    );
+function RevokeButton({ keyId, keyName }: { keyId: string; keyName: string }) {
+    const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(revokeApiKey, null);
     const [confirming, setConfirming] = useState(false);
 
     if (!confirming) {
         return (
-            <button
-                type="button"
-                onClick={() => setConfirming(true)}
-                style={{
-                    padding: '7px 14px',
-                    borderRadius: 8,
-                    border: `1px solid ${COLORS.border}`,
-                    background: 'transparent',
-                    color: COLORS.grey,
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                }}
-            >
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirming(true)}>
                 Revoke
             </button>
         );
     }
 
     return (
-        <form action={formAction} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <form action={formAction} className="row" style={{ gap: 6 }}>
             <input type="hidden" name="keyId" value={keyId} />
             {state?.error && (
-                <span style={{ color: COLORS.red, fontSize: '0.78rem' }}>{state.error}</span>
+                <span style={{ color: 'var(--danger-text)', fontSize: '0.76rem' }}>{state.error}</span>
             )}
-            <button
-                type="submit"
-                disabled={pending}
-                style={{
-                    padding: '7px 14px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(212,75,75,0.4)',
-                    background: COLORS.redDim,
-                    color: COLORS.red,
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    cursor: pending ? 'default' : 'pointer',
-                    fontFamily: 'inherit',
-                }}
-            >
-                {pending ? 'Revoking…' : 'Confirm revoke'}
+            <button type="submit" disabled={pending} className="btn btn--danger btn--sm">
+                {pending ? 'Revoking…' : `Revoke ${keyName}`}
             </button>
-            <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                style={{
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: 'transparent',
-                    color: COLORS.grey,
-                    fontSize: '0.8rem',
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                }}
-            >
+            <button type="button" className="btn btn--quiet btn--sm" onClick={() => setConfirming(false)}>
                 Cancel
             </button>
         </form>
@@ -177,7 +96,7 @@ export function KeyManager({ orgId, keys }: { orgId: string; keys: PortalKey[] }
     const showReveal = state?.ok && state.plaintext && !dismissed;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <div className="stack">
             {showReveal && (
                 <RevealPanel
                     plaintext={state.plaintext!}
@@ -186,160 +105,90 @@ export function KeyManager({ orgId, keys }: { orgId: string; keys: PortalKey[] }
                 />
             )}
 
-            <Card>
-                <SectionTitle hint="Live keys count against your quota. Test keys behave identically but are easy to tell apart in the usage log.">
-                    Create a key
-                </SectionTitle>
-
+            <Card
+                title="Create a key"
+                hint="Live and test keys behave identically and share one quota — the label just makes them easy to tell apart in the usage log."
+            >
                 <form
                     action={(fd) => {
                         setDismissed(false);
                         formAction(fd);
                     }}
-                    style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}
+                    className="form-row"
                 >
                     <input type="hidden" name="orgId" value={orgId} />
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 7, flex: 1, minWidth: 220 }}>
-                        <span style={{ fontSize: '0.8rem', color: COLORS.greyLight, fontWeight: 500 }}>
+                    <div className="field">
+                        <label className="field__label" htmlFor="key-name">
                             Key name
-                        </span>
+                        </label>
                         <input
+                            id="key-name"
                             name="name"
+                            className="input"
                             required
                             maxLength={80}
                             placeholder="Production server"
-                            style={{
-                                padding: '12px 15px',
-                                borderRadius: 10,
-                                border: `1px solid ${COLORS.border}`,
-                                background: COLORS.bgInput,
-                                color: COLORS.white,
-                                fontSize: '0.92rem',
-                                outline: 'none',
-                                fontFamily: 'inherit',
-                            }}
                         />
-                    </label>
+                    </div>
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        <span style={{ fontSize: '0.8rem', color: COLORS.greyLight, fontWeight: 500 }}>
+                    <div className="field" style={{ flex: '0 0 140px' }}>
+                        <label className="field__label" htmlFor="key-env">
                             Environment
-                        </span>
-                        <select
-                            name="environment"
-                            defaultValue="live"
-                            style={{
-                                padding: '12px 15px',
-                                borderRadius: 10,
-                                border: `1px solid ${COLORS.border}`,
-                                background: COLORS.bgInput,
-                                color: COLORS.white,
-                                fontSize: '0.92rem',
-                                outline: 'none',
-                                fontFamily: 'inherit',
-                            }}
-                        >
+                        </label>
+                        <select id="key-env" name="environment" className="select" defaultValue="live">
                             <option value="live">Live</option>
                             <option value="test">Test</option>
                         </select>
-                    </label>
+                    </div>
 
-                    <button
-                        type="submit"
-                        disabled={pending}
-                        style={{
-                            padding: '12px 22px',
-                            borderRadius: 10,
-                            border: 'none',
-                            background: pending
-                                ? COLORS.greenDim
-                                : `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                            color: '#fff',
-                            fontWeight: 600,
-                            fontSize: '0.92rem',
-                            cursor: pending ? 'default' : 'pointer',
-                            fontFamily: 'inherit',
-                        }}
-                    >
+                    <button type="submit" disabled={pending} className="btn btn--primary">
                         {pending ? 'Creating…' : 'Create key'}
                     </button>
                 </form>
 
                 {state?.error && (
-                    <div
-                        style={{
-                            marginTop: 14,
-                            padding: '11px 14px',
-                            borderRadius: 10,
-                            background: COLORS.redDim,
-                            border: '1px solid rgba(212,75,75,0.25)',
-                            color: COLORS.red,
-                            fontSize: '0.86rem',
-                        }}
-                    >
+                    <div className="alert alert--error" role="alert" style={{ marginTop: 14 }}>
                         {state.error}
                     </div>
                 )}
             </Card>
 
-            <Card padded={false}>
-                <div style={{ padding: '24px 24px 0' }}>
-                    <SectionTitle hint="Revoking takes effect immediately — in-flight requests using the key will start failing.">
-                        Your keys
-                    </SectionTitle>
-                </div>
-
+            <Card
+                flush
+                title="Your keys"
+                hint="Revoking takes effect on the very next request — there is no cache to wait out."
+            >
                 {keys.length === 0 ? (
                     <EmptyState
                         title="No keys yet"
                         body="Create one above to start calling the API. You'll see the secret exactly once."
                     />
                 ) : (
-                    <div style={{ padding: '0 24px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ padding: '0 22px 22px' }} className="stack-sm">
                         {keys.map((k) => (
-                            <div
-                                key={k.id}
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 14,
-                                    padding: '14px 16px',
-                                    borderRadius: 10,
-                                    background: 'rgba(255,255,255,0.02)',
-                                    border: `1px solid ${COLORS.border}`,
-                                    flexWrap: 'wrap',
-                                    opacity: k.revoked_at ? 0.55 : 1,
-                                }}
-                            >
-                                <div style={{ minWidth: 200 }}>
-                                    <div
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 8,
-                                            marginBottom: 4,
-                                            flexWrap: 'wrap',
-                                        }}
-                                    >
-                                        <span style={{ fontWeight: 600, fontSize: '0.92rem', color: COLORS.white }}>
-                                            {k.name}
-                                        </span>
+                            <div key={k.id} className={k.revoked_at ? 'item item--muted' : 'item'}>
+                                <div className="item__main">
+                                    <div className="item__name">
+                                        {k.name}
                                         <Badge tone={k.environment === 'live' ? 'good' : 'neutral'}>
                                             {k.environment}
                                         </Badge>
                                         {k.revoked_at && <Badge tone="bad">revoked</Badge>}
                                     </div>
-                                    <Mono>{maskedKey(k.prefix, k.last_four)}</Mono>
+                                    <span className="key-stub">{maskedKey(k.prefix, k.last_four)}</span>
                                 </div>
 
-                                <div style={{ fontSize: '0.78rem', color: COLORS.grey, lineHeight: 1.6 }}>
-                                    <div>Created {formatDateTime(k.created_at)}</div>
-                                    <div>Last used {formatDateTime(k.last_used_at)}</div>
+                                <div className="item__meta">
+                                    <div title={formatDateTime(k.created_at)}>
+                                        Created {formatRelative(k.created_at).toLowerCase()}
+                                    </div>
+                                    <div title={k.last_used_at ? formatDateTime(k.last_used_at) : undefined}>
+                                        Last used {formatRelative(k.last_used_at).toLowerCase()}
+                                    </div>
                                 </div>
 
-                                {!k.revoked_at && <RevokeButton keyId={k.id} />}
+                                {!k.revoked_at && <RevokeButton keyId={k.id} keyName={k.name} />}
                             </div>
                         ))}
                     </div>

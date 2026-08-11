@@ -1,4 +1,10 @@
 import { ReactNode } from "react";
+import Link from "next/link";
+
+export const metadata = {
+    title: "Privacy Policy",
+    description: "How Chips Story collects, uses and protects your data.",
+};
 
 // ⚠️  TODO BEFORE SUBMISSION — fill these in or Apple will reject:
 const COMPANY_ADDRESS_LINE1 = "Weilburger Straße 16";
@@ -67,17 +73,15 @@ export default function Page() {
   return (
       <div style={{
         background: COLORS.bg, color: COLORS.white, minHeight: "100vh",
-        fontFamily: "'Outfit', 'Sora', system-ui, sans-serif",
+        fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif",
         WebkitFontSmoothing: "antialiased",
       }}>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
-
         {/* Nav */}
         <nav style={{
           padding: "16px 32px", display: "flex", justifyContent: "space-between",
           alignItems: "center", borderBottom: `1px solid ${COLORS.border}`,
         }}>
-          <a href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
+          <Link href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
             <div style={{
               width: 36, height: 36, borderRadius: "50%",
               background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
@@ -85,10 +89,10 @@ export default function Page() {
               fontSize: 13, fontWeight: 800, color: "#fff",
             }}>CS</div>
             <span style={{ fontWeight: 700, fontSize: "1.2rem", color: COLORS.white }}>Chips Story</span>
-          </a>
-          <a href="/" style={{
+          </Link>
+          <Link href="/" style={{
             color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500,
-          }}>← Back to home</a>
+          }}>← Back to home</Link>
         </nav>
 
         {/* Content */}
@@ -383,8 +387,8 @@ export default function Page() {
           }}>
             <span>© 2026 Smaipa AI UG (haftungsbeschränkt)</span>
             <div style={{ display: "flex", gap: 20 }}>
-              <a href="/terms" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Terms</a>
-              <a href="/" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Home</a>
+              <Link href="/terms" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Terms</Link>
+              <Link href="/" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Home</Link>
             </div>
           </div>
         </main>

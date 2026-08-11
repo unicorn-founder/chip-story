@@ -1,4 +1,10 @@
 import { ReactNode } from "react";
+import Link from "next/link";
+
+export const metadata = {
+    title: "Terms of Service",
+    description: "The terms governing your use of the Chips Story app and services.",
+};
 
 // ⚠️  TODO BEFORE SUBMISSION — fill these in:
 const COMPANY_ADDRESS_LINE1 = "Weilburger Straße 16";
@@ -67,17 +73,15 @@ export default function Page() {
   return (
     <div style={{
       background: COLORS.bg, color: COLORS.white, minHeight: "100vh",
-      fontFamily: "'Outfit', 'Sora', system-ui, sans-serif",
+      fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif",
       WebkitFontSmoothing: "antialiased",
     }}>
-      <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
-
       {/* Nav */}
       <nav style={{
         padding: "16px 32px", display: "flex", justifyContent: "space-between",
         alignItems: "center", borderBottom: `1px solid ${COLORS.border}`,
       }}>
-        <a href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
+        <Link href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
           <div style={{
             width: 36, height: 36, borderRadius: "50%",
             background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
@@ -85,10 +89,10 @@ export default function Page() {
             fontSize: 13, fontWeight: 800, color: "#fff",
           }}>CS</div>
           <span style={{ fontWeight: 700, fontSize: "1.2rem", color: COLORS.white }}>Chips Story</span>
-        </a>
-        <a href="/" style={{
+        </Link>
+        <Link href="/" style={{
           color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500,
-        }}>← Back to home</a>
+        }}>← Back to home</Link>
       </nav>
 
       {/* Content */}
@@ -192,7 +196,7 @@ export default function Page() {
             Alternatively, you may request deletion by contacting us at{" "}
             <a href={`mailto:${PRIVACY_EMAIL}`} style={{ color: COLORS.greenLight }}>{PRIVACY_EMAIL}</a>.
             See our{" "}
-            <a href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy</a> for full details
+            <Link href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy</Link> for full details
             on data deletion.
           </P>
         </Section>
@@ -212,7 +216,7 @@ export default function Page() {
           <P>
             For information about how Your Content (including chip stack photos) may be used for AI model
             training, and how to opt out, please see our{" "}
-            <a href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy — Section 4</a>.
+            <Link href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy — Section 4</Link>.
             AI training use requires your separate explicit consent.
           </P>
         </Section>
@@ -227,7 +231,7 @@ export default function Page() {
           <P>
             We will always obtain your explicit consent before sharing any personal data with
             third-party AI services. See our{" "}
-            <a href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy</a> for full details.
+            <Link href="/privacy" style={{ color: COLORS.greenLight }}>Privacy Policy</Link> for full details.
           </P>
         </Section>
 
@@ -418,8 +422,8 @@ export default function Page() {
         }}>
           <span>© 2026 Smaipa AI UG (haftungsbeschränkt)</span>
           <div style={{ display: "flex", gap: 20 }}>
-            <a href="/privacy" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Privacy</a>
-            <a href="/" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Home</a>
+            <Link href="/privacy" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Privacy</Link>
+            <Link href="/" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Home</Link>
           </div>
         </div>
       </main>

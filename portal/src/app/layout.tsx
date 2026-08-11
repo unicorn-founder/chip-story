@@ -1,16 +1,23 @@
 // src/app/layout.tsx
 //
-// Root layout for the portal app (portal.chipsstory.com). Auth redirects happen
-// in src/proxy.ts — which, unlike a Server Component, can write the refreshed
-// session cookies. This layout only decides what the chrome looks like.
+// Root layout. Auth redirects happen in src/proxy.ts — which, unlike a Server
+// Component, can write the refreshed session cookies. This decides chrome only.
 
 import type { ReactNode } from 'react';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Outfit } from 'next/font/google';
 import { getPortalUser } from '@/lib/supabase-portal';
 import { getCurrentOrg } from './data';
 import { PortalNav } from './PortalNav';
-import { COLORS, FONT_STACK } from './theme';
 import './globals.css';
+
+// Self-hosted by Next at build time: no render-blocking request to Google, no
+// layout shift, no third-party connection from a page that handles credentials.
+const outfit = Outfit({
+    subsets: ['latin'],
+    display: 'swap',
+    variable: '--font-outfit',
+});
 
 export const metadata: Metadata = {
     title: {
@@ -20,34 +27,25 @@ export const metadata: Metadata = {
     description: 'API keys, usage and documentation for the Chips Story chip counting API.',
 };
 
+export const viewport: Viewport = {
+    themeColor: '#0a0c0d',
+    colorScheme: 'dark',
+};
+
 export default async function RootLayout({ children }: { children: ReactNode }) {
     const user = await getPortalUser();
     // Only signed-in users have an org; /docs renders for anonymous visitors.
     const org = user ? await getCurrentOrg() : null;
 
     return (
-        <html lang="en">
-            <head>
-                <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link
-                    href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap"
-                    rel="stylesheet"
-                />
-            </head>
-            <body
-                style={{
-                    background: COLORS.bg,
-                    color: COLORS.white,
-                    minHeight: '100vh',
-                    margin: 0,
-                    fontFamily: FONT_STACK,
-                    WebkitFontSmoothing: 'antialiased',
-                }}
-            >
-                {user && <PortalNav orgName={org?.name ?? null} email={user.email ?? null} />}
-                <main style={{ maxWidth: 1080, margin: '0 auto', padding: '36px 24px 80px' }}>
-                    {children}
-                </main>
+        <html lang="en" className={outfit.variable}>
+            <body>
+                <div className="shell">
+                    {user && <PortalNav orgName={org?.name ?? null} email={user.email ?? null} />}
+                    <main className="main">
+                        <div className="container">{children}</div>
+                    </main>
+                </div>
             </body>
         </html>
     );

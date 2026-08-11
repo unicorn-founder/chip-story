@@ -1,0 +1,58 @@
+/* Marketing site — minimal reset only.
+ *
+ * These pages style themselves with inline style objects (one `className` across
+ * all four, and it's a local prop), so there is no utility framework here and
+ * nothing to configure. Tailwind stayed behind in `backend`, where /review
+ * actually uses it. */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #0b0e0f;
+    color: #e8eae9;
+    font-family: var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+p,
+figure {
+    margin: 0;
+}
+
+a {
+    color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+::selection {
+    background: rgba(27, 140, 90, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}

@@ -3,158 +3,141 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getApiKeys, getCurrentOrg, getUsageSummary } from './data';
-import { Card, QuotaBar, SectionTitle, StatTile, UsageBars, Badge, Mono } from './ui';
-import { COLORS, formatCount, formatDateTime } from './theme';
+import { Badge, Card, EmptyState, PageHead, QuotaBar, StatTile, UsageBars } from './ui';
+import { formatCount, formatDuration, formatRelative } from './theme';
 import { maskedKey } from '@/lib/api-keys';
 
-export default async function PortalOverview() {
+function Trend({ pct }: { pct: number | null }) {
+    if (pct === null) return <>requests</>;
+    const rounded = Math.round(pct);
+    if (rounded === 0) return <>flat vs prior 30d</>;
+    const up = rounded > 0;
+    return (
+        <>
+            <span style={{ color: up ? 'var(--accent-text)' : 'var(--text-muted)' }}>
+                {up ? '↗' : '↘'} {Math.abs(rounded)}%
+            </span>{' '}
+            vs prior 30d
+        </>
+    );
+}
+
+export default async function Overview() {
     const org = await getCurrentOrg();
     if (!org) redirect('/onboarding');
 
     const [usage, keys] = await Promise.all([getUsageSummary(org.id), getApiKeys(org.id)]);
     const activeKeys = keys.filter((k) => !k.revoked_at);
+
     const successRate =
         usage.totalRequests30d > 0
             ? ((usage.totalRequests30d - usage.failedRequests30d) / usage.totalRequests30d) * 100
             : null;
 
+    const quotaPct = org.monthly_quota > 0 ? (usage.quotaUsed / org.monthly_quota) * 100 : 0;
+
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-            <div>
-                <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: -0.8, color: COLORS.white }}>
-                    {org.name}
-                </h1>
-                <p style={{ color: COLORS.grey, fontSize: '0.9rem', marginTop: 6, fontWeight: 300 }}>
-                    Plan <Badge tone="good">{org.plan}</Badge> · {org.rate_limit_per_minute} requests/min ·{' '}
-                    {org.monthly_quota.toLocaleString('en-GB')} requests/month
-                </p>
-            </div>
+        <div className="stack">
+            <PageHead
+                title={org.name}
+                sub={
+                    <>
+                        <Badge tone="good" dot>
+                            {org.plan}
+                        </Badge>{' '}
+                        · {org.rate_limit_per_minute} req/min per key ·{' '}
+                        {org.monthly_quota.toLocaleString('en-GB')} req/month across the account
+                    </>
+                }
+                actions={
+                    <Link href="/keys" className="btn btn--secondary">
+                        Manage keys
+                    </Link>
+                }
+            />
 
             {org.suspended_at && (
-                <Card style={{ borderColor: 'rgba(212,75,75,0.35)', background: COLORS.redDim }}>
-                    <strong style={{ color: COLORS.red }}>This account is suspended.</strong>
-                    <p style={{ color: COLORS.greyLight, fontSize: '0.88rem', marginTop: 6 }}>
-                        API requests are being rejected. Contact support to restore access.
+                <Card variant="danger" title="This account is suspended">
+                    <p className="prose">
+                        API requests are being rejected with <code className="code">403</code>. Contact
+                        support to restore access.
                     </p>
                 </Card>
             )}
 
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                    gap: 14,
-                }}
-            >
+            <div className="stat-grid">
                 <StatTile
                     label="This month"
                     value={formatCount(usage.quotaUsed)}
                     sub={`of ${formatCount(org.monthly_quota)} requests`}
+                    tone={quotaPct >= 90 ? 'danger' : quotaPct >= 70 ? 'warn' : 'accent'}
                 />
-                <StatTile label="Last 30 days" value={formatCount(usage.totalRequests30d)} sub="requests" />
+                <StatTile
+                    label="Last 30 days"
+                    value={formatCount(usage.totalRequests30d)}
+                    sub={<Trend pct={usage.trendPct} />}
+                />
                 <StatTile
                     label="Success rate"
                     value={successRate == null ? '—' : `${successRate.toFixed(1)}%`}
                     sub={`${usage.failedRequests30d} failed`}
-                    accent={successRate != null && successRate < 95 ? COLORS.gold : COLORS.greenLight}
+                    tone={successRate != null && successRate < 95 ? 'warn' : 'accent'}
                 />
                 <StatTile
-                    label="Median latency"
-                    value={usage.medianLatencyMs == null ? '—' : `${(usage.medianLatencyMs / 1000).toFixed(1)}s`}
+                    label="Latency p50 / p95"
+                    value={
+                        usage.medianLatencyMs == null
+                            ? '—'
+                            : `${formatDuration(usage.medianLatencyMs)} / ${formatDuration(usage.p95LatencyMs)}`
+                    }
                     sub="per request"
-                    accent={COLORS.gold}
                 />
             </div>
 
-            <Card>
-                <SectionTitle hint="Requests per day. Red segments are 4xx/5xx responses.">
-                    Request volume
-                </SectionTitle>
+            <Card title="Request volume" hint="Requests per day. Red marks 4xx and 5xx responses.">
                 <UsageBars days={usage.daily} />
-                <div
-                    style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        marginTop: 10,
-                        fontSize: '0.75rem',
-                        color: COLORS.greyDark,
-                    }}
-                >
-                    <span>{usage.daily[0]?.date}</span>
-                    <span>{usage.daily[usage.daily.length - 1]?.date}</span>
-                </div>
             </Card>
 
-            <Card>
-                <SectionTitle hint="Resets on the first of each month, UTC.">Monthly quota</SectionTitle>
+            <Card title="Monthly quota" hint="Resets on the first of each month, UTC.">
                 <QuotaBar used={usage.quotaUsed} limit={org.monthly_quota} />
             </Card>
 
-            <Card>
-                <SectionTitle
-                    hint={
-                        activeKeys.length === 0
-                            ? 'You have no active keys yet.'
-                            : `${activeKeys.length} active key${activeKeys.length === 1 ? '' : 's'}.`
-                    }
-                >
-                    API keys
-                </SectionTitle>
-
+            <Card
+                flush
+                title="API keys"
+                hint={
+                    activeKeys.length === 0
+                        ? 'No active keys yet.'
+                        : `${activeKeys.length} active key${activeKeys.length === 1 ? '' : 's'}.`
+                }
+            >
                 {activeKeys.length === 0 ? (
-                    <Link
-                        href="/keys"
-                        style={{
-                            display: 'inline-block',
-                            padding: '11px 20px',
-                            borderRadius: 10,
-                            background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                            color: '#fff',
-                            fontWeight: 600,
-                            fontSize: '0.9rem',
-                            textDecoration: 'none',
-                        }}
-                    >
-                        Create your first key
-                    </Link>
+                    <EmptyState
+                        title="No keys yet"
+                        body="Create one to start calling the API. You'll see the secret exactly once."
+                        action={
+                            <Link href="/keys" className="btn btn--primary">
+                                Create your first key
+                            </Link>
+                        }
+                    />
                 ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ padding: '0 22px 22px' }} className="stack-sm">
                         {activeKeys.slice(0, 4).map((k) => (
-                            <div
-                                key={k.id}
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 12,
-                                    padding: '11px 14px',
-                                    borderRadius: 10,
-                                    background: 'rgba(255,255,255,0.02)',
-                                    border: `1px solid ${COLORS.border}`,
-                                    flexWrap: 'wrap',
-                                }}
-                            >
-                                <div>
-                                    <div style={{ fontWeight: 600, fontSize: '0.9rem', color: COLORS.white }}>
+                            <div key={k.id} className="item">
+                                <div className="item__main">
+                                    <div className="item__name">
                                         {k.name}
+                                        {k.environment === 'test' && <Badge>test</Badge>}
                                     </div>
-                                    <Mono>{maskedKey(k.prefix, k.last_four)}</Mono>
+                                    <span className="key-stub">{maskedKey(k.prefix, k.last_four)}</span>
                                 </div>
-                                <div style={{ fontSize: '0.8rem', color: COLORS.grey }}>
-                                    Last used {formatDateTime(k.last_used_at)}
+                                <div className="item__meta">
+                                    Last used {formatRelative(k.last_used_at).toLowerCase()}
                                 </div>
                             </div>
                         ))}
-                        <Link
-                            href="/keys"
-                            style={{
-                                color: COLORS.greenLight,
-                                fontSize: '0.88rem',
-                                fontWeight: 600,
-                                textDecoration: 'none',
-                                marginTop: 4,
-                            }}
-                        >
+                        <Link href="/keys" className="link" style={{ fontSize: 'var(--step--1)' }}>
                             Manage keys →
                         </Link>
                     </div>

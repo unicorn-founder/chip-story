@@ -96,8 +96,18 @@ export interface UsageSummary {
     daily: { date: string; count: number; errors: number }[];
     totalRequests30d: number;
     failedRequests30d: number;
+    /** Requests in the 30 days BEFORE that window, for the trend figure. */
+    totalRequestsPrev30d: number;
+    /**
+     * Percentage change vs the previous 30 days. Null when there is no prior
+     * traffic to compare against — "+100%" off a base of zero is noise, not a
+     * trend, and showing it makes the first week of usage look like a spike.
+     */
+    trendPct: number | null;
     /** Median round-trip time over the last 30 days, in ms. Null if no data. */
     medianLatencyMs: number | null;
+    /** 95th percentile latency — the number that actually reflects tail pain. */
+    p95LatencyMs: number | null;
 }
 
 export async function getUsageSummary(orgId: string): Promise<UsageSummary> {
@@ -111,7 +121,11 @@ export async function getUsageSummary(orgId: string): Promise<UsageSummary> {
     period.setUTCDate(1);
     period.setUTCHours(0, 0, 0, 0);
 
-    const [counterRes, usageRes] = await Promise.all([
+    // Start of the preceding 30-day window, for the trend comparison.
+    const prevSince = new Date(since);
+    prevSince.setUTCDate(prevSince.getUTCDate() - 30);
+
+    const [counterRes, usageRes, prevRes] = await Promise.all([
         supabase
             .from('api_usage_counters')
             .select('used')
@@ -125,6 +139,13 @@ export async function getUsageSummary(orgId: string): Promise<UsageSummary> {
             .gte('created_at', since.toISOString())
             .order('created_at', { ascending: true })
             .limit(10_000),
+        // Count only — we never render these rows, just their total.
+        supabase
+            .from('api_usage')
+            .select('id', { count: 'exact', head: true })
+            .eq('org_id', orgId)
+            .gte('created_at', prevSince.toISOString())
+            .lt('created_at', since.toISOString()),
     ]);
 
     const rows = (usageRes.data ?? []) as {
@@ -157,15 +178,21 @@ export async function getUsageSummary(orgId: string): Promise<UsageSummary> {
     }
 
     latencies.sort((a, b) => a - b);
-    const medianLatencyMs = latencies.length
-        ? latencies[Math.floor(latencies.length / 2)]
-        : null;
+    const percentile = (p: number) =>
+        latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))] : null;
+
+    const prevTotal = prevRes.count ?? 0;
+    // Only meaningful with a non-zero base; see the trendPct doc comment.
+    const trendPct = prevTotal > 0 ? ((rows.length - prevTotal) / prevTotal) * 100 : null;
 
     return {
         quotaUsed: Number((counterRes.data as { used?: number } | null)?.used ?? 0),
         daily: [...buckets.values()],
         totalRequests30d: rows.length,
         failedRequests30d: failed,
-        medianLatencyMs,
+        totalRequestsPrev30d: prevTotal,
+        trendPct,
+        medianLatencyMs: percentile(0.5),
+        p95LatencyMs: percentile(0.95),
     };
 }

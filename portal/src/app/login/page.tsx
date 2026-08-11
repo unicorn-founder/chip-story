@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { AuthForm } from '../AuthForm';
 
-export const metadata = { title: 'Sign in — Chips Story API' };
+export const metadata = { title: 'Sign in' };
 
 // AuthForm reads `?next=` via useSearchParams, which needs a Suspense boundary.
 export default function LoginPage() {

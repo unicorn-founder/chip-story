@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, ReactNode, CSSProperties } from "react";
+import { useState, useEffect, useRef, ReactNode } from "react";
 
 const COLORS = {
     bg: "#0B0E0F",
@@ -32,7 +32,7 @@ function useInView(threshold = 0.15): [React.RefObject<HTMLDivElement | null>, b
         );
         obs.observe(el);
         return () => obs.disconnect();
-    }, []);
+    }, [threshold]);
     return [ref, visible];
 }
 
@@ -447,8 +447,7 @@ function Footer() {
 
 export default function ChipsStoryLanding() {
     return (
-        <div style={{ background: COLORS.bg, color: COLORS.white, minHeight: "100vh", fontFamily: "'Outfit', 'Sora', system-ui, sans-serif", WebkitFontSmoothing: "antialiased" }}>
-            <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+        <div style={{ background: COLORS.bg, color: COLORS.white, minHeight: "100vh", fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif", WebkitFontSmoothing: "antialiased" }}>
             <Nav />
             <Hero />
             <Features />

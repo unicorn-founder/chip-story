@@ -2,22 +2,21 @@
 
 // src/app/AuthForm.tsx
 //
-// Shared email/password form for sign-in and sign-up. Runs entirely in the
-// browser against Supabase Auth: the session lands in cookies, and src/proxy.ts
-// picks it up from there on the next request.
+// Shared email/password + Google form for sign-in and sign-up. Runs entirely in
+// the browser against Supabase Auth: the session lands in cookies, and
+// src/proxy.ts picks it up from there on the next request.
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createPortalBrowserClient } from '@/lib/supabase-portal-browser';
 import { safeNextPath } from '@/lib/safe-redirect';
-import { COLORS } from './theme';
 
-/** Google's four-colour mark. Inlined rather than fetched so the button renders
- *  with no network dependency and no third-party request from the sign-in page. */
+/** Google's four-colour mark, inlined so the sign-in page makes no third-party
+ *  request and the button never renders without its icon. */
 function GoogleMark() {
     return (
-        <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
             <path
                 fill="#4285F4"
                 d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z"
@@ -37,18 +36,6 @@ function GoogleMark() {
         </svg>
     );
 }
-
-const inputStyle: React.CSSProperties = {
-    width: '100%',
-    padding: '13px 16px',
-    borderRadius: 10,
-    border: `1px solid ${COLORS.border}`,
-    background: COLORS.bgInput,
-    color: COLORS.white,
-    fontSize: '0.95rem',
-    outline: 'none',
-    fontFamily: 'inherit',
-};
 
 export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     const router = useRouter();
@@ -85,8 +72,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
                     setError(err.message);
                     return;
                 }
-                // With email confirmation on, there is no session yet — the user
-                // has to click the link first. With it off, Supabase returns a
+                // With email confirmation on there is no session yet — the user
+                // has to click the link first. With it off Supabase returns a
                 // session and we can go straight in.
                 if (!data.session) {
                     setNotice('Check your inbox to confirm your email, then sign in.');
@@ -115,7 +102,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         setBusy(true);
         try {
             const supabase = createPortalBrowserClient();
-            // Supabase bounces to Google, Google bounces back to Supabase's own
+            // Supabase bounces to Google, Google returns to Supabase's own
             // /auth/v1/callback, and Supabase then redirects here with a `code`
             // for our route handler to exchange. `next` rides along so the user
             // lands where they were originally headed.
@@ -130,8 +117,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
                 setError(err.message);
                 setBusy(false);
             }
-            // On success the browser is already navigating to Google; leave
-            // `busy` set so the buttons stay disabled through the handoff.
+            // On success the browser is already navigating away; leave `busy`
+            // set so the buttons stay disabled through the handoff.
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not start Google sign-in.');
             setBusy(false);
@@ -139,32 +126,17 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     }
 
     return (
-        <div style={{ maxWidth: 400, margin: '80px auto 0' }}>
-            <div style={{ textAlign: 'center', marginBottom: 32 }}>
-                <div
-                    style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: '50%',
-                        background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 14,
-                        fontWeight: 800,
-                        color: '#fff',
-                        marginBottom: 16,
-                        boxShadow: `0 0 30px ${COLORS.greenGlow}`,
-                    }}
-                >
+        <div className="auth">
+            <div className="auth__head">
+                <span className="mark mark--lg" aria-hidden="true">
                     CS
-                </div>
-                <h1 style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: -0.6, color: COLORS.white }}>
-                    {isSignup ? 'Create your API account' : 'Sign in to the API portal'}
+                </span>
+                <h1 className="auth__title">
+                    {isSignup ? 'Create your API account' : 'Sign in'}
                 </h1>
-                <p style={{ color: COLORS.grey, fontSize: '0.92rem', marginTop: 8, fontWeight: 300 }}>
+                <p className="auth__sub">
                     {isSignup
-                        ? 'Get an API key and start counting chips from your own app.'
+                        ? 'Get a key and start counting chips from your own app.'
                         : 'Manage your keys and review usage.'}
                 </p>
             </div>
@@ -173,146 +145,65 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
                 type="button"
                 onClick={onGoogle}
                 disabled={busy}
-                style={{
-                    width: '100%',
-                    padding: '13px 20px',
-                    borderRadius: 10,
-                    border: `1px solid ${COLORS.border}`,
-                    background: COLORS.bgCard,
-                    color: COLORS.white,
-                    fontWeight: 600,
-                    fontSize: '0.95rem',
-                    cursor: busy ? 'default' : 'pointer',
-                    fontFamily: 'inherit',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 10,
-                    marginBottom: 18,
-                }}
+                className="btn btn--secondary btn--block"
             >
                 <GoogleMark />
                 Continue with Google
             </button>
 
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    marginBottom: 18,
-                    color: COLORS.greyDark,
-                    fontSize: '0.78rem',
-                }}
-            >
-                <span style={{ flex: 1, height: 1, background: COLORS.border }} />
-                or
-                <span style={{ flex: 1, height: 1, background: COLORS.border }} />
-            </div>
+            <div className="divider">or</div>
 
-            <form
-                onSubmit={onSubmit}
-                style={{
-                    background: COLORS.bgCard,
-                    border: `1px solid ${COLORS.border}`,
-                    borderRadius: 14,
-                    padding: 28,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
-                }}
-            >
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    <span style={{ fontSize: '0.82rem', color: COLORS.greyLight, fontWeight: 500 }}>
+            <form onSubmit={onSubmit} className="card stack-sm">
+                <div className="field">
+                    <label className="field__label" htmlFor="email">
                         Work email
-                    </span>
+                    </label>
                     <input
+                        id="email"
+                        className="input"
                         type="email"
                         required
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        style={inputStyle}
                     />
-                </label>
+                </div>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    <span style={{ fontSize: '0.82rem', color: COLORS.greyLight, fontWeight: 500 }}>
+                <div className="field">
+                    <label className="field__label" htmlFor="password">
                         Password
-                    </span>
+                    </label>
                     <input
+                        id="password"
+                        className="input"
                         type="password"
                         required
                         autoComplete={isSignup ? 'new-password' : 'current-password'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        style={inputStyle}
                     />
-                    {isSignup && (
-                        <span style={{ fontSize: '0.76rem', color: COLORS.greyDark }}>
-                            At least 8 characters.
-                        </span>
-                    )}
-                </label>
+                    {isSignup && <span className="field__hint">At least 8 characters.</span>}
+                </div>
 
                 {error && (
-                    <div
-                        style={{
-                            padding: '11px 14px',
-                            borderRadius: 10,
-                            background: COLORS.redDim,
-                            border: `1px solid rgba(212,75,75,0.25)`,
-                            color: COLORS.red,
-                            fontSize: '0.86rem',
-                        }}
-                    >
+                    <div className="alert alert--error" role="alert">
                         {error}
                     </div>
                 )}
-
                 {notice && (
-                    <div
-                        style={{
-                            padding: '11px 14px',
-                            borderRadius: 10,
-                            background: COLORS.greenGlow,
-                            border: `1px solid rgba(27,140,90,0.25)`,
-                            color: COLORS.greenLight,
-                            fontSize: '0.86rem',
-                        }}
-                    >
+                    <div className="alert alert--success" role="status">
                         {notice}
                     </div>
                 )}
 
-                <button
-                    type="submit"
-                    disabled={busy}
-                    style={{
-                        padding: '13px 20px',
-                        borderRadius: 10,
-                        border: 'none',
-                        background: busy
-                            ? COLORS.greenDim
-                            : `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                        color: '#fff',
-                        fontWeight: 600,
-                        fontSize: '0.95rem',
-                        cursor: busy ? 'default' : 'pointer',
-                        fontFamily: 'inherit',
-                        marginTop: 4,
-                    }}
-                >
+                <button type="submit" disabled={busy} className="btn btn--primary btn--block">
                     {busy ? 'Working…' : isSignup ? 'Create account' : 'Sign in'}
                 </button>
             </form>
 
-            <p style={{ textAlign: 'center', marginTop: 20, fontSize: '0.88rem', color: COLORS.grey }}>
+            <p className="auth__foot">
                 {isSignup ? 'Already have an account? ' : 'No account yet? '}
-                <Link
-                    href={isSignup ? '/login' : '/signup'}
-                    style={{ color: COLORS.greenLight, textDecoration: 'none', fontWeight: 600 }}
-                >
+                <Link href={isSignup ? '/login' : '/signup'} className="link">
                     {isSignup ? 'Sign in' : 'Create one'}
                 </Link>
             </p>

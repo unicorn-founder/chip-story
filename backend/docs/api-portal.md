@@ -4,17 +4,25 @@ The public, key-authenticated API that business customers call. The dashboard
 where they manage keys is a **separate app** in `portal/`, deployed to its own
 subdomain — see `portal/README.md`.
 
-## Three deploys
+## Four apps
 
-| App | Subdomain | Contents |
-| --- | --- | --- |
-| `backend/` | `chipsstory.com` + `api.chipsstory.com` | Marketing site, `/api/chips/*` (mobile app), `/api/v1/count` (public API) |
-| `portal/` | `portal.chipsstory.com` | Developer dashboard and API docs |
-| `app/` | — | Expo mobile app |
+| App | Subdomain | Contents | Heavy deps |
+| --- | --- | --- | --- |
+| `site/` | `chipsstory.com` | Landing page, privacy, terms, support | none |
+| `backend/` | `api.chipsstory.com` | `/api/chips/*` (mobile app), `/api/v1/count` (public API), `/review` (internal tooling) | sharp, Roboflow, AI SDK, Tailwind |
+| `portal/` | `portal.chipsstory.com` | Developer dashboard and API docs | none |
+| `app/` | — | Expo mobile app | — |
 
-`backend` serves both the apex and `api.` today; point them at the same deploy
-and route by path, or split later if the marketing site needs its own release
-cadence.
+Each is a standalone Next.js project with its own `package.json` and deploy.
+`site/` and `portal/` carry no server-side dependencies beyond Next and (for the
+portal) Supabase — only `backend/` needs the image and inference stack.
+
+`/review` stays with `backend` because it calls `/api/chips/count` and
+`/api/review/*` by relative path; separating them would mean giving internal
+tooling a cross-origin API client and its own auth.
+
+`GET /` on the API host returns a small JSON index pointing at the docs, rather
+than the 404 it would otherwise serve now that the marketing pages have moved.
 
 ## Two Supabase projects
 
