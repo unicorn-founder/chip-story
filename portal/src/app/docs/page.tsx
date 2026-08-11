@@ -16,6 +16,9 @@ export const metadata = {
 
 // Single source of truth for the hostname in every example on this page.
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://api.chipsstory.com';
+// Used for the hosted sample photo in the smoke-test curl, so the example is
+// runnable without the reader having to find a picture of poker chips first.
+const PORTAL = process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://portal.chipsstory.com';
 
 function Pre({ children }: { children: string }) {
     return (
@@ -31,6 +34,7 @@ function C({ children }: { children: ReactNode }) {
 
 const SECTIONS = [
     { id: 'auth', label: 'Authentication' },
+    { id: 'test-key', label: 'Test your key' },
     { id: 'framing', label: 'Framing rules' },
     { id: 'count', label: 'Count chips' },
     { id: 'response', label: 'Response' },
@@ -49,6 +53,18 @@ const CURL = `curl ${API}/api/v1/count \\
         {"value": 1000, "color_name": "yellow"},
         {"value": 5000, "color_name": "orange"}
       ]'`;
+
+const SMOKE_TEST = `curl -s ${PORTAL}/samples/row-of-seven.jpg \\
+| curl -s ${API}/api/v1/count \\
+    -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
+    -F "image=@-;filename=chips.jpg;type=image/jpeg" \\
+    -F 'denominations=[
+          {"value": 500,    "color_name": "purple"},
+          {"value": 1000,   "color_name": "yellow"},
+          {"value": 5000,   "color_name": "red"},
+          {"value": 25000,  "color_name": "green"},
+          {"value": 100000, "color_name": "blue"}
+        ]'`;
 
 const RESPONSE = `{
   "object": "chip_count",
@@ -154,6 +170,35 @@ export default function DocsPage() {
                     </p>
                 </Card>
 
+
+
+                <Card
+                    title="Test your key"
+                    hint="Runnable as-is — it pipes one of our sample photos straight in, so you don't need a picture of poker chips to hand."
+                >
+                    <div id="test-key" />
+                    <p className="prose">
+                        Set <C>CHIPS_STORY_API_KEY</C> to the key you copied when you created it,
+                        then run:
+                    </p>
+                    <div style={{ marginTop: 14 }}>
+                        <Pre>{SMOKE_TEST}</Pre>
+                    </div>
+                    <p className="prose" style={{ marginTop: 14 }}>
+                        A working key returns a <C>chip_count</C> of roughly 113 across 7 stacks.
+                        The exact number moves a little between runs — the denomination read is a
+                        model output, not a lookup.
+                    </p>
+                    <p className="prose">
+                        <C>401 invalid_key</C> means the key is wrong or was revoked;{' '}
+                        <C>402 quota_exceeded</C> means the key is valid but the month&apos;s
+                        allowance is gone. Both confirm authentication is wired up correctly.
+                    </p>
+                    <p className="prose">
+                        Note this spends one request against your quota — counting is the only
+                        thing the API does, so there is no free way to check a key.
+                    </p>
+                </Card>
 
                 <Card
                     title="Framing rules"
