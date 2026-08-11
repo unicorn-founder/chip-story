@@ -1,19 +1,26 @@
 // src/app/auth/callback/route.ts
 //
-// Where Supabase sends the user after they click the email confirmation link.
-// Exchanges the one-time code for a session, writing the cookies on the way out
-// (a Route Handler can, a Server Component can't).
+// Where Supabase sends the user after Google sign-in or an email confirmation
+// link. Exchanges the one-time code for a session, writing the cookies on the
+// way out (a Route Handler can, a Server Component can't).
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { safeNextPath } from '@/lib/safe-redirect';
+import { NEXT_COOKIE, clearNextCookie } from '@/lib/next-cookie';
 
 export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
     const { searchParams, origin } = request.nextUrl;
     const code = searchParams.get('code');
-    const next = safeNextPath(searchParams.get('next'));
+
+    // Prefer the cookie (see lib/next-cookie.ts for why the query string is
+    // avoided on OAuth), but still honour ?next= so any link that carries it —
+    // and older email confirmations already in inboxes — keeps working.
+    const next = safeNextPath(
+        request.cookies.get(NEXT_COOKIE)?.value ?? searchParams.get('next')
+    );
 
     if (!code) {
         return NextResponse.redirect(`${origin}/login?error=missing_code`);
@@ -26,6 +33,8 @@ export async function GET(request: NextRequest) {
     }
 
     const response = NextResponse.redirect(`${origin}${next}`);
+    // One sign-in attempt, one use.
+    response.headers.append('Set-Cookie', clearNextCookie());
 
     const supabase = createServerClient(url, anonKey, {
         cookies: {

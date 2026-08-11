@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createPortalBrowserClient } from '@/lib/supabase-portal-browser';
 import { safeNextPath } from '@/lib/safe-redirect';
+import { rememberNextPath } from '@/lib/next-cookie';
 
 /** Google's four-colour mark, inlined so the sign-in page makes no third-party
  *  request and the button never renders without its icon. */
@@ -104,13 +105,18 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
             const supabase = createPortalBrowserClient();
             // Supabase bounces to Google, Google returns to Supabase's own
             // /auth/v1/callback, and Supabase then redirects here with a `code`
-            // for our route handler to exchange. `next` rides along so the user
-            // lands where they were originally headed.
-            const next = safeNextPath(params.get('next'));
+            // for our route handler to exchange.
+            //
+            // redirectTo is a BARE url — no query string. Supabase only honours
+            // targets matching its Redirect URLs allow-list and silently falls
+            // back to the project's Site URL otherwise, and an allow-list entry
+            // for the plain callback path does not dependably cover one with a
+            // query appended. The destination travels in a cookie instead.
+            rememberNextPath(safeNextPath(params.get('next')));
             const { error: err } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+                    redirectTo: `${window.location.origin}/auth/callback`,
                 },
             });
             if (err) {

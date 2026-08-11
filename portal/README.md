@@ -70,12 +70,23 @@ The button is built; the provider is configuration you have to do yourself.
    enable **Google** and paste the client ID and secret.
 
 3. In [URL configuration](https://supabase.com/dashboard/project/bapjasproxdorykaqxjq/auth/url-configuration),
-   set the Site URL to `https://portal.chipsstory.com` and add redirect URLs:
+   set **Site URL** to `https://portal.chipsstory.com` and add these **Redirect
+   URLs**:
 
    ```
    https://portal.chipsstory.com/auth/callback
    http://localhost:3002/auth/callback
    ```
 
+   Both entries are exact URLs with no query string, which is deliberate — see
+   `src/lib/next-cookie.ts`. No wildcards are needed.
+
+   **Site URL is not cosmetic.** When Supabase is handed a `redirectTo` that
+   isn't in the allow-list, it does not error — it silently redirects to Site
+   URL instead. Leaving it at the factory default is why signing in on
+   `portal.chipsstory.com` once landed the user on
+   `http://localhost:3000/?code=…`: the code exchange had succeeded, but the
+   browser was sent to a host that knows nothing about it.
+
    Without the localhost entry, Google sign-in works in production and fails
-   silently in development.
+   the same silent way in development.
