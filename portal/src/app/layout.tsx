@@ -9,6 +9,7 @@ import { Outfit } from 'next/font/google';
 import { getPortalUser } from '@/lib/supabase-portal';
 import { getCurrentOrg } from './data';
 import { PortalNav } from './PortalNav';
+import { PublicNav } from './PublicNav';
 import './globals.css';
 
 // Self-hosted by Next at build time: no render-blocking request to Google, no
@@ -41,7 +42,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <html lang="en" className={outfit.variable}>
             <body>
                 <div className="shell">
-                    {user && <PortalNav orgName={org?.name ?? null} email={user.email ?? null} />}
+                    {user ? (
+                        <PortalNav orgName={org?.name ?? null} email={user.email ?? null} />
+                    ) : (
+                        /* /docs is public; signed-out visitors still need a header. */
+                        <PublicNav />
+                    )}
                     <main className="main">
                         <div className="container">{children}</div>
                     </main>
