@@ -676,7 +676,19 @@ export async function resolveEventChipColors(
   return Promise.all(
       eventChips.map(async (ec) => {
         if (!ec.photo_url) return ec;
-        // if (opts.onlyMissing && ec.color) return ec; // keep stored color; no network
+        // Restored. While this line was commented out, `onlyMissing` did
+        // nothing and EVERY count re-derived EVERY reference chip: an image
+        // fetch + sharp normalise + Roboflow inference + decode per chip, all
+        // awaited before counting could begin. On a five-denomination event
+        // that is five extra round trips on the critical path of every scan —
+        // latency the user waits through, and five more chances to fail or
+        // time out. It also made `?rederive=1` meaningless, since the default
+        // already re-derived everything.
+        //
+        // The intended pattern is the one described at the top of this
+        // section: derive once, persist to event_chips.color, then let
+        // classifyChips read the stored value at zero network cost.
+        if (opts.onlyMissing !== false && ec.color) return ec;
         try {
           const hex = await deriveColorFromPhotoUrl(ec.photo_url, opts);
           return hex ? { ...ec, color: hex } : ec;
