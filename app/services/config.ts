@@ -4,36 +4,62 @@
 //
 // These used to be string literals scattered across seven files, all pointing
 // at a single Vercel deployment that has since been split into three apps and
-// taken down. Because this app has no expo-updates, a stale URL here can only
-// be corrected by a rebuild and a store release — so it must be configuration,
-// not source.
+// taken down. A stale host here can only be corrected by a rebuild and a store
+// release, so it must be configuration, not source.
 //
-// EXPO_PUBLIC_* is inlined at build time. Reading them into named constants
-// here means a missing value fails loudly at startup rather than producing
-// requests to `undefined/api/...`.
+// WHY THIS FALLS BACK INSTEAD OF THROWING
+//
+// The first version threw at module scope when a variable was missing. That was
+// wrong twice over. This module is imported by login and profile, which are in
+// the initial route tree, so a missing value crashed the app at launch rather
+// than degrading — and Expo inlines EXPO_PUBLIC_* at BUNDLE time, so a Metro
+// cache created before the variables existed inlines `undefined` and triggers
+// it even when .env is perfectly correct. Clearing the cache fixes that, but
+// "works only after you clear the cache" is not a property worth having.
+//
+// The real hazard was never a missing variable — it was silently falling back
+// to a RELATIVE url and issuing requests to nowhere. Defaulting to the correct
+// production hosts removes that hazard outright: unset means production, which
+// is what a release build wants anyway. Local overrides still work, and a
+// missing value is surfaced loudly in development instead of fatally.
 
-function required(name: string, value: string | undefined, example: string): string {
-    if (!value) {
-        throw new Error(`Missing ${name} (e.g. ${example}). Set it in app/.env before building.`);
+/** Production hosts. Used when nothing is configured — see the note above. */
+const DEFAULT_API_BASE_URL = 'https://api.chipsstory.com';
+const DEFAULT_SITE_BASE_URL = 'https://chipsstory.com';
+
+function hostFrom(name: string, value: string | undefined, fallback: string): string {
+    const raw = (value ?? '').trim();
+
+    if (!raw) {
+        if (__DEV__) {
+            console.warn(
+                `[config] ${name} is not set — falling back to ${fallback}.\n` +
+                    'If you meant to point at a local backend, add it to app/.env and restart ' +
+                    'Metro with `npx expo start -c` (EXPO_PUBLIC_* is inlined at bundle time, ' +
+                    'so a warm cache will not pick it up).'
+            );
+        }
+        return fallback;
     }
+
     // A trailing slash would produce `//api/...` once a path is appended.
-    return value.replace(/\/+$/, '');
+    return raw.replace(/\/+$/, '');
 }
 
 /** The API host — the `backend/` Next.js app. Serves /api/chips/* and /api/v1/*. */
-export const API_BASE_URL = required(
+export const API_BASE_URL = hostFrom(
     'EXPO_PUBLIC_API_BASE_URL',
     process.env.EXPO_PUBLIC_API_BASE_URL,
-    'https://api.chipsstory.com'
+    DEFAULT_API_BASE_URL
 );
 
 /** The marketing site — the `site/` Next.js app. Serves /terms and /privacy.
- *  A different host from the API since the split; opening these against the API
- *  host now returns a JSON index, not a legal page. */
-export const SITE_BASE_URL = required(
+ *  A different host from the API since the split; these paths on the API host
+ *  return a JSON index, not a legal page. */
+export const SITE_BASE_URL = hostFrom(
     'EXPO_PUBLIC_SITE_BASE_URL',
     process.env.EXPO_PUBLIC_SITE_BASE_URL,
-    'https://chipsstory.com'
+    DEFAULT_SITE_BASE_URL
 );
 
 export const TERMS_URL = `${SITE_BASE_URL}/terms`;
