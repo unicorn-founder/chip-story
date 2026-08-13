@@ -79,7 +79,11 @@ const FACE_DESKEW_MAX = 2.4;
 // Per-stack chip segmentation.
 const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
 const STACK_COUNT_VERSION = 'stack-count-inzqf-49-yolov8s-seg-t1';
-const STACK_SEG_CONFIDENCE = 0.75;
+// Tuned default. Overridable per call ONLY so the eval can sweep it — see
+// `segConfidence` in runChipCount's options. Recall (94.7%) is well below
+// precision (98.2%), which is the signature of a threshold set too high: there
+// is precision headroom to spend buying back missed chips.
+export const STACK_SEG_CONFIDENCE = 0.75;
 const STACK_SEG_OVERLAP = 0.8;
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
@@ -95,6 +99,50 @@ const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips are
 const STACK_TARGET_HEIGHT_FRAC = 0.18;
 const STACK_SCALE_MAX = 2.5;
 
+/**
+ * Counting-confidence gate for needsReview.
+ *
+ * `needsReview` used to key off denomination provenance alone
+ * (`source !== 'ocr' || colorConflict`) and never looked at the count. That made
+ * the whole counting half of every stack unauditable by construction: measured
+ * on the eval set, 165 of 411 wrong stacks (40%) were wrong ONLY in their count
+ * with the denomination right, and every single unflagged error was of that
+ * shape — OCR-sourced, value correct, count wrong. On stacks where OCR works,
+ * four out of five errors were invisible to the rule.
+ *
+ * Two signals close most of that, both computable from data already in hand:
+ *
+ *  1. A detected stack box that segmented to ZERO chips. The box exists because
+ *     something was there, so zero is self-contradictory. 55 of 57 such stacks
+ *     had chips in ground truth — 96.5% precision, and they carried 26% of all
+ *     missed chips.
+ *  2. Chips in a stack sit at near-constant pitch, so the largest vertical gap
+ *     between consecutive chip centres should be close to the median gap. A
+ *     ratio well above 1 means a chip was skipped in the middle. At 1.6 this
+ *     ran 86.2% precision; loosening to 1.5 or 1.4 multiplied false alarms
+ *     (1 → 2 → 5) for little extra recall.
+ *
+ * Together, on the stacks the old rule left unflagged, they caught 19 of 43
+ * errors for a single false alarm across 62 clean stacks. Needs 3+ chips for a
+ * median gap to exist, which is the structural ceiling on this signal.
+ */
+const COUNT_GAP_RATIO_MAX = 1.6;
+const COUNT_GAP_MIN_CHIPS = 3;
+
+/** Largest consecutive gap over the median, for chips stacked along y. Null when
+ *  there are too few chips for a median gap to mean anything. */
+function chipGapRatio(chipCentresY: number[]): number | null {
+    if (chipCentresY.length < COUNT_GAP_MIN_CHIPS) return null;
+    const sorted = [...chipCentresY].sort((a, b) => a - b);
+    const gaps: number[] = [];
+    for (let i = 1; i < sorted.length; i++) gaps.push(sorted[i] - sorted[i - 1]);
+    const ordered = [...gaps].sort((a, b) => a - b);
+    const mid = Math.floor(ordered.length / 2);
+    const median = ordered.length % 2 ? ordered[mid] : (ordered[mid - 1] + ordered[mid]) / 2;
+    if (!(median > 0)) return null;
+    return Math.max(...gaps) / median;
+}
+
 const labelSchema = z.object({
     value: z.number().int().positive().optional(),
     colorName: z.string(),
@@ -102,9 +150,30 @@ const labelSchema = z.object({
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
+/**
+ * Step 1 of the pipeline, extracted so callers can reproduce it exactly.
+ *
+ * `.rotate()` is the load-bearing part: it applies EXIF orientation, and the
+ * framing check judges a HORIZONTAL arrangement, so a photo carrying rotation
+ * metadata gets a different verdict depending on whether this ran. Anything
+ * evaluating the framing decision must normalise the same way or it is
+ * measuring a different function than the one in production.
+ */
+export async function normalizeForPipeline(original: Buffer): Promise<Buffer> {
+    return sharp(original)
+        .rotate()
+        .resize({ width: MAX_DIM, height: MAX_DIM, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+}
+
 /** Crop the top-face region of a stack box to a colour JPEG, base64-encoded.
- *  Applies a per-stack vertical deskew to un-foreshorten the elliptical face. */
-async function cropTopFaceB64(
+ *  Applies a per-stack vertical deskew to un-foreshorten the elliptical face.
+ *
+ *  Exported so the eval harness can regenerate the exact crop the OCR step saw
+ *  for a stored run, rather than keeping every base64 crop in Postgres. Used
+ *  read-only there — the pipeline's own call is unchanged. */
+export async function cropTopFaceB64(
     normalized: Buffer,
     box: StackBox,
     W: number,
@@ -213,7 +282,8 @@ async function segmentStackCrop(
     cr: CropRegion,
     box: StackBox,
     W: number,
-    H: number
+    H: number,
+    segConfidence: number
 ): Promise<StackCrop> {
     // Scale so the STACK (box.height, not the padded crop) hits the target
     // fraction. Clamp to [1, SCALE_MAX] and to whatever still fits the canvas.
@@ -244,18 +314,37 @@ async function segmentStackCrop(
     const seg = await runSegmentation(canvas.toString('base64'), {
         modelId: STACK_COUNT_MODEL_ID,
         version: STACK_COUNT_VERSION,
-        confidence: STACK_SEG_CONFIDENCE,
+        confidence: segConfidence,
         overlap: STACK_SEG_OVERLAP,
     });
     return { seg, s, mx, my };
 }
+
+/**
+ * Outcome of one OCR read. THREE outcomes, not two.
+ *
+ * `abstained` is the model doing its job — the prompt tells it to omit a value
+ * it cannot read cleanly, so a lower tier can pick the stack up flagged.
+ * `failed` is the call never happening: a gateway 402, a timeout, a bad key.
+ *
+ * These used to collapse into a single `null`. That made an OUTAGE look exactly
+ * like caution: every stack fell through to the colour fallbacks, the response
+ * looked normal, and the eval counted thousands of infrastructure errors as
+ * deliberate abstentions. Keeping them apart is what makes the difference
+ * observable — from the API response and from stored eval data alike.
+ */
+export type OcrStatus = 'read' | 'abstained' | 'failed';
+
+type LabelRead =
+    | { ok: true; value?: number; colorName: string }
+    | { ok: false; error: string };
 
 /** Ask Claude only for the denomination + human colour name of one chip face.
  *  Called concurrently across all stacks via Promise.all. */
 async function readLabel(
     base64: string,
     knownValues: number[]
-): Promise<{ value?: number; colorName: string } | null> {
+): Promise<LabelRead> {
     const allowed = [...knownValues]
         .sort((a, b) => a - b)
         .map((v) => v.toLocaleString('en-US'))
@@ -305,10 +394,11 @@ Gray). Do NOT return a hex colour.
             ],
             output: Output.object({ schema: labelSchema }),
         });
-        return output;
+        return { ok: true, value: output.value, colorName: output.colorName };
     } catch (e) {
+        const error = e instanceof Error ? e.message : String(e);
         console.error('[count-pipeline] label read failed', e);
-        return null;
+        return { ok: false, error };
     }
 }
 
@@ -479,8 +569,35 @@ export interface DebugStack {
     colorName: string | null;
     value: number | null;
     source: 'ocr' | 'colorName' | 'colorMatch' | null;
+    /** Whether OCR read a value, declined to, or never ran. `failed` means the
+     *  denomination fell to a colour fallback for an infrastructure reason, not
+     *  because the chip face was hard to read. */
+    ocrStatus: OcrStatus;
     needsReview: boolean;
+    /** Why the flag fired. Empty when it did not. Lets triage tell a weak
+     *  denomination apart from a suspicious count instead of guessing. */
+    reviewReasons: string[];
+    /** Largest chip gap over the median, or null with fewer than 3 chips. */
+    gapRatio: number | null;
     cropDataUrl: string;
+}
+
+/**
+ * How the OCR tier fared across this image.
+ *
+ * `failed > 0` means the result is DEGRADED: those stacks were resolved by
+ * colour matching, which is materially less accurate and exists only as a
+ * fallback. Surfaced on every response so a caller — or an eval — can tell a
+ * normal count from one produced while the primary path was down, instead of
+ * inferring it from an unexplained collapse in accuracy.
+ */
+export interface OcrHealth {
+    attempted: number;
+    read: number;
+    abstained: number;
+    failed: number;
+    /** First error seen, for diagnosis. Same message repeats across stacks. */
+    error: string | null;
 }
 
 export interface CountResult {
@@ -489,6 +606,8 @@ export interface CountResult {
     /** Number of individual chips detected across every stack. */
     count: number;
     stackCount: number;
+    /** OCR tier health. `failed > 0` means this count is degraded — see OcrHealth. */
+    ocr: OcrHealth;
     image: { width: number; height: number };
     summary: StackSummary;
     chips: CountedChip[];
@@ -503,6 +622,7 @@ export interface CountResult {
         colorName: string | null;
         source: 'ocr' | 'colorName' | 'colorMatch' | null;
         needsReview: boolean;
+        reviewReasons: string[];
         box: StackBox;
     }[];
 }
@@ -542,20 +662,24 @@ export async function runChipCount(
          * carries the same stackCount.
          */
         onFramingPassed?: (stackCount: number) => void;
+        /**
+         * Per-chip segmentation confidence, 0-1. Defaults to the tuned
+         * STACK_SEG_CONFIDENCE. Exists so the eval can sweep it against ground
+         * truth rather than the constant being changed blind; production
+         * callers should leave it alone.
+         */
+        segConfidence?: number;
     } = {}
 ): Promise<CountResult> {
     const framingCheck = opts.framingCheck ?? 'none';
+    const segConfidence = Math.min(1, Math.max(0.01, opts.segConfidence ?? STACK_SEG_CONFIDENCE));
     if (eventChips.length === 0) {
         throw new Error('At least one denomination is required.');
     }
     const knownValues: number[] = [...new Set(eventChips.map((c) => Number(c.value)))];
 
     // 1. Normalize the photo.
-    const normalized = await sharp(original)
-        .rotate()
-        .resize({ width: MAX_DIM, height: MAX_DIM, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 90 })
-        .toBuffer();
+    const normalized = await normalizeForPipeline(original);
     const normalizedB64 = normalized.toString('base64');
 
     // 2. Framing + image decode concurrently. Chip segmentation runs PER STACK
@@ -623,7 +747,7 @@ export async function runChipCount(
     const [cropSegs, labels] = await Promise.all([
         Promise.all(
             cropRegions.map((cr, i) =>
-                segmentStackCrop(normalized, cr, stackBoxes[i], img.width, img.height)
+                segmentStackCrop(normalized, cr, stackBoxes[i], img.width, img.height, segConfidence)
             )
         ),
         Promise.all(crops.map((b64) => readLabel(b64, knownValues))),
@@ -673,9 +797,19 @@ export async function runChipCount(
     const chipBox = chipStack;
     const counts = stackBoxes.map((_, bi) => chipStack.filter((s) => s === bi).length);
 
+    // Chip centres per stack, for the gap-ratio counting-confidence signal.
+    const chipCentresByStack: number[][] = stackBoxes.map(() => []);
+    detected.forEach((c, i) => {
+        const bi = chipStack[i];
+        if (bi >= 0) chipCentresByStack[bi].push(c.center.y);
+    });
+
     // 7a. Resolve denominations via the tiered logic.
     const stacks = stackBoxes.map((box, i) => {
-        const label = labels[i];
+        const read = labels[i];
+        const label = read.ok ? read : null;
+        // Three-way, so an outage is never mistaken for caution downstream.
+        const ocrStatus: OcrStatus = !read.ok ? 'failed' : read.value == null ? 'abstained' : 'read';
 
         let value = snapToKnownValue(label?.value, knownValues);
         let source: 'ocr' | 'colorName' | 'colorMatch' | null = value != null ? 'ocr' : null;
@@ -694,6 +828,18 @@ export async function runChipCount(
         }
 
         const count = counts[i];
+
+        // Counting confidence — the half of every stack the old rule never
+        // looked at. See COUNT_GAP_RATIO_MAX.
+        const gapRatio = chipGapRatio(chipCentresByStack[i]);
+        const reviewReasons: string[] = [];
+        if (source !== 'ocr') reviewReasons.push(`denomination_from_${source ?? 'nothing'}`);
+        if (colorConflict) reviewReasons.push('colour_conflicts_with_ocr');
+        // A box was drawn because something was there; zero chips inside it is
+        // self-contradictory, not a low count.
+        if (count === 0) reviewReasons.push('zero_chips_in_detected_stack');
+        if (gapRatio != null && gapRatio > COUNT_GAP_RATIO_MAX) reviewReasons.push('uneven_chip_spacing');
+
         // Explicit annotation: without it TS narrows `source` to whatever was
         // assigned above, and tier 3 below can't widen it back to 'colorMatch'.
         const stack: {
@@ -701,9 +847,12 @@ export async function runChipCount(
             value: number | null;
             colorName: string | null;
             rawValue: number | null;
+            ocrStatus: OcrStatus;
             count: number;
             subtotal: number;
             needsReview: boolean;
+            reviewReasons: string[];
+            gapRatio: number | null;
             source: 'ocr' | 'colorName' | 'colorMatch' | null;
             cropB64: string;
         } = {
@@ -711,9 +860,12 @@ export async function runChipCount(
             value,
             colorName: label?.colorName ?? null,
             rawValue: label?.value ?? null,
+            ocrStatus,
             count,
             subtotal: value != null ? value * count : 0,
-            needsReview: source !== 'ocr' || colorConflict,
+            needsReview: reviewReasons.length > 0,
+            reviewReasons,
+            gapRatio,
             source,
             cropB64: crops[i],
         };
@@ -773,6 +925,10 @@ export async function runChipCount(
             s.value = fallbackValue[i];
             s.subtotal = s.value! * s.count;
             s.needsReview = true;
+            // Was already flagged for having no OCR value; restate the reason
+            // now that the tier is known, so the list stays accurate.
+            s.reviewReasons = s.reviewReasons.filter((r) => !r.startsWith('denomination_from_'));
+            s.reviewReasons.unshift('denomination_from_colorMatch');
             s.source = 'colorMatch';
         }
     });
@@ -831,11 +987,28 @@ export async function runChipCount(
     const denominations = [...denomMap.values()].sort((a, b) => b.value - a.value);
     const total = denominations.reduce((t, d) => t + d.value * d.count, 0);
 
+    const ocrHealth: OcrHealth = {
+        attempted: labels.length,
+        read: stacks.filter((s) => s.ocrStatus === 'read').length,
+        abstained: stacks.filter((s) => s.ocrStatus === 'abstained').length,
+        failed: stacks.filter((s) => s.ocrStatus === 'failed').length,
+        error: labels.find((l) => !l.ok)?.error ?? null,
+    };
+    if (ocrHealth.failed > 0) {
+        // Loud in the log, because the response on its own still looks normal:
+        // every failed stack quietly became a colour-match guess.
+        console.error(
+            `[count-pipeline] DEGRADED — OCR failed on ${ocrHealth.failed}/${ocrHealth.attempted} stacks; ` +
+            `denominations fell back to colour matching. First error: ${ocrHealth.error}`
+        );
+    }
+
     return {
         total,
         denominations,
         count: detected.length,
         stackCount: stackBoxes.length,
+        ocr: ocrHealth,
         image: { width: img.width, height: img.height },
         summary: buildSummary(stacks, eventChips),
         chips,
@@ -847,6 +1020,7 @@ export async function runChipCount(
             colorName: s.colorName,
             source: s.source,
             needsReview: s.needsReview,
+            reviewReasons: s.reviewReasons,
             box: s.box,
         })),
         ...(opts.debug
@@ -860,7 +1034,10 @@ export async function runChipCount(
                     colorName: s.colorName,
                     value: s.value,
                     source: s.source,
+                    ocrStatus: s.ocrStatus,
                     needsReview: s.needsReview,
+                    reviewReasons: s.reviewReasons,
+                    gapRatio: s.gapRatio,
                     cropDataUrl: `data:image/jpeg;base64,${s.cropB64}`,
                 })),
             }

@@ -216,6 +216,21 @@ export async function POST(req: NextRequest) {
                     needs_review: s.needsReview,
                 })),
                 unmatched_chips: result.summary.unmatched,
+                // Set only when the OCR tier failed outright — a gateway or
+                // provider error, not a chip face that was hard to read. Those
+                // stacks were valued by colour matching, which is a fallback and
+                // materially less accurate. Without this the response looks
+                // entirely normal while the primary path is down.
+                ...(result.ocr.failed > 0
+                    ? {
+                          degraded: {
+                              reason: 'ocr_unavailable',
+                              stacks_affected: result.ocr.failed,
+                              stacks_total: result.ocr.attempted,
+                              detail: 'Denominations for the affected stacks were resolved by colour matching. Treat them as unverified.',
+                          },
+                      }
+                    : {}),
                 usage: {
                     units: 1,
                     quota_limit: gate.ctx.quotaLimit,

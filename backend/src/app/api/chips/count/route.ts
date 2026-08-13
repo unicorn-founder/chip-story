@@ -92,7 +92,14 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'No event_chips defined for this event.' }, { status: 400 });
         }
 
-        const result = await runChipCount(original, eventChips, { debug });
+        // Eval-only knob for sweeping the segmentation threshold. Internal route
+        // only — the public API has no business exposing a tuning parameter.
+        const segConfidence =
+            typeof body?.segConfidence === 'number' && body.segConfidence > 0
+                ? body.segConfidence
+                : undefined;
+
+        const result = await runChipCount(original, eventChips, { debug, segConfidence });
 
         const references = eventChips.map((c) => ({
             id: c.id,
@@ -107,6 +114,10 @@ export async function POST(req: NextRequest) {
             denominations: result.denominations,
             count: result.count,
             stackCount: result.stackCount,
+            // OCR tier health. `failed > 0` means denominations fell back to
+            // colour matching for an infrastructure reason — the eval reads this
+            // to tell a degraded run from a normal one.
+            ocr: result.ocr,
             image: result.image,
             references,
             summary: result.summary,

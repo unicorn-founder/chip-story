@@ -1,0 +1,434 @@
+#!/usr/bin/env node
+//
+// Sweep the eval suite and record the result.
+//
+//   node scripts/eval-run.mjs --split representative --repeats 3
+//
+// Plain .mjs on purpose: this is an orchestrator that only speaks HTTP to a
+// running server, so it needs no TypeScript toolchain, no path-alias
+// resolution, and no dependency on how the app is built. All scoring happens
+// server-side in app/lib/eval-scoring.ts, which is what keeps a CLI sweep and a
+// sweep started from /eval scoring identically.
+//
+// Why the CLI at all, when the page can run a suite: a run needs a git sha to
+// be worth comparing to last week's, it should survive a closed laptop lid, and
+// tuning constants means running this from the same terminal you edit in.
+
+import { execSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Read the project's env files, the way the server does.
+ *
+ * Without this the CLI sees only the shell environment, while REVIEW_SECRET
+ * lives in .env.local where Next picks it up — so the server is authenticated
+ * and the script is not, for no reason a user could be expected to guess.
+ *
+ * Quote handling deliberately mirrors dotenv: strip a surrounding pair only
+ * when the value both opens and closes with the same quote. An unbalanced
+ * leading quote stays part of the value — which is the case in this project's
+ * .env.local today, and the server reads it that way too, so matching the
+ * behaviour matters more than tidying it.
+ *
+ * Precedence: real shell environment wins, then .env.local, then .env.
+ */
+function loadEnvFiles() {
+    const loaded = [];
+    for (const name of ['.env.local', '.env']) {
+        const path = resolve(BACKEND_DIR, name);
+        if (!existsSync(path)) continue;
+        loaded.push(name);
+        for (const line of readFileSync(path, 'utf8').split('\n')) {
+            const m = line.match(/^\s*(?:export\s+)?([\w.-]+)\s*=\s*(.*?)\s*$/);
+            if (!m || line.trimStart().startsWith('#')) continue;
+            const [, key, rawValue] = m;
+            if (process.env[key] !== undefined) continue;
+            let value = rawValue;
+            const q = value[0];
+            if ((q === '"' || q === "'") && value.length > 1 && value.endsWith(q)) {
+                value = value.slice(1, -1);
+                if (q === '"') value = value.replace(/\\n/g, '\n');
+            }
+            process.env[key] = value;
+        }
+    }
+    return loaded;
+}
+
+const envFiles = loadEnvFiles();
+
+const argv = process.argv.slice(2);
+
+function flag(name, fallback = null) {
+    const i = argv.indexOf(`--${name}`);
+    return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback;
+}
+function flags(name) {
+    const out = [];
+    argv.forEach((a, i) => { if (a === `--${name}` && argv[i + 1]) out.push(argv[i + 1]); });
+    return out;
+}
+const has = (name) => argv.includes(`--${name}`);
+
+if (has('help')) {
+    console.log(`
+Usage: node scripts/eval-run.mjs [options]
+
+Runs EVERY case by default, labelled or not. Unlabelled results are stored
+unscored — judge them in /eval → Label, and the run scores itself on the way out
+without re-running inference.
+
+  --base <url>         Server to run against      (default http://localhost:3000)
+  --key <secret>       Eval key                   (default $EVAL_KEY / $EVAL_SECRET / $REVIEW_SECRET)
+  --labelled-only      Only images that already have ground truth (skips unscoreable inference)
+  --split <name>       Narrow the scope. Repeatable: regression | representative | holdout
+  --tag <tag>          Only cases carrying this tag
+  --case <id>          Repeatable: run specific case ids
+  --repeats <n>        Times to run each case     (default 1)
+  --concurrency <n>    Cases in flight at once    (default 2)
+  --label <text>       Run label
+  --notes <text>       Run notes
+  --out <path>         Write the full result JSON here
+`);
+    process.exit(0);
+}
+
+const BASE = (flag('base') ?? process.env.EVAL_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+const KEY = flag('key') ?? process.env.EVAL_KEY ?? process.env.EVAL_SECRET ?? process.env.REVIEW_SECRET;
+const SPLITS = flags('split');
+const CASE_IDS = flags('case');
+const TAG = flag('tag');
+const REPEATS = Math.max(1, Number(flag('repeats', '1')));
+// Modest by default: the pipeline already fans out one segmentation and one
+// OCR call per stack, so a handful of images in flight is a lot of concurrent
+// inference. Raise it only if the providers are keeping up.
+const CONCURRENCY = Math.max(1, Number(flag('concurrency', '2')));
+
+if (!KEY) {
+    console.error(`No eval key found.
+
+Looked at: --key, then $EVAL_KEY / $EVAL_SECRET / $REVIEW_SECRET in the shell,
+then ${envFiles.length ? envFiles.join(' and ') : 'no env file (none found in ' + BACKEND_DIR + ')'}.
+
+Set EVAL_SECRET (or REVIEW_SECRET) in backend/.env.local, or pass --key.
+It must match what the server you are hitting has — /api/eval/* accepts
+EVAL_SECRET and falls back to REVIEW_SECRET.`);
+    process.exit(1);
+}
+
+function gitSha() {
+    try { return execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
+    catch { return null; }
+}
+function gitDirty() {
+    try { return execSync('git status --porcelain', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().length > 0; }
+    catch { return false; }
+}
+
+async function api(path, init = {}) {
+    const res = await fetch(`${BASE}${path}`, {
+        ...init,
+        headers: { 'x-eval-key': KEY, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers ?? {}) },
+    });
+    const text = await res.text();
+    let body;
+    try { body = text ? JSON.parse(text) : {}; } catch { body = { error: text.slice(0, 300) }; }
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status} on ${path}`);
+    return body;
+}
+
+const pctf = (r) => (r == null ? '   —  ' : `${(r * 100).toFixed(1)}%`.padStart(6));
+const decf = (n, d = 2) => (n == null ? '—' : n.toFixed(d));
+const numf = (n) => (n == null ? '—' : n.toLocaleString('en-US'));
+
+/**
+ * Chip-level block. Reported before the pass rate because it is the number that
+ * describes the pipeline: an image passes only if every stack is exactly right,
+ * so per-stack errors compound and the pass rate reads far worse than the thing
+ * behaves.
+ *
+ * Headlines the INDEPENDENTLY labelled subset. Cases whose label was saved
+ * unchanged from pipeline output have the pipeline's own count as their
+ * counting ground truth, so they cannot record a counting error and quietly
+ * lift the average.
+ */
+function chipBlock(m) {
+    const c = m.independent?.chips ?? m.chips;
+    if (!c) return '';
+    // Branch on `excluded`, not on independent.chips being present: when every
+    // label is self-graded there IS no independent subset, and testing for one
+    // would drop the warning in the exact run that most needs it.
+    const excluded = m.independent?.excluded ?? 0;
+    const hasIndependent = !!m.independent?.chips;
+    const inflated = excluded > 0 && hasIndependent;
+    const allSelfGraded = excluded > 0 && !hasIndependent;
+    const lines = [];
+    if (allSelfGraded) {
+        lines.push(
+            '  !! EVERY figure below is self-graded !!',
+            `     All ${excluded} labelled images were saved unchanged from pipeline output, so the`,
+            '     counting ground truth IS the pipeline\'s own count. Count recall is 100% by',
+            '     construction, not by measurement. Correct some labels by hand first.',
+            ''
+        );
+    }
+    lines.push(
+        `  ─ chip level ─${inflated ? ` over ${m.independent.images} independently labelled images` : ''}`,
+        `  End-to-end           ${pctf(c.endToEnd)}   ${numf(c.denomCorrect)} of ${numf(c.expected)} chips counted AND valued right`,
+        `  Count recall         ${pctf(c.countRecall)}   ${numf(c.under)} chips missed`,
+        `  Count precision      ${pctf(c.countPrecision)}   ${numf(c.over)} chips invented`,
+        `  Denomination         ${pctf(c.denomGivenCounted)}   of counted chips, right value`,
+        `  Value accounted      ${pctf(c.valueAccuracy)}   of ${numf(c.valueExpected)} on the table`
+    );
+    const chipImages = m.chipsMacro?.images ?? 0;
+    if (chipImages > 0 && chipImages < m.cases.ran) {
+        lines.push(
+            `  (over ${chipImages} of ${m.cases.ran} scored images — denomination-level labels carry no`,
+            '   per-stack attribution and contribute no chips)'
+        );
+    }
+    if (inflated) {
+        lines.push(
+            `  (all ${m.independent.images + m.independent.excluded} labels would read ${pctf(m.chips.endToEnd)} — ` +
+            `${m.independent.excluded} were saved unchanged from pipeline output)`
+        );
+    }
+    const b = m.breakdown ?? {};
+    const total = Object.values(b).reduce((a, x) => a + x, 0);
+    if (total) {
+        lines.push('', '  what broke, per image');
+        for (const [k, label] of [
+            ['clean', 'nothing'], ['countOnly', 'counting only'], ['both', 'counting + denom'],
+            ['denomOnly', 'denomination only'], ['framing', 'framing'],
+        ]) {
+            lines.push(`    ${label.padEnd(18)} ${String(b[k] ?? 0).padStart(4)}  ${pctf((b[k] ?? 0) / total)}`);
+        }
+    }
+    return lines.join('\n') + '\n';
+}
+
+/** Run tasks with a fixed number in flight. */
+async function pool(items, limit, worker) {
+    const results = new Array(items.length);
+    let next = 0;
+    await Promise.all(
+        Array.from({ length: Math.min(limit, items.length) }, async () => {
+            while (true) {
+                const i = next++;
+                if (i >= items.length) return;
+                results[i] = await worker(items[i], i);
+            }
+        })
+    );
+    return results;
+}
+
+const sha = gitSha();
+const dirty = gitDirty();
+
+console.log(`eval → ${BASE}`);
+console.log(`  scope     ${SPLITS.length ? SPLITS.join(', ') : 'ALL cases'}${(has('labelled-only')||has('labeled-only')) ? ' · labelled only' : ''}${TAG ? ` · tag=${TAG}` : ''}`);
+console.log(`  repeats   ${REPEATS}   concurrency ${CONCURRENCY}`);
+console.log(`  commit    ${sha ? sha.slice(0, 12) : 'unknown'}${dirty ? ' (working tree dirty)' : ''}`);
+if (dirty) console.log('  NOTE: uncommitted changes — this run is not reproducible from the sha alone.');
+console.log('');
+
+/** Expected failures should read as guidance, not as a stack trace. */
+function bail(message, hint) {
+    console.error(`\n${message}${hint ? `\n\n${hint}` : ''}\n`);
+    process.exit(1);
+}
+
+let run, cases;
+try {
+    ({ run, cases } = await api('/api/eval/runs', {
+        method: 'POST',
+        body: JSON.stringify({
+            // No --split means every case. Sweeping the whole set is the default
+            // because that is the run you label against; narrowing is the exception.
+            splits: SPLITS,
+            labeledOnly: has('labelled-only') || has('labeled-only'),
+            caseIds: CASE_IDS.length ? CASE_IDS : undefined,
+            tag: TAG ?? undefined,
+            repeats: REPEATS,
+            source: 'cli',
+            gitSha: sha,
+            label: flag('label') ?? `cli · ${SPLITS.length ? SPLITS.join('+') : 'all'}`,
+            notes: flag('notes') ?? (dirty ? 'working tree dirty' : null),
+        }),
+    }));
+} catch (e) {
+    const msg = String(e.message ?? e);
+    if (msg.includes('No cases match')) {
+        const narrowed = SPLITS.length || CASE_IDS.length || TAG;
+        bail(
+            'No images to run.',
+            narrowed
+                ? 'Nothing matches that --split / --tag / --case selection. Drop the filters to sweep every image.'
+                : `There are no eval cases yet. Import some first:\n\n` +
+                  `  ${BASE}/eval  →  Images  →  Import from snapshots\n\n` +
+                  `Or from the shell:\n\n` +
+                  `  curl -s -X POST "${BASE}/api/eval/cases/import" \\\n` +
+                  `    -H "x-eval-key: $EVAL_KEY" -H 'Content-Type: application/json' \\\n` +
+                  `    -d '{"limit":50}'`
+        );
+    }
+    if (msg.includes('Unauthorized')) {
+        bail('The server rejected the eval key.', `It must match EVAL_SECRET (or REVIEW_SECRET) on ${BASE}.`);
+    }
+    if (msg.includes('fetch failed') || msg.includes('ECONNREFUSED')) {
+        bail(`Could not reach ${BASE}.`, 'Start the server with `npm run dev`, or point elsewhere with --base.');
+    }
+    bail(msg);
+}
+
+console.log(`run ${run.id} — ${cases.length} cases × ${REPEATS}\n`);
+
+// One job per (case, repeat). Flattened rather than nested so the pool keeps
+// every slot busy right through the tail of the sweep.
+const jobs = [];
+for (let r = 0; r < REPEATS; r++) for (const c of cases) jobs.push({ c, r });
+
+let done = 0;
+let passed = 0;
+let failed = 0;
+let errored = 0;
+let unlabelled = 0;
+
+await pool(jobs, CONCURRENCY, async ({ c, r }) => {
+    const started = Date.now();
+    const name = c.label || c.eventName || c.id.slice(0, 8);
+    try {
+        const res = await fetch(`${BASE}/api/chips/count`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imageUrl: c.imageUrl, eventId: c.eventId, debug: true }),
+        });
+        const raw = await res.json();
+        const durationMs = Date.now() - started;
+
+        if (!res.ok) {
+            errored++;
+            await api('/api/eval/results', {
+                method: 'POST',
+                body: JSON.stringify({ runId: run.id, caseId: c.id, repeatIndex: r, error: raw.error ?? `HTTP ${res.status}`, durationMs }),
+            });
+            console.log(`  ${String(++done).padStart(3)}/${jobs.length}  ERROR  ${name} — ${raw.error ?? res.status}`);
+            return;
+        }
+
+        const { score } = await api('/api/eval/results', {
+            method: 'POST',
+            body: JSON.stringify({ runId: run.id, caseId: c.id, repeatIndex: r, raw, durationMs }),
+        });
+
+        // No score means the case has no ground truth yet — ran and stored, to
+        // be judged in the label queue and scored on the way out.
+        let verdict;
+        if (!score) { unlabelled++; verdict = 'TORUN'; }
+        else if (score.pass) { passed++; verdict = 'PASS '; }
+        else { failed++; verdict = 'FAIL '; }
+
+        const bits = !score
+            ? `${raw.stackCount} stacks · ${raw.count} chips · ${raw.total} — unlabelled`
+            : score.chips
+              ? `${pctf(score.chips.endToEnd)} of ${String(score.chips.expected).padStart(3)} chips · ` +
+                `−${String(score.chips.under).padStart(2)} +${String(score.chips.over).padStart(2)} · ` +
+                (score.bucket ?? '').padEnd(9) +
+                (score.flags.silentCaseError ? ' SILENT' : '')
+              : `counts ${score.counting.stacksExact}/${score.counting.stacksScored} · ` +
+                `denoms ${score.denomination.stacksExact}/${score.denomination.stacksScored}`;
+        console.log(`  ${String(++done).padStart(3)}/${jobs.length}  ${verdict}  ${name.padEnd(28).slice(0, 28)}  ${bits}`);
+    } catch (e) {
+        errored++;
+        await api('/api/eval/results', {
+            method: 'POST',
+            body: JSON.stringify({ runId: run.id, caseId: c.id, repeatIndex: r, error: String(e.message ?? e), durationMs: Date.now() - started }),
+        }).catch(() => {});
+        console.log(`  ${String(++done).padStart(3)}/${jobs.length}  ERROR  ${name} — ${e.message ?? e}`);
+    }
+});
+
+const { metrics: m } = await api(`/api/eval/runs/${run.id}`, { method: 'PATCH' });
+
+// With nothing labelled there is no score to report, and a table of dashes
+// reads as a failure rather than as the expected first half of the loop.
+if (m.cases.ran === 0) {
+    console.log(`
+─────────────────────────────────────────────────────────────
+  ${done} image(s) run${errored ? `, ${errored} errored` : ''} · none scored yet.
+
+  Every result is stored with its full pipeline output, waiting for ground
+  truth. Label them and the score appears — no re-running, the expensive part
+  is already done:
+
+      ${BASE}/eval  →  Label
+
+─────────────────────────────────────────────────────────────
+`);
+    process.exit(errored > 0 ? 1 : 0);
+}
+
+if (unlabelled > 0) {
+    console.log(`
+─────────────────────────────────────────────────────────────
+  ${unlabelled} of ${jobs.length} results have no ground truth yet — stored, not
+  scored, and excluded from every figure below.
+
+  Label them at ${BASE}/eval → Label; the run rescores itself as you go.
+`);
+}
+
+console.log(`
+─────────────────────────────────────────────────────────────
+  ${passed} passed · ${failed} failed · ${errored} errored${unlabelled ? ` · ${unlabelled} unlabelled` : ''}
+
+  Label coverage       ${pctf(m.labelCoverage)}   ${m.cases.ran} of ${m.cases.ran + m.cases.unscored} scored${
+      m.cases.ignored
+          ? `\n  Excluded             ${String(m.cases.ignored).padStart(6)}   ${Object.entries(m.ignoredByReason ?? {})
+                .map(([k, n]) => `${n} ${k.replace(/_/g, ' ')}`)
+                .join(', ')}`
+          : ''
+  }
+${chipBlock(m)}
+  Pass rate            ${pctf(m.passRate)}   images perfect in every stack
+  Framing exact        ${pctf(m.framing.rate)}   (+${m.framing.over} over, −${m.framing.under} under)
+  Stack count exact    ${pctf(m.counting.stackExactRate)}   within ±1 ${pctf(m.counting.stackWithin1Rate)} · MAE ${decf(m.counting.chipMae)}
+  Total value exact    ${pctf(m.value.exactRate)}   MAPE ${decf(m.value.mape, 1)}%
+
+  By tier              ocr ${pctf(m.denomination.bySource.ocr.rate)} (n=${m.denomination.bySource.ocr.n})
+                       colorName ${pctf(m.denomination.bySource.colorName.rate)} (n=${m.denomination.bySource.colorName.n})
+                       colorMatch ${pctf(m.denomination.bySource.colorMatch.rate)} (n=${m.denomination.bySource.colorMatch.n})
+                       unresolved n=${m.denomination.bySource.unresolved.n}
+  OCR                  ${m.denomination.ocrWrong} wrong · ${m.denomination.ocrAbstained} abstained
+
+  needsReview          recall ${pctf(m.flags.recall)} · precision ${pctf(m.flags.precision)}
+  Silent errors        ${m.flags.silentCaseErrors}   ${pctf(m.flags.silentCaseErrorRate)} of scored runs
+  Unstable cases       ${m.stability.unstableCases} of ${m.stability.repeatedCases} repeated
+─────────────────────────────────────────────────────────────
+  ${BASE}/eval  →  Runs
+`);
+
+if (m.stability.unstableCases > 0) {
+    console.log(`  ${m.stability.unstableCases} case(s) disagreed with themselves across repeats. That spread is the`);
+    console.log(`  floor on what this suite can resolve — a movement smaller than it is noise.\n`);
+}
+if (REPEATS === 1 && m.cases.ran > 0) {
+    console.log('  Single repeat: no stability signal. Use --repeats 3 before trusting a delta.\n');
+}
+if (m.labelCoverage != null && m.labelCoverage < 1) {
+    console.log(`  Every rate above covers the ${m.cases.ran} labelled result(s), not all ${jobs.length}.\n`);
+}
+
+const out = flag('out');
+if (out) {
+    const detail = await api(`/api/eval/runs/${run.id}`);
+    writeFileSync(out, JSON.stringify({ run: detail.run, results: detail.results, gitSha: sha, dirty }, null, 2));
+    console.log(`  wrote ${out}\n`);
+}
+
+process.exit(failed > 0 || errored > 0 ? 1 : 0);

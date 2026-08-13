@@ -2702,5 +2702,1053 @@
     "event_id": "68a33a3b-ddd2-4c42-a37d-7d9114dd5afa",
     "created_at": "2026-06-07T22:32:31.53276+00:00",
     "roboflow_uploaded": true
+  },
+  {
+    "id": "387c42ac-93d7-4662-a0ad-d844835a3a9c",
+    "filename": "387c42ac-93d7-4662-a0ad-d844835a3a9c.jpg",
+    "total_value": 70000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-18T23:41:53.554639+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "7af960c7-ec21-4651-9b34-809ea0cdf3d1",
+    "filename": "7af960c7-ec21-4651-9b34-809ea0cdf3d1.jpg",
+    "total_value": 35500,
+    "event_id": "72d96db4-304f-4c02-b474-5a6751781554",
+    "created_at": "2026-06-22T00:38:26.681578+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "e5a91549-aec8-45f3-a471-383dfb9e7285",
+    "filename": "e5a91549-aec8-45f3-a471-383dfb9e7285.jpg",
+    "total_value": 57500,
+    "event_id": "9450f5c7-2b77-44a7-b0d3-9890e6815da4",
+    "created_at": "2026-07-01T20:34:32.563562+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "3d6cc997-e4ee-4c90-9f82-9c722154d6b6",
+    "filename": "3d6cc997-e4ee-4c90-9f82-9c722154d6b6.jpg",
+    "total_value": 36500,
+    "event_id": "96c33f84-adb8-4120-b0e5-4cc6351a56ef",
+    "created_at": "2026-06-20T23:34:39.780741+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a3b6a495-86ff-44d2-82e9-f39c780cc0a5",
+    "filename": "a3b6a495-86ff-44d2-82e9-f39c780cc0a5.jpg",
+    "total_value": 44800,
+    "event_id": "252a8853-7781-45d0-9932-d2d66158c2df",
+    "created_at": "2026-06-23T01:14:17.557827+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "9184407c-40af-4558-a5ad-7ffe18747209",
+    "filename": "9184407c-40af-4558-a5ad-7ffe18747209.jpg",
+    "total_value": 22000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-19T04:17:01.663907+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a523b31a-b492-444c-bebc-1f10a4281cae",
+    "filename": "a523b31a-b492-444c-bebc-1f10a4281cae.jpg",
+    "total_value": 210000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T08:18:46.364886+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "717d4a36-990c-4d0f-b405-6b010c5f4a04",
+    "filename": "717d4a36-990c-4d0f-b405-6b010c5f4a04.jpg",
+    "total_value": 40500,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-19T05:39:33.81299+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "fb630031-940f-41ee-8ac7-d883814de023",
+    "filename": "fb630031-940f-41ee-8ac7-d883814de023.jpg",
+    "total_value": 164500,
+    "event_id": "87dc1312-dbaf-4fd5-b8cf-10ac731d298a",
+    "created_at": "2026-06-27T07:00:26.220282+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "03b3ce1e-f8b1-4245-bb7b-7b781f027247",
+    "filename": "03b3ce1e-f8b1-4245-bb7b-7b781f027247.jpg",
+    "total_value": 136500,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-19T20:01:56.30597+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "634787ea-7ac5-4c06-bf37-d672b7dcec62",
+    "filename": "634787ea-7ac5-4c06-bf37-d672b7dcec62.jpg",
+    "total_value": 21800,
+    "event_id": "7a9bb3f4-9fbd-46b0-b2d6-620b83e50e53",
+    "created_at": "2026-06-19T21:28:12.979761+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "cf634cb1-7e7b-4e41-8f72-dc7b735ccfbf",
+    "filename": "cf634cb1-7e7b-4e41-8f72-dc7b735ccfbf.jpg",
+    "total_value": 122000,
+    "event_id": "9450f5c7-2b77-44a7-b0d3-9890e6815da4",
+    "created_at": "2026-07-01T20:53:15.932971+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "7acdebd9-d028-4006-b8f4-558da0336173",
+    "filename": "7acdebd9-d028-4006-b8f4-558da0336173.jpg",
+    "total_value": 291500,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-19T22:15:32.575106+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "b81031a0-6d25-4c74-b597-eb7eeb855d5d",
+    "filename": "b81031a0-6d25-4c74-b597-eb7eeb855d5d.jpg",
+    "total_value": 55100,
+    "event_id": "39399eef-e83e-449a-a682-3ef55eac359e",
+    "created_at": "2026-06-20T23:46:46.630184+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "35872ba8-1ec2-494a-bbc1-c70b55ce8ae3",
+    "filename": "35872ba8-1ec2-494a-bbc1-c70b55ce8ae3.jpg",
+    "total_value": 27500,
+    "event_id": "7a9bb3f4-9fbd-46b0-b2d6-620b83e50e53",
+    "created_at": "2026-06-19T23:47:17.118756+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "b7ffe4aa-51e1-4636-8962-8b8f9b717828",
+    "filename": "b7ffe4aa-51e1-4636-8962-8b8f9b717828.jpg",
+    "total_value": 795000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-20T00:42:51.853986+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "057ae612-a329-4c07-afc9-ef3f8b794904",
+    "filename": "057ae612-a329-4c07-afc9-ef3f8b794904.jpg",
+    "total_value": 37500,
+    "event_id": "a2f81a49-e02c-4ae0-afec-b575686c1921",
+    "created_at": "2026-06-20T00:58:48.891654+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "26d951c1-3429-4f84-a691-ff4e09091545",
+    "filename": "26d951c1-3429-4f84-a691-ff4e09091545.jpg",
+    "total_value": 33100,
+    "event_id": "a2f81a49-e02c-4ae0-afec-b575686c1921",
+    "created_at": "2026-06-20T01:04:37.347005+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a2701e95-f628-4bd4-b56f-2fa67b066642",
+    "filename": "a2701e95-f628-4bd4-b56f-2fa67b066642.jpg",
+    "total_value": 81000,
+    "event_id": "a2f81a49-e02c-4ae0-afec-b575686c1921",
+    "created_at": "2026-06-20T02:02:39.210142+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "f1eb7643-4a36-4c9a-a720-ff2e03fee720",
+    "filename": "f1eb7643-4a36-4c9a-a720-ff2e03fee720.jpg",
+    "total_value": 20400,
+    "event_id": "f01e5bf3-08ec-4bff-8d15-5bf2aee23d06",
+    "created_at": "2026-06-24T23:58:40.975149+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5008239b-8908-49b8-86c9-782c151ba3c0",
+    "filename": "5008239b-8908-49b8-86c9-782c151ba3c0.jpg",
+    "total_value": 33200,
+    "event_id": "44bd87e1-4adb-4f98-9811-acb98e025f97",
+    "created_at": "2026-06-21T21:04:05.486118+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "1102dcfd-6c8a-411a-a09a-57ce36eef3a7",
+    "filename": "1102dcfd-6c8a-411a-a09a-57ce36eef3a7.jpg",
+    "total_value": 31400,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T02:00:00.519496+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "e96c2dfb-13cc-4bed-9d8e-f7b6f6316d7a",
+    "filename": "e96c2dfb-13cc-4bed-9d8e-f7b6f6316d7a.jpg",
+    "total_value": 29200,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T22:59:40.680666+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "93a2ca5e-3c6a-439f-b0fb-a8cb47d7e0d7",
+    "filename": "93a2ca5e-3c6a-439f-b0fb-a8cb47d7e0d7.jpg",
+    "total_value": 314000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T21:31:43.041088+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "35efedb3-248a-4540-860d-af9f8d070cbd",
+    "filename": "35efedb3-248a-4540-860d-af9f8d070cbd.jpg",
+    "total_value": 72100,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-21T00:37:23.420151+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "c585de53-1c64-475f-acfb-3d7f6ea272b1",
+    "filename": "c585de53-1c64-475f-acfb-3d7f6ea272b1.jpg",
+    "total_value": 1164000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-20T03:42:31.639692+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "fbc22d1e-d3c2-403f-9ecc-be8b82f8339c",
+    "filename": "fbc22d1e-d3c2-403f-9ecc-be8b82f8339c.jpg",
+    "total_value": 765000,
+    "event_id": "1caefe45-d3a5-4bd4-a77c-5660d7a8d821",
+    "created_at": "2026-06-26T05:33:47.938683+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "7bc24689-a7ca-4e3d-bcc7-c81e99fa5847",
+    "filename": "7bc24689-a7ca-4e3d-bcc7-c81e99fa5847.jpg",
+    "total_value": 1,
+    "event_id": "7a9bb3f4-9fbd-46b0-b2d6-620b83e50e53",
+    "created_at": "2026-06-20T03:55:27.869855+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5a1739c2-557d-4eb3-afd7-7b6acbb5cfe6",
+    "filename": "5a1739c2-557d-4eb3-afd7-7b6acbb5cfe6.jpg",
+    "total_value": 40000,
+    "event_id": "cb3d667c-8223-4dbf-9cfb-c647d9ec3a76",
+    "created_at": "2026-06-25T19:43:25.292557+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "2f5d86c7-3fc2-426d-95f3-c453b99bc250",
+    "filename": "2f5d86c7-3fc2-426d-95f3-c453b99bc250.jpg",
+    "total_value": 29700,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T02:03:02.668928+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "bb76c6c2-3f2c-41fc-b545-8a9c7e595df3",
+    "filename": "bb76c6c2-3f2c-41fc-b545-8a9c7e595df3.jpg",
+    "total_value": 240000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T21:00:50.947129+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "1be8631c-1eaa-4e3e-a969-2b653455aa78",
+    "filename": "1be8631c-1eaa-4e3e-a969-2b653455aa78.jpg",
+    "total_value": 321000,
+    "event_id": "81987131-56b7-48ba-956f-a5132caceeff",
+    "created_at": "2026-06-26T05:54:29.485835+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ff8b22d0-3b3d-4259-8e7a-37c4c11c242e",
+    "filename": "ff8b22d0-3b3d-4259-8e7a-37c4c11c242e.jpg",
+    "total_value": 965000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-20T04:57:45.244817+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "dc6d8a74-7aa0-4c91-b813-bc474982ae86",
+    "filename": "dc6d8a74-7aa0-4c91-b813-bc474982ae86.jpg",
+    "total_value": 8400,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-19T02:02:43.002322+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "49e1d56b-d115-4ad9-91fd-840912e7edcb",
+    "filename": "49e1d56b-d115-4ad9-91fd-840912e7edcb.jpg",
+    "total_value": 33200,
+    "event_id": "252a8853-7781-45d0-9932-d2d66158c2df",
+    "created_at": "2026-06-23T03:29:26.407835+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "4def6b18-12f4-47a0-baed-834c9ea88a2a",
+    "filename": "4def6b18-12f4-47a0-baed-834c9ea88a2a.jpg",
+    "total_value": 46100,
+    "event_id": "f01e5bf3-08ec-4bff-8d15-5bf2aee23d06",
+    "created_at": "2026-06-24T20:35:38.107211+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "56db267f-86fe-4ca3-9ade-d08c4e91d627",
+    "filename": "56db267f-86fe-4ca3-9ade-d08c4e91d627.jpg",
+    "total_value": 1105000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-20T06:08:42.278874+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "10532607-70fa-4aeb-9dc7-aa231a8c3e73",
+    "filename": "10532607-70fa-4aeb-9dc7-aa231a8c3e73.jpg",
+    "total_value": 30900,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T22:31:34.313299+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "d9711522-98e0-4dd9-87e0-7e52326566ca",
+    "filename": "d9711522-98e0-4dd9-87e0-7e52326566ca.jpg",
+    "total_value": 101000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T05:23:07.322424+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "025ec271-d17f-4916-b8d7-3809d8c8e90a",
+    "filename": "025ec271-d17f-4916-b8d7-3809d8c8e90a.jpg",
+    "total_value": 42500,
+    "event_id": "f01e5bf3-08ec-4bff-8d15-5bf2aee23d06",
+    "created_at": "2026-06-24T21:22:44.777656+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "8ed76dd0-8fad-405f-8b5a-5930487f7081",
+    "filename": "8ed76dd0-8fad-405f-8b5a-5930487f7081.jpg",
+    "total_value": 44000,
+    "event_id": "cb3d667c-8223-4dbf-9cfb-c647d9ec3a76",
+    "created_at": "2026-06-25T19:54:18.591916+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "4fdd856d-03fd-4948-bdf8-e5d4b40920ef",
+    "filename": "4fdd856d-03fd-4948-bdf8-e5d4b40920ef.jpg",
+    "total_value": 1140000,
+    "event_id": "1caefe45-d3a5-4bd4-a77c-5660d7a8d821",
+    "created_at": "2026-06-26T07:00:37.107952+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "048e1ef3-fd16-492c-b937-33ae075fea8f",
+    "filename": "048e1ef3-fd16-492c-b937-33ae075fea8f.jpg",
+    "total_value": 21900,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T21:20:13.796291+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ed860867-bd19-43ea-9a38-5ddacc877449",
+    "filename": "ed860867-bd19-43ea-9a38-5ddacc877449.jpg",
+    "total_value": 34500,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T23:36:17.568357+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5e4c9710-29af-4f51-856c-d1b842a9358b",
+    "filename": "5e4c9710-29af-4f51-856c-d1b842a9358b.jpg",
+    "total_value": 1330000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-22T20:02:24.721712+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "058afe2b-da2e-4bd4-8352-392788030392",
+    "filename": "058afe2b-da2e-4bd4-8352-392788030392.jpg",
+    "total_value": 27500,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T21:27:15.128362+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "1d9313c4-4b3a-4e76-85e6-72de2ea87cef",
+    "filename": "1d9313c4-4b3a-4e76-85e6-72de2ea87cef.jpg",
+    "total_value": 60000,
+    "event_id": "44bd87e1-4adb-4f98-9811-acb98e025f97",
+    "created_at": "2026-06-21T23:32:04.624004+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "bbb4d279-74b5-4828-9f63-a86e21322595",
+    "filename": "bbb4d279-74b5-4828-9f63-a86e21322595.jpg",
+    "total_value": 32100,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T23:43:20.814466+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "01bb81a7-8419-448e-84e8-0505db5b935b",
+    "filename": "01bb81a7-8419-448e-84e8-0505db5b935b.jpg",
+    "total_value": 635000,
+    "event_id": "a028c068-0b59-4fd1-9ba5-f2e3b80162fc",
+    "created_at": "2026-06-22T22:16:44.948512+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "705ad598-c2f2-4cc7-b100-eba8020692f9",
+    "filename": "705ad598-c2f2-4cc7-b100-eba8020692f9.jpg",
+    "total_value": 110000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T05:30:54.024142+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "960a37c5-f64c-4f99-8953-bb01b2a9a2f4",
+    "filename": "960a37c5-f64c-4f99-8953-bb01b2a9a2f4.jpg",
+    "total_value": 95900,
+    "event_id": "d7447a71-30c7-4468-953b-2b67227abd6b",
+    "created_at": "2026-06-24T03:32:20.106129+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ed8f6122-537c-4588-880e-34bd4e32ddcb",
+    "filename": "ed8f6122-537c-4588-880e-34bd4e32ddcb.jpg",
+    "total_value": 29700,
+    "event_id": "f01e5bf3-08ec-4bff-8d15-5bf2aee23d06",
+    "created_at": "2026-06-24T22:25:32.738909+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5e0b03f7-6c4a-4eba-918e-8610b9d03713",
+    "filename": "5e0b03f7-6c4a-4eba-918e-8610b9d03713.jpg",
+    "total_value": 264000,
+    "event_id": "cb3d667c-8223-4dbf-9cfb-c647d9ec3a76",
+    "created_at": "2026-06-26T00:14:47.206905+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "84ca1a36-2e75-401e-9fe9-87c13383121c",
+    "filename": "84ca1a36-2e75-401e-9fe9-87c13383121c.jpg",
+    "total_value": 378000,
+    "event_id": "81987131-56b7-48ba-956f-a5132caceeff",
+    "created_at": "2026-06-26T07:36:14.55493+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "f7a60d3d-1b7a-42eb-950a-918c81da258d",
+    "filename": "f7a60d3d-1b7a-42eb-950a-918c81da258d.jpg",
+    "total_value": 23900,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T21:11:02.657278+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "4ac0705f-b95f-4915-aa4e-50011856c2f4",
+    "filename": "4ac0705f-b95f-4915-aa4e-50011856c2f4.jpg",
+    "total_value": 44500,
+    "event_id": "37ba9f9b-2c38-45d7-b3c7-174be2e8fd5c",
+    "created_at": "2026-06-22T22:24:40.991662+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "9d4fa0de-de58-4378-8d4b-06ea3bc23b03",
+    "filename": "9d4fa0de-de58-4378-8d4b-06ea3bc23b03.jpg",
+    "total_value": 6400,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T22:33:12.364032+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "368e7b57-845b-45bb-943b-14348a3a2454",
+    "filename": "368e7b57-845b-45bb-943b-14348a3a2454.jpg",
+    "total_value": 63000,
+    "event_id": "44bd87e1-4adb-4f98-9811-acb98e025f97",
+    "created_at": "2026-06-21T23:38:17.147538+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5280e174-18c6-4419-a182-232f5e1bd0d9",
+    "filename": "5280e174-18c6-4419-a182-232f5e1bd0d9.jpg",
+    "total_value": 88000,
+    "event_id": "e2b7daea-46f5-4b15-bd9d-4182095c2b8d",
+    "created_at": "2026-06-23T07:16:17.01702+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ae37b0be-d524-45db-8e12-1057d88cbfbf",
+    "filename": "ae37b0be-d524-45db-8e12-1057d88cbfbf.jpg",
+    "total_value": 80700,
+    "event_id": "d7447a71-30c7-4468-953b-2b67227abd6b",
+    "created_at": "2026-06-24T01:32:22.480718+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "26b6dfd5-1894-40af-82ce-3a061d3df21c",
+    "filename": "26b6dfd5-1894-40af-82ce-3a061d3df21c.jpg",
+    "total_value": 158000,
+    "event_id": "1caefe45-d3a5-4bd4-a77c-5660d7a8d821",
+    "created_at": "2026-06-26T02:06:28.232185+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "2e29878c-9145-4f33-9918-a53b19901fba",
+    "filename": "2e29878c-9145-4f33-9918-a53b19901fba.jpg",
+    "total_value": 67400,
+    "event_id": "f5f69485-9db1-48c8-9ee1-e95205feb38d",
+    "created_at": "2026-06-27T04:05:40.23282+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "23807613-4afd-4d3c-8116-dad75799111e",
+    "filename": "23807613-4afd-4d3c-8116-dad75799111e.jpg",
+    "total_value": 89500,
+    "event_id": "f5f69485-9db1-48c8-9ee1-e95205feb38d",
+    "created_at": "2026-06-27T05:39:08.202402+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "9ef63a57-01d9-4cf8-9f12-86a08b7138a8",
+    "filename": "9ef63a57-01d9-4cf8-9f12-86a08b7138a8.jpg",
+    "total_value": 152500,
+    "event_id": "0bcdd525-7844-41a5-bd6e-42ae831b51dd",
+    "created_at": "2026-06-27T23:28:30.722083+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "1c39ef68-80d7-4b0d-b375-f64cb35d64ec",
+    "filename": "1c39ef68-80d7-4b0d-b375-f64cb35d64ec.jpg",
+    "total_value": 168000,
+    "event_id": "0bcdd525-7844-41a5-bd6e-42ae831b51dd",
+    "created_at": "2026-06-27T23:57:35.181454+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "19cecb7a-85c8-4d7d-8fb7-a71023f4d31c",
+    "filename": "19cecb7a-85c8-4d7d-8fb7-a71023f4d31c.jpg",
+    "total_value": 68100,
+    "event_id": "88cf4975-3ca2-4369-b415-2d22ce995235",
+    "created_at": "2026-06-28T23:18:30.747557+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "e01955ef-4140-4f42-8be1-66145a97522c",
+    "filename": "e01955ef-4140-4f42-8be1-66145a97522c.jpg",
+    "total_value": 32800,
+    "event_id": "3f768934-e1b7-46fd-9c38-c119c5144d63",
+    "created_at": "2026-06-29T00:49:17.331424+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "0598f721-24eb-49aa-9c8a-8258dc02acc7",
+    "filename": "0598f721-24eb-49aa-9c8a-8258dc02acc7.jpg",
+    "total_value": 12900,
+    "event_id": "88cf4975-3ca2-4369-b415-2d22ce995235",
+    "created_at": "2026-06-29T01:32:09.201414+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ee9cdb3a-cd88-4a9d-bb28-9fdf4e6387d9",
+    "filename": "ee9cdb3a-cd88-4a9d-bb28-9fdf4e6387d9.jpg",
+    "total_value": 757000,
+    "event_id": "8f3ddf51-3742-4a29-a341-fc01c9a52507",
+    "created_at": "2026-06-29T07:27:49.251435+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "0272d6c5-c2fb-46cb-a60d-d20b59fa9947",
+    "filename": "0272d6c5-c2fb-46cb-a60d-d20b59fa9947.jpg",
+    "total_value": 50500,
+    "event_id": "de889c97-cc72-4865-882d-3486ee11e2c6",
+    "created_at": "2026-06-29T21:25:27.690456+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "59bca3b4-86f4-4984-9936-1491c9b2c59a",
+    "filename": "59bca3b4-86f4-4984-9936-1491c9b2c59a.jpg",
+    "total_value": 134000,
+    "event_id": "de889c97-cc72-4865-882d-3486ee11e2c6",
+    "created_at": "2026-06-29T23:54:49.983504+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "827adb27-f6d2-464a-b748-a7a66e2db279",
+    "filename": "827adb27-f6d2-464a-b748-a7a66e2db279.jpg",
+    "total_value": 69000,
+    "event_id": "a963aa92-b9fd-47e1-b5bb-603f666d79d7",
+    "created_at": "2026-06-30T22:22:00.355667+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "d2279651-6a31-44bd-8722-c18f27845bdf",
+    "filename": "d2279651-6a31-44bd-8722-c18f27845bdf.jpg",
+    "total_value": 29000,
+    "event_id": "9450f5c7-2b77-44a7-b0d3-9890e6815da4",
+    "created_at": "2026-07-01T20:23:14.250769+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5b032b20-9209-45ba-9735-8bd57e5b16af",
+    "filename": "5b032b20-9209-45ba-9735-8bd57e5b16af.jpg",
+    "total_value": 144000,
+    "event_id": "a963aa92-b9fd-47e1-b5bb-603f666d79d7",
+    "created_at": "2026-06-30T23:07:48.032295+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "4742304a-8908-405b-b993-e60283ff5e6b",
+    "filename": "4742304a-8908-405b-b993-e60283ff5e6b.jpg",
+    "total_value": 94000,
+    "event_id": "59518704-1e42-4e5e-a2d6-4ccc0f0d51e5",
+    "created_at": "2026-06-30T23:59:27.703361+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "251282d9-47ad-4bb6-9524-9439bf450543",
+    "filename": "251282d9-47ad-4bb6-9524-9439bf450543.jpg",
+    "total_value": 62900,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-01T21:46:22.811381+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "cd17d81d-7f4a-4b8e-8860-e35483ed160c",
+    "filename": "cd17d81d-7f4a-4b8e-8860-e35483ed160c.jpg",
+    "total_value": 59500,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-01T22:20:14.119759+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a0a517f8-0269-4e14-9e8f-7be575960c50",
+    "filename": "a0a517f8-0269-4e14-9e8f-7be575960c50.jpg",
+    "total_value": 53400,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-01T22:47:22.199227+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ffa9eff6-e403-4e18-9727-58cb75107205",
+    "filename": "ffa9eff6-e403-4e18-9727-58cb75107205.jpg",
+    "total_value": 52900,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-01T23:16:44.429647+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "8931dbad-2726-4423-9f91-0a30ef893dc5",
+    "filename": "8931dbad-2726-4423-9f91-0a30ef893dc5.jpg",
+    "total_value": 66000,
+    "event_id": "53329bae-1ebe-4426-acae-e0ea475dfdf8",
+    "created_at": "2026-07-06T00:36:21.893705+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "86369cf5-bfc8-4232-9f16-f39d2fc1b1a7",
+    "filename": "86369cf5-bfc8-4232-9f16-f39d2fc1b1a7.jpg",
+    "total_value": 39800,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-02T00:09:27.154977+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "d66938f9-0063-410a-9b9a-79e561f45922",
+    "filename": "d66938f9-0063-410a-9b9a-79e561f45922.jpg",
+    "total_value": 42000,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-02T00:47:25.703399+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "3195da43-f244-47c6-a40c-473c70b587fd",
+    "filename": "3195da43-f244-47c6-a40c-473c70b587fd.jpg",
+    "total_value": 57900,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-02T01:15:20.462798+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "982b2f09-8053-4b19-9ffe-38ae26085e45",
+    "filename": "982b2f09-8053-4b19-9ffe-38ae26085e45.jpg",
+    "total_value": 57000,
+    "event_id": "41f0bb19-157a-4588-a289-0f23d564f197",
+    "created_at": "2026-07-02T02:33:16.828021+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ec501405-6e39-4df8-9486-f7283521770c",
+    "filename": "ec501405-6e39-4df8-9486-f7283521770c.jpg",
+    "total_value": 248000,
+    "event_id": "566b63c8-fecc-4ea6-b64c-3b744def4cd7",
+    "created_at": "2026-07-04T02:12:16.589632+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5b37acde-0ce0-472d-a096-b0d30befe1fb",
+    "filename": "5b37acde-0ce0-472d-a096-b0d30befe1fb.jpg",
+    "total_value": 62400,
+    "event_id": "6e669823-1031-4921-b8a2-1fbeb1b65d27",
+    "created_at": "2026-07-04T10:14:14.972421+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "44964842-ea38-4595-8988-6dcdb7646a36",
+    "filename": "44964842-ea38-4595-8988-6dcdb7646a36.jpg",
+    "total_value": 1050000,
+    "event_id": "5de0e329-49b2-490a-b302-55e0ba52df52",
+    "created_at": "2026-07-15T07:54:12.429054+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "41f8039b-2a70-4913-bab1-60ef013fa7de",
+    "filename": "41f8039b-2a70-4913-bab1-60ef013fa7de.jpg",
+    "total_value": 64100,
+    "event_id": "6e669823-1031-4921-b8a2-1fbeb1b65d27",
+    "created_at": "2026-07-04T10:35:37.170381+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "bd295054-2695-4352-be4e-886b378fb314",
+    "filename": "bd295054-2695-4352-be4e-886b378fb314.jpg",
+    "total_value": 47200,
+    "event_id": "6e669823-1031-4921-b8a2-1fbeb1b65d27",
+    "created_at": "2026-07-04T11:21:43.826566+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "8c79a79f-ccd7-41d3-bc8d-ec57ab67376c",
+    "filename": "8c79a79f-ccd7-41d3-bc8d-ec57ab67376c.jpg",
+    "total_value": 75800,
+    "event_id": "6e669823-1031-4921-b8a2-1fbeb1b65d27",
+    "created_at": "2026-07-04T11:36:02.867516+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "c181a410-b8bf-4931-ac7e-ac3f93b65ec8",
+    "filename": "c181a410-b8bf-4931-ac7e-ac3f93b65ec8.jpg",
+    "total_value": 89600,
+    "event_id": "c15bb46a-3bbf-4047-a9c1-c02b6fa7b1f4",
+    "created_at": "2026-07-04T22:42:19.760035+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "8b1d06be-78cd-4caa-be3f-786f529cf27c",
+    "filename": "8b1d06be-78cd-4caa-be3f-786f529cf27c.jpg",
+    "total_value": 62800,
+    "event_id": "c15bb46a-3bbf-4047-a9c1-c02b6fa7b1f4",
+    "created_at": "2026-07-04T20:06:10.707208+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "b03fa59c-3435-48a4-8314-bc1552b8d3f4",
+    "filename": "b03fa59c-3435-48a4-8314-bc1552b8d3f4.jpg",
+    "total_value": 111200,
+    "event_id": "c15bb46a-3bbf-4047-a9c1-c02b6fa7b1f4",
+    "created_at": "2026-07-05T00:48:23.522364+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "9c5f8723-7f7d-4ac7-b308-ced232be6499",
+    "filename": "9c5f8723-7f7d-4ac7-b308-ced232be6499.jpg",
+    "total_value": 115000,
+    "event_id": "c15bb46a-3bbf-4047-a9c1-c02b6fa7b1f4",
+    "created_at": "2026-07-05T03:45:20.107186+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "9e62ea1f-415e-4136-9f32-106635a29de4",
+    "filename": "9e62ea1f-415e-4136-9f32-106635a29de4.jpg",
+    "total_value": 20500,
+    "event_id": "6e669823-1031-4921-b8a2-1fbeb1b65d27",
+    "created_at": "2026-07-04T11:58:33.570436+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "7253b5f0-206a-49fa-b1dc-91b9198b1794",
+    "filename": "7253b5f0-206a-49fa-b1dc-91b9198b1794.jpg",
+    "total_value": 56700,
+    "event_id": "c15bb46a-3bbf-4047-a9c1-c02b6fa7b1f4",
+    "created_at": "2026-07-05T06:04:28.882218+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "25379fcf-1210-474f-b4e4-45988651b51b",
+    "filename": "25379fcf-1210-474f-b4e4-45988651b51b.jpg",
+    "total_value": 54800,
+    "event_id": "ff022672-da9f-4651-9944-da3edbcb35e5",
+    "created_at": "2026-07-05T17:56:59.6407+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "11812d8b-ab10-488c-88d2-7b265cc1f2cd",
+    "filename": "11812d8b-ab10-488c-88d2-7b265cc1f2cd.jpg",
+    "total_value": 51100,
+    "event_id": "51140258-f44f-40d1-8cb0-53eda98ee07b",
+    "created_at": "2026-07-05T19:55:53.109142+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "ad8610b6-fbb6-42b5-8612-831f3b9e60d0",
+    "filename": "ad8610b6-fbb6-42b5-8612-831f3b9e60d0.jpg",
+    "total_value": 43900,
+    "event_id": "2c88037d-51fb-4205-987c-effba12a4fed",
+    "created_at": "2026-07-05T20:04:53.030782+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "e79d1d41-97d7-4533-ac93-506a521525e4",
+    "filename": "e79d1d41-97d7-4533-ac93-506a521525e4.jpg",
+    "total_value": 59900,
+    "event_id": "7521d82c-93be-451f-8d4a-fd5281104f26",
+    "created_at": "2026-07-05T20:24:21.339053+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a9bb7448-c2a8-40e8-9a23-16ad06037ace",
+    "filename": "a9bb7448-c2a8-40e8-9a23-16ad06037ace.jpg",
+    "total_value": 44500,
+    "event_id": "51140258-f44f-40d1-8cb0-53eda98ee07b",
+    "created_at": "2026-07-05T22:23:55.631506+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "4fec54d8-4e79-4b07-a853-1fbc0fb7ef67",
+    "filename": "4fec54d8-4e79-4b07-a853-1fbc0fb7ef67.jpg",
+    "total_value": 55000,
+    "event_id": "ef0c851a-2d0f-4ddd-9cda-e7d4ff841121",
+    "created_at": "2026-07-05T22:25:25.434529+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "91f231f9-92b4-4906-9526-e685098dcd5a",
+    "filename": "91f231f9-92b4-4906-9526-e685098dcd5a.jpg",
+    "total_value": 77600,
+    "event_id": "2c88037d-51fb-4205-987c-effba12a4fed",
+    "created_at": "2026-07-05T22:25:40.679966+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "e66541bd-767c-4319-b8ed-6e63d500ce01",
+    "filename": "e66541bd-767c-4319-b8ed-6e63d500ce01.jpg",
+    "total_value": 90600,
+    "event_id": "2c88037d-51fb-4205-987c-effba12a4fed",
+    "created_at": "2026-07-06T00:43:53.728739+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "448318d1-4344-461b-8130-75699c2544d9",
+    "filename": "448318d1-4344-461b-8130-75699c2544d9.jpg",
+    "total_value": 81900,
+    "event_id": "ef0c851a-2d0f-4ddd-9cda-e7d4ff841121",
+    "created_at": "2026-07-06T00:49:35.445086+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a055f8b2-9a3c-48e4-9758-4ea7960ae5ab",
+    "filename": "a055f8b2-9a3c-48e4-9758-4ea7960ae5ab.jpg",
+    "total_value": 40000,
+    "event_id": "ef0c851a-2d0f-4ddd-9cda-e7d4ff841121",
+    "created_at": "2026-07-06T03:46:56.690183+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "91d238bb-a1fa-4b29-9bd0-46541e41b65a",
+    "filename": "91d238bb-a1fa-4b29-9bd0-46541e41b65a.jpg",
+    "total_value": 23200,
+    "event_id": "51140258-f44f-40d1-8cb0-53eda98ee07b",
+    "created_at": "2026-07-06T00:43:31.560867+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "0a7a893b-8dbd-4a54-a4cb-14bcafc2f66f",
+    "filename": "0a7a893b-8dbd-4a54-a4cb-14bcafc2f66f.jpg",
+    "total_value": 30000,
+    "event_id": "fd2d7aaa-b5d2-42b8-9ee5-3d98ac172552",
+    "created_at": "2026-08-12T09:06:49.414712+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "2bf5ca6e-0492-4684-bb97-a5495bccb324",
+    "filename": "2bf5ca6e-0492-4684-bb97-a5495bccb324.jpg",
+    "total_value": 129000,
+    "event_id": "53329bae-1ebe-4426-acae-e0ea475dfdf8",
+    "created_at": "2026-07-07T06:00:01.571742+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "69429450-0e4a-4b0e-9cb1-b5ae76f29084",
+    "filename": "69429450-0e4a-4b0e-9cb1-b5ae76f29084.jpg",
+    "total_value": 183000,
+    "event_id": "2c88037d-51fb-4205-987c-effba12a4fed",
+    "created_at": "2026-07-07T20:37:11.722333+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "d36b531f-bd61-460a-9f94-d05265e47b18",
+    "filename": "d36b531f-bd61-460a-9f94-d05265e47b18.jpg",
+    "total_value": 6000,
+    "event_id": "ef0c851a-2d0f-4ddd-9cda-e7d4ff841121",
+    "created_at": "2026-07-07T21:06:17.830614+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5a070e96-f7de-44bf-a0c1-8d62f9705278",
+    "filename": "5a070e96-f7de-44bf-a0c1-8d62f9705278.jpg",
+    "total_value": 210000,
+    "event_id": "d80bc498-33b9-43fe-b017-81c22fb81967",
+    "created_at": "2026-07-11T04:44:55.376616+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "b5a6419e-81c2-4129-881e-3c881a6b1665",
+    "filename": "b5a6419e-81c2-4129-881e-3c881a6b1665.jpg",
+    "total_value": 114000,
+    "event_id": "0de2d799-59b2-4970-a718-61861aeb2979",
+    "created_at": "2026-07-12T04:41:15.249796+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "3cbce6cd-58f6-4f88-a80d-a2817e89832f",
+    "filename": "3cbce6cd-58f6-4f88-a80d-a2817e89832f.jpg",
+    "total_value": 375000,
+    "event_id": "5de0e329-49b2-490a-b302-55e0ba52df52",
+    "created_at": "2026-07-15T05:52:53.07129+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "55e58ed9-23f0-490b-a7e5-082d4e82918b",
+    "filename": "55e58ed9-23f0-490b-a7e5-082d4e82918b.jpg",
+    "total_value": 162100,
+    "event_id": "d80bc498-33b9-43fe-b017-81c22fb81967",
+    "created_at": "2026-07-10T23:23:42.535728+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "328b206a-9487-45f2-9726-21cc9fb00aef",
+    "filename": "328b206a-9487-45f2-9726-21cc9fb00aef.jpg",
+    "total_value": 160000,
+    "event_id": "d80bc498-33b9-43fe-b017-81c22fb81967",
+    "created_at": "2026-07-11T01:44:19.322056+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "5e674403-6814-4e12-b21a-5bab8264a9e1",
+    "filename": "5e674403-6814-4e12-b21a-5bab8264a9e1.jpg",
+    "total_value": 106000,
+    "event_id": "5de0e329-49b2-490a-b302-55e0ba52df52",
+    "created_at": "2026-07-15T01:17:32.166205+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "2d72307c-fd8b-47d5-9845-593d76d5ae6d",
+    "filename": "2d72307c-fd8b-47d5-9845-593d76d5ae6d.jpg",
+    "total_value": 2060000,
+    "event_id": "5de0e329-49b2-490a-b302-55e0ba52df52",
+    "created_at": "2026-07-15T08:29:05.327644+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a30bf0e6-0f05-40e9-8174-624c4eee19d1",
+    "filename": "a30bf0e6-0f05-40e9-8174-624c4eee19d1.jpg",
+    "total_value": 34000,
+    "event_id": "0bcdd525-7844-41a5-bd6e-42ae831b51dd",
+    "created_at": "2026-06-28T00:27:44.045907+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "298e90ff-8159-46d2-87a6-5b5b1745400e",
+    "filename": "298e90ff-8159-46d2-87a6-5b5b1745400e.jpg",
+    "total_value": 28500,
+    "event_id": "eeb5b446-f01d-442b-b053-ae95a66a2933",
+    "created_at": "2026-06-20T23:46:44.641155+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "247221c4-01a8-4e03-b397-cea72d269cdd",
+    "filename": "247221c4-01a8-4e03-b397-cea72d269cdd.jpg",
+    "total_value": 151500,
+    "event_id": "81987131-56b7-48ba-956f-a5132caceeff",
+    "created_at": "2026-06-26T05:18:42.803271+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "1ca69abb-be5a-4422-89d3-604fbb4f57fa",
+    "filename": "1ca69abb-be5a-4422-89d3-604fbb4f57fa.jpg",
+    "total_value": 143000,
+    "event_id": "0de2d799-59b2-4970-a718-61861aeb2979",
+    "created_at": "2026-07-12T01:41:59.595898+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "eabf0f5c-6648-4538-b726-5f29e7549530",
+    "filename": "eabf0f5c-6648-4538-b726-5f29e7549530.jpg",
+    "total_value": 36200,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T08:11:48.179069+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "b5ed596d-dc1b-4ce5-a418-c0e7c7a1ae4e",
+    "filename": "b5ed596d-dc1b-4ce5-a418-c0e7c7a1ae4e.jpg",
+    "total_value": 30000,
+    "event_id": "fd2d7aaa-b5d2-42b8-9ee5-3d98ac172552",
+    "created_at": "2026-08-12T09:11:04.882145+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "3b455fdc-6d72-4af9-9f3b-b33ea3dd26d8",
+    "filename": "3b455fdc-6d72-4af9-9f3b-b33ea3dd26d8.jpg",
+    "total_value": 31500,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T08:59:07.768783+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "084a70c9-600f-409f-ba0a-d01393ed0b8e",
+    "filename": "084a70c9-600f-409f-ba0a-d01393ed0b8e.jpg",
+    "total_value": 36300,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T09:38:42.77709+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "2a0cfd70-67ee-4b5e-996b-311547c5de97",
+    "filename": "2a0cfd70-67ee-4b5e-996b-311547c5de97.jpg",
+    "total_value": 47200,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T09:55:15.362489+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "6c46ae10-2311-4d05-af46-cd6bb9043ad6",
+    "filename": "6c46ae10-2311-4d05-af46-cd6bb9043ad6.jpg",
+    "total_value": 67800,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T10:23:22.852267+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "a3789c6f-7edd-41fd-b5b4-4da729fa2d6e",
+    "filename": "a3789c6f-7edd-41fd-b5b4-4da729fa2d6e.jpg",
+    "total_value": 96500,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T11:59:12.572493+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "fcc7d0f7-f992-4c69-9d74-d5c9c78205c0",
+    "filename": "fcc7d0f7-f992-4c69-9d74-d5c9c78205c0.jpg",
+    "total_value": 119000,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T12:43:01.143219+00:00",
+    "roboflow_uploaded": true
+  },
+  {
+    "id": "c0bdaac9-2e7c-49af-b4d6-d4e56f46b6d0",
+    "filename": "c0bdaac9-2e7c-49af-b4d6-d4e56f46b6d0.jpg",
+    "total_value": 18300,
+    "event_id": "316f9a08-d24d-4f3d-bb30-6f19f330bbb1",
+    "created_at": "2026-08-10T09:28:23.007645+00:00",
+    "roboflow_uploaded": true
   }
 ]

@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "eval": "node scripts/eval-run.mjs",
+    "eval:framing": "node scripts/framing-check.mjs",
+    "eval:sweep": "node scripts/threshold-sweep.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.85.0",
