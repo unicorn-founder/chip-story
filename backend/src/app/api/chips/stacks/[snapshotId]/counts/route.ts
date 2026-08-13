@@ -10,6 +10,7 @@ import {
   EventChip,
 } from "@/app/lib/match";
 import { getSupabaseAdmin } from "@/app/lib/supabase";
+import { STACK_COUNT_MODEL_ID, STACK_COUNT_VERSION } from "@/app/lib/count-pipeline";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -130,8 +131,10 @@ export async function POST(
     // 4. Stack inference + pixel decode (concurrent, same bytes).
     const [seg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
       runSegmentation(normalizedB64, {
-        modelId: "stack-count-inzqf",
-        version: "18",
+        // Was pinned inline to v18 and had fallen years behind the live
+        // pipeline. Imported now so it cannot drift again.
+        modelId: STACK_COUNT_MODEL_ID,
+        version: STACK_COUNT_VERSION,
         confidence: 0.75,
         overlap: 0.8
       }),

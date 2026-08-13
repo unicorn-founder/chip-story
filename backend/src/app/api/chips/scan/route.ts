@@ -9,11 +9,15 @@
 //   on error: { phase:"error", error }
 //
 // Counting runs through app/lib/count-pipeline — the same code as the public
-// /api/v1/count. It previously carried its own inline implementation against
-// stack-count-inzqf v20 with colour-only denomination matching, while the newer
-// per-stack v49 + OCR pipeline was reachable only from /api/chips/count. That
-// meant the app and the API were measured on different code and model
-// upgrades landed in one but not the other.
+// /api/v1/count. It previously carried its own inline implementation pinned to
+// an old stack-count version with colour-only denomination matching, while the
+// newer per-stack + OCR pipeline was reachable only from /api/chips/count. That
+// meant the app and the API were measured on different code and model upgrades
+// landed in one but not the other.
+//
+// Do not name a model version here — STACK_COUNT_VERSION in count-pipeline.ts
+// is the single source of truth, and a version written into a comment is one
+// that goes stale silently.
 //
 // What the app gains from the move: OCR-first denomination reading (the printed
 // value, rather than inferring from colour alone), per-stack apparent-size
