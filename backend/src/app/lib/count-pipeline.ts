@@ -88,7 +88,7 @@ export const STACK_COUNT_VERSION = 'stack-count-inzqf-50-yolov8s-seg-t1';
 // `segConfidence` in runChipCount's options. Recall (94.7%) is well below
 // precision (98.2%), which is the signature of a threshold set too high: there
 // is precision headroom to spend buying back missed chips.
-export const STACK_SEG_CONFIDENCE = 0.65;
+export const STACK_SEG_CONFIDENCE = 0.7;
 const STACK_SEG_OVERLAP = 0.8;
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
