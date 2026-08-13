@@ -43,7 +43,6 @@ import {runSegmentation, RoboflowResponse} from '@/app/lib/roboflow';
 import {decodeImage, sampleColorInPolygon, DecodedImage} from '@/app/lib/color';
 import {classifyChips, StackBox, DetectedChip, EventChip} from '@/app/lib/match';
 import {getSupabaseAdmin} from '@/app/lib/supabase';
-import {STACK_COUNT_MODEL_ID, STACK_COUNT_VERSION} from '@/app/lib/count-pipeline';
 
 export const runtime = 'nodejs';
 export const maxDuration = 45;
@@ -528,13 +527,8 @@ export async function POST(req: NextRequest) {
         const [seg, frameSeg, img]: [RoboflowResponse, RoboflowResponse, DecodedImage] =
             await Promise.all([
                 runSegmentation(normalizedB64, {
-                    // Was pinned inline to v23. Imported now so it cannot drift
-                    // from the live pipeline again. Note the confidence here is
-                    // 0.8, not the pipeline's tuned 0.75 — left as-is because
-                    // this route is an unreferenced snapshot, but it means its
-                    // counts are NOT comparable to production.
-                    modelId: STACK_COUNT_MODEL_ID,
-                    version: STACK_COUNT_VERSION,
+                    modelId: 'stack-count-inzqf',
+                    version: '23',
                     confidence: 0.8,
                     overlap: 0.8,
                 }),

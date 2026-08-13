@@ -77,13 +77,8 @@ const FACE_DESKEW_MIN = 1.0;
 const FACE_DESKEW_MAX = 2.4;
 
 // Per-stack chip segmentation.
-//
-// EXPORTED as the single source of truth for which counting model is live.
-// Two older routes used to name the model inline and had silently drifted to
-// v18 and v23 while this one moved on; importing from here means a version bump
-// lands everywhere at once instead of relying on someone grepping for it.
-export const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
-export const STACK_COUNT_VERSION = 'stack-count-inzqf-50-yolov8s-seg-t1';
+const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
+const STACK_COUNT_VERSION = 'stack-count-inzqf-49-yolov8s-seg-t1';
 // Tuned default. Overridable per call ONLY so the eval can sweep it — see
 // `segConfidence` in runChipCount's options. Recall (94.7%) is well below
 // precision (98.2%), which is the signature of a threshold set too high: there
