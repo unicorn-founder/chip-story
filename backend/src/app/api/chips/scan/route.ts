@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
                 // colour-match fallback tier, so they must be ready before it runs.
                 const [resolvedChips, original] = await Promise.all([
                     resolveEventChipColors(eventChips as EventChip[], {
-                        modelId: 'chip-references', version: '2', onlyMissing: !rederive,
+                        modelId: 'chip-references', version: '3', onlyMissing: !rederive,
                     }),
                     fetchImage(assertAllowedUrl(imageUrl)),
                 ]);
