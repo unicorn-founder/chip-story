@@ -83,12 +83,12 @@ const FACE_DESKEW_MAX = 2.4;
 // v18 and v23 while this one moved on; importing from here means a version bump
 // lands everywhere at once instead of relying on someone grepping for it.
 export const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
-export const STACK_COUNT_VERSION = 'stack-count-inzqf-52-yolov8s-seg-t1';
+export const STACK_COUNT_VERSION = 'stack-count-inzqf-50-yolov8s-seg-t1';
 // Tuned default. Overridable per call ONLY so the eval can sweep it — see
 // `segConfidence` in runChipCount's options. Recall (94.7%) is well below
 // precision (98.2%), which is the signature of a threshold set too high: there
 // is precision headroom to spend buying back missed chips.
-export const STACK_SEG_CONFIDENCE = 0.75;
+export const STACK_SEG_CONFIDENCE = 0.7;
 const STACK_SEG_OVERLAP = 0.8;
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
