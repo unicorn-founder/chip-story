@@ -176,6 +176,34 @@ export const DEFAULT_COUNT_MODE: CountMode = 'fullImage';
  * first measurement isolates one variable: stack height. Lower it to escalate
  * only tall stacks the counter was also unsure about.
  */
+/**
+ * Apparent-size canonicalisation for 'fullImage'.
+ *
+ * WHY. Roboflow rescales whatever it is handed to the model's own input size,
+ * so what the counter actually sees is the stacks' size RELATIVE TO THE FRAME,
+ * not their pixel size. Photographed close up, chips get large in frame and the
+ * model emits several overlapping proposals per chip which NMS at
+ * STACK_SEG_OVERLAP does not collapse — the count inflates. Measured on two
+ * close-ups: 30 counted against 25 real, and 33 against a stack row that a
+ * looser frame counted correctly.
+ *
+ * The fix is to PAD, not resize. Padding grows the frame while leaving the
+ * chips alone, which is the only operation that lowers the ratio. Cropping
+ * raises it, which is why every crop tried has made things worse.
+ *
+ * Target is the median framing-box WIDTH — a chip's diameter, which unlike its
+ * stack height does not depend on how many chips are in the stack. In the
+ * labelled set the bulk of stacks sit at 120-150px wide in a 1600px frame and
+ * that band counts best (88.9% exact); above 200px accuracy drops to 81.6%.
+ * The two close-ups that failed measured 232-260px.
+ *
+ * Off by default: most photos are already in range, so this must be measured
+ * before it is trusted — see `autoFit` on runChipCount.
+ */
+export const AUTOFIT_TARGET_BOX_WIDTH = 150;
+/** Never pad more than this, so a pathological box cannot blow the frame up. */
+export const AUTOFIT_MAX_PAD_FACTOR = 2.5;
+
 export const HYBRID_MIN_STACK_COUNT = 11;
 export const HYBRID_MAX_MEAN_CONFIDENCE = 1;
 
@@ -604,6 +632,56 @@ export async function countFullImage(
 }
 
 /**
+ * Pad the frame until the stacks occupy the fraction of it the counting model
+ * prefers, and shift the boxes to match. Returns the original untouched when no
+ * padding is called for, which is the common case.
+ *
+ * Padding colour is sampled from the frame's own border rather than being black:
+ * a black surround is exactly the synthetic staging that made per-stack mode
+ * worse, whereas extending the felt keeps the scene plausible.
+ */
+export async function autoFitApparentSize(
+    normalized: Buffer,
+    stackBoxes: StackBox[],
+    img: { width: number; height: number },
+    targetBoxWidth: number
+): Promise<{ b64: string; boxes: StackBox[]; padFactor: number }> {
+    const widths = stackBoxes.map((b) => b.width).sort((a, b) => a - b);
+    const median = widths.length ? widths[widths.length >> 1] : 0;
+    const factor = median > 0 ? median / targetBoxWidth : 1;
+    if (!(factor > 1.02)) {
+        return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
+    }
+    const f = Math.min(factor, AUTOFIT_MAX_PAD_FACTOR);
+
+    const newW = Math.round(img.width * f);
+    const newH = Math.round(img.height * f);
+    const left = Math.round((newW - img.width) / 2);
+    const top = Math.round((newH - img.height) / 2);
+
+    // Median colour of a thin border strip — the felt, in almost every photo.
+    const edge = await sharp(normalized)
+        .resize({ width: 8, height: 8, fit: 'fill' })
+        .raw()
+        .toBuffer();
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < 64; i++) { r += edge[i * 3]; g += edge[i * 3 + 1]; b += edge[i * 3 + 2]; }
+    const bg = { r: Math.round(r / 64), g: Math.round(g / 64), b: Math.round(b / 64) };
+
+    const padded = await sharp(normalized)
+        .extend({ left, top, right: newW - img.width - left, bottom: newH - img.height - top, background: bg })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+
+    // Padding is a pure translation: box sizes are unchanged, centres shift.
+    return {
+        b64: padded.toString('base64'),
+        boxes: stackBoxes.map((s) => ({ ...s, x: s.x + left, y: s.y + top })),
+        padFactor: f,
+    };
+}
+
+/**
  * Hybrid counting: full-image first, then re-segment the stacks that mode is
  * measurably worst at, using the staged per-stack crop.
  *
@@ -1029,6 +1107,9 @@ export interface CountResult {
     /** 'hybrid' only: how many stacks were re-scanned per-stack. 0 means the
      *  trigger never fired and the result is identical to 'fullImage'. */
     escalatedStacks: number;
+    /** How much the frame was padded before counting, to bring the stacks into
+     *  the model's preferred apparent size. 1 means untouched. */
+    autoFitPad: number;
     /** OCR tier health. `failed > 0` means this count is degraded — see OcrHealth. */
     ocr: OcrHealth;
     image: { width: number; height: number };
@@ -1194,6 +1275,16 @@ export async function runChipCount(
          * real detail to give back.
          */
         maxDim?: number;
+        /**
+         * Pad the frame so the stacks occupy the fraction of it the counting
+         * model prefers — see autoFitApparentSize. Only affects COUNTING; the
+         * OCR face crops are always taken from the unpadded frame, at full
+         * resolution. Off by default until swept.
+         */
+        autoFit?: boolean;
+        /** Median framing-box width to aim for. Defaults to
+         *  AUTOFIT_TARGET_BOX_WIDTH; exposed so the eval can sweep it. */
+        autoFitTarget?: number;
     } = {}
 ): Promise<CountResult> {
     const framingCheck = opts.framingCheck ?? 'none';
@@ -1225,9 +1316,24 @@ export async function runChipCount(
     //    'fullImage' mode and one per stack in 'perStack'; both hand back
     //    detections in decoded-image space with a stack index each, so
     //    everything downstream is mode-agnostic.
+    // Apparent-size canonicalisation, when asked for. Counting sees the padded
+    // frame and shifted boxes; everything else — OCR crops, the boxes reported
+    // to the caller — stays in the original coordinate space.
+    const fitted = opts.autoFit
+        ? await autoFitApparentSize(
+              normalized, stackBoxes, img, opts.autoFitTarget ?? AUTOFIT_TARGET_BOX_WIDTH
+          )
+        : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
+    const countImg = fitted.padFactor > 1
+        ? { width: Math.round(img.width * fitted.padFactor), height: Math.round(img.height * fitted.padFactor) }
+        : img;
+    if (fitted.padFactor > 1) {
+        console.log(`[count-pipeline] autoFit padded the frame ${fitted.padFactor.toFixed(2)}x for counting`);
+    }
+
     const [counted, labels] = await Promise.all([
         countMode === 'fullImage'
-            ? countFullImage(normalizedB64, stackBoxes, img, segConfidence)
+            ? countFullImage(fitted.b64, fitted.boxes, countImg, segConfidence)
             : countMode === 'hybrid'
               ? countHybrid(normalized, normalizedB64, stackBoxes, img, segConfidence, {
                     minCount: opts.hybridMinCount ?? HYBRID_MIN_STACK_COUNT,
@@ -1236,7 +1342,18 @@ export async function runChipCount(
               : countPerStack(normalized, stackBoxes, img, segConfidence),
         Promise.all(crops.map((b64) => readLabel(b64, knownValues))),
     ]);
-    const { detected, chipStack, cropRegions } = counted;
+    const { chipStack, cropRegions } = counted;
+    // Undo the pad translation so chip coordinates, polygons and the colour
+    // sampling below all line up with the original image again.
+    const dx = fitted.padFactor > 1 ? Math.round((countImg.width - img.width) / 2) : 0;
+    const dy = fitted.padFactor > 1 ? Math.round((countImg.height - img.height) / 2) : 0;
+    const detected = dx || dy
+        ? counted.detected.map((d) => ({
+              ...d,
+              center: { x: d.center.x - dx, y: d.center.y - dy },
+              polygon: d.polygon.map((p) => ({ x: p.x - dx, y: p.y - dy })),
+          }))
+        : counted.detected;
     const escalated = new Set(counted.escalated ?? []);
 
     if (counted.dropped > 0) {
@@ -1503,6 +1620,7 @@ export async function runChipCount(
         countMode,
         unassignedChips: counted.dropped,
         escalatedStacks: escalated.size,
+        autoFitPad: Number(fitted.padFactor.toFixed(3)),
         ocr: ocrHealth,
         image: { width: img.width, height: img.height },
         summary: buildSummary(stacks, eventChips),

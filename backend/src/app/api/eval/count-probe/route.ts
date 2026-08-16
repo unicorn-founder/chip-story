@@ -29,6 +29,7 @@ import { evalAuthed } from '@/app/lib/eval-auth';
 import {
     detectStackBoxes,
     countFullImage,
+    autoFitApparentSize,
     MAX_SOURCE_BYTES,
     MAX_DIM,
 } from '@/app/lib/count-pipeline';
@@ -92,14 +93,28 @@ export async function POST(req: NextRequest) {
                 ? Math.round(body.maxDim)
                 : MAX_DIM;
 
-        const { normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none', maxDim);
-        const counted = await countFullImage(normalizedB64, stackBoxes, img, probeConfidence);
+        const { normalized, normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none', maxDim);
+
+        // Apparent-size canonicalisation, sweepable. `autoFitTarget` is the
+        // median framing-box width to aim for; 0 or absent leaves the frame
+        // alone, which is what an unflagged probe measures.
+        const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 20
+            ? body.autoFitTarget : 0;
+        const fitted = target
+            ? await autoFitApparentSize(normalized, stackBoxes, img, target)
+            : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
+        const countImg = fitted.padFactor > 1
+            ? { width: Math.round(img.width * fitted.padFactor), height: Math.round(img.height * fitted.padFactor) }
+            : img;
+        const counted = await countFullImage(fitted.b64, fitted.boxes, countImg, probeConfidence);
 
         return NextResponse.json({
             image: { width: img.width, height: img.height },
             maxDim,
+            autoFitTarget: target || null,
+            autoFitPad: Number(fitted.padFactor.toFixed(3)),
             probeConfidence,
-            boxes: stackBoxes,
+            boxes: fitted.boxes,
             // One entry per ASSIGNED detection. Sweeping is then: for threshold
             // T, a stack's count is how many of its detections scored >= T.
             detections: counted.detected.map((d, i) => ({

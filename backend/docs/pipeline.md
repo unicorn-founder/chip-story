@@ -142,6 +142,44 @@ Note also that `endToEnd` and `valueAccuracy` are both **recall-flavoured** —
 Neither can be used to choose a threshold; both fall monotonically toward zero
 threshold.
 
+## Apparent chip size has an UPPER bound too (2026-08-16)
+
+Two close-up photos from the owner counted far over: 30 against a hand count of
+25, and 33 on a second. Framing was perfect on both — 4 stacks at 0.94-0.96. The
+geometry says why: detections came back three times taller than their spacing,
+so the model emits several proposals per chip and `STACK_SEG_OVERLAP = 0.8` is
+too permissive to collapse them.
+
+Two independent levers reach the same place, because they address the same
+cause:
+
+```
+overlap (photo 1)          padding (photo 2, truth 25)
+ 0.80 -> 33                 none      -> 30
+ 0.60 -> 21                 pad 1.38x -> 27
+ 0.50 -> 17                 pad 1.75x -> 25   exact
+ 0.40 -> 14                 pad 2.02x -> 24
+```
+
+**Padding, not resizing.** Roboflow rescales whatever it is handed to the
+model's input size, so what the counter sees is stack size RELATIVE TO THE
+FRAME. Resizing the whole image changes nothing. Padding grows the frame and
+leaves the chips alone, which lowers the ratio; cropping raises it, which is why
+every crop tried has hurt. `autoFit` in `runChipCount` implements this: measure
+the median framing-box WIDTH (a chip diameter — unlike stack height it does not
+depend on how many chips are stacked), pad until it hits a target, shift the
+boxes, count, shift the detections back. No extra inference. OFF BY DEFAULT.
+
+**`STACK_SEG_OVERLAP` has never been swept** and is not in the constants table
+above. It has been 0.8 since before any measurement work.
+
+**Neither is settled, and the eval set cannot settle them.** Its stacks sit at
+120-150px wide; both close-ups measured 255-262px, a regime it contains nothing
+of. The padding response is also not monotonic (27, 29, 25, 24), which looks
+like noise rather than a clean lever. Validating either needs a handful of
+close-up photos with hand counts — see the monoculture note below, which is the
+same gap wearing a different hat.
+
 ## The eval set is a monoculture — every number here is conditioned on it
 
 Worth knowing before quoting any figure to a customer. Sampled across the

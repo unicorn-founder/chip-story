@@ -138,6 +138,12 @@ export async function POST(req: NextRequest) {
                 ? Math.round(body.maxDim)
                 : undefined;
 
+        const autoFit = body?.autoFit === true;
+        const autoFitTarget =
+            typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 20
+                ? body.autoFitTarget
+                : undefined;
+
         const result = await runChipCount(original, eventChips, {
             debug,
             segConfidence,
@@ -145,6 +151,8 @@ export async function POST(req: NextRequest) {
             hybridMinCount,
             hybridMaxConfidence,
             maxDim,
+            autoFit,
+            autoFitTarget,
         });
 
         const references = eventChips.map((c) => ({
@@ -166,6 +174,7 @@ export async function POST(req: NextRequest) {
             countMode: result.countMode,
             unassignedChips: result.unassignedChips,
             escalatedStacks: result.escalatedStacks,
+            autoFitPad: result.autoFitPad,
             // OCR tier health. `failed > 0` means denominations fell back to
             // colour matching for an infrastructure reason — the eval reads this
             // to tell a degraded run from a normal one.
