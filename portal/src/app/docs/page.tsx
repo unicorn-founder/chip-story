@@ -268,6 +268,16 @@ export default function DocsPage() {
                         failed, which is safe to show to your end user verbatim.
                     </p>
 
+                    <p className="prose">
+                        <strong>Centre the row in the frame.</strong> The training photos all place
+                        the stacks in the middle, so a row shoved to one edge is outside what the
+                        model has seen. Note this is <em>not</em> enforced by the check above — a
+                        badly centred photo returns <C>200</C> and a number, so a <C>200</C> is not
+                        confirmation that your camera is aimed well. Worth getting right once when
+                        you set a fixed camera up, rather than discovering it in your totals. See{' '}
+                        <a href="#quality" className="link">Getting good results</a>.
+                    </p>
+
                     <div className="table-wrap" style={{ marginTop: 16 }}>
                         <table className="table" style={{ minWidth: 520 }}>
                             <thead>
@@ -519,6 +529,18 @@ X-Quota-Remaining: 243`}</Pre>
                 <Card title="Getting good results">
                     <div id="quality" />
                     <ul className="list">
+                        <li>
+                            <strong>Put the row of stacks in the middle of the frame.</strong> Every
+                            photo the model was trained on is composed that way, so a row pushed into
+                            a corner or up against an edge is something it has not seen. This is the
+                            one to get right in a fixed camera setup: aim it once and every request
+                            after that inherits the framing.
+                        </li>
+                        <li>
+                            Fill the frame with the stacks. Accuracy tracks how large the chips are in
+                            the picture more than any other single factor — shot from across a table,
+                            individual chips get too thin to separate and the count comes back low.
+                        </li>
                         <li>Shoot roughly level with the table, not from directly above.</li>
                         <li>Keep the printed face of each stack&apos;s top chip visible and in focus.</li>
                         <li>

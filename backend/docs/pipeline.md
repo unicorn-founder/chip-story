@@ -142,7 +142,48 @@ Note also that `endToEnd` and `valueAccuracy` are both **recall-flavoured** —
 Neither can be used to choose a threshold; both fall monotonically toward zero
 threshold.
 
+## The eval set is a monoculture — every number here is conditioned on it
+
+Worth knowing before quoting any figure to a customer. Sampled across the
+labelled set: every photo is ~1920 on the long edge, ~1:2 aspect, from the one
+mobile capture flow — and the stack row is CENTRED in all of them. Of 87 images
+measured, none sits more than 10% off centre in either axis.
+
+So the accuracy figures in this document describe centred, phone-shot, one-row
+compositions. They say nothing about a business customer's fixed overhead
+camera, which will have a different distance, aspect and framing, and will keep
+whatever composition it is bolted into for every request it ever makes.
+
+The weak signal that does exist points the way you would expect — 88.3%
+stack-exact within 5% of centre against 81.8% at 5-10% vertically, and 86.1% vs
+78.3% horizontally — but the second bucket is 23 stacks and there is no data at
+all beyond 10%. **This cannot be settled by re-cutting the images we have**:
+synthesising an off-centre composition requires cropping, and cropping is a
+bigger effect than the thing being measured (see the entry below). It needs a
+staged shoot of deliberately off-centre photos, hand-counted.
+
+The public API docs now tell customers to centre the row, on the strength of
+"the model has only ever seen centred photos" rather than a measured penalty.
+
 ## Ruled out — do not re-investigate
+
+**"Re-framing the input helps."** Four separate attempts, all neutral or
+harmful, on the shipped models:
+
+- 9:16 re-crop of five photos that counted perfectly: broke three of five, with
+  the blur switched off, so it was the crop and not the blur.
+- Blur outside the stack band, geometry untouched: broke one of five.
+- Equal-size window translated to move the row off centre: destroyed the
+  CONTROL arm too (errors of 1-22 chips with the row still dead centre), which
+  is what invalidated that experiment.
+- `maxDim` raised to 1920/2400: no gain, 2.5pp worse at the better threshold.
+
+The common thread is apparent size. Roboflow rescales whatever it is handed to
+the model's own input size, so any re-framing changes how large the chips appear
+to the model, and this model is very sensitive to that — a chip band is around
+13px. **Send the image as the caller supplied it**; fit inside `MAX_DIM` and do
+nothing else.
+
 
 Each of these looked plausible and died on measurement.
 
