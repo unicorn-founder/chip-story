@@ -112,14 +112,13 @@ export const STACK_COUNT_VERSION = 'stack-count-inzqf-52-yolov8s-seg-t1';
 // Tuned default, for the CURRENT default mode ('fullImage'). Overridable per
 // call only so the eval can sweep it — see `segConfidence` in runChipCount.
 //
-// 0.6 sits in the money-optimal band. Swept over 240 images / 896 stacks:
-// value error 3.3% (against 4.7% at 0.75 and 3.7% at 0.70) and a bias of
-// +0.0%, i.e. essentially unbiased on total value — the live full-image run at
-// this setting measured +0.01%. 85.9% stacks exact and 68.8% images exact are
-// within a point of the exactness peak at 0.70 (86.4% / 70.8%), which is the
-// trade: 0.70 wins slightly more perfect images, 0.60 is the one that does not
-// systematically under-report money. It also matches what the /review page
-// shows qualitatively.
+// 0.7 is the EXACTNESS optimum, swept over 240 images / 896 stacks: 86.4%
+// stacks exact and 70.8% images exact, both the best of the six thresholds
+// tried. It is NOT the money optimum — value error is 3.7% here against 3.3%
+// at 0.65/0.60 and 3.0% at 0.55, and it carries a -1.1% undercount bias where
+// 0.60 measured +0.0%. That trade was chosen deliberately; if the product ever
+// starts being judged on total value rather than on how often it is exactly
+// right, 0.60-0.65 is the setting to move to.
 //
 // It was 0.75 under 'perStack', where that value is correct and was separately
 // swept. The two do not transfer: under 'fullImage', 0.75 is the WORST of the

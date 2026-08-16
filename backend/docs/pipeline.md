@@ -9,7 +9,7 @@ ruled out**, because both are expensive to rediscover. Numbers are from the
 labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 
 > **SHIPPED 2026-08-15: the default is now `countMode: 'fullImage'` at
-> `STACK_SEG_CONFIDENCE = 0.6`** (was `perStack` at 0.75). Counting is measured
+> `STACK_SEG_CONFIDENCE = 0.7`** (was `perStack` at 0.75). Counting is measured
 > and decisively better. **Denomination and value under this mode are still
 > unmeasured** — every full-image run so far was gateway-degraded — so the one
 > thing still owed is a clean run, and it now measures production rather than a
@@ -109,7 +109,7 @@ one without an eval run is guesswork.
 
 | Constant | Value | Why |
 | --- | --- | --- |
-| `STACK_SEG_CONFIDENCE` | `0.6` | For `fullImage`, the current default mode. In the money-optimal band: 3.3% value error and +0.0% bias (the live run measured +0.01%), against 4.7% / -2.3% at 0.75. Exactness is 85.9% stacks and 68.8% images, within a point of the 0.70 peak — 0.70 wins marginally more perfect images, 0.60 does not under-report money. It was 0.75 under `perStack`, where 0.75 is correct: the two do not transfer, and under `fullImage` 0.75 is the worst of the six. |
+| `STACK_SEG_CONFIDENCE` | `0.7` | For `fullImage`, the current default mode. The EXACTNESS optimum of six swept (86.4% stacks, 70.8% images); the money optimum is 0.55-0.65, and 0.7 carries a -1.1% undercount bias against +0.0% at 0.60. Chosen deliberately. It was 0.75 under `perStack`, where 0.75 is correct — the two do not transfer, and under `fullImage` 0.75 is the worst of the six. |
 | `DEFAULT_COUNT_MODE` | `fullImage` | Moved from `perStack` 2026-08-15, together with the threshold above — one decision, not two. |
 | `STACK_TARGET_HEIGHT_FRAC` | `0.18` | Each stack crop is scaled so the box occupies this fraction of the canvas. Fixes short stacks falling under the detection threshold at native scale. |
 | `STACK_SCALE_MAX` | `2.5` | Cap on that upscale, so short stacks do not blur into mush. |

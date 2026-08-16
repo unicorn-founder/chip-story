@@ -55,27 +55,10 @@ export interface PlaygroundSample {
     note?: string;
 }
 
-// All of these are cropped to the stacks using the framing detector itself,
-// which removed every person from frame and made the subject fill the image —
-// better for detection and the only way these were publishable at all.
+// All five are cropped to the stacks using the framing detector itself, which
+// removed every person from frame and made the subject fill the image — better
+// for detection and the only way these were publishable at all.
 // Denominations come from each photo's own event_chips rows.
-//
-// The five added 2026-08-16 were selected under three gates, in this order:
-//
-//   1. COUNTED PERFECTLY. Every stack exact under the shipped configuration
-//      (fullImage @ 0.6), verified offline against the labelled eval set — 160
-//      of 249 images qualified. A showcase photo the pipeline gets wrong is
-//      worse than no showcase.
-//   2. INDEPENDENTLY LABELLED. Cases whose ground truth was saved unchanged
-//      from pipeline output (`ai_confirmed`) were excluded: their "expected"
-//      total IS the pipeline's own answer, so quoting it as accuracy would be
-//      circular. Only `manual` / `ai_corrected` labels back an expectedTotal
-//      here, which is what makes those numbers a real hand count.
-//   3. LOOKED AT, ONE BY ONE. Two candidates were rejected on inspection after
-//      passing both gates above — one had a player's hand and sleeve in frame,
-//      the other a "PLAYER COPY" registration slip that could carry a name.
-//      The crop is tight to the stack row, which removes people in almost
-//      every case, but "almost" is why each one was opened and checked.
 export const SAMPLES: PlaygroundSample[] = [
     {
         id: 'row-of-seven',
@@ -108,76 +91,6 @@ export const SAMPLES: PlaygroundSample[] = [
             { value: 500, color_name: 'Red', color: '#f95452' },
             { value: 1000, color_name: 'Yellow', color: '#f0bf28' },
             { value: 5000, color_name: 'Blue', color: '#70a5b9' },
-        ],
-    },
-    {
-        id: 'ept-five-even',
-        label: 'Five stacks · 90 chips',
-        file: 'ept-five-even.jpg',
-        expectedTotal: 240000,
-        note: 'Four stacks of twenty and one of ten. The densest photo here — 90 chips read from a single segmentation pass.',
-        denominations: [
-            { value: 100, color_name: 'Purple', color: '#b08a76' },
-            { value: 500, color_name: 'Pink', color: '#cb5665' },
-            { value: 1000, color_name: 'Yellow', color: '#c0a144' },
-            { value: 5000, color_name: 'Blue', color: '#697ca2' },
-            { value: 25000, color_name: 'Yellow-Green', color: '#bdd75f' },
-            { value: 100000, color_name: 'Gray', color: '#b97d6a' },
-        ],
-    },
-    {
-        id: 'high-denoms',
-        label: 'Five stacks · six-figure chips',
-        file: 'high-denoms.jpg',
-        expectedTotal: 1640000,
-        note: 'A 1.64M table off 67 chips. Miscounting one 100,000 chip costs more than miscounting every 500 on the table, which is why the count is reported per stack.',
-        denominations: [
-            { value: 100, color_name: 'Purple', color: '#b08a76' },
-            { value: 500, color_name: 'Pink', color: '#cb5665' },
-            { value: 1000, color_name: 'Yellow', color: '#c0a144' },
-            { value: 5000, color_name: 'Blue', color: '#697ca2' },
-            { value: 25000, color_name: 'Yellow-Green', color: '#bdd75f' },
-            { value: 100000, color_name: 'Gray', color: '#b97d6a' },
-        ],
-    },
-    {
-        id: 'four-denoms',
-        label: 'Four stacks · four denominations',
-        file: 'four-denoms.jpg',
-        expectedTotal: 92300,
-        note: 'Every stack a different denomination, each read from its printed face rather than inferred from colour.',
-        denominations: [
-            { value: 100, color_name: 'white', color: '#a69aa6' },
-            { value: 500, color_name: 'Purple', color: '#d59ba8' },
-            { value: 1000, color_name: 'Blue', color: '#99c4d7' },
-            { value: 5000, color_name: 'Peach', color: '#fcd5a7' },
-            { value: 25000, color_name: 'Yellow', color: '#fdd7a7' },
-        ],
-    },
-    {
-        id: 'three-mixed',
-        label: 'Three stacks · one three high',
-        file: 'three-mixed.jpg',
-        expectedTotal: 127000,
-        note: 'A three-chip stack beside a twenty. Short stacks used to be the weak case; counting on the full frame is what fixed them.',
-        denominations: [
-            { value: 1000, color_name: 'Yellow', color: '#c6c34f' },
-            { value: 5000, color_name: 'Maroon', color: '#533134' },
-            { value: 25000, color_name: 'Green', color: '#258368' },
-        ],
-    },
-    {
-        id: 'home-game-750',
-        label: 'Home game · unusual denominations',
-        file: 'home-game-750.jpg',
-        expectedTotal: 37500,
-        note: 'Not a casino set: 750 is in play, and two stacks share a denomination. You define the denominations, so nothing here is hard-coded to house standards.',
-        denominations: [
-            { value: 100, color_name: 'White', color: '#93a185' },
-            { value: 250, color_name: 'Black', color: '#a1b295' },
-            { value: 500, color_name: 'Red', color: '#833030' },
-            { value: 750, color_name: 'Blue', color: '#203d62' },
-            { value: 1000, color_name: 'Green', color: '#20613c' },
         ],
     },
     {

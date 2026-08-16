@@ -66,76 +66,37 @@ const SMOKE_TEST = `curl -s ${PORTAL}/samples/row-of-seven.jpg \\
           {"value": 100000, "color_name": "blue"}
         ]'`;
 
-// The ordinary outcome: every stack read from its printed face, nothing
-// flagged, nothing unvalued. Keep the arithmetic exact — subtotals sum to
-// `total`, stack counts sum to `chip_count` — because a reader checking the
-// example against their own response is exactly the person you cannot afford
-// to confuse.
 const RESPONSE = `{
   "object": "chip_count",
-  "total": 1203000,
-  "chip_count": 73,
+  "total": 41500,
+  "chip_count": 63,
   "stack_count": 5,
   "image": { "width": 1600, "height": 1200 },
   "denominations": [
-    { "value": 100000, "count": 8,  "subtotal": 800000, "needs_review": false },
-    { "value": 25000,  "count": 12, "subtotal": 300000, "needs_review": false },
-    { "value": 5000,   "count": 15, "subtotal": 75000,  "needs_review": false },
-    { "value": 1000,   "count": 18, "subtotal": 18000,  "needs_review": false },
-    { "value": 500,    "count": 20, "subtotal": 10000,  "needs_review": false }
+    { "value": 5000, "count": 4,  "subtotal": 20000, "needs_review": false },
+    { "value": 1000, "count": 12, "subtotal": 12000, "needs_review": false },
+    { "value": 500,  "count": 15, "subtotal": 7500,  "needs_review": true  }
   ],
   "stacks": [
-    { "id": 0, "value": 500,    "count": 20, "subtotal": 10000,
-      "color_name": "Purple", "resolved_by": "ocr", "needs_review": false },
-    { "id": 1, "value": 1000,   "count": 18, "subtotal": 18000,
-      "color_name": "Yellow", "resolved_by": "ocr", "needs_review": false },
-    { "id": 2, "value": 5000,   "count": 15, "subtotal": 75000,
-      "color_name": "Red",    "resolved_by": "ocr", "needs_review": false },
-    { "id": 3, "value": 25000,  "count": 12, "subtotal": 300000,
-      "color_name": "Green",  "resolved_by": "ocr", "needs_review": false },
-    { "id": 4, "value": 100000, "count": 8,  "subtotal": 800000,
-      "color_name": "Blue",   "resolved_by": "ocr", "needs_review": false }
+    {
+      "id": 0,
+      "value": 5000,
+      "count": 4,
+      "subtotal": 20000,
+      "color_name": "Orange",
+      "resolved_by": "ocr",
+      "needs_review": false
+    }
   ],
-  "unmatched_chips": 0,
+  "unmatched_chips": 6,
   "usage": { "units": 1, "quota_limit": 250, "quota_remaining": 243 }
-}`;
-
-// The other outcome worth showing, because the fields that describe it are
-// meaningless without one: a stack recovered from colour rather than from its
-// printed face, and a stack that could not be valued at all. Its 11 chips are
-// in `chip_count` and out of `total` — which is the single most surprising
-// thing about this response shape, so it gets its own example rather than a
-// sentence.
-const RESPONSE_FLAGGED = `{
-  "object": "chip_count",
-  "total": 11900,
-  "chip_count": 54,
-  "stack_count": 3,
-  "image": { "width": 1600, "height": 1200 },
-  "denominations": [
-    { "value": 500, "count": 19, "subtotal": 9500, "needs_review": true  },
-    { "value": 100, "count": 24, "subtotal": 2400, "needs_review": false }
-  ],
-  "stacks": [
-    { "id": 0, "value": 100,  "count": 24, "subtotal": 2400,
-      "color_name": "Black", "resolved_by": "ocr",       "needs_review": false },
-    { "id": 1, "value": 500,  "count": 19, "subtotal": 9500,
-      "color_name": "Red",   "resolved_by": "colorName", "needs_review": true  },
-    { "id": 2, "value": null, "count": 11, "subtotal": 0,
-      "color_name": "Blue",  "resolved_by": null,        "needs_review": true  }
-  ],
-  "unmatched_chips": 11,
-  "usage": { "units": 1, "quota_limit": 250, "quota_remaining": 242 }
 }`;
 
 const NODE = `const form = new FormData();
 form.append("image", new Blob([bytes], { type: "image/jpeg" }), "table.jpg");
 form.append("denominations", JSON.stringify([
-  { value: 100,   color_name: "black" },
-  { value: 500,   color_name: "purple" },
-  { value: 1000,  color_name: "yellow" },
-  { value: 5000,  color_name: "red" },
-  { value: 25000, color_name: "green" },
+  { value: 25, color_name: "green" },
+  { value: 100, color_name: "black" },
 ]));
 
 const res = await fetch("${API}/api/v1/count", {
@@ -149,14 +110,7 @@ if (res.status === 429) {
   // back off and retry after \`wait\` seconds
 }
 
-const { total, stacks, unmatched_chips } = await res.json();
-
-// Anything we could not read off the printed face is flagged rather than
-// guessed — route those to a human instead of treating the total as settled.
-const uncertain = stacks.filter((s) => s.needs_review);
-if (uncertain.length || unmatched_chips > 0) {
-  // e.g. show the operator the stacks in question before booking the total
-}`;
+const { total, stacks } = await res.json();`;
 
 const ERRORS: [string, string, string][] = [
     ['400', 'invalid_request', 'Malformed body, or denominations failed validation.'],
@@ -385,25 +339,7 @@ export default function DocsPage() {
 
                 <Card title="Response">
                     <div id="response" />
-                    <p className="prose">
-                        A clean count: five stacks, every denomination read straight off the
-                        printed face. Subtotals sum to <C>total</C> and stack counts sum to{' '}
-                        <C>chip_count</C>, always — you can reconcile against either.
-                    </p>
-                    <div style={{ marginTop: 14 }}>
-                        <Pre>{RESPONSE}</Pre>
-                    </div>
-
-                    <p className="prose" style={{ marginTop: 18 }}>
-                        The same shape when we are less sure. Stack 1 was recovered from its
-                        colour rather than its face, so it is flagged. Stack 2 could not be
-                        valued at all: its 11 chips are counted in <C>chip_count</C> and{' '}
-                        <C>unmatched_chips</C>, and deliberately left out of <C>total</C> —
-                        we would rather return a total that is short than one that is invented.
-                    </p>
-                    <div style={{ marginTop: 14 }}>
-                        <Pre>{RESPONSE_FLAGGED}</Pre>
-                    </div>
+                    <Pre>{RESPONSE}</Pre>
 
                     <div className="table-wrap" style={{ marginTop: 16 }}>
                         <table className="table" style={{ minWidth: 520 }}>
