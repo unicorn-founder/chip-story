@@ -1338,20 +1338,42 @@ svg {
     background: var(--text-faint);
 }
 
+/* The rail hangs at the page's left edge, not inside the centred prose column —
+   see .container:has(.docs-layout). Its sticky offset differs by shell: the
+   public pages have a top bar to clear, the signed-in console does not. */
 .docs-nav {
     position: sticky;
-    top: 74px;
+    top: 24px;
     align-self: start;
     display: flex;
     flex-direction: column;
     gap: 1px;
 }
 
+.shell:not(.shell--app) .docs-nav {
+    top: 74px;
+}
+
 .docs-layout {
     display: grid;
-    grid-template-columns: 172px minmax(0, 1fr);
-    gap: 40px;
+    grid-template-columns: 188px minmax(0, 1fr);
+    gap: 48px;
     align-items: start;
+}
+
+/* A page with a table of contents is not prose in a centred column — the rail
+   belongs against the edge, with the reading column beside it. Widening the
+   container only for those pages keeps every other page's measure intact. */
+.container:has(.docs-layout) {
+    max-width: 1340px;
+    padding-inline: 28px;
+}
+
+/* Moving the rail out gave the content the leftover width, which is not a gift:
+   a 990px line of prose is unreadable. The reading column keeps its measure and
+   the extra space becomes margin. */
+.docs-layout > :not(.docs-nav) {
+    max-width: 860px;
 }
 
 @media (max-width: 900px) {
