@@ -61,6 +61,22 @@ export async function proxy(request: NextRequest) {
 
     const { pathname } = request.nextUrl;
 
+    // The front door is the product, not a password box. A signed-out visitor
+    // arriving at portal.chipsstory.com wants to know what this is and whether
+    // it works — both of which the public API reference answers, and it links
+    // to the playground from its first screen. Sending them to /login instead
+    // asks for credentials before saying what they are for, and there is
+    // nothing at / for them to come back to afterwards: it is the account
+    // dashboard, which is exactly what they do not have yet.
+    if (!user && pathname === '/') {
+        const docs = request.nextUrl.clone();
+        docs.pathname = '/docs';
+        docs.search = '';
+        return NextResponse.redirect(docs);
+    }
+
+    // Everything else private still bounces to login, carrying where it was
+    // going so the round trip lands back there.
     if (!user && !isPublic(pathname)) {
         const login = request.nextUrl.clone();
         login.pathname = '/login';
