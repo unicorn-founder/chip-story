@@ -123,7 +123,7 @@ export const STACK_COUNT_VERSION = 'stack-count-inzqf-52-yolov8s-seg-t1';
 // It was 0.75 under 'perStack', where that value is correct and was separately
 // swept. The two do not transfer: under 'fullImage', 0.75 is the WORST of the
 // six. Never move one of these without the other.
-export const STACK_SEG_CONFIDENCE = 0.7;
+export const STACK_SEG_CONFIDENCE = 0.6;
 export const STACK_SEG_OVERLAP = 0.8;
 
 /**
