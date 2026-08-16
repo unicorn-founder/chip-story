@@ -173,38 +173,37 @@ boxes, count, shift the detections back. No extra inference. OFF BY DEFAULT.
 **`STACK_SEG_OVERLAP` has never been swept** and is not in the constants table
 above. It has been 0.8 since before any measurement work.
 
-**SHIPPED THEN REVERTED, 2026-08-16.** `autoFit` was defaulted ON behind a
-deadband — fire only above a median box width of 220px, then pad down to 150px —
-and defaulted back OFF the same day when a second close-up contradicted the
-first. It remains available per call.
+**SHIPPED 2026-08-16 as `autoFit`, ON by default: pad HEIGHT to 9:16.**
+
+It took two wrong turns to get here, both worth recording. The first version
+padded symmetrically against a median box-WIDTH target; it fixed one close-up
+and made a second worse, and was reverted. Isolating aspect from scale showed
+why — measured on the photo with a hand count of 25:
 
 ```
-                       overlap 0.8   0.5      padding 1.7-1.75x
-photo A (hand count 25)    30         15        25   exact
-photo B (no hand count)    33         17        35   worse at every overlap
+original 3:4          30       pad BOTH, same area   28
+pad HEIGHT -> 9:16    25 exact pad WIDTH only        26
 ```
 
-**The two photos want opposite fixes.** Padding rescues A and breaks B; lowering
-overlap rescues B and ruins A. So neither lever generalises from what is known
-today, and defaulting either one on is a coin flip on close-ups. B has no hand
-count, which is precisely why this cannot be resolved yet — see below.
+Growing the frame symmetrically by the same area barely moves anything. Only
+HEIGHT does the work, because Roboflow fits to a square model input, so the LONG
+EDGE sets the downscale and therefore chip THICKNESS in model pixels — and
+thickness is the vertical quantity the counter segments. Box width is chip
+diameter, the wrong axis. The second close-up went 33 -> 20 under height padding
+while symmetric padding left it at 33.
 
-The deadband design itself still stands and is still measured: The deadband is the whole design, and it is measured: padding
-everything above the target instead fires on HALF the labelled set and makes it
-worse — images-exact 81.8% -> 72.7% on a 12-image like-for-like, value error
-tripling. Labelled medians run 115-201px, so at a 220 trigger it fires on 0 of
-10 sampled labelled images and is a no-op on the measured distribution. The
-close-ups that motivated it are 255px and 262px and still get the full
-correction: the 25-chip photo goes 30 -> 25 exact.
+Safe on what already works: 17 of 18 sampled labelled photos are already taller
+than 9:16 (0.489-0.502 — the app's own capture shape), so it is a no-op on them.
+The single exception at 0.750 was unchanged, error 0 before and after.
 
-The principle worth keeping: **only intervene outside the regime the eval set
-covers.** Inside it, measured behaviour already beats anything this step does.
+Landscape input is capped, not trusted: 16:9 would need its height tripled and
+nothing in the eval set is landscape, so AUTOFIT_MAX_PAD_FACTOR bounds it at 2x
+and such photos get part of the correction.
 
-**Neither is settled, and the eval set cannot settle them.** Its stacks sit at
-120-150px wide; both close-ups measured 255-262px, a regime it contains nothing
-of. The padding response is also not monotonic (27, 29, 25, 24), which looks
-like noise rather than a clean lever. Validating either needs a handful of
-close-up photos with hand counts — see the monoculture note below, which is the
+**`STACK_SEG_OVERLAP` is still unswept**, and it is the other route to the same
+cause: on one close-up, dropping it to 0.5 took 33 -> 17. Whether it is still
+needed now that aspect is canonicalised is an open question, and answering it
+needs a handful of close-up photos with hand counts — see the monoculture note below, which is the
 same gap wearing a different hat. Note the second close-up gets WORSE with
 padding (33 -> 35), but it has no hand count, so that comparison is worthless
 until it does.

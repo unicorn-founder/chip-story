@@ -98,15 +98,13 @@ export async function POST(req: NextRequest) {
         // Apparent-size canonicalisation, sweepable. `autoFitTarget` is the
         // median framing-box width to aim for; 0 or absent leaves the frame
         // alone, which is what an unflagged probe measures.
-        const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 20
-            ? body.autoFitTarget : 0;
-        const trigger = typeof body?.autoFitTrigger === 'number' && body.autoFitTrigger > 20
-            ? body.autoFitTrigger : undefined;
-        const fitted = target
-            ? await autoFitApparentSize(normalized, stackBoxes, img, target, trigger)
-            : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
+        const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 0 && body.autoFitTarget < 2
+            ? body.autoFitTarget : null;
+        const fitted = body?.autoFit === false
+            ? { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 }
+            : await autoFitApparentSize(normalized, stackBoxes, img, target ?? undefined);
         const countImg = fitted.padFactor > 1
-            ? { width: Math.round(img.width * fitted.padFactor), height: Math.round(img.height * fitted.padFactor) }
+            ? { width: img.width, height: Math.round(img.height * fitted.padFactor) }
             : img;
         const counted = await countFullImage(fitted.b64, fitted.boxes, countImg, probeConfidence);
 

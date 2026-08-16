@@ -177,48 +177,40 @@ export const DEFAULT_COUNT_MODE: CountMode = 'fullImage';
  * only tall stacks the counter was also unsure about.
  */
 /**
- * Apparent-size canonicalisation for 'fullImage'.
+ * Aspect canonicalisation for 'fullImage'. Pads HEIGHT until the frame is at
+ * least this tall relative to its width, i.e. 9:16 portrait.
  *
- * WHY. Roboflow rescales whatever it is handed to the model's own input size,
- * so what the counter actually sees is the stacks' size RELATIVE TO THE FRAME,
- * not their pixel size. Photographed close up, chips get large in frame and the
- * model emits several overlapping proposals per chip which NMS at
- * STACK_SEG_OVERLAP does not collapse — the count inflates. Measured on two
- * close-ups: 30 counted against 25 real, and 33 against a stack row that a
- * looser frame counted correctly.
+ * WHY HEIGHT, AND WHY ASPECT. Roboflow fits whatever it is handed into its
+ * model's square input, so the LONG EDGE sets the downscale and therefore how
+ * thick a chip is in model pixels — and chip thickness is what the counter
+ * segments. A close-up photo lands with chips too thick, the model emits
+ * several overlapping proposals each, STACK_SEG_OVERLAP = 0.8 fails to collapse
+ * them, and the count inflates.
  *
- * The fix is to PAD, not resize. Padding grows the frame while leaving the
- * chips alone, which is the only operation that lowers the ratio. Cropping
- * raises it, which is why every crop tried has made things worse.
+ * Padding height lengthens the long edge and thins the chips. Padding width, or
+ * padding symmetrically, does not — measured on the same photo:
  *
- * Target is the median framing-box WIDTH — a chip's diameter, which unlike its
- * stack height does not depend on how many chips are in the stack. In the
- * labelled set the bulk of stacks sit at 120-150px wide in a 1600px frame and
- * that band counts best (88.9% exact); above 200px accuracy drops to 81.6%.
- * The two close-ups that failed measured 232-260px.
+ *     original 3:4          30   (hand count 25)
+ *     pad HEIGHT -> 9:16    25   exact
+ *     pad BOTH, same area   28
+ *     pad WIDTH only        26
  *
- * Off by default: most photos are already in range, so this must be measured
- * before it is trusted — see `autoFit` on runChipCount.
+ * A second close-up went 33 -> 20 the same way, while symmetric padding left it
+ * at 33. An earlier version of this function padded symmetrically against a
+ * box-width target and was reverted for exactly that reason: it was measuring
+ * chip diameter when chip THICKNESS is the vertical quantity that matters.
+ *
+ * SAFE ON WHAT ALREADY WORKS. 17 of 18 sampled labelled photos are already
+ * taller than 9:16 (0.489-0.502, the app's own capture shape) so this is a
+ * no-op on them; the one exception at 0.750 was unchanged, error 0 before and
+ * after.
+ *
+ * Landscape input is capped rather than trusted: a 16:9 frame would need its
+ * height tripled to reach 9:16 and nothing in the eval set is landscape, so the
+ * pad is bounded and such photos simply get part of the correction.
  */
-export const AUTOFIT_TARGET_BOX_WIDTH = 150;
-/**
- * Deadband. Padding only happens ABOVE this, and then goes all the way down to
- * the target — trigger high, pad low.
- *
- * Measured, and this is the whole reason the constant exists: padding every
- * photo whose boxes exceed the target fires on half the labelled set and makes
- * it WORSE — images-exact 81.8% -> 72.7% on a 12-image like-for-like, with
- * value error tripling. The labelled set's medians run 115-201px, so a trigger
- * at 220 leaves every one of them untouched, while the close-ups that started
- * this (255px and 262px) still get the full correction.
- *
- * In other words: only intervene outside the regime the eval set actually
- * covers. Inside it, the measured behaviour is already better than anything
- * this step does.
- */
-export const AUTOFIT_TRIGGER_BOX_WIDTH = 220;
-/** Never pad more than this, so a pathological box cannot blow the frame up. */
-export const AUTOFIT_MAX_PAD_FACTOR = 2.5;
+export const AUTOFIT_MIN_ASPECT = 9 / 16;
+export const AUTOFIT_MAX_PAD_FACTOR = 2;
 
 export const HYBRID_MIN_STACK_COUNT = 11;
 export const HYBRID_MAX_MEAN_CONFIDENCE = 1;
@@ -648,57 +640,46 @@ export async function countFullImage(
 }
 
 /**
- * Pad the frame until the stacks occupy the fraction of it the counting model
- * prefers, and shift the boxes to match. Returns the original untouched when no
- * padding is called for, which is the common case.
+ * Pad the frame's HEIGHT until it is at least AUTOFIT_MIN_ASPECT tall, and
+ * shift the boxes to match. Returns the original untouched when the photo is
+ * already at least that tall, which is the common case.
  *
- * Padding colour is sampled from the frame's own border rather than being black:
- * a black surround is exactly the synthetic staging that made per-stack mode
- * worse, whereas extending the felt keeps the scene plausible.
+ * Padding colour is sampled from the frame itself rather than being black: a
+ * black surround is the synthetic staging that made per-stack mode worse,
+ * whereas extending the felt keeps the scene plausible.
  */
 export async function autoFitApparentSize(
     normalized: Buffer,
     stackBoxes: StackBox[],
     img: { width: number; height: number },
-    targetBoxWidth: number,
-    trigger: number = AUTOFIT_TRIGGER_BOX_WIDTH
+    minAspect: number = AUTOFIT_MIN_ASPECT
 ): Promise<{ b64: string; boxes: StackBox[]; padFactor: number }> {
-    const widths = stackBoxes.map((b) => b.width).sort((a, b) => a - b);
-    const median = widths.length ? widths[widths.length >> 1] : 0;
-    // Deadband: nothing happens inside the range the eval set covers.
-    if (!(median > trigger)) {
+    const aspect = img.height > 0 ? img.width / img.height : 1;
+    if (!(aspect > minAspect + 0.005)) {
         return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
     }
-    const factor = median / targetBoxWidth;
-    if (!(factor > 1.02)) {
-        return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
-    }
-    const f = Math.min(factor, AUTOFIT_MAX_PAD_FACTOR);
+    const wantedH = Math.round(img.width / minAspect);
+    const newH = Math.min(wantedH, Math.round(img.height * AUTOFIT_MAX_PAD_FACTOR));
+    const dv = newH - img.height;
+    if (dv < 2) return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
+    const top = Math.round(dv / 2);
 
-    const newW = Math.round(img.width * f);
-    const newH = Math.round(img.height * f);
-    const left = Math.round((newW - img.width) / 2);
-    const top = Math.round((newH - img.height) / 2);
-
-    // Median colour of a thin border strip — the felt, in almost every photo.
-    const edge = await sharp(normalized)
-        .resize({ width: 8, height: 8, fit: 'fill' })
-        .raw()
-        .toBuffer();
+    // Mean colour of a heavily downsampled copy — the felt, in nearly every photo.
+    const edge = await sharp(normalized).resize({ width: 8, height: 8, fit: 'fill' }).raw().toBuffer();
     let r = 0, g = 0, b = 0;
     for (let i = 0; i < 64; i++) { r += edge[i * 3]; g += edge[i * 3 + 1]; b += edge[i * 3 + 2]; }
     const bg = { r: Math.round(r / 64), g: Math.round(g / 64), b: Math.round(b / 64) };
 
     const padded = await sharp(normalized)
-        .extend({ left, top, right: newW - img.width - left, bottom: newH - img.height - top, background: bg })
+        .extend({ top, bottom: dv - top, left: 0, right: 0, background: bg })
         .jpeg({ quality: 90 })
         .toBuffer();
 
-    // Padding is a pure translation: box sizes are unchanged, centres shift.
+    // Padding is a pure translation: box sizes unchanged, centres shift down.
     return {
         b64: padded.toString('base64'),
-        boxes: stackBoxes.map((s) => ({ ...s, x: s.x + left, y: s.y + top })),
-        padFactor: f,
+        boxes: stackBoxes.map((s) => ({ ...s, y: s.y + top })),
+        padFactor: newH / img.height,
     };
 }
 
@@ -1302,15 +1283,13 @@ export async function runChipCount(
          * OCR face crops are always taken from the unpadded frame, at full
          * resolution.
          *
-         * OFF by default again as of 2026-08-16, after a second close-up
-         * contradicted the first: padding fixes one (30 -> 25 against a hand
-         * count) and breaks the other (33 -> 35, worse at every overlap). Two
-         * photos, opposite conclusions, so the deadband default was a coin
-         * flip. Pass true to enable it per call.
+         * ON by default. It is a no-op on any photo already at least 9:16
+         * tall, which is 17 of 18 sampled labelled images and every capture the
+         * mobile app produces. Pass false to disable it.
          */
         autoFit?: boolean;
-        /** Median framing-box width to aim for. Defaults to
-         *  AUTOFIT_TARGET_BOX_WIDTH; exposed so the eval can sweep it. */
+        /** Minimum width/height ratio to pad up to. Defaults to
+         *  AUTOFIT_MIN_ASPECT (9:16); exposed so the eval can sweep it. */
         autoFitTarget?: number;
     } = {}
 ): Promise<CountResult> {
@@ -1346,13 +1325,12 @@ export async function runChipCount(
     // Apparent-size canonicalisation, when asked for. Counting sees the padded
     // frame and shifted boxes; everything else — OCR crops, the boxes reported
     // to the caller — stays in the original coordinate space.
-    const fitted = opts.autoFit
-        ? await autoFitApparentSize(
-              normalized, stackBoxes, img, opts.autoFitTarget ?? AUTOFIT_TARGET_BOX_WIDTH
-          )
+    const fitted = (opts.autoFit ?? true)
+        ? await autoFitApparentSize(normalized, stackBoxes, img, opts.autoFitTarget ?? AUTOFIT_MIN_ASPECT)
         : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
+    // Only the height grew.
     const countImg = fitted.padFactor > 1
-        ? { width: Math.round(img.width * fitted.padFactor), height: Math.round(img.height * fitted.padFactor) }
+        ? { width: img.width, height: Math.round(img.height * fitted.padFactor) }
         : img;
     if (fitted.padFactor > 1) {
         console.log(`[count-pipeline] autoFit padded the frame ${fitted.padFactor.toFixed(2)}x for counting`);
@@ -1372,7 +1350,7 @@ export async function runChipCount(
     const { chipStack, cropRegions } = counted;
     // Undo the pad translation so chip coordinates, polygons and the colour
     // sampling below all line up with the original image again.
-    const dx = fitted.padFactor > 1 ? Math.round((countImg.width - img.width) / 2) : 0;
+    const dx = 0;
     const dy = fitted.padFactor > 1 ? Math.round((countImg.height - img.height) / 2) : 0;
     const detected = dx || dy
         ? counted.detected.map((d) => ({
