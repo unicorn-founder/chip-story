@@ -173,9 +173,23 @@ boxes, count, shift the detections back. No extra inference. OFF BY DEFAULT.
 **`STACK_SEG_OVERLAP` has never been swept** and is not in the constants table
 above. It has been 0.8 since before any measurement work.
 
-**SHIPPED 2026-08-16, with a deadband.** `autoFit` is ON by default, triggering
-only above a median framing-box width of 220px and then padding all the way down
-to 150px. The deadband is the whole design, and it is measured: padding
+**SHIPPED THEN REVERTED, 2026-08-16.** `autoFit` was defaulted ON behind a
+deadband — fire only above a median box width of 220px, then pad down to 150px —
+and defaulted back OFF the same day when a second close-up contradicted the
+first. It remains available per call.
+
+```
+                       overlap 0.8   0.5      padding 1.7-1.75x
+photo A (hand count 25)    30         15        25   exact
+photo B (no hand count)    33         17        35   worse at every overlap
+```
+
+**The two photos want opposite fixes.** Padding rescues A and breaks B; lowering
+overlap rescues B and ruins A. So neither lever generalises from what is known
+today, and defaulting either one on is a coin flip on close-ups. B has no hand
+count, which is precisely why this cannot be resolved yet — see below.
+
+The deadband design itself still stands and is still measured: The deadband is the whole design, and it is measured: padding
 everything above the target instead fires on HALF the labelled set and makes it
 worse — images-exact 81.8% -> 72.7% on a 12-image like-for-like, value error
 tripling. Labelled medians run 115-201px, so at a 220 trigger it fires on 0 of

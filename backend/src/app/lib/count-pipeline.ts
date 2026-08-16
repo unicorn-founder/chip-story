@@ -1302,9 +1302,11 @@ export async function runChipCount(
          * OCR face crops are always taken from the unpadded frame, at full
          * resolution.
          *
-         * ON by default, but it is a no-op on anything the eval set resembles:
-         * it only fires above AUTOFIT_TRIGGER_BOX_WIDTH, which no labelled
-         * image reaches. Pass false to disable it outright.
+         * OFF by default again as of 2026-08-16, after a second close-up
+         * contradicted the first: padding fixes one (30 -> 25 against a hand
+         * count) and breaks the other (33 -> 35, worse at every overlap). Two
+         * photos, opposite conclusions, so the deadband default was a coin
+         * flip. Pass true to enable it per call.
          */
         autoFit?: boolean;
         /** Median framing-box width to aim for. Defaults to
@@ -1344,7 +1346,7 @@ export async function runChipCount(
     // Apparent-size canonicalisation, when asked for. Counting sees the padded
     // frame and shifted boxes; everything else — OCR crops, the boxes reported
     // to the caller — stays in the original coordinate space.
-    const fitted = (opts.autoFit ?? true)
+    const fitted = opts.autoFit
         ? await autoFitApparentSize(
               normalized, stackBoxes, img, opts.autoFitTarget ?? AUTOFIT_TARGET_BOX_WIDTH
           )
