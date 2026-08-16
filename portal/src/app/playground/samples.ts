@@ -55,15 +55,10 @@ export interface PlaygroundSample {
     note?: string;
 }
 
-// All of these keep the full portrait frame and BLUR everything outside the
-// horizontal band holding the stacks, which is what makes them publishable:
-// people at the table survive only as unrecognisable colour, while the subject
-// stays sharp. The band comes from the framing detector's own boxes, so it is
-// the same region the pipeline counts.
+// All of these are cropped to the stacks using the framing detector itself,
+// which removed every person from frame and made the subject fill the image —
+// better for detection and the only way these were publishable at all.
 // Denominations come from each photo's own event_chips rows.
-//
-// Format is 9:16 at 720x1280 — the aspect the mobile app captures, so the demo
-// looks like the product rather than like a set of crops.
 //
 // The five added 2026-08-16 were selected under three gates, in this order:
 //
@@ -77,11 +72,10 @@ export interface PlaygroundSample {
 //      circular. Only `manual` / `ai_corrected` labels back an expectedTotal
 //      here, which is what makes those numbers a real hand count.
 //   3. LOOKED AT, ONE BY ONE. Two candidates were rejected on inspection after
-//      passing both gates above — one had a player's hand and sleeve reaching
-//      into the sharp band, the other a "PLAYER COPY" registration slip beside
-//      the stacks. Blur protects everything OUTSIDE the band; anything inside
-//      it stays sharp by design, which is why each photo was opened and looked
-//      at rather than trusted to the process.
+//      passing both gates above — one had a player's hand and sleeve in frame,
+//      the other a "PLAYER COPY" registration slip that could carry a name.
+//      The crop is tight to the stack row, which removes people in almost
+//      every case, but "almost" is why each one was opened and checked.
 export const SAMPLES: PlaygroundSample[] = [
     {
         id: 'row-of-seven',
