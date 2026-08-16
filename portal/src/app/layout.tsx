@@ -8,7 +8,7 @@ import type { Metadata, Viewport } from 'next';
 import { Outfit } from 'next/font/google';
 import { getPortalUser } from '@/lib/supabase-portal';
 import { getCurrentOrg } from './data';
-import { PortalNav } from './PortalNav';
+import { Sidebar } from './Sidebar';
 import { PublicNav } from './PublicNav';
 import './globals.css';
 
@@ -29,8 +29,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-    themeColor: '#0a0c0d',
-    colorScheme: 'dark',
+    // One entry per scheme so the browser chrome matches the page in both.
+    themeColor: [
+        { media: '(prefers-color-scheme: light)', color: '#fbfbfa' },
+        { media: '(prefers-color-scheme: dark)', color: '#0a0c0d' },
+    ],
+    colorScheme: 'light dark',
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -41,17 +45,26 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     return (
         <html lang="en" className={outfit.variable}>
             <body>
-                <div className="shell">
-                    {user ? (
-                        <PortalNav orgName={org?.name ?? null} email={user.email ?? null} />
-                    ) : (
-                        /* /docs is public; signed-out visitors still need a header. */
+                {user ? (
+                    // Signed in: a console, so navigation lives down the side and
+                    // the content gets the width.
+                    <div className="shell shell--app">
+                        <Sidebar orgName={org?.name ?? null} email={user.email ?? null} />
+                        <main className="main">
+                            <div className="container container--app">{children}</div>
+                        </main>
+                    </div>
+                ) : (
+                    // Signed out: /docs and /playground are public marketing
+                    // surfaces, and a sidebar of sections you cannot use yet is
+                    // just a wall. Top bar, centred content.
+                    <div className="shell">
                         <PublicNav />
-                    )}
-                    <main className="main">
-                        <div className="container">{children}</div>
-                    </main>
-                </div>
+                        <main className="main">
+                            <div className="container">{children}</div>
+                        </main>
+                    </div>
+                )}
             </body>
         </html>
     );
