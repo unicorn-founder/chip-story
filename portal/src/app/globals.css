@@ -1182,6 +1182,16 @@ svg {
     background: var(--surface-3);
 }
 
+.playground__img--empty {
+    display: grid;
+    place-items: center;
+    min-height: 260px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--text-muted);
+    font-size: var(--step--1);
+}
+
 .playground__caption {
     margin-top: 8px;
     font-family: var(--font-mono);

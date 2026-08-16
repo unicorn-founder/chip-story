@@ -1,14 +1,19 @@
 'use client';
 
-// src/app/docs/Playground.tsx
+// src/app/playground/Playground.tsx
 //
-// "Try it" widget at the top of the docs. Sends a sample id to
+// The interactive demo. Sends either a sample id or an uploaded photo to
 // /api/playground, which holds the demo key server-side and forwards to the
-// real API — so what you see here is a genuine live call, not a canned result.
+// real API — so what you see is a genuine live call, not a canned result.
+//
+// Uploads deliberately do NOT re-crop, pad or reshape the image before sending.
+// Measured repeatedly: any re-framing changes how large the chips appear to the
+// model and moves the count. Whatever the user picked goes up as-is, which is
+// also what the API does with a customer's own request.
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { PlaygroundSample } from '../playground/samples';
+import type { PlaygroundSample } from './samples';
 
 interface RunResponse {
     ok: boolean;
@@ -24,7 +29,6 @@ interface RunResponse {
         note: string | null;
     };
     result: Record<string, unknown> | null;
-    demo_runs_remaining: number;
 }
 
 const fmt = (n: number) => n.toLocaleString('en-GB');
@@ -35,6 +39,18 @@ function curlFor(sample: PlaygroundSample, apiBase: string): string {
   -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
   -F "image=@${sample.file}" \\
   -F 'denominations=${denoms}'`;
+}
+
+/** The same call, for a photo the visitor supplied rather than one of ours. */
+function curlForUpload(
+    filename: string,
+    denominations: { value: number; color_name?: string }[],
+    apiBase: string
+): string {
+    return `curl ${apiBase}/api/v1/count \\
+  -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
+  -F "image=@${filename}" \\
+  -F 'denominations=${JSON.stringify(denominations)}'`;
 }
 
 function ResultView({ run }: { run: RunResponse }) {
@@ -162,32 +178,83 @@ function ResultView({ run }: { run: RunResponse }) {
     );
 }
 
+const UPLOAD = '__upload__';
+/** Matches the API's own ceiling, so the rejection happens here with a useful
+ *  message rather than as a 413 after a slow upload. */
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+/** Free text -> the denominations array the API expects. Accepts "100, 500,
+ *  1000" and tolerates the thousands separators people paste in from a chip
+ *  chart. Colour names are optional in the API, so this does not ask for them. */
+function parseDenominations(raw: string): { ok: true; values: number[] } | { ok: false; error: string } {
+    const parts = raw.split(/[,\n]/).map((s) => s.trim().replace(/[\s,._]/g, '')).filter(Boolean);
+    if (!parts.length) return { ok: false, error: 'Enter at least one denomination.' };
+    const values: number[] = [];
+    for (const p of parts) {
+        const n = Number(p);
+        if (!Number.isInteger(n) || n <= 0) return { ok: false, error: `"${p}" is not a whole number above zero.` };
+        if (values.includes(n)) return { ok: false, error: `${n} is listed twice.` };
+        values.push(n);
+    }
+    if (values.length > 12) return { ok: false, error: 'Twelve denominations is the most this demo takes.' };
+    return { ok: true, values };
+}
+
 export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; apiBase: string }) {
     const [selected, setSelected] = useState(samples[0]?.id ?? '');
     const [run, setRun] = useState<RunResponse | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [file, setFile] = useState<File | null>(null);
+    const [preview, setPreview] = useState<string | null>(null);
+    const [denomText, setDenomText] = useState('100, 500, 1000, 5000');
 
+    const uploading = selected === UPLOAD;
     const sample = samples.find((s) => s.id === selected) ?? samples[0];
     if (!sample) return null;
 
+    function pickFile(f: File | null) {
+        setRun(null);
+        setError(null);
+        if (preview) URL.revokeObjectURL(preview);
+        if (!f) { setFile(null); setPreview(null); return; }
+        if (!f.type.startsWith('image/')) { setFile(null); setPreview(null); setError('That is not an image file.'); return; }
+        if (f.size > MAX_UPLOAD_BYTES) { setFile(null); setPreview(null); setError('Images must be under 15 MB.'); return; }
+        setFile(f);
+        setPreview(URL.createObjectURL(f));
+    }
+
     async function go() {
-        setBusy(true);
         setError(null);
         setRun(null);
+
+        let body: BodyInit;
+        let headers: HeadersInit | undefined;
+        if (uploading) {
+            if (!file) { setError('Choose a photo first.'); return; }
+            const parsed = parseDenominations(denomText);
+            if (!parsed.ok) { setError(parsed.error); return; }
+            const form = new FormData();
+            // Sent exactly as chosen — no client-side resize or crop. See the
+            // note at the top of this file.
+            form.append('image', file, file.name);
+            form.append('denominations', JSON.stringify(parsed.values.map((value) => ({ value }))));
+            body = form;
+        } else {
+            body = JSON.stringify({ sample_id: selected });
+            headers = { 'Content-Type': 'application/json' };
+        }
+
+        setBusy(true);
         try {
-            const res = await fetch('/api/playground', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ sample_id: selected }),
-            });
-            const body = await res.json();
+            const res = await fetch('/api/playground', { method: 'POST', ...(headers ? { headers } : {}), body });
+            const payload = await res.json();
             if (!res.ok) {
-                setError(body?.error ?? 'The demo is unavailable right now.');
+                setError(payload?.error ?? 'The demo is unavailable right now.');
                 return;
             }
-            setRun(body as RunResponse);
+            setRun(payload as RunResponse);
         } catch {
             setError('Could not reach the demo. Check your connection and retry.');
         } finally {
@@ -201,7 +268,7 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                 <h2 className="card__title">Try it</h2>
                 <p className="card__hint">
                     A real call against the live API — same endpoint, same models, same
-                    latency you would get. Pick a photo and run it.
+                    latency you would get. Pick one of ours, or upload your own.
                 </p>
             </header>
 
@@ -221,26 +288,76 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                         {s.label}
                     </button>
                 ))}
+                <button
+                    type="button"
+                    onClick={() => { setSelected(UPLOAD); setRun(null); setError(null); }}
+                    className={`btn btn--sm ${uploading ? 'btn--secondary' : 'btn--ghost'}`}
+                    aria-pressed={uploading}
+                >
+                    Upload your own
+                </button>
             </div>
 
             <div className="playground__grid">
                 <figure className="playground__figure">
-                    {/* Plain <img>: these are fixed-size local assets and the
-                        optimiser buys nothing here. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                        src={`/samples/${sample.file}`}
-                        alt={sample.label}
-                        className="playground__img"
-                    />
+                    {/* Plain <img>: local assets, or an object URL for an upload —
+                        the optimiser buys nothing for either. */}
+                    {uploading && !preview ? (
+                        <div className="playground__img playground__img--empty">
+                            No photo chosen yet
+                        </div>
+                    ) : (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                            src={uploading && preview ? preview : `/samples/${sample.file}`}
+                            alt={uploading ? (file?.name ?? 'your photo') : sample.label}
+                            className="playground__img"
+                        />
+                    )}
                     <figcaption className="playground__caption">
-                        {sample.denominations.map((d) => fmt(d.value)).join(' · ')}
+                        {uploading
+                            ? (file ? file.name : 'JPEG or PNG, under 15 MB')
+                            : sample.denominations.map((d) => fmt(d.value)).join(' · ')}
                     </figcaption>
                 </figure>
 
                 <div className="stack-sm" style={{ minWidth: 0 }}>
+                    {uploading && (
+                        <>
+                            <div className="field">
+                                <label className="field__label" htmlFor="pg-file">Your photo</label>
+                                <input
+                                    id="pg-file"
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                                />
+                                <p className="field__hint">
+                                    Sent exactly as you chose it — we do not crop or resize it first.
+                                    One row of stacks, side on, centred in the frame, filling it.
+                                </p>
+                            </div>
+                            <div className="field">
+                                <label className="field__label" htmlFor="pg-denoms">
+                                    Denominations on the table
+                                </label>
+                                <input
+                                    id="pg-denoms"
+                                    type="text"
+                                    value={denomText}
+                                    onChange={(e) => { setDenomText(e.target.value); setRun(null); }}
+                                    placeholder="100, 500, 1000, 5000"
+                                />
+                                <p className="field__hint">
+                                    Comma separated. List every value that could be present and no
+                                    more — extra values give the reader more chances to pick wrong.
+                                </p>
+                            </div>
+                        </>
+                    )}
+
                     <button type="button" className="btn btn--primary" onClick={go} disabled={busy}>
-                        {busy ? 'Counting… (about 6s)' : 'Run this photo'}
+                        {busy ? 'Counting… (about 6s)' : uploading ? 'Count my photo' : 'Run this photo'}
                     </button>
 
                     {error && (
@@ -272,15 +389,17 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                                 </button>
                             </div>
                             <pre className="pre">
-                                <code>{curlFor(sample, apiBase)}</code>
+                                <code>
+                                    {uploading
+                                        ? curlForUpload(run.sample.file, run.sample.denominations, apiBase)
+                                        : curlFor(sample, apiBase)}
+                                </code>
                             </pre>
                             <p className="prose" style={{ fontSize: 'var(--step--1)' }}>
-                                {run.demo_runs_remaining} demo run
-                                {run.demo_runs_remaining === 1 ? '' : 's'} left this hour.{' '}
                                 <Link href="/signup" className="link">
                                     Get your own key
                                 </Link>{' '}
-                                to run it on your own photos.
+                                to run this from your own code.
                             </p>
                         </div>
                     )}

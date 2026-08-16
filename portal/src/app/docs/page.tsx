@@ -6,8 +6,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Card, PageHead } from '../ui';
-import { Playground } from './Playground';
-import { SAMPLES } from '../playground/samples';
 
 export const metadata = {
     title: 'API reference',
@@ -195,15 +193,16 @@ export default function DocsPage() {
                     title="Chips Story API"
                     sub="Photograph a table of poker chips, get back a denomination-by-denomination count and a total. One endpoint, one call, no setup: you tell us which denominations are in play, we do the rest."
                     actions={
-                        <Link href="/signup" className="btn btn--primary">
-                            Get an API key
-                        </Link>
+                        <>
+                            <Link href="/playground" className="btn btn--ghost">
+                                Try it
+                            </Link>
+                            <Link href="/signup" className="btn btn--primary">
+                                Get an API key
+                            </Link>
+                        </>
                     }
                 />
-
-                {/* Renders only once photos are configured — an empty demo on a
-                    public page is worse than no demo. See playground/samples.ts. */}
-                {SAMPLES.length > 0 && <Playground samples={SAMPLES} apiBase={API} />}
 
                 <Card title="Authentication" hint="Every request needs a key.">
                     <div id="auth" />

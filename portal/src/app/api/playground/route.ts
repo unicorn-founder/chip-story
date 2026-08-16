@@ -6,19 +6,22 @@
 // sends no CORS headers, and an API key in client JavaScript is a key every
 // visitor has. So the key stays here and the browser only ever names a sample.
 //
-// The browser never supplies an image or the denominations — only a sample id
-// from a server-side allow-list. That means this endpoint cannot be turned into
-// a free general-purpose counting API by crafting a request, which is exactly
-// what an uploadable public demo would become.
+// It accepts EITHER a sample id from a server-side allow-list, or an uploaded
+// photo plus denominations.
+//
+// READ THIS BEFORE CHANGING ANYTHING HERE. Accepting uploads means this
+// endpoint IS a free, unauthenticated counting API for anyone who finds it —
+// that is not a side effect, it is the feature. The per-IP limiter that used to
+// stand in front of it has been removed deliberately (2026-08-16), so the only
+// remaining ceiling is the demo org's monthly quota and per-minute rate limit,
+// enforced in Postgres by `api_gate`. That ceiling is real and cannot be
+// exceeded, but nothing now stops ONE visitor consuming the whole month's demo
+// budget in an afternoon. Keep the demo org's quota set to a number you are
+// willing to lose, and put the limiter back before this gets any traffic worth
+// abusing — src/lib/rate-limit.ts is still there, unused.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { findSample, SAMPLES } from '@/app/playground/samples';
-import {
-    checkRateLimit,
-    clientKeyFromRequest,
-    RATE_LIMIT_MAX,
-    RATE_LIMIT_WINDOW_LABEL,
-} from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 // The counting call takes several seconds; allow the same headroom the API does.
@@ -63,23 +66,92 @@ export async function GET() {
     return NextResponse.json({ ok: !!process.env.PLAYGROUND_API_KEY, ...configReport() });
 }
 
+/** Ceiling on an uploaded image, matching the API's own. */
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_DENOMINATIONS = 12;
+
+/** What we forward upstream, from either request shape. */
+interface Job {
+    blob: Blob;
+    filename: string;
+    denominations: { value: number; color_name?: string }[];
+    /** Echoed back so the client can render provenance. Uploads have no
+     *  expected total — there is nothing to compare against. */
+    meta: {
+        id: string; label: string; file: string;
+        expectedTotal: number | null; expectRejection: boolean; note: string | null;
+    };
+}
+
+/** Uploaded photo + denominations, as multipart. */
+async function jobFromUpload(req: NextRequest): Promise<Job | { error: string }> {
+    let form: FormData;
+    try {
+        form = await req.formData();
+    } catch {
+        return { error: 'Invalid upload.' };
+    }
+    const image = form.get('image');
+    if (!(image instanceof Blob)) return { error: 'No image was attached.' };
+    if (image.size === 0) return { error: 'The image was empty.' };
+    if (image.size > MAX_UPLOAD_BYTES) return { error: 'Images must be under 15 MB.' };
+    if (image.type && !image.type.startsWith('image/')) return { error: 'That file is not an image.' };
+
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(String(form.get('denominations') ?? ''));
+    } catch {
+        return { error: 'Denominations must be valid JSON.' };
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) return { error: 'List at least one denomination.' };
+    if (parsed.length > MAX_DENOMINATIONS) return { error: `At most ${MAX_DENOMINATIONS} denominations.` };
+    const denominations: { value: number }[] = [];
+    for (const d of parsed) {
+        const v = Number((d as { value?: unknown })?.value);
+        if (!Number.isInteger(v) || v <= 0) return { error: 'Every denomination must be a whole number above zero.' };
+        if (denominations.some((x) => x.value === v)) return { error: `${v} is listed twice.` };
+        denominations.push({ value: v });
+    }
+
+    const filename = (image instanceof File && image.name) || 'upload.jpg';
+    return {
+        blob: image,
+        filename,
+        denominations,
+        meta: {
+            id: 'upload', label: filename, file: filename,
+            expectedTotal: null, expectRejection: false,
+            note: 'Your photo, sent exactly as supplied — not cropped or resized first.',
+        },
+    };
+}
+
 export async function POST(req: NextRequest) {
-    if (SAMPLES.length === 0) {
+    const isUpload = (req.headers.get('content-type') ?? '').includes('multipart/form-data');
+
+    if (!isUpload && SAMPLES.length === 0) {
         return fail(503, 'The demo has no samples configured yet.');
     }
 
     // Validate the request before the environment, so a bad sample id reports
     // as a bad sample id rather than as a configuration problem.
-    let sampleId: string;
-    try {
-        const body = await req.json();
-        sampleId = String(body?.sample_id ?? '');
-    } catch {
-        return fail(400, 'Invalid request body.');
+    let sample: ReturnType<typeof findSample> | undefined;
+    let upload: Job | null = null;
+    if (isUpload) {
+        const j = await jobFromUpload(req);
+        if ('error' in j) return fail(400, j.error);
+        upload = j;
+    } else {
+        let sampleId: string;
+        try {
+            const body = await req.json();
+            sampleId = String(body?.sample_id ?? '');
+        } catch {
+            return fail(400, 'Invalid request body.');
+        }
+        sample = findSample(sampleId);
+        if (!sample) return fail(400, 'Unknown sample.');
     }
-
-    const sample = findSample(sampleId);
-    if (!sample) return fail(400, 'Unknown sample.');
 
     const key = process.env.PLAYGROUND_API_KEY;
     if (!key) {
@@ -90,35 +162,40 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    // Rate limit AFTER validating the sample, so a typo doesn't burn a run.
-    const clientKey = await clientKeyFromRequest(req);
-    const limit = checkRateLimit(clientKey);
-    if (!limit.allowed) {
-        return fail(
-            429,
-            `Demo limit reached — ${RATE_LIMIT_MAX} runs per ${RATE_LIMIT_WINDOW_LABEL}. ` +
-                'Create a free account for your own key.',
-            limit.retryAfter
-        );
-    }
+    // No per-IP limiter — see the note at the top of this file. The demo org's
+    // quota in Postgres is the only ceiling now.
 
-    // Read the sample from our own public/ over HTTP rather than the
-    // filesystem: static assets are reliably served in every deployment target,
-    // whereas fs access to public/ depends on output tracing.
-    const origin = req.nextUrl.origin;
-    let imageBlob: Blob;
-    try {
-        const res = await fetch(`${origin}/samples/${sample.file}`, { cache: 'force-cache' });
-        if (!res.ok) throw new Error(`sample fetch failed (${res.status})`);
-        imageBlob = await res.blob();
-    } catch (e) {
-        console.error('[playground] could not read sample', sample.file, e);
-        return fail(500, 'Could not load the sample image.');
+    let job: Job;
+    if (upload) {
+        job = upload;
+    } else {
+        // Read the sample from our own public/ over HTTP rather than the
+        // filesystem: static assets are reliably served in every deployment
+        // target, whereas fs access to public/ depends on output tracing.
+        const origin = req.nextUrl.origin;
+        try {
+            const res = await fetch(`${origin}/samples/${sample!.file}`, { cache: 'force-cache' });
+            if (!res.ok) throw new Error(`sample fetch failed (${res.status})`);
+            job = {
+                blob: await res.blob(),
+                filename: sample!.file,
+                denominations: sample!.denominations,
+                meta: {
+                    id: sample!.id, label: sample!.label, file: sample!.file,
+                    expectedTotal: sample!.expectedTotal ?? null,
+                    expectRejection: !!sample!.expectRejection,
+                    note: sample!.note ?? null,
+                },
+            };
+        } catch (e) {
+            console.error('[playground] could not read sample', sample!.file, e);
+            return fail(500, 'Could not load the sample image.');
+        }
     }
 
     const form = new FormData();
-    form.append('image', imageBlob, sample.file);
-    form.append('denominations', JSON.stringify(sample.denominations));
+    form.append('image', job.blob, job.filename);
+    form.append('denominations', JSON.stringify(job.denominations));
     // Left at the default (on) deliberately — the rejection path is part of
     // what the demo is showing.
     form.append('strict_framing', 'true');
@@ -146,17 +223,8 @@ export async function POST(req: NextRequest) {
             ok: apiRes.ok,
             status: apiRes.status,
             duration_ms: Date.now() - started,
-            sample: {
-                id: sample.id,
-                label: sample.label,
-                file: sample.file,
-                denominations: sample.denominations,
-                expectedTotal: sample.expectedTotal ?? null,
-                expectRejection: !!sample.expectRejection,
-                note: sample.note ?? null,
-            },
+            sample: { ...job.meta, denominations: job.denominations },
             result: payload,
-            demo_runs_remaining: limit.remaining,
         },
         { status: 200 }
     );

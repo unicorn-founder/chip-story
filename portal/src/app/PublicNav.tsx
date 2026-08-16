@@ -33,6 +33,9 @@ export function PublicNav() {
                 </Link>
 
                 <div className="nav__meta">
+                    <Link href="/playground" className="btn btn--ghost btn--sm">
+                        Playground
+                    </Link>
                     <Link href="/login" className="btn btn--ghost btn--sm">
                         Sign in
                     </Link>

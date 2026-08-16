@@ -20,7 +20,7 @@ import { createServerClient } from '@supabase/ssr';
 // customers can read the API reference before signing up, and
 // `/api/playground` is the demo that page calls — gating it behind a session
 // would mean only existing customers could try the product.
-const PUBLIC_PATHS = ['/login', '/signup', '/docs', '/auth', '/api/playground'];
+const PUBLIC_PATHS = ['/login', '/signup', '/docs', '/playground', '/auth', '/api/playground'];
 
 const isPublic = (pathname: string) =>
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
