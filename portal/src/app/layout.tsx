@@ -9,7 +9,6 @@ import { Outfit } from 'next/font/google';
 import { getPortalUser } from '@/lib/supabase-portal';
 import { getCurrentOrg } from './data';
 import { Sidebar } from './Sidebar';
-import { PublicNav } from './PublicNav';
 import './globals.css';
 
 // Self-hosted by Next at build time: no render-blocking request to Google, no
@@ -45,26 +44,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     return (
         <html lang="en" className={outfit.variable}>
             <body>
-                {user ? (
-                    // Signed in: a console, so navigation lives down the side and
-                    // the content gets the width.
-                    <div className="shell shell--app">
-                        <Sidebar orgName={org?.name ?? null} email={user.email ?? null} />
-                        <main className="main">
-                            <div className="container container--app">{children}</div>
-                        </main>
-                    </div>
-                ) : (
-                    // Signed out: /docs and /playground are public marketing
-                    // surfaces, and a sidebar of sections you cannot use yet is
-                    // just a wall. Top bar, centred content.
-                    <div className="shell">
-                        <PublicNav />
-                        <main className="main">
-                            <div className="container">{children}</div>
-                        </main>
-                    </div>
-                )}
+                {/* One shell, signed in or out. The sidebar's contents change;
+                    its position does not, so signing up rearranges the nav
+                    rather than relocating it. */}
+                <div className="shell shell--app">
+                    <Sidebar
+                        signedIn={!!user}
+                        orgName={org?.name ?? null}
+                        email={user?.email ?? null}
+                    />
+                    <main className="main">
+                        <div className="container container--app">{children}</div>
+                    </main>
+                </div>
             </body>
         </html>
     );

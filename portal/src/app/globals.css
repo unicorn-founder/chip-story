@@ -439,6 +439,10 @@ svg {
     gap: 28px;
 }
 
+.stack--prose {
+    max-width: 900px;
+}
+
 .stack-sm {
     display: flex;
     flex-direction: column;
@@ -1338,74 +1342,35 @@ svg {
     background: var(--text-faint);
 }
 
-/* The rail hangs at the page's right edge, not inside the centred prose column —
-   see .container:has(.docs-layout). Its sticky offset differs by shell: the
-   public pages have a top bar to clear, the signed-in console does not. */
-.docs-nav {
-    position: sticky;
-    top: 24px;
-    align-self: start;
+/* Nested page anchors inside the sidebar. The reference's headings navigate
+   from the same column as everything else, so the page keeps one reading
+   column and nothing floats in the margin. */
+.sidebar__sub {
     display: flex;
     flex-direction: column;
     gap: 1px;
+    margin: 2px 0 6px;
+    padding-left: 10px;
+    border-left: 1px solid var(--border);
+    margin-left: 10px;
 }
 
-.shell:not(.shell--app) .docs-nav {
-    top: 74px;
-}
-
-.docs-layout {
-    display: grid;
-    /* Reading column first, rail against the right edge — the same split
-       Stripe and OpenAI use. It also keeps the signed-in console from having
-       two navigation columns stacked on the left. The aside stays first in the
-       DOM (it is navigation for the page, useful early to a screen reader) and
-       is placed second visually. */
-    grid-template-columns: minmax(0, 1fr) 188px;
-    gap: 48px;
-    align-items: start;
-}
-
-.docs-nav {
-    order: 2;
-}
-
-/* A page with a table of contents is not prose in a centred column — the rail
-   belongs against the edge, with the reading column beside it. Widening the
-   container only for those pages keeps every other page's measure intact. */
-.container:has(.docs-layout) {
-    max-width: 1340px;
-    padding-inline: 28px;
-}
-
-/* Moving the rail out gave the content the leftover width, which is not a gift:
-   a 990px line of prose is unreadable. The reading column keeps its measure and
-   the extra space becomes the gutter between prose and rail. */
-.docs-layout > :not(.docs-nav) {
-    max-width: 860px;
-}
-
-@media (max-width: 900px) {
-    .docs-layout {
-        grid-template-columns: 1fr;
-        gap: 24px;
-    }
-    .docs-nav {
-        display: none;
-    }
-}
-
-.toc-link {
-    padding: 5px 10px;
+.sidebar__sublink {
+    padding: 4px 10px;
     border-radius: var(--r-sm);
     font-size: var(--step--1);
     color: var(--text-muted);
     transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
-.toc-link:hover {
+.sidebar__sublink:hover {
     color: var(--text);
     background: var(--surface-2);
+}
+
+.sidebar__sublink[aria-current] {
+    color: var(--accent-text);
+    font-weight: 560;
 }
 
 /* Anchored headings shouldn't hide under the sticky nav. */

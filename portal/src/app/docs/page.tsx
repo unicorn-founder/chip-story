@@ -30,17 +30,6 @@ function C({ children }: { children: ReactNode }) {
     return <code className="code">{children}</code>;
 }
 
-const SECTIONS = [
-    { id: 'auth', label: 'Authentication' },
-    { id: 'test-key', label: 'Test your key' },
-    { id: 'framing', label: 'Framing rules' },
-    { id: 'count', label: 'Count chips' },
-    { id: 'response', label: 'Response' },
-    { id: 'limits', label: 'Limits' },
-    { id: 'errors', label: 'Errors' },
-    { id: 'quality', label: 'Good results' },
-];
-
 const CURL = `curl ${API}/api/v1/count \\
   -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
   -F "image=@table.jpg" \\
@@ -176,19 +165,8 @@ const ERRORS: [string, string, string][] = [
 
 export default function DocsPage() {
     return (
-        <div className="docs-layout">
-            <aside className="docs-nav" aria-label="On this page">
-                <span className="eyebrow" style={{ padding: '5px 10px 8px' }}>
-                    On this page
-                </span>
-                {SECTIONS.map((s) => (
-                    <a key={s.id} href={`#${s.id}`} className="toc-link">
-                        {s.label}
-                    </a>
-                ))}
-            </aside>
-
-            <div className="stack">
+        <>
+            <div className="stack stack--prose">
                 <PageHead
                     title="Chips Story API"
                     sub="Photograph a table of poker chips, get back a denomination-by-denomination count and a total. One endpoint, one call, no setup: you tell us which denominations are in play, we do the rest."
@@ -558,6 +536,6 @@ X-Quota-Remaining: 243`}</Pre>
                     </ul>
                 </Card>
             </div>
-        </div>
+        </>
     );
 }
