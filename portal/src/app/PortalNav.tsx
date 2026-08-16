@@ -14,6 +14,7 @@ const LINKS = [
     { href: '/keys', label: 'API keys' },
     { href: '/usage', label: 'Usage' },
     { href: '/docs', label: 'Docs' },
+    { href: '/playground', label: 'Playground' },
 ];
 
 export function PortalNav({ orgName, email }: { orgName: string | null; email: string | null }) {

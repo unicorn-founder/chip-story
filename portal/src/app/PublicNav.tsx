@@ -13,6 +13,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+const LINKS = [
+    { href: '/docs', label: 'Docs' },
+    { href: '/playground', label: 'Playground' },
+];
+
 export function PublicNav() {
     const pathname = usePathname();
 
@@ -32,10 +37,22 @@ export function PublicNav() {
                     <span>Chips Story API</span>
                 </Link>
 
+                {/* Same menu shape as the signed-in nav, so the two do not feel
+                    like different products. */}
+                <div className="nav__links">
+                    {LINKS.map((l) => (
+                        <Link
+                            key={l.href}
+                            href={l.href}
+                            className="nav-link"
+                            aria-current={pathname.startsWith(l.href) ? 'page' : undefined}
+                        >
+                            {l.label}
+                        </Link>
+                    ))}
+                </div>
+
                 <div className="nav__meta">
-                    <Link href="/playground" className="btn btn--ghost btn--sm">
-                        Playground
-                    </Link>
                     <Link href="/login" className="btn btn--ghost btn--sm">
                         Sign in
                     </Link>
