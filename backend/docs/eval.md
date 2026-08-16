@@ -246,6 +246,31 @@ Options: `--base` (default `http://localhost:3000`), `--key`, `--split`
 (default 2), `--label`, `--notes`, `--out <path>`. Exits non-zero if anything
 failed or errored, so it drops into CI unchanged.
 
+### Pipeline overrides
+
+`--count-mode perStack|fullImage|hybrid` and `--seg-confidence <n>` override the
+pipeline per run; omit them and the run measures whatever the code defaults to.
+Both are stamped into the run's label and notes and echoed in the header, and
+the response carries `countMode` back, so a stored run stays attributable
+without reading the sha.
+
+With `--count-mode hybrid`, `--hybrid-min-count <n>` sets the stack size that
+triggers a per-stack re-scan (default 11) and `--hybrid-max-conf <n>` adds a
+mean-confidence arm (off by default). Both are stamped into the run label, and
+each stack's `countSource` records which pass produced its count.
+
+`npm run eval:probe` is the counting-only alternative: one segmentation per
+image at confidence 0.25, thresholds swept offline from the cached detections,
+ranked on ground-truth denominations. It spends no gateway credits and cannot
+be poisoned by an outage, so it is the right tool for any threshold or
+count-mode question. It cannot answer a denomination question at all.
+
+They are independent on purpose. `STACK_SEG_CONFIDENCE = 0.75` was swept under
+per-stack crops and does not transfer to `fullImage` (optimum measured ~0.60),
+so a mode comparison at a fixed confidence and a confidence sweep within a mode
+are two different runs — see `docs/pipeline.md`. Changing both at once is how a
+result stops being attributable to either.
+
 Or `/eval` → Runs → **Run suite**. Same three endpoints, same stored run.
 
 The CLI is the one to reach for while tuning: it stamps the run with the git sha
@@ -389,3 +414,35 @@ curl -X PATCH -H "x-eval-key: $EVAL_KEY" \
 
 Old runs re-scored this way become comparable with new ones, which is the point
 of keeping a trend at all.
+
+## Framing is not a failure verdict (changed 2026-08-15)
+
+An image whose detected stack count disagrees with its label used to fail three
+times over — `framing.ok` false, the missed stack's chips failing `totalChips`,
+its denominations failing the denomination tally. One detector defect sank the
+pass rate and hid whether counting and denomination did their jobs on the stacks
+that *were* found.
+
+Such a case is now judged on its **matched** stacks. Measured on the 258-image
+run: of 7 framing-broken images, 3 now pass (their matched stacks were entirely
+correct) and 4 still fail, attributed to `countOnly`/`denomOnly` instead of being
+lumped under a `framing` bucket that said nothing about what broke.
+
+`framing` survives as a bucket but no longer means FAILED: it means framing
+dropped or invented a stack and everything the pipeline was handed it got right.
+Those images must NOT be bucketed `clean` — a dropped stack took 10 of 45 chips
+with it on one real case while every surviving stack counted perfectly, and
+`clean` next to a 22% loss is a falsehood. The per-case CLI line also prints the
+stack delta, e.g. `88.9% of 36 chips · −4 +0 · framing (-1 stack)`.
+
+**Read the pass rate accordingly.** A missed stack means chips genuinely went
+uncounted and the product returned a wrong total, so a framing-broken image
+passing does NOT mean the user got the right answer. Every chip and value figure
+still charges those chips as `under` — only `pass` ignores them, and the framing
+block still reports the rate and direction.
+
+**Stored scores are frozen.** Each result is scored when it is POSTed, and a run
+PATCH only re-aggregates; it does not re-run the scorer. So runs recorded before
+this change keep their old pass rates, and pass rate is not comparable across
+that boundary. Counting, denomination and value metrics are unaffected and stay
+comparable.

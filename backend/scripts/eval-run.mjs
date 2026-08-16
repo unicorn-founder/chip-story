@@ -90,6 +90,10 @@ without re-running inference.
   --case <id>          Repeatable: run specific case ids
   --repeats <n>        Times to run each case     (default 1)
   --concurrency <n>    Cases in flight at once    (default 2)
+  --count-mode <mode>  perStack | fullImage | hybrid  (default: the pipeline's own)
+  --hybrid-min-count <n>   hybrid: re-scan stacks counting >= n   (default 11)
+  --hybrid-max-conf <n>    hybrid: ...and mean confidence <= n    (default off)
+  --seg-confidence <n> Per-chip segmentation threshold (default: the pipeline's own)
   --label <text>       Run label
   --notes <text>       Run notes
   --out <path>         Write the full result JSON here
@@ -107,6 +111,35 @@ const REPEATS = Math.max(1, Number(flag('repeats', '1')));
 // OCR call per stack, so a handful of images in flight is a lot of concurrent
 // inference. Raise it only if the providers are keeping up.
 const CONCURRENCY = Math.max(1, Number(flag('concurrency', '2')));
+
+// Pipeline overrides. Omitted from the request when unset, so an unflagged run
+// measures whatever the code currently defaults to — the incumbent — rather
+// than a value this script decided to pin.
+const COUNT_MODE = flag('count-mode');
+if (COUNT_MODE && !['perStack', 'fullImage', 'hybrid'].includes(COUNT_MODE)) {
+    console.error(`--count-mode must be perStack, fullImage or hybrid (got "${COUNT_MODE}").`);
+    process.exit(1);
+}
+const HYBRID_MIN_COUNT = flag('hybrid-min-count') != null ? Number(flag('hybrid-min-count')) : null;
+const HYBRID_MAX_CONF = flag('hybrid-max-conf') != null ? Number(flag('hybrid-max-conf')) : null;
+if ((HYBRID_MIN_COUNT != null || HYBRID_MAX_CONF != null) && COUNT_MODE !== 'hybrid') {
+    console.error('--hybrid-* only applies with --count-mode hybrid.');
+    process.exit(1);
+}
+const SEG_CONFIDENCE = flag('seg-confidence') != null ? Number(flag('seg-confidence')) : null;
+if (SEG_CONFIDENCE != null && !(SEG_CONFIDENCE > 0 && SEG_CONFIDENCE <= 1)) {
+    console.error(`--seg-confidence must be in (0, 1] (got "${flag('seg-confidence')}").`);
+    process.exit(1);
+}
+// Every override goes in the run's own label and notes. A stored run whose
+// configuration is not written down is unattributable a week later, which is
+// the failure this whole flag exists to prevent.
+const OVERRIDES = [
+    COUNT_MODE ? `countMode=${COUNT_MODE}` : null,
+    SEG_CONFIDENCE != null ? `segConfidence=${SEG_CONFIDENCE}` : null,
+    HYBRID_MIN_COUNT != null ? `hybridMinCount=${HYBRID_MIN_COUNT}` : null,
+    HYBRID_MAX_CONF != null ? `hybridMaxConf=${HYBRID_MAX_CONF}` : null,
+].filter(Boolean);
 
 if (!KEY) {
     console.error(`No eval key found.
@@ -203,7 +236,10 @@ function chipBlock(m) {
         lines.push('', '  what broke, per image');
         for (const [k, label] of [
             ['clean', 'nothing'], ['countOnly', 'counting only'], ['both', 'counting + denom'],
-            ['denomOnly', 'denomination only'], ['framing', 'framing'],
+            ['denomOnly', 'denomination only'],
+            // 'framing' is legacy and no longer assigned; shown only when an
+            // older stored run is being re-read.
+            ['framing', 'framing only (passes)'],
         ]) {
             lines.push(`    ${label.padEnd(18)} ${String(b[k] ?? 0).padStart(4)}  ${pctf((b[k] ?? 0) / total)}`);
         }
@@ -229,10 +265,12 @@ async function pool(items, limit, worker) {
 
 const sha = gitSha();
 const dirty = gitDirty();
+const autoNotes = [...OVERRIDES, dirty ? 'working tree dirty' : null].filter(Boolean).join(' · ');
 
 console.log(`eval → ${BASE}`);
 console.log(`  scope     ${SPLITS.length ? SPLITS.join(', ') : 'ALL cases'}${(has('labelled-only')||has('labeled-only')) ? ' · labelled only' : ''}${TAG ? ` · tag=${TAG}` : ''}`);
 console.log(`  repeats   ${REPEATS}   concurrency ${CONCURRENCY}`);
+console.log(`  pipeline  ${OVERRIDES.length ? OVERRIDES.join(' · ') : 'defaults (no overrides)'}`);
 console.log(`  commit    ${sha ? sha.slice(0, 12) : 'unknown'}${dirty ? ' (working tree dirty)' : ''}`);
 if (dirty) console.log('  NOTE: uncommitted changes — this run is not reproducible from the sha alone.');
 console.log('');
@@ -257,8 +295,10 @@ try {
             repeats: REPEATS,
             source: 'cli',
             gitSha: sha,
-            label: flag('label') ?? `cli · ${SPLITS.length ? SPLITS.join('+') : 'all'}`,
-            notes: flag('notes') ?? (dirty ? 'working tree dirty' : null),
+            label:
+                flag('label') ??
+                [`cli · ${SPLITS.length ? SPLITS.join('+') : 'all'}`, ...OVERRIDES].join(' · '),
+            notes: flag('notes') ?? (autoNotes || null),
         }),
     }));
 } catch (e) {
@@ -306,7 +346,15 @@ await pool(jobs, CONCURRENCY, async ({ c, r }) => {
         const res = await fetch(`${BASE}/api/chips/count`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ imageUrl: c.imageUrl, eventId: c.eventId, debug: true }),
+            body: JSON.stringify({
+                imageUrl: c.imageUrl,
+                eventId: c.eventId,
+                debug: true,
+                ...(COUNT_MODE ? { countMode: COUNT_MODE } : {}),
+                ...(SEG_CONFIDENCE != null ? { segConfidence: SEG_CONFIDENCE } : {}),
+                ...(HYBRID_MIN_COUNT != null ? { hybridMinCount: HYBRID_MIN_COUNT } : {}),
+                ...(HYBRID_MAX_CONF != null ? { hybridMaxConfidence: HYBRID_MAX_CONF } : {}),
+            }),
         });
         const raw = await res.json();
         const durationMs = Date.now() - started;
@@ -339,6 +387,12 @@ await pool(jobs, CONCURRENCY, async ({ c, r }) => {
               ? `${pctf(score.chips.endToEnd)} of ${String(score.chips.expected).padStart(3)} chips · ` +
                 `−${String(score.chips.under).padStart(2)} +${String(score.chips.over).padStart(2)} · ` +
                 (score.bucket ?? '').padEnd(9) +
+                // A framing miss can drop a whole stack, so a PASS here can sit
+                // next to a large chip loss. Say so on the line rather than
+                // leaving the reader to reconcile the two.
+                (score.framing?.ok === false
+                    ? ` (${score.framing.delta > 0 ? '+' : ''}${score.framing.delta} stack)`
+                    : '') +
                 (score.flags.silentCaseError ? ' SILENT' : '')
               : `counts ${score.counting.stacksExact}/${score.counting.stacksScored} · ` +
                 `denoms ${score.denomination.stacksExact}/${score.denomination.stacksScored}`;
@@ -395,8 +449,11 @@ console.log(`
           : ''
   }
 ${chipBlock(m)}
-  Pass rate            ${pctf(m.passRate)}   images perfect in every stack
+  Pass rate            ${pctf(m.passRate)}   images perfect in every MATCHED stack
   Framing exact        ${pctf(m.framing.rate)}   (+${m.framing.over} over, −${m.framing.under} under)
+       ${m.framing.scored - m.framing.exact} image(s) framing-broken — judged on the stacks the detector
+       found, so they can still pass here. Their missed chips ARE charged to
+       every chip and value figure above; only the pass rate ignores them.
   Stack count exact    ${pctf(m.counting.stackExactRate)}   within ±1 ${pctf(m.counting.stackWithin1Rate)} · MAE ${decf(m.counting.chipMae)}
   Total value exact    ${pctf(m.value.exactRate)}   MAPE ${decf(m.value.mape, 1)}%
 

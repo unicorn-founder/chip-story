@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
-import { runChipCount, MAX_SOURCE_BYTES } from '@/app/lib/count-pipeline';
+import { runChipCount, MAX_SOURCE_BYTES, type CountMode } from '@/app/lib/count-pipeline';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60; // per-stack segmentations run concurrently; allow headroom
@@ -69,6 +69,35 @@ export async function POST(req: NextRequest) {
         if (!imageUrl) return NextResponse.json({ error: 'imageUrl is required.' }, { status: 400 });
         if (!eventId) return NextResponse.json({ error: 'eventId is required.' }, { status: 400 });
 
+        // Eval-only knob for the counting mode A/B (whole-frame segmentation vs
+        // per-stack crops). Internal route only — the public API has no business
+        // exposing a tuning parameter. Validated up here with the rest of the
+        // body, before the image is fetched: a misspelt mode is rejected rather
+        // than silently defaulted, because a sweep that quietly measured the
+        // incumbent twice is worse than a sweep that failed.
+        const COUNT_MODES: CountMode[] = ['perStack', 'fullImage', 'hybrid'];
+        if (body?.countMode != null && !COUNT_MODES.includes(body.countMode)) {
+            return NextResponse.json(
+                { error: `countMode must be one of ${COUNT_MODES.join(', ')}.` },
+                { status: 400 }
+            );
+        }
+        const countMode = body?.countMode as CountMode | undefined;
+
+        // 'hybrid' trigger, sweepable from the eval the same way. Neither is a
+        // production knob; both exist so the escalation rule can be measured
+        // rather than argued about.
+        const hybridMinCount =
+            typeof body?.hybridMinCount === 'number' && body.hybridMinCount > 0
+                ? body.hybridMinCount
+                : undefined;
+        const hybridMaxConfidence =
+            typeof body?.hybridMaxConfidence === 'number' &&
+            body.hybridMaxConfidence > 0 &&
+            body.hybridMaxConfidence <= 1
+                ? body.hybridMaxConfidence
+                : undefined;
+
         let debug = body?.debug === true || body?.debug === 1 || body?.debug === '1';
         try {
             const qp = new URL(req.url, 'http://localhost').searchParams.get('debug') ?? '';
@@ -93,13 +122,21 @@ export async function POST(req: NextRequest) {
         }
 
         // Eval-only knob for sweeping the segmentation threshold. Internal route
-        // only — the public API has no business exposing a tuning parameter.
+        // only, same reasoning as countMode above. NB it does not track the
+        // mode: 0.75 was tuned for per-stack crops, so a full-image sweep must
+        // pass both.
         const segConfidence =
             typeof body?.segConfidence === 'number' && body.segConfidence > 0
                 ? body.segConfidence
                 : undefined;
 
-        const result = await runChipCount(original, eventChips, { debug, segConfidence });
+        const result = await runChipCount(original, eventChips, {
+            debug,
+            segConfidence,
+            countMode,
+            hybridMinCount,
+            hybridMaxConfidence,
+        });
 
         const references = eventChips.map((c) => ({
             id: c.id,
@@ -114,6 +151,12 @@ export async function POST(req: NextRequest) {
             denominations: result.denominations,
             count: result.count,
             stackCount: result.stackCount,
+            // Which counting path ran, and how many detections it discarded for
+            // landing outside every stack. Stored with every eval result so a
+            // run can be attributed to a mode months later.
+            countMode: result.countMode,
+            unassignedChips: result.unassignedChips,
+            escalatedStacks: result.escalatedStacks,
             // OCR tier health. `failed > 0` means denominations fell back to
             // colour matching for an infrastructure reason — the eval reads this
             // to tell a degraded run from a normal one.

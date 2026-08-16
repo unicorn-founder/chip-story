@@ -1,10 +1,20 @@
 // app/lib/framing.ts
 import { RoboflowPrediction } from '@/app/lib/roboflow';
 
-export const FRAMING_MODEL_ID = 'framing-detector';
-export const FRAMING_VERSION = '2';
+// Retrained detector (2026-08-14), addressing tight boxes clipping the bottom
+// chip on short stacks and duplicate detections per stack. Probed against the
+// live endpoint before switching: class name unchanged ('Framing-Detector'),
+// and on a 7-stack eval image it returned exactly 7 boxes at >=0.89 — three of
+// them short stacks, the old model's weak case. NOT yet measured by a full
+// eval run; the counting metrics are the judge.
+export const FRAMING_MODEL_ID = 'felixs-workspace-cvkfl';
+export const FRAMING_VERSION = 'framing-detector-3-yolov8s-t1';
 export const FRAMING_STACK_CLASS = 'Framing-Detector';
-export const FRAMING_MIN_CONF = 0.40;
+// 0.75 with the retrained model (was 0.40 with v2). NB this is passed to
+// Roboflow as the API confidence parameter, so boxes below it are never
+// returned at all — a stack the detector is unsure of vanishes silently rather
+// than arriving flagged. If recall drops on the next eval, this is the knob.
+export const FRAMING_MIN_CONF = 0.75;
 
 const MIN_BOX_AREA_FRAC = 0.004;
 const BASE_SPREAD_FACTOR = 0.7;   // your calibrated value

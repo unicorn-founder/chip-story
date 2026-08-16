@@ -8,6 +8,14 @@ This document records **what has been measured** and **what has already been
 ruled out**, because both are expensive to rediscover. Numbers are from the
 labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 
+> **SHIPPED 2026-08-15: the default is now `countMode: 'fullImage'` at
+> `STACK_SEG_CONFIDENCE = 0.7`** (was `perStack` at 0.75). Counting is measured
+> and decisively better. **Denomination and value under this mode are still
+> unmeasured** — every full-image run so far was gateway-degraded — so the one
+> thing still owed is a clean run, and it now measures production rather than a
+> candidate. `hybrid` is implemented, measured and NOT shipped. See
+> [TOP PRIORITY](#top-priority--count-on-the-full-image-not-per-stack-crops).
+
 ## Shape
 
 ```
@@ -15,14 +23,18 @@ photo
   └─ normalizeForPipeline()      rotate (EXIF!) + resize to 1600px + jpeg
       └─ framing model            Roboflow, finds STACK boxes
           ├─ [strict only] validateArrangement() → FramingError
-          └─ per stack, in parallel:
-              ├─ crop band → scale → composite on black canvas
-              │   └─ segmentation model → chips in THIS stack
-              └─ top-face crop → Claude → denomination + colour name
+          ├─ counting — countMode decides which:
+          │   ├─ 'fullImage' (DEFAULT) ONE segmentation over the whole frame,
+          │   │                        chips attributed to the box containing them
+          │   ├─ 'perStack'            per stack: crop band → scale →
+          │   │                        composite on black → segmentation model
+          │   └─ 'hybrid'              fullImage, then re-scan tall stacks
+          │                            through the perStack crop
+          └─ per stack: top-face crop → Claude → denomination + colour name
 ```
 
-Two Roboflow models and one Claude call per stack. A five-stack photo is eleven
-inference calls.
+Two Roboflow models and one Claude call per stack. A five-stack photo is seven
+inference calls in the default `fullImage` mode, eleven in `perStack`.
 
 ### Denomination is tiered
 
@@ -97,17 +109,20 @@ one without an eval run is guesswork.
 
 | Constant | Value | Why |
 | --- | --- | --- |
-| `STACK_SEG_CONFIDENCE` | `0.75` | See below — swept, and 0.75 is correct. |
+| `STACK_SEG_CONFIDENCE` | `0.7` | For `fullImage`, the current default mode. The EXACTNESS optimum of six swept (86.4% stacks, 70.8% images); the money optimum is 0.55-0.65, and 0.7 carries a -1.1% undercount bias against +0.0% at 0.60. Chosen deliberately. It was 0.75 under `perStack`, where 0.75 is correct — the two do not transfer, and under `fullImage` 0.75 is the worst of the six. |
+| `DEFAULT_COUNT_MODE` | `fullImage` | Moved from `perStack` 2026-08-15, together with the threshold above — one decision, not two. |
 | `STACK_TARGET_HEIGHT_FRAC` | `0.18` | Each stack crop is scaled so the box occupies this fraction of the canvas. Fixes short stacks falling under the detection threshold at native scale. |
 | `STACK_SCALE_MAX` | `2.5` | Cap on that upscale, so short stacks do not blur into mush. |
 | `COUNT_GAP_RATIO_MAX` | `1.6` | Counting-confidence gate. Chips sit at near-constant pitch; a largest-gap/median-gap ratio above this means a chip was skipped. 86% precision; loosening to 1.5 or 1.4 multiplied false alarms for little recall. |
-| `FRAMING_MIN_CONF` | `0.40` | In `framing.ts`, with the arrangement thresholds. |
+| `FRAMING_MIN_CONF` | `0.75` | In `framing.ts`. Raised from 0.40 alongside the retrained framing detector (`framing-detector-3-yolov8s-t1`, 2026-08-14) — probed live but **not yet measured by a full eval**. Passed to Roboflow as the API confidence param, so sub-threshold boxes are never returned: a missed stack vanishes silently. |
 
-### The threshold sweep — settled, do not redo
+### The threshold sweep — settled FOR `perStack`, do not redo
 
 Swept 0.85 → 0.35 on a 60-image subset, then 0.75 / 0.65 / 0.55 on all 258.
+**This sweep is mode-specific.** It says nothing about `fullImage`, which was
+swept separately and lands elsewhere — see TOP PRIORITY.
 
-**Keep 0.75.** Lower thresholds win on chip count and lose on money:
+**Keep 0.75 for `perStack`.** Lower thresholds win on chip count and lose on money:
 
 ```
 threshold   chip err   MAPE    median abs%   signed bias
@@ -169,6 +184,42 @@ Now also fires on:
 - `zero_chips_in_detected_stack` — a box was drawn and nothing counted inside it.
   Self-contradictory. 96.5% precision.
 - `uneven_chip_spacing` — the gap-ratio signal above. 86% precision.
+- `count_floored_from_zero` — see the zero-count floor below.
+
+### The zero-count floor (2026-08-14)
+
+When segmentation counts ZERO chips in a box whose face OCR just READ a printed
+denomination, the count is floored to 1 (`count_floored_from_zero`). A value
+cannot be read off a chip that is not there, so the contradiction resolves in
+favour of the stronger evidence, with the minimum claim.
+
+Why these exist at all: **24 of 34 zero-detects on the eval set are single
+chips lying FLAT, face-up** — almost no rim band for a rim-segmentation model
+to find, while the face is a perfect OCR target. (Looked at, not guessed: see
+`data/counting-fixes-2026-08-14/with-boxes/`.)
+
+Simulated exactly against stored run `0967de32` (258 images) using each
+stack's own assigned denomination:
+
+```
+                       MAPE     exact images   images made worse
+no floor               26.3%        87               —
+floor, OCR-gated       24.8%        94               3     <- shipped
+floor, ungated         23.9%        94               6
+```
+
+The gate (`ocrStatus === 'read'`) exists because ungated flooring also fires on
+phantom boxes over empty felt, where OCR abstains. The ungated variant is worth
+revisiting under framing-detector-3, which produced only 2 phantom boxes vs 7.
+Floored stacks stay `needsReview`, and the top-level `count` includes floored
+chips so it agrees with `summary.totalChips` and `denominations` (the `chips`
+array does not — geometry cannot be invented).
+
+Live-verified: a normal image is byte-for-byte unaffected, and an
+abstained-OCR zero-count stack correctly stays at 0 with
+`zero_chips_in_detected_stack`. The positive path is exercised by the
+simulation; it did not reproduce live because framing-v3 boxes already fixed
+the probed cases. **Not yet confirmed by a full eval run.**
 
 Each stack carries `reviewReasons: string[]` so triage can tell a weak
 denomination from a suspicious count.
@@ -177,18 +228,367 @@ denomination from a suspicious count.
 the flag figures in every stored run are a blend of old and new logic. A fresh
 `npm run eval` settles it.
 
+## TOP PRIORITY — count on the FULL IMAGE, not per-stack crops
+
+**Measured 2026-08-14. This is the largest counting improvement found to date
+and it is a simplification, not a patch. Do this before anything else below.**
+
+### Measured on all 258 images (2026-08-15) — full-image WINS on counting
+
+Run `e64c4317` (fullImage) against `8c06d0ec` (perStack). Same v52, same
+framing-v3 @0.75, same floor, same 258 images, same 0.75 threshold — only the
+mode differs.
+
+| | perStack | fullImage |
+| --- | --- | --- |
+| stacks exact | 77.4% | **83.7%** |
+| images chip-exact | 47.4% | **64.7%** |
+| count recall | 95.7% | **96.3%** |
+| count precision | 98.8% | **99.66%** |
+| chip MAE | 0.429 | **0.297** |
+
+Three per-stack runs sit at 75.8–77.4% stack-exact, so run-to-run noise is
+~1.5pp; +6.3pp is far outside it. It also replicates the 79-image A/B, which
+predicted 82.2% at this threshold.
+
+**Value is NOT settled.** That run lost 181 of 957 stacks to gateway failures,
+pushing 248 stacks onto colour matching (normal volume ~71). Denomination 87.2%
+and MAPE 37.6% are gateway damage, not mode damage. Counting survives
+degradation; value does not. **A clean run is still owed before the default
+moves**, because value is what the product returns.
+
+### The threshold does NOT transfer, and 0.75 is the worst of six
+
+Measured with `npm run eval:probe` over 240 images / 896 stacks, ranked on
+money-weighted count error against ground-truth denominations:
+
+```
+conf   stacks exact  img exact   recall   under  over   VALUE err    bias
+0.75      83.6%        65.8%      96.7%     269    49       4.7%   -2.3%
+0.70      86.4%        70.8%      97.5%     198    55       3.7%   -1.1%
+0.65      85.6%        68.8%      97.9%     170    74       3.3%   -0.2%
+0.60      85.9%        68.8%      98.1%     151    90       3.3%   +0.0%
+0.55      85.5%        67.1%      98.3%     138   103       3.0%   +0.6%
+0.50      83.8%        65.0%      98.4%     127   131       3.9%   +1.6%
+```
+
+The document's own lesson reproduces exactly: recall climbs monotonically as the
+threshold falls while money gets worse below 0.70. **Ranked on chips you would
+pick 0.50; ranked on money you pick 0.55–0.65.** The ~0.60 figure from the
+79-image A/B was a count-ranked result and is not confirmed as an optimum —
+money error is flat across 0.55–0.65, and **0.60–0.65 is the recommendation**
+(near-zero bias, within 0.3pp of best money, within 0.8pp of best exactness).
+
+A 60-image subset disagreed with this (it picked 0.70) — the stride does not
+carry the hard cases in proportion. Sweep the full set.
+
+### By height — one band resists, and it is not the threshold
+
+```
+conf      1-2     3-5    6-10   11-20     21+
+0.75   94.6%   91.3%   85.7%   72.5%   63.6%
+0.70   95.3%   92.8%   88.8%   76.6%   69.7%
+0.65   95.9%   92.3%   88.8%   74.3%   66.7%
+0.60   95.3%   92.3%   90.0%   75.1%   63.6%
+0.50   94.6%   90.8%   88.4%   71.7%   57.6%
+```
+
+11–20 peaks at 76.6% and falls off in both directions, against per-stack's
+77.6%. So lowering the threshold does not recover that band — the extra recall
+arrives as overcount elsewhere. Probed diagnostics on why:
+
+- **No detection ceiling.** Busiest frame returns 106 detections at conf 0.25.
+- **Not boundary precision.** Per-stack error histogram at 0.75:
+  `-5:1 -3:3 -2:7 -1:13 +1:2 +2:1` — 11 of 24 undercounts are off by 2+.
+- **Apparent size is the likely cause.** 11–20 stacks have a median framing-box
+  height of 205px in a 1600px frame — about **13px of chip band**.
+  `STACK_TARGET_HEIGHT_FRAC` re-presents them at 18% of frame height, ~1.4x
+  larger, and 11–20 is exactly where that upscale is active and unclamped.
+  Short stacks hit `STACK_SCALE_MAX` and lose more to black-canvas staging than
+  they gain, which is the other half of the pattern.
+
+This is a hypothesis fitted to the pattern, not a measured cause. It is what
+`countMode: 'hybrid'` was built to test exactly that.
+
+### `hybrid` — measured 2026-08-15, NOT shipped
+
+Full-image at 0.6 (`754a8cb4`) against hybrid at 0.6 (`a2892132`), paired stack
+by stack over 249 images / 937 stacks. The trigger fired on **311 stacks (33%)**.
+
+```
+what the re-scan did to the stacks it escalated
+  both right            200   64.3%   <- pure cost
+  FIXED                  44   14.1%
+  BROKEN                 31   10.0%
+  both wrong, same       18    5.8%
+  further (still wrong)  10    3.2%
+  closer (still wrong)    8    2.6%
+```
+
+212 of 311 came back with an identical count. Fix-to-break is 44:31 — real, but
+thin, and bought with a third more inference.
+
+```
+                        fullImage@0.6   hybrid@0.6
+stacks exact (all)          86.0%         87.4%
+value error  (all)          3.24%         3.17%    <- noise
+value BIAS   (all)         +0.01%        +1.18%    <- the problem
+chip error (escalated)       136           157     <- worse
+```
+
+Full-image at 0.6 is essentially unbiased on money; hybrid trades that for a
+systematic overcount, for a value-error gain inside noise. **That is why it is
+not shipped.**
+
+By height it is not uniform, which is the interesting part:
+
+```
+height   stacks   fullImage    hybrid    escalated
+11-20      278       75.2%      80.2%         272   <- +5.0pp
+21+         36       61.1%      55.6%          36   <- -5.6pp
+```
+
+The re-scan genuinely helps 11–20 (and 80.2% beats per-stack's own 77.6% there)
+and hurts the tallest stacks, where the staged crop appears to over-segment. A
+trigger capped at 11–20, and/or gated on the confidence arm to cut the 64%
+no-op rate, is the version worth measuring — it needs a `hybridMaxCount`
+option, which does not exist yet.
+
+These money figures use GROUND-TRUTH denominations, so unlike the runs' own
+MAPE they are unaffected by the 477/568 OCR failures in those two runs.
+
+### Status (2026-08-15): SHIPPED as the default at 0.7
+
+`runChipCount(..., { countMode })` takes `'perStack' | 'fullImage' | 'hybrid'`,
+and `/api/chips/count` accepts `countMode` (plus `hybridMinCount` /
+`hybridMaxConfidence`) as body fields — internal route only, the public API
+exposes no tuning knobs, exactly like `segConfidence`.
+
+```bash
+npm run eval -- --count-mode fullImage --seg-confidence 0.6
+npm run eval -- --count-mode hybrid --hybrid-min-count 11
+npm run eval:probe -- --images 0          # counting-only sweep, no gateway
+```
+
+**`hybrid`** is full-image, then a per-stack re-scan of stacks the full-image
+pass counted at ≥ `hybridMinCount` (default 11), whose counts are **replaced,
+never merged** — unioning two detection sets invents chips at the seams, and
+overcount lands on tall stacks where the money is. `hybridMaxConfidence` adds
+an optional second arm (mean detection confidence), off by default so the
+first measurement isolates height. Every stack carries
+`countSource: 'fullImage' | 'perStack'` and the response reports
+`escalatedStacks`, so "did escalation help the stacks it fired on" stays
+answerable from stored results. **Unmeasured** — per-stack leading the band on
+average does not mean it wins on the stacks the trigger selects, and if it
+fixes and breaks roughly equal numbers the routing is worthless.
+
+### `npm run eval:probe` — sweeping without the gateway
+
+`scripts/count-probe-sweep.mjs` + `/api/eval/count-probe`. One framing and one
+full-frame segmentation per image at confidence 0.25, every detection returned
+with its confidence, and thresholds filtered **offline** — so all six come out
+of one pass. 60 images costs 120 inferences instead of 720, spends nothing on
+the gateway, and the probe is cached, so re-sweeping new thresholds is free.
+Scored on ground-truth denominations, so the money ranking works while OCR is
+down.
+
+Validated against live inference: probe boxes are bit-identical to a stored
+run's, and offline filtering at 0.75 reproduced that run's counts exactly and
+its 11–20 band to within 0.2pp. **Caveat:** filtering offline is not guaranteed
+identical to requesting a confidence, since server-side NMS runs over a larger
+candidate set at 0.25 — confirm a winning threshold with one real run before
+moving the constant. It also cannot answer anything about denomination.
+
+`fullImage` is one segmentation over the normalised frame, with each detection
+attributed to the framing box that CONTAINS ITS CENTRE. Detections outside every
+box are dropped, not assigned to the nearest stack — that is what the A/B
+measured, and it is why precision went UP rather than trading against recall.
+(`match.ts`'s `groupByBoxes` does the opposite by design; it grades an already
+cropped row. Do not swap one for the other.) The number dropped is reported as
+`unassignedChips`, and the mode itself comes back as `countMode` on every
+response, so a stored eval run stays attributable months later.
+
+What is NOT done, and why the default has not moved:
+
+- **No clean-gateway run exists yet**, so denomination and value are unmeasured
+  under full-image. Counting is settled; money is not. This is now a production
+  risk rather than a candidate risk — get the clean run.
+- **`STACK_SEG_CONFIDENCE` moved to 0.7 in the same change**, because the two do
+  not transfer. 0.7 is the exactness optimum, not the money optimum — see the
+  constants table.
+- **`hybrid` was evaluated and NOT shipped** — see below.
+
+The per-stack path was moved into `countPerStack()` unchanged — the coordinate
+arithmetic is character-for-character the committed original, verified by diff,
+so arm A is still the incumbent and not a rewrite of it.
+
+Once an eval confirms it: flip `DEFAULT_COUNT_MODE`, then delete
+`stackCropRegion`, `segmentStackCrop` and the apparent-size constants along with
+the mode itself. That deletion is the point of the change; leaving both paths
+alive forever is the failure mode.
+
+### The finding
+
+The count model is trained on whole table photos, but production feeds it a
+synthetic image per stack: a neighbour-clamped band, scaled so the stack is
+~18% of frame height, composited on black. Segmenting the **normalised full
+image once** and assigning chips to stacks by framing-box containment beats it
+on every axis. 79 images, 298 stacks, same model (`inzqf-52`), same framing
+boxes, only the input framing differs:
+
+```
+approach                   stacks exact   recall  precision  zero-detects
+per-stack crops (today)        73.5%      96.2%     98.4%         8
+full image @ conf 0.75         82.2%      96.4%     99.6%         0
+full image @ conf 0.60         83.6%      97.8%     99.0%         0   <- best
+full image @ conf 0.50         81.2%      98.1%     98.4%         0
+full image @ conf 0.40         80.9%      98.3%     98.0%         0
+```
+
+Recall AND precision improve together — not a threshold trade. Only 2–4 chips
+in the whole sample land outside every framing box, so assignment by
+containment is near-lossless.
+
+**Zero-detects go to 0 at every threshold.** This reframes a whole cluster of
+this session's work: the flat-chip problem, the 0.55–0.75 confidence band seen
+in the Roboflow UI, and the `count_floored_from_zero` workaround are artifacts
+of the **staging**, not properties of the chips. A flat chip scoring 0.66 in a
+staged crop scores comfortably in a full frame, because there it is exactly
+what the model trained on. Expect this change to retire the floor.
+
+Secondary win: **one segmentation call per image instead of one per stack.** A
+five-stack photo goes 11 inference calls -> 7, and `stackCropRegion`,
+`segmentStackCrop`, the coordinate remapping, the black-border drop and the
+apparent-size constants all leave the critical path.
+
+### Two caveats — do not skip these
+
+1. **The historical reason for staging may simply be obsolete.** The comment at
+   the top of `count-pipeline.ts` says short stacks fell below detection at
+   native scale. That was measured on crop-and-paste at native scale with an
+   older model; on v52 in a true full frame it does not reproduce. Treat the
+   old finding as correct-for-its-configuration, not wrong.
+2. **`STACK_SEG_CONFIDENCE = 0.75` does not transfer.** The whole threshold
+   sweep in this document was run under staged-crop conditions. SETTLED above:
+   0.75 is the worst of six under full-image; money-optimal is 0.55-0.65.
+
+### Step 1 — confirm (Roboflow only, no gateway credits)
+
+Re-run the A/B over **all 258 images** and re-sweep the threshold. This is
+~258 Roboflow calls and zero Claude/gateway spend, so it is immune to the
+gateway outages that invalidated three of four full runs on 2026-08-14. Method:
+normalise, one segmentation call at low confidence (25), assign detections to
+the stored framing boxes by centre containment, then sweep thresholds offline
+from that single pass.
+
+Still worth doing as its own pass. Note that it is now ALSO reachable through
+the flag (`npm run eval -- --count-mode fullImage`), but that route pays for OCR
+on every stack and can be poisoned by a gateway outage; the Roboflow-only
+version cannot, and sweeps thresholds offline from a single pass instead of one
+run per threshold. If only one confirmation happens, make it this one.
+
+### Step 2 — implement behind config, then one `npm run eval` — DONE (flag only)
+
+Landed 2026-08-15; see [Status](#status-2026-08-15-implemented-behind-a-flag-default-still-perstack)
+above. The eval run itself is still outstanding, and the default has not moved.
+
+`classifyChips` in `lib/match.ts` already groups chips by framing box ("option
+A"), but full-image mode does NOT use it: that path is the colour-match fallback
+tier and its `groupByBoxes` assigns every chip to the nearest box, which would
+re-import the strays that containment drops. Counting does its own containment
+assignment in `count-pipeline.ts` instead.
+
+## Everything must be configurable
+
+The owner's requirement, and this session is the argument for it: four full
+evals were spent, three were wasted, and several comparisons were unattributable
+because behaviour was baked into constants rather than switchable per call.
+
+**Already configurable** via `runChipCount(original, eventChips, opts)` — follow
+this exact pattern, and thread each new option through `/api/chips/count` the
+way `segConfidence` is (internal route only; the public API must not expose
+tuning knobs):
+
+| option | values | notes |
+| --- | --- | --- |
+| `segConfidence` | number | swept by `eval:sweep --thresholds` |
+| `countMode` | `perStack` \| `fullImage` | added 2026-08-15; `eval` and `eval:sweep` both take `--count-mode` |
+| `framingCheck` | `none` \| `strict` | public API uses strict |
+
+**`labelModel`, `faceCropSource` and `rereadOnConflict` were listed here and DO
+NOT EXIST.** No such option is in `runChipCount`, there is no `LABEL_MODEL`
+constant, and nothing in `src/` has ever mentioned them (checked with
+`git log -S`). The label model is hardcoded to `anthropic/claude-sonnet-4.6` in
+`readLabelOnce`. **`scripts/model-ab.mjs` posts `labelModel` to
+`/api/chips/count`, which ignores it — so every "A/B" it has produced compared
+the same model against itself, and any conclusion drawn from one is void.**
+Adding the option is the fix; until then, do not trust that script.
+
+**Still to add** (the ask):
+
+| option | values | why |
+| --- | --- | --- |
+| `labelModel` | gateway id | `scripts/model-ab.mjs` already sends it and is silently a no-op without it — see above |
+| `countModel` / `countVersion` | Roboflow ids | currently the `STACK_COUNT_*` constants; a version bump should be an eval flag, not an edit |
+| `framingModel` / `framingVersion` / `framingMinConf` | ids + number | same reason; `FRAMING_MIN_CONF` went 0.40 -> 0.75 mid-session and its effect could not be isolated from the detector change |
+| `maxDim` | number | `MAX_DIM` caps every upload at 1600 before anything else; it is the ceiling on all resolution work and is currently unmeasurable |
+
+**Eval-harness selection already exists** — `scripts/eval-run.mjs` supports
+`--split regression|representative|holdout`, `--case <id>` (repeatable),
+`--labelled-only`, `--tag`, `--repeats`, `--concurrency`. Do not rebuild it;
+`--repeats 3` is the honest default for anything touching the label model.
+
+### Rules that were learned the hard way this session
+
+- **One variable per run.** A four-change bundle cost a full run to untangle;
+  only per-stack instrumentation (`matchedColorName`, `reread`,
+  `count_floored_from_zero`) made attribution possible at all. Add a marker for
+  every new mechanism.
+- **Check `ocr.failed` before reading any number.** Three of four full runs on
+  2026-08-14 were gateway-poisoned; one reported 88.9% MAPE purely because
+  failed reads fell through to `colorMatch`, which assigned 100,000 to 22-chip
+  stacks. Counting metrics stay valid in degraded runs — denomination and value
+  do not.
+- **Prefer Roboflow-only experiments.** They cost no gateway credits and cannot
+  be poisoned by it. The full-image A/B above is one.
+- **Simulate against stored runs before changing code.** The zero-count floor
+  and the hex re-derivation were both settled for free this way — one shipped,
+  one was killed before wasting ~500 model calls.
+
 ## Open work
 
 1. **Look at the 24 stacks off by 4–14 chips.** A third of chip error from 2.6%
    of stacks, and only 4 are zero-detects. An afternoon of looking, and it may
-   be systematic in a way annotation would not fix.
+   be systematic in a way annotation would not fix. Crops are already rendered:
+   `data/counting-fixes-2026-08-14/tail/` (and `with-boxes/` with the predicted
+   box drawn on). **These are eval images — for looking at, never for training.**
 2. **Annotate large stacks.** 3–20 chip stacks are 73% of value error; `21+` has
    headroom at 92.7% recall. The dominant failure is off-by-one boundary
    precision, which is exactly what more annotated stacks teach. **Keep the
    labelled eval images out of the training set** — use the `holdout` split.
 3. **Reduce OCR abstentions** (273 vs 25 misreads) without trading them for
    misreads. A crop/prompt problem, iterable in isolation, no retraining.
+   Note the direction is a genuine trade, not a free win: the native-resolution
+   crop experiment cut abstentions 260 -> 190 and doubled misreads 26 -> 54,
+   which lost on value because an abstention falls to a ~90% tier and a misread
+   is simply wrong.
 4. **Measure the new `needsReview` logic** on a clean run.
+5. **Gateway resilience is half-done.** `readLabel` now retries (3 attempts,
+   25s cap, 1s/2s backoff) — sized from the measured failure mix: 63 of 70 were
+   fast "Gateway request failed", 7 were 300s HTTP/2 hangs. Still open: when
+   OCR ends `failed` even after retries, `colorMatch` is still allowed to
+   guess, which is what turned an outage into a 63x overestimate. A failed-OCR
+   stack should surface as degraded/unvalued — `ocr.failed`, the `DEGRADED`
+   log and the public API's degraded block already exist; only the tier logic
+   ignores them.
+6. **Per-stack confidence relaxation** — designed, simulated, not implemented,
+   and **probably obsolete if the full-image change lands** (it exists to
+   rescue exactly the zero-detects that change eliminates). Idea: request
+   Roboflow at low confidence, filter at 0.75 client-side as today, and only
+   when a stack filters to zero accept its best detection above ~0.55. Probed
+   on the 34 zero-detect stacks under real staging: 28 had an in-crop
+   detection at conf 25, none reached 0.75. Evaluate only if full-image mode
+   is rejected.
 
 Short stacks (1–2 chips) are the worst slice by rate but only 2.7% of chips and
 14.5% of value error, and real photos rarely contain them. If that slice matters,

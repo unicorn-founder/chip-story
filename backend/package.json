@@ -10,6 +10,7 @@
     "eval": "node scripts/eval-run.mjs",
     "eval:framing": "node scripts/framing-check.mjs",
     "eval:sweep": "node scripts/threshold-sweep.mjs",
+    "eval:probe": "node scripts/count-probe-sweep.mjs",
     "eval:compare": "node scripts/compare-runs.mjs"
   },
   "dependencies": {

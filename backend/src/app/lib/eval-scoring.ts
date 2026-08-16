@@ -171,7 +171,12 @@ export function addTally(a: ChipTally, b: ChipTally): ChipTally {
 }
 
 /** Which stage broke, per image. Mutually exclusive, so the buckets sum to the
- *  image count and can be read as a breakdown of where the losses come from. */
+ *  image count and can be read as a breakdown of where the losses come from.
+ *
+ *  `framing` no longer means FAILED — since 2026-08-15 those cases pass (see
+ *  `pass` in scoreCase). It now means "framing dropped or invented a stack, and
+ *  everything the pipeline was given it got right". Such an image can still be
+ *  missing a fifth of its chips, so it must not be labelled `clean`. */
 export type FailureBucket = 'clean' | 'countOnly' | 'denomOnly' | 'both' | 'framing';
 
 export interface CaseScore {
@@ -540,27 +545,64 @@ export function scoreCase(expected: ExpectedCase, actual: PipelineResult): CaseS
         if (!expected.denoms.some((d) => d.value === v) && c !== 0) denomsMatch = false;
     }
 
-    const pass =
-        (framing.ok ?? true) &&
-        (totalChips ? totalChips.ok : true) &&
-        (valueOkOverall ?? true) &&
-        denomsMatch &&
-        (expStacks ? comparisons.every((c) => c.ok) : true);
+    // Stacks framing actually matched to a label. Unmatched ones were pushed
+    // with countOk/valueOk null, so this is the subset the counting and
+    // denomination stages were genuinely given a chance at.
+    const matched = comparisons.filter((c) => c.countOk !== null);
+
+    /**
+     * FRAMING IS NOT A FAILURE HERE (changed 2026-08-15).
+     *
+     * A framing miss used to fail the case three times over: `framing.ok` was
+     * false, the missed stack's chips made `totalChips.ok` false, and its
+     * denominations made `denomsMatch` false. So one detector defect sank the
+     * pass rate and hid whether counting and denomination did their jobs on the
+     * stacks that WERE found — which is what a counting-mode comparison needs
+     * to see, since framing is identical across the arms.
+     *
+     * When framing breaks, the case is now judged on the matched stacks alone.
+     * The defect is still fully reported: `framing` carries expected vs actual
+     * stack counts and the direction, `alignmentDegraded` is set, and the
+     * aggregate's framing block gives the rate. Nothing is hidden — it is
+     * simply no longer charged to counting.
+     *
+     * READ THE PASS RATE ACCORDINGLY. A missed stack means chips genuinely went
+     * uncounted and the product returned a wrong total, so a framing-broken
+     * image passing here does NOT mean the user got the right answer. The chip
+     * and value tallies deliberately keep charging those chips as `under` (see
+     * the unmatched branch above), so every metric except `pass` still counts
+     * the damage.
+     */
+    const pass = framingBroke
+        ? matched.every((c) => c.ok)
+        : (totalChips ? totalChips.ok : true) &&
+          (valueOkOverall ?? true) &&
+          denomsMatch &&
+          (expStacks ? comparisons.every((c) => c.ok) : true);
 
     const caseWrong = !pass;
     const anyFlagged = actualStacks.some((s) => s.needsReview);
 
-    // Which stage broke. Framing wins the label when it happened, because a
-    // missed stack produces downstream count and denomination damage that is
-    // not independently diagnostic.
-    const countWrong = tally.over > 0 || tally.under > 0;
-    const denomWrong = tally.denomCorrect < tally.matched;
+    // Which stage broke, over the matched stacks. Computed from the comparisons
+    // rather than `tally` because the tally deliberately charges an unmatched
+    // stack's chips as under/over — correct for chip accounting, but it would
+    // relabel every framing miss as a counting failure here.
+    //
+    // `framing` still wins the label when framing broke and the matched stacks
+    // came back clean, because 'clean' on such an image is a falsehood: a
+    // dropped stack can take 22% of the image's chips with it while every stack
+    // that survived is counted perfectly. The bucket is an attribution of what
+    // broke, not a verdict — these cases still PASS (see `pass` above). When
+    // matched stacks ALSO broke, the counting/denomination attribution wins,
+    // because that defect is real and independently fixable.
+    const countWrong = matched.some((c) => c.countOk === false);
+    const denomWrong = matched.some((c) => c.valueOk === false);
     const bucket: FailureBucket | null = !expStacks
         ? null
-        : framingBroke ? 'framing'
         : countWrong && denomWrong ? 'both'
         : countWrong ? 'countOnly'
         : denomWrong ? 'denomOnly'
+        : framingBroke ? 'framing'
         : 'clean';
 
     return {

@@ -63,7 +63,12 @@ Usage: node scripts/threshold-sweep.mjs [options]
   --images <n>        Subset size            (default 60)
   --concurrency <n>   Images in flight       (default 3)
   --thresholds <csv>  Override the 8 values
+  --count-mode <mode> perStack | fullImage    (default: the pipeline's own)
   --out <path>        Write full JSON
+
+The threshold and the counting mode are NOT independent: 0.75 was swept under
+per-stack crops and does not transfer. Sweeping full-image mode is a separate
+sweep, not a comparison against the numbers in docs/pipeline.md.
 `);
     process.exit(0);
 }
@@ -76,6 +81,14 @@ const CONCURRENCY = Math.max(1, Number(flag('concurrency', '3')));
 // direction rather than assume it.
 const THRESHOLDS = (flag('thresholds') ?? '0.85,0.75,0.65,0.55,0.50,0.45,0.40,0.35')
     .split(',').map(Number).filter((n) => n > 0 && n <= 1);
+
+// Which counting path each run uses. Unset means the pipeline default, so an
+// unflagged sweep keeps measuring the incumbent exactly as it always has.
+const COUNT_MODE = flag('count-mode');
+if (COUNT_MODE && !['perStack', 'fullImage'].includes(COUNT_MODE)) {
+    console.error(`--count-mode must be perStack or fullImage (got "${COUNT_MODE}").`);
+    process.exit(1);
+}
 
 if (!KEY) { console.error('No eval key. Set EVAL_SECRET / REVIEW_SECRET or pass --key.'); process.exit(1); }
 
@@ -129,6 +142,7 @@ console.log(`threshold sweep → ${BASE}`);
 console.log(`  commit    ${sha ? sha.slice(0, 12) : 'unknown'}`);
 console.log(`  subset    ${subset.length} of ${eligible.length} labelled images · ${expChips} chips · ${allStacks} stacks`);
 console.log(`            ${shortStacks} stacks of <=2 chips · ${tallStacks} of >=25 — the two slices carrying the loss`);
+console.log(`  mode      ${COUNT_MODE ?? 'pipeline default'}`);
 console.log(`  runs      ${THRESHOLDS.length}: ${THRESHOLDS.join(', ')}\n`);
 
 /** Score one threshold over the fixed subset. */
@@ -140,8 +154,10 @@ async function runThreshold(conf) {
             repeats: 1,
             source: 'cli',
             gitSha: sha,
-            label: `sweep conf=${conf}`,
-            notes: `segmentation confidence ${conf} over a fixed ${subset.length}-image subset`,
+            label: `sweep conf=${conf}${COUNT_MODE ? ` ${COUNT_MODE}` : ''}`,
+            notes:
+                `segmentation confidence ${conf} over a fixed ${subset.length}-image subset` +
+                (COUNT_MODE ? ` · countMode=${COUNT_MODE}` : ''),
         }),
     });
 
@@ -154,7 +170,13 @@ async function runThreshold(conf) {
         try {
             const pr = await fetch(`${BASE}/api/chips/count`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ imageUrl: c.imageUrl, eventId: c.eventId, debug: true, segConfidence: conf }),
+                body: JSON.stringify({
+                    imageUrl: c.imageUrl,
+                    eventId: c.eventId,
+                    debug: true,
+                    segConfidence: conf,
+                    ...(COUNT_MODE ? { countMode: COUNT_MODE } : {}),
+                }),
             });
             const raw = await pr.json();
             if (!pr.ok) {

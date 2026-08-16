@@ -53,7 +53,7 @@ const FETCH_TIMEOUT_MS = 10_000;
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
 const FRAMING_MODEL_ID = 'framing-detector';
-const FRAMING_VERSION = '2';
+const FRAMING_VERSION = '3';
 const FRAMING_STACK_CLASS = 'Framing-Detector';
 const FRAMING_MIN_CONF = 0.40;
 

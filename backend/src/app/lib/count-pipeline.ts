@@ -16,6 +16,31 @@
 //   3. colorMatch — Delta-E edge sampling fallback for whatever's left (flagged
 //      needsReview).
 //
+// COUNTING — three modes, switchable per call via `countMode`:
+//
+//   'fullImage' — THE DEFAULT since 2026-08-15. ONE segmentation over the whole
+//     normalised frame; each detection is attributed to the framing box that
+//     contains its centre, and anything outside every box is not counted. This
+//     is what the counting model was trained on (whole table photos). Over all
+//     258 labelled images it beat per-stack crops on stacks exact (77.4% ->
+//     86.0%), images chip-exact (47.4% -> 68.6%), recall AND precision at once,
+//     with chip MAE 0.429 -> 0.205 and zero-detects eliminated. It is also one
+//     inference call per image instead of one per stack.
+//
+//   'hybrid' — full-image, then RE-SEGMENT the tall stacks through the staged
+//     per-stack crop and replace their counts. MEASURED AND NOT SHIPPED: on the
+//     311 stacks it escalated it fixed 44 and broke 31, left 212 counts
+//     unchanged, and flipped money-weighted bias from +0.01% to +1.18% for a
+//     value-error change inside noise. It does win +5.0pp on the 11-20 band and
+//     lose 5.6pp on 21+, so a narrower trigger may yet be worth measuring.
+//
+//   'perStack' — the former default, kept for rollback and used by 'hybrid' for
+//     its re-scan. Described below.
+//
+//   THRESHOLDS DO NOT TRANSFER between modes. STACK_SEG_CONFIDENCE is 0.7 for
+//     'fullImage' and was 0.75 for 'perStack'; under 'fullImage' 0.75 is the
+//     WORST of six thresholds swept. Move mode and threshold together, always.
+//
 // COUNTING (per-stack inference):
 //   Rather than running the chip segmentation once over the whole frame, each
 //   stack is cropped into its own isolated band and segmented on its own. The
@@ -83,13 +108,63 @@ const FACE_DESKEW_MAX = 2.4;
 // v18 and v23 while this one moved on; importing from here means a version bump
 // lands everywhere at once instead of relying on someone grepping for it.
 export const STACK_COUNT_MODEL_ID = 'felixs-workspace-cvkfl';
-export const STACK_COUNT_VERSION = 'stack-count-inzqf-50-yolov8s-seg-t1';
-// Tuned default. Overridable per call ONLY so the eval can sweep it — see
-// `segConfidence` in runChipCount's options. Recall (94.7%) is well below
-// precision (98.2%), which is the signature of a threshold set too high: there
-// is precision headroom to spend buying back missed chips.
+export const STACK_COUNT_VERSION = 'stack-count-inzqf-52-yolov8s-seg-t1';
+// Tuned default, for the CURRENT default mode ('fullImage'). Overridable per
+// call only so the eval can sweep it — see `segConfidence` in runChipCount.
+//
+// 0.7 is the EXACTNESS optimum, swept over 240 images / 896 stacks: 86.4%
+// stacks exact and 70.8% images exact, both the best of the six thresholds
+// tried. It is NOT the money optimum — value error is 3.7% here against 3.3%
+// at 0.65/0.60 and 3.0% at 0.55, and it carries a -1.1% undercount bias where
+// 0.60 measured +0.0%. That trade was chosen deliberately; if the product ever
+// starts being judged on total value rather than on how often it is exactly
+// right, 0.60-0.65 is the setting to move to.
+//
+// It was 0.75 under 'perStack', where that value is correct and was separately
+// swept. The two do not transfer: under 'fullImage', 0.75 is the WORST of the
+// six. Never move one of these without the other.
 export const STACK_SEG_CONFIDENCE = 0.7;
-const STACK_SEG_OVERLAP = 0.8;
+export const STACK_SEG_OVERLAP = 0.8;
+
+/**
+ * Which input framing the counting model sees. See the header comment.
+ *
+ * DEFAULT MOVED TO 'fullImage' 2026-08-15, with STACK_SEG_CONFIDENCE to 0.7 in
+ * the same change — they are one decision, not two. Measured over all 258
+ * labelled images against the matched per-stack run:
+ *
+ *     stacks exact   77.4% -> 86.0%      images chip-exact  47.4% -> 68.6%
+ *     count recall   95.7% -> 97.8%      chip MAE           0.429 -> 0.205
+ *     money-weighted count bias, full-image: +0.01% (per-stack undercounts)
+ *
+ * WHAT IS STILL UNMEASURED: denomination and value under this mode. Every
+ * full-image run to date was degraded by AI Gateway failures (181-568 of ~957
+ * stacks), so counting is settled and money is not. The counting figures above
+ * are weighted with GROUND-TRUTH denominations, which is why they survive that.
+ *
+ * ROLLBACK. For the internal route and the eval, it is a request parameter:
+ * pass `countMode: 'perStack'` WITH `segConfidence: 0.75` to /api/chips/count.
+ * For the PUBLIC API and the mobile scan path it is a deploy — neither passes
+ * countMode, by design (no tuning knobs on a customer-facing endpoint), so
+ * reverting them means moving these two constants back together.
+ */
+export type CountMode = 'perStack' | 'fullImage' | 'hybrid';
+export const DEFAULT_COUNT_MODE: CountMode = 'fullImage';
+
+/**
+ * 'hybrid' trigger defaults — which stacks get a second, staged look.
+ *
+ * 11 is where the measured bands cross: below it full-image wins by 2-22pp, at
+ * 11-20 per-stack leads by ~1pp. It is a starting point from a band boundary,
+ * NOT a swept optimum — sweep it (`--hybrid-min-count`) before it is trusted.
+ *
+ * The confidence arm is OFF by default (1 = every tall stack escalates), so the
+ * first measurement isolates one variable: stack height. Lower it to escalate
+ * only tall stacks the counter was also unsure about.
+ */
+export const HYBRID_MIN_STACK_COUNT = 11;
+export const HYBRID_MAX_MEAN_CONFIDENCE = 1;
+
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
 
@@ -325,6 +400,273 @@ async function segmentStackCrop(
     return { seg, s, mx, my };
 }
 
+/** Per-stack counting: one crop-and-composite segmentation per stack, with each
+ *  crop's detections mapped back into full decoded-image space. A chip's stack
+ *  is known by construction — the crop it came from.
+ *
+ *  `only` restricts the work to a subset of stacks, which is what 'hybrid' mode
+ *  needs: re-segmenting three tall stacks should cost three calls, not N. The
+ *  crop bands are still computed from ALL boxes, because the horizontal clamp is
+ *  defined by a stack's neighbours — narrowing that input would silently widen
+ *  the crops and change what the model sees. */
+async function countPerStack(
+    normalized: Buffer,
+    stackBoxes: StackBox[],
+    img: { width: number; height: number },
+    segConfidence: number,
+    only?: number[]
+): Promise<CountedDetections> {
+    // Crop bands (neighbour-edge-midpoint clamped — see stackCropRegion).
+    const cropRegions = stackBoxes.map((b, i) =>
+        stackCropRegion(b, stackBoxes, i, img.width, img.height)
+    );
+
+    const targets = only ?? stackBoxes.map((_, i) => i);
+    const segByStack = new Map<number, StackCrop>();
+    await Promise.all(
+        targets.map(async (i) => {
+            segByStack.set(
+                i,
+                await segmentStackCrop(
+                    normalized, cropRegions[i], stackBoxes[i], img.width, img.height, segConfidence
+                )
+            );
+        })
+    );
+    const cropSegs = [...segByStack.entries()];
+
+    // Coordinates come back in the W×H black canvas, so we undo the resize to
+    // img-px (sc/scy), remove the paste offset (mx/my), undo the per-stack scale
+    // (/s) to land in crop-local px, then offset by the crop's position.
+    const detected: RawDetection[] = [];
+    const chipStack: number[] = [];
+    let dropped = 0;
+    cropSegs.forEach(([si, { seg: cseg, s, mx, my }]) => {
+        const cr = cropRegions[si];
+        const sc = cseg.image.width ? img.width / cseg.image.width : 1;
+        const scy = cseg.image.height ? img.height / cseg.image.height : 1;
+        cseg.predictions.forEach((p, k) => {
+            // canvas (sent) -> img-px -> paste offset removed -> unscale -> crop-local
+            const lx = (p.x * sc - mx) / s;
+            const ly = (p.y * scy - my) / s;
+            // Drop anything whose centre lands in the black border (a spurious
+            // detection, or a sliver of a neighbour) rather than on the stack.
+            if (lx < -2 || ly < -2 || lx > cr.width + 2 || ly > cr.height + 2) {
+                dropped++;
+                return;
+            }
+            detected.push({
+                id: `${si}-${p.detection_id ?? k}`,
+                class: p.class,
+                confidence: p.confidence,
+                center: { x: cr.left + lx, y: cr.top + ly },
+                bbox: { width: (p.width * sc) / s, height: (p.height * scy) / s },
+                polygon: (p.points ?? []).map((pt) => ({
+                    x: cr.left + (pt.x * sc - mx) / s,
+                    y: cr.top + (pt.y * scy - my) / s,
+                })),
+            });
+            chipStack.push(si);
+        });
+    });
+
+    return { detected, chipStack, cropRegions, dropped };
+}
+
+/** A chip detection in decoded-image space, before it is matched or valued. */
+export interface RawDetection {
+    id: string;
+    class: string;
+    confidence: number;
+    center: { x: number; y: number };
+    bbox: { width: number; height: number };
+    polygon: { x: number; y: number }[];
+}
+
+/** What a counting mode hands back: detections in image space, the stack each
+ *  belongs to (index into stackBoxes), the region each stack's chips were read
+ *  from (debug only), and how many detections were thrown away. */
+export interface CountedDetections {
+    detected: RawDetection[];
+    /** chipStack[i] is the stack index of detected[i]. Never -1: unattributable
+     *  detections are dropped rather than parked on a stack. */
+    chipStack: number[];
+    cropRegions: CropRegion[];
+    /** Detections dropped for landing outside every stack — the black border in
+     *  'perStack', outside every framing box in 'fullImage'. */
+    dropped: number;
+    /** 'hybrid' only: stack indices whose count came from a per-stack re-scan
+     *  rather than the full-image pass. */
+    escalated?: number[];
+}
+
+/** Assign a chip centre to the framing box containing it; -1 when none does.
+ *  Overlapping boxes are broken by nearest box centre.
+ *
+ *  Containment WITHOUT a nearest-box fallback is deliberate, and is exactly
+ *  what the measured A/B did: a detection outside every stack is a chip lying
+ *  on the felt, a neighbouring table, or a phantom, and attributing it to the
+ *  closest stack is how counts get inflated. Only 2-4 chips in the 79-image
+ *  sample landed outside every box, and full-image precision measured HIGHER
+ *  than per-stack (99.6% vs 98.4%) with them dropped. `match.ts`'s
+ *  `groupByBoxes` deliberately does the opposite (nearest box always) because
+ *  it grades an already-cropped row; do not swap one for the other. */
+export function stackForCentre(cx: number, cy: number, boxes: StackBox[]): number {
+    const containing: number[] = [];
+    boxes.forEach((b, bi) => {
+        if (
+            cx >= b.x - b.width / 2 &&
+            cx <= b.x + b.width / 2 &&
+            cy >= b.y - b.height / 2 &&
+            cy <= b.y + b.height / 2
+        ) {
+            containing.push(bi);
+        }
+    });
+    if (containing.length === 0) return -1;
+    if (containing.length === 1) return containing[0];
+    const d2 = (b: StackBox) => (cx - b.x) ** 2 + (cy - b.y) ** 2;
+    return containing.reduce((best, bi) => (d2(boxes[bi]) < d2(boxes[best]) ? bi : best), containing[0]);
+}
+
+/** Whole-frame counting: one segmentation call, detections attributed to stacks
+ *  by centre containment. The model is trained on whole table photos, so this
+ *  hands it the distribution it knows instead of a synthetic per-stack canvas. */
+export async function countFullImage(
+    normalizedB64: string,
+    stackBoxes: StackBox[],
+    img: { width: number; height: number },
+    segConfidence: number
+): Promise<CountedDetections> {
+    const seg = await runSegmentation(normalizedB64, {
+        modelId: STACK_COUNT_MODEL_ID,
+        version: STACK_COUNT_VERSION,
+        confidence: segConfidence,
+        overlap: STACK_SEG_OVERLAP,
+    });
+
+    // Roboflow reports its own working resolution; scale back to decoded-image
+    // space, the coordinate system every consumer below expects.
+    const sc = seg.image.width ? img.width / seg.image.width : 1;
+    const scy = seg.image.height ? img.height / seg.image.height : 1;
+
+    const detected: RawDetection[] = [];
+    const chipStack: number[] = [];
+    let dropped = 0;
+
+    seg.predictions.forEach((p, k) => {
+        const cx = p.x * sc;
+        const cy = p.y * scy;
+        const bi = stackForCentre(cx, cy, stackBoxes);
+        if (bi < 0) {
+            dropped++;
+            return;
+        }
+        detected.push({
+            id: `full-${p.detection_id ?? k}`,
+            class: p.class,
+            confidence: p.confidence,
+            center: { x: cx, y: cy },
+            bbox: { width: p.width * sc, height: p.height * scy },
+            polygon: (p.points ?? []).map((pt) => ({ x: pt.x * sc, y: pt.y * scy })),
+        });
+        chipStack.push(bi);
+    });
+
+    // No crop band exists in this mode; the region a stack's chips came from IS
+    // its framing box, which is what debug/review wants to draw.
+    const cropRegions = stackBoxes.map((b) => {
+        const left = clampInt(b.x - b.width / 2, 0, img.width - 1);
+        const top = clampInt(b.y - b.height / 2, 0, img.height - 1);
+        return {
+            left,
+            top,
+            width: clampInt(b.width, 1, img.width - left),
+            height: clampInt(b.height, 1, img.height - top),
+        };
+    });
+
+    return { detected, chipStack, cropRegions, dropped };
+}
+
+/**
+ * Hybrid counting: full-image first, then re-segment the stacks that mode is
+ * measurably worst at, using the staged per-stack crop.
+ *
+ * WHY. Measured over 240 images / 896 stacks, full-image wins everywhere except
+ * one band. At each mode's best threshold, stacks of 11-20 chips run 76.6%
+ * exact under full-image against 77.6% under per-stack, while 1-2 and 3-5 run
+ * 95%/93% against 79%/73%. The likely mechanism is apparent size: a 11-20 stack
+ * has a median framing-box height of 205px in a 1600px frame — about 13px of
+ * chip band — and STACK_TARGET_HEIGHT_FRAC re-presents it at 18% of frame
+ * height, roughly 1.4x larger. Short stacks hit the STACK_SCALE_MAX clamp and
+ * lose more to the black-canvas staging than they gain, which is why full-image
+ * beats per-stack there so decisively.
+ *
+ * So: take full-image as the base, and pay for a second inference only on the
+ * stacks tall enough for the upscale to be real. A five-stack photo with one
+ * tall stack is 3 inference calls, against 6 for pure per-stack.
+ *
+ * NOT YET MEASURED END TO END. The band figures above come from two separate
+ * runs; whether re-segmentation wins on the SPECIFIC stacks this trigger
+ * selects is exactly what an eval with `--count-mode hybrid` has to answer. It
+ * is entirely possible for per-stack to lead a band on average while fixing and
+ * breaking roughly equal numbers of individual stacks, which would make the
+ * routing worthless. Every escalated stack is marked `countSource: 'perStack'`
+ * so that question stays answerable from stored results.
+ */
+async function countHybrid(
+    normalized: Buffer,
+    normalizedB64: string,
+    stackBoxes: StackBox[],
+    img: { width: number; height: number },
+    segConfidence: number,
+    trigger: { minCount: number; maxConfidence: number }
+): Promise<CountedDetections> {
+    const base = await countFullImage(normalizedB64, stackBoxes, img, segConfidence);
+
+    // Decide from the full-image pass which stacks to re-segment. Both signals
+    // are read off detections we already have, so the trigger itself is free.
+    const counts = stackBoxes.map((_, bi) => base.chipStack.filter((s) => s === bi).length);
+    const meanConf = stackBoxes.map((_, bi) => {
+        const cs = base.detected.filter((_d, i) => base.chipStack[i] === bi).map((d) => d.confidence);
+        return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : 0;
+    });
+    const escalated = stackBoxes
+        .map((_, bi) => bi)
+        .filter((bi) => counts[bi] >= trigger.minCount && meanConf[bi] <= trigger.maxConfidence);
+
+    if (escalated.length === 0) return { ...base, escalated: [] };
+
+    const rescan = await countPerStack(normalized, stackBoxes, img, segConfidence, escalated);
+
+    // Replace, never merge. An escalated stack's count comes wholly from the
+    // re-scan: unioning two detection sets would invent chips at the seams, and
+    // overcount lands on tall stacks, which is where the money is.
+    const keep = new Set(escalated);
+    const detected: RawDetection[] = [];
+    const chipStack: number[] = [];
+    base.detected.forEach((d, i) => {
+        if (keep.has(base.chipStack[i])) return;
+        detected.push(d);
+        chipStack.push(base.chipStack[i]);
+    });
+    rescan.detected.forEach((d, i) => {
+        detected.push(d);
+        chipStack.push(rescan.chipStack[i]);
+    });
+
+    return {
+        detected,
+        chipStack,
+        // The re-scan's crop bands are the regions its chips actually came from;
+        // for everything else the framing box still is.
+        cropRegions: base.cropRegions.map((cr, i) => (keep.has(i) ? rescan.cropRegions[i] : cr)),
+        dropped: base.dropped + rescan.dropped,
+        escalated,
+    };
+}
+
 /**
  * Outcome of one OCR read. THREE outcomes, not two.
  *
@@ -344,6 +686,35 @@ type LabelRead =
     | { ok: true; value?: number; colorName: string }
     | { ok: false; error: string };
 
+/**
+ * Gateway resilience for the label reads.
+ *
+ * Measured on eval run 8c06d0ec (2026-08-14), the 70 OCR failures split into
+ * exactly two shapes, needing two different defences:
+ *
+ *   63x  "Invalid error response format: Gateway request failed" — the AI
+ *        Gateway's upstream failing FAST. Probes showed recovery within
+ *        seconds, so a short backoff and retry recovers these.
+ *   7x   "headers timeout after 300000" — a dead connection held open for
+ *        five minutes. Retrying alone would DOUBLE that; these need each
+ *        attempt capped first. (The 300s hangs are also what dragged degraded
+ *        runs to 105-148s/image.)
+ *
+ * Hence: per-attempt timeout, then bounded retries. A healthy read takes
+ * 2-10s, so 25s is generous headroom; worst pathological case is ~78s vs a
+ * single 300s hang today. Note the routes set maxDuration=60 — on Vercel the
+ * pathological case still dies at 60s, exactly as it would today, but every
+ * non-pathological failure now recovers instead of poisoning the stack.
+ *
+ * Why this matters beyond latency: a failed read drops the stack to
+ * colorMatch, which on one degraded run assigned 100,000 to 22-chip stacks
+ * and returned a 63x overestimate. Every failure this loop absorbs is a
+ * catastrophic-guess opportunity removed.
+ */
+const LABEL_ATTEMPT_TIMEOUT_MS = 25_000;
+const LABEL_MAX_ATTEMPTS = 3;
+const LABEL_RETRY_BACKOFF_MS = 1_000;
+
 /** Ask Claude only for the denomination + human colour name of one chip face.
  *  Called concurrently across all stacks via Promise.all. */
 async function readLabel(
@@ -354,8 +725,31 @@ async function readLabel(
         .sort((a, b) => a - b)
         .map((v) => v.toLocaleString('en-US'))
         .join(', ');
-    try {
+    let lastError = 'unknown';
+    for (let attempt = 1; attempt <= LABEL_MAX_ATTEMPTS; attempt++) {
+        try {
+            return await readLabelOnce(base64, allowed);
+        } catch (e) {
+            lastError = e instanceof Error ? e.message : String(e);
+            if (attempt < LABEL_MAX_ATTEMPTS) {
+                console.warn(
+                    `[count-pipeline] label read attempt ${attempt}/${LABEL_MAX_ATTEMPTS} failed ` +
+                    `(${lastError.slice(0, 90)}); retrying`
+                );
+                await new Promise((r) => setTimeout(r, LABEL_RETRY_BACKOFF_MS * attempt));
+            }
+        }
+    }
+    console.error('[count-pipeline] label read failed after retries', lastError);
+    return { ok: false, error: lastError };
+}
+
+/** One attempt: the model call, capped so a dead connection cannot hold the
+ *  stack hostage for the gateway's five-minute HTTP/2 timeout. */
+async function readLabelOnce(base64: string, allowed: string): Promise<LabelRead> {
+    {
         const { output } = await generateText({
+            abortSignal: AbortSignal.timeout(LABEL_ATTEMPT_TIMEOUT_MS),
             model: 'anthropic/claude-sonnet-4.6',
             messages: [
                 {
@@ -400,10 +794,6 @@ Gray). Do NOT return a hex colour.
             output: Output.object({ schema: labelSchema }),
         });
         return { ok: true, value: output.value, colorName: output.colorName };
-    } catch (e) {
-        const error = e instanceof Error ? e.message : String(e);
-        console.error('[count-pipeline] label read failed', e);
-        return { ok: false, error };
     }
 }
 
@@ -584,6 +974,8 @@ export interface DebugStack {
     reviewReasons: string[];
     /** Largest chip gap over the median, or null with fewer than 3 chips. */
     gapRatio: number | null;
+    /** Which counting pass produced this stack's count. */
+    countSource: CountMode;
     cropDataUrl: string;
 }
 
@@ -611,6 +1003,18 @@ export interface CountResult {
     /** Number of individual chips detected across every stack. */
     count: number;
     stackCount: number;
+    /** Which counting path produced this. A marker, not a knob: without it a
+     *  stored eval run cannot be attributed to a mode after the fact, which is
+     *  exactly how four full evals were spent to untangle one bundle. */
+    countMode: CountMode;
+    /** Detections thrown away for landing outside every stack — the black
+     *  border in 'perStack', outside every framing box in 'fullImage'. Not
+     *  included in `count`. A spike here means the framing boxes and the chips
+     *  disagree, which reads as an undercount with no other symptom. */
+    unassignedChips: number;
+    /** 'hybrid' only: how many stacks were re-scanned per-stack. 0 means the
+     *  trigger never fired and the result is identical to 'fullImage'. */
+    escalatedStacks: number;
     /** OCR tier health. `failed > 0` means this count is degraded — see OcrHealth. */
     ocr: OcrHealth;
     image: { width: number; height: number };
@@ -628,8 +1032,80 @@ export interface CountResult {
         source: 'ocr' | 'colorName' | 'colorMatch' | null;
         needsReview: boolean;
         reviewReasons: string[];
+        /** Which counting pass produced this stack's count. Only varies within
+         *  an image in 'hybrid'. */
+        countSource: CountMode;
         box: StackBox;
     }[];
+}
+
+/**
+ * Steps 1-3 of the pipeline: normalise, one framing inference, stack boxes in
+ * decoded-image space. Throws FramingError under `framingCheck: 'strict'`.
+ *
+ * Extracted and exported so measurement tooling can obtain the EXACT boxes a
+ * count would have used without paying for the counting or OCR that follows —
+ * `/api/eval/count-probe` is the caller. Duplicating these thirty lines in a
+ * script is how an eval quietly ends up measuring a different function than
+ * production runs; the same reasoning that put `cropTopFaceB64` and
+ * `normalizeForPipeline` on the exports list.
+ */
+export async function detectStackBoxes(
+    original: Buffer,
+    framingCheck: 'none' | 'strict' = 'none'
+): Promise<{
+    normalized: Buffer;
+    normalizedB64: string;
+    img: DecodedImage;
+    stackBoxes: StackBox[];
+}> {
+    const normalized = await normalizeForPipeline(original);
+    const normalizedB64 = normalized.toString('base64');
+
+    // Framing + image decode concurrently.
+    const [frameSeg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
+        runSegmentation(normalizedB64, {
+            modelId: FRAMING_MODEL_ID,
+            version: FRAMING_VERSION,
+            confidence: Math.round(FRAMING_MIN_CONF * 100),
+        }),
+        decodeImage(normalized),
+    ]);
+
+    // Under 'strict', filterStacks additionally drops boxes below
+    // MIN_BOX_AREA_FRAC — specks and chip stacks on a neighbouring table that
+    // would otherwise be counted as if they were the subject.
+    const frameArea = frameSeg.image.width * frameSeg.image.height;
+    const framePreds =
+        framingCheck === 'strict'
+            ? filterStacks(frameSeg.predictions, frameArea)
+            : frameSeg.predictions.filter(
+                  (p) => p.class === FRAMING_STACK_CLASS && p.confidence >= FRAMING_MIN_CONF
+              );
+
+    if (framingCheck === 'strict') {
+        // Judge arrangement in the detector's own pixel space, before scaling —
+        // the same space frame-validity and /api/chips/scan use, so all three
+        // agree on a given photo.
+        const validity = validateArrangement(framePreds);
+        if (!validity.valid) {
+            throw new FramingError(
+                validity.reason ?? 'The photo is not a single row of side-by-side stacks.',
+                framePreds.length
+            );
+        }
+    }
+
+    const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
+    const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
+    const stackBoxes: StackBox[] = framePreds.map((p) => ({
+        x: p.x * fx,
+        y: p.y * fy,
+        width: p.width * fx,
+        height: p.height * fy,
+    }));
+
+    return { normalized, normalizedB64, img, stackBoxes };
 }
 
 /**
@@ -674,131 +1150,79 @@ export async function runChipCount(
          * callers should leave it alone.
          */
         segConfidence?: number;
+        /**
+         * Where the counting model looks — one segmentation over the whole
+         * frame ('fullImage'), one per synthetic stack crop ('perStack', the
+         * default), or full-image with tall stacks re-scanned ('hybrid'). See
+         * CountMode and the header comment.
+         *
+         * Exists so the modes can be A/B'd on the same images in the same run,
+         * and so a regression is a request parameter away from being undone
+         * rather than a deploy. NOTE segConfidence does NOT auto-adjust with
+         * it: 0.75 was tuned under 'perStack' and the full-image optimum
+         * measured ~0.55-0.65, so a sweep must set both explicitly. Keeping
+         * them independent is what makes a one-variable A/B possible at all.
+         */
+        countMode?: CountMode;
+        /** 'hybrid' only: re-scan a stack when the full-image pass counted at
+         *  least this many chips in it. Defaults to HYBRID_MIN_STACK_COUNT. */
+        hybridMinCount?: number;
+        /** 'hybrid' only: and when that stack's mean detection confidence is at
+         *  or below this. Defaults to HYBRID_MAX_MEAN_CONFIDENCE (1 — off, so
+         *  height alone decides). */
+        hybridMaxConfidence?: number;
     } = {}
 ): Promise<CountResult> {
     const framingCheck = opts.framingCheck ?? 'none';
+    const countMode: CountMode = opts.countMode ?? DEFAULT_COUNT_MODE;
     const segConfidence = Math.min(1, Math.max(0.01, opts.segConfidence ?? STACK_SEG_CONFIDENCE));
     if (eventChips.length === 0) {
         throw new Error('At least one denomination is required.');
     }
     const knownValues: number[] = [...new Set(eventChips.map((c) => Number(c.value)))];
 
-    // 1. Normalize the photo.
-    const normalized = await normalizeForPipeline(original);
-    const normalizedB64 = normalized.toString('base64');
-
-    // 2. Framing + image decode concurrently. Chip segmentation runs PER STACK
-    //    (3–5 below), not once over the whole frame.
-    const [frameSeg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
-        runSegmentation(normalizedB64, {
-            modelId: FRAMING_MODEL_ID,
-            version: FRAMING_VERSION,
-            confidence: Math.round(FRAMING_MIN_CONF * 100),
-        }),
-        decodeImage(normalized),
-    ]);
-
-    // 3. Stack boxes in decoded-image space.
-    //
-    //    Under 'strict', filterStacks additionally drops boxes below
-    //    MIN_BOX_AREA_FRAC — specks and chip stacks on a neighbouring table
-    //    that would otherwise be counted as if they were the subject.
-    const frameArea = frameSeg.image.width * frameSeg.image.height;
-    const framePreds =
-        framingCheck === 'strict'
-            ? filterStacks(frameSeg.predictions, frameArea)
-            : frameSeg.predictions.filter(
-                  (p) => p.class === FRAMING_STACK_CLASS && p.confidence >= FRAMING_MIN_CONF
-              );
-
-    if (framingCheck === 'strict') {
-        // Judge arrangement in the detector's own pixel space, before scaling —
-        // the same space frame-validity and /api/chips/scan use, so all three
-        // agree on a given photo.
-        const validity = validateArrangement(framePreds);
-        if (!validity.valid) {
-            throw new FramingError(
-                validity.reason ?? 'The photo is not a single row of side-by-side stacks.',
-                framePreds.length
-            );
-        }
-    }
-
-    const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
-    const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
-    const stackBoxes: StackBox[] = framePreds.map((p) => ({
-        x: p.x * fx,
-        y: p.y * fy,
-        width: p.width * fx,
-        height: p.height * fy,
-    }));
+    // 1-3. Normalize, then find the stack boxes (one framing inference).
+    const { normalized, normalizedB64, img, stackBoxes } = await detectStackBoxes(
+        original,
+        framingCheck
+    );
 
     // Everything above is one framing inference; everything below is N stack
     // segmentations plus N OCR reads. This is the seam a streaming caller wants.
     opts.onFramingPassed?.(stackBoxes.length);
 
-    // 4. Per-stack crop bands (neighbour-edge-midpoint clamped — see stackCropRegion).
-    const cropRegions = stackBoxes.map((b, i) =>
-        stackCropRegion(b, stackBoxes, i, img.width, img.height)
-    );
-
-    // Top-face crops (CPU/sharp) for OCR — needed before we fire the reads.
+    // 4. Top-face crops (CPU/sharp) for OCR — needed before we fire the reads.
     const crops = await Promise.all(
         stackBoxes.map((box) => cropTopFaceB64(normalized, box, img.width, img.height))
     );
 
-    // 5. Counting segmentations (per stack, scaled + black-padded) and OCR label
-    //    reads run CONCURRENTLY — two network phases overlapped into one round trip.
-    const [cropSegs, labels] = await Promise.all([
-        Promise.all(
-            cropRegions.map((cr, i) =>
-                segmentStackCrop(normalized, cr, stackBoxes[i], img.width, img.height, segConfidence)
-            )
-        ),
+    // 5. Counting and the OCR label reads run CONCURRENTLY — two network phases
+    //    overlapped into one round trip. Counting is ONE segmentation call in
+    //    'fullImage' mode and one per stack in 'perStack'; both hand back
+    //    detections in decoded-image space with a stack index each, so
+    //    everything downstream is mode-agnostic.
+    const [counted, labels] = await Promise.all([
+        countMode === 'fullImage'
+            ? countFullImage(normalizedB64, stackBoxes, img, segConfidence)
+            : countMode === 'hybrid'
+              ? countHybrid(normalized, normalizedB64, stackBoxes, img, segConfidence, {
+                    minCount: opts.hybridMinCount ?? HYBRID_MIN_STACK_COUNT,
+                    maxConfidence: opts.hybridMaxConfidence ?? HYBRID_MAX_MEAN_CONFIDENCE,
+                })
+              : countPerStack(normalized, stackBoxes, img, segConfidence),
         Promise.all(crops.map((b64) => readLabel(b64, knownValues))),
     ]);
+    const { detected, chipStack, cropRegions } = counted;
+    const escalated = new Set(counted.escalated ?? []);
 
-    // 6. Map each crop's detections back into full decoded-image space and merge.
-    //    Coordinates come back in the W×H black canvas, so we undo the resize to
-    //    img-px (sc/scy), remove the paste offset (mx/my), undo the per-stack
-    //    scale (/s) to land in crop-local px, then offset by the crop's position.
-    //    A chip's stack is known by construction (its crop).
-    const detected: {
-        id: string;
-        class: string;
-        confidence: number;
-        center: { x: number; y: number };
-        bbox: { width: number; height: number };
-        polygon: { x: number; y: number }[];
-    }[] = [];
-    const chipStack: number[] = [];
-    cropSegs.forEach(({ seg: cseg, s, mx, my }, si) => {
-        const cr = cropRegions[si];
-        const sc = cseg.image.width ? img.width / cseg.image.width : 1;
-        const scy = cseg.image.height ? img.height / cseg.image.height : 1;
-        cseg.predictions.forEach((p, k) => {
-            // canvas (sent) -> img-px -> paste offset removed -> unscale -> crop-local
-            const lx = (p.x * sc - mx) / s;
-            const ly = (p.y * scy - my) / s;
-            // Drop anything whose centre lands in the black border (a spurious
-            // detection, or a sliver of a neighbour) rather than on the stack.
-            if (lx < -2 || ly < -2 || lx > cr.width + 2 || ly > cr.height + 2) return;
-            detected.push({
-                id: `${si}-${p.detection_id ?? k}`,
-                class: p.class,
-                confidence: p.confidence,
-                center: { x: cr.left + lx, y: cr.top + ly },
-                bbox: { width: (p.width * sc) / s, height: (p.height * scy) / s },
-                polygon: (p.points ?? []).map((pt) => ({
-                    x: cr.left + (pt.x * sc - mx) / s,
-                    y: cr.top + (pt.y * scy - my) / s,
-                })),
-            });
-            chipStack.push(si);
-        });
-    });
+    if (counted.dropped > 0) {
+        console.log(
+            `[count-pipeline] countMode=${countMode}: dropped ${counted.dropped} detection(s) ` +
+            `outside every stack across ${stackBoxes.length} stack(s)`
+        );
+    }
 
-    // Stack membership by construction; counts are per-crop tallies.
+    // Stack membership by construction; counts are per-stack tallies.
     const chipBox = chipStack;
     const counts = stackBoxes.map((_, bi) => chipStack.filter((s) => s === bi).length);
 
@@ -832,7 +1256,29 @@ export async function runChipCount(
             }
         }
 
-        const count = counts[i];
+        let count = counts[i];
+
+        /**
+         * Zero-count floor, gated on OCR evidence.
+         *
+         * Segmentation counting ZERO chips in a box whose face OCR just READ a
+         * printed denomination is a contradiction — a value cannot be read off
+         * a chip that is not there — so it is resolved in favour of the
+         * stronger evidence, with the minimum claim: one chip. Inspection of
+         * the failures shows why segmentation misses these: they are mostly
+         * single chips lying FLAT, face-up, with almost no rim band for a
+         * rim-segmentation model to find (24 of 34 zero-detects on the eval
+         * set were expected-count-1 stacks).
+         *
+         * Simulated EXACTLY against stored run 0967de32 (clean, 258 images),
+         * using each stack's own assigned denomination: MAPE 26.3% -> 24.8%,
+         * exact images 87 -> 94, 3 images made worse. The ungated variant
+         * (floor every zero-count box) buys 0.9pp more MAPE but doubles the
+         * harmed images by also flooring phantom boxes on empty felt, where
+         * OCR abstains — which is exactly what this gate excludes.
+         */
+        const flooredFromZero = count === 0 && ocrStatus === 'read';
+        if (flooredFromZero) count = 1;
 
         // Counting confidence — the half of every stack the old rule never
         // looked at. See COUNT_GAP_RATIO_MAX.
@@ -843,11 +1289,16 @@ export async function runChipCount(
         // A box was drawn because something was there; zero chips inside it is
         // self-contradictory, not a low count.
         if (count === 0) reviewReasons.push('zero_chips_in_detected_stack');
+        // A floored count is asserted from OCR evidence, not observed by the
+        // counter — it must stay visible to review/triage, and the zero_chips
+        // reason above no longer fires for it once the count is 1.
+        if (flooredFromZero) reviewReasons.push('count_floored_from_zero');
         if (gapRatio != null && gapRatio > COUNT_GAP_RATIO_MAX) reviewReasons.push('uneven_chip_spacing');
 
         // Explicit annotation: without it TS narrows `source` to whatever was
         // assigned above, and tier 3 below can't widen it back to 'colorMatch'.
         const stack: {
+            countSource: CountMode;
             box: StackBox;
             value: number | null;
             colorName: string | null;
@@ -861,6 +1312,9 @@ export async function runChipCount(
             source: 'ocr' | 'colorName' | 'colorMatch' | null;
             cropB64: string;
         } = {
+            // Which pass produced this count. In 'hybrid' the two differ per
+            // stack, and without the marker a stored run cannot say which.
+            countSource: escalated.has(i) ? 'perStack' : countMode === 'hybrid' ? 'fullImage' : countMode,
             box,
             value,
             colorName: label?.colorName ?? null,
@@ -1008,11 +1462,23 @@ export async function runChipCount(
         );
     }
 
+    // Floored chips are asserted from OCR evidence, not detected by
+    // segmentation, so they are absent from `detected`/`chips`. The top-level
+    // `count` must still include them or it disagrees with `total`,
+    // `denominations` and `summary.totalChips`, which are all built from
+    // per-stack counts.
+    const flooredChips = stacks.filter((s) =>
+        s.reviewReasons.includes('count_floored_from_zero')
+    ).length;
+
     return {
         total,
         denominations,
-        count: detected.length,
+        count: detected.length + flooredChips,
         stackCount: stackBoxes.length,
+        countMode,
+        unassignedChips: counted.dropped,
+        escalatedStacks: escalated.size,
         ocr: ocrHealth,
         image: { width: img.width, height: img.height },
         summary: buildSummary(stacks, eventChips),
@@ -1026,6 +1492,7 @@ export async function runChipCount(
             source: s.source,
             needsReview: s.needsReview,
             reviewReasons: s.reviewReasons,
+            countSource: s.countSource,
             box: s.box,
         })),
         ...(opts.debug
@@ -1043,6 +1510,7 @@ export async function runChipCount(
                     needsReview: s.needsReview,
                     reviewReasons: s.reviewReasons,
                     gapRatio: s.gapRatio,
+                    countSource: s.countSource,
                     cropDataUrl: `data:image/jpeg;base64,${s.cropB64}`,
                 })),
             }

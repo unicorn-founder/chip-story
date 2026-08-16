@@ -1,0 +1,108 @@
+// One counting pass over an image, at a LOW confidence, with every detection's
+// confidence returned so a threshold sweep can be done offline.
+//
+// WHY THIS EXISTS. `eval:sweep` runs the whole pipeline once per threshold:
+// eight thresholds over 60 images is 480 full counts, and each one pays for
+// ~3.8 Claude label reads that a COUNTING verdict never looks at — roughly
+// 1,800 gateway calls spent on an answer that does not depend on them. It is
+// also hostage to the gateway: three of four full runs on 2026-08-14 were
+// poisoned by it, and the run on 2026-08-15 lost 181 of 957 stacks the same way.
+//
+// This route is the Roboflow-only alternative the pipeline doc's "Step 1"
+// describes. Two inferences per image — framing, then ONE full-frame
+// segmentation at confidence 25 — and every threshold above that falls out of
+// the same detections offline. 60 images costs 120 calls instead of 720, spends
+// nothing on the gateway, and cannot be poisoned by it.
+//
+// CAVEAT, and it is a real one: filtering these detections at 0.75 client-side
+// is not guaranteed identical to ASKING Roboflow for 0.75, because server-side
+// NMS at `overlap` runs over a larger candidate set when you request at 0.25.
+// Relative ranking across thresholds is sound; confirm the winner with a real
+// run at that confidence before moving a constant.
+//
+// Counting-only by construction: no OCR, no denominations, no value. It cannot
+// answer a money question, and `docs/pipeline.md` is emphatic that threshold
+// decisions must be ranked on value — score these detections against the
+// GROUND-TRUTH denominations in `eval_cases`, which need no inference at all.
+import { NextRequest, NextResponse } from 'next/server';
+import { evalAuthed } from '@/app/lib/eval-auth';
+import {
+    detectStackBoxes,
+    countFullImage,
+    MAX_SOURCE_BYTES,
+} from '@/app/lib/count-pipeline';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
+
+const FETCH_TIMEOUT_MS = 10_000;
+
+/** Same storage restriction as the count routes: we only read our own bucket. */
+function assertStorageUrl(rawUrl: string): URL {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'https:') throw new Error('imageUrl must use https.');
+    const projectUrl = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const allowedHost = projectUrl ? new URL(projectUrl).host : null;
+    if (allowedHost ? url.host !== allowedHost : !url.host.endsWith('.supabase.co')) {
+        throw new Error('imageUrl host not allowed.');
+    }
+    if (!url.pathname.startsWith('/storage/v1/object/')) {
+        throw new Error('imageUrl must point to a Supabase Storage object.');
+    }
+    return url;
+}
+
+export async function POST(req: NextRequest) {
+    if (!evalAuthed(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    try {
+        const body = await req.json();
+        const { imageUrl } = body as { imageUrl?: string };
+        if (!imageUrl) return NextResponse.json({ error: 'imageUrl is required.' }, { status: 400 });
+
+        // The floor the sweep can reach. Anything above it is a client-side
+        // filter; anything below was never returned and is unrecoverable, the
+        // same silent-vanishing property FRAMING_MIN_CONF has.
+        const probeConfidence =
+            typeof body?.confidence === 'number' && body.confidence > 0 && body.confidence < 1
+                ? body.confidence
+                : 0.25;
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+        let original: Buffer;
+        try {
+            const res = await fetch(assertStorageUrl(imageUrl), { signal: controller.signal });
+            if (!res.ok) throw new Error(`Failed to fetch photo (${res.status}).`);
+            original = Buffer.from(await res.arrayBuffer());
+            if (original.byteLength > MAX_SOURCE_BYTES) throw new Error('Photo exceeds maximum size.');
+        } finally {
+            clearTimeout(timer);
+        }
+
+        // Both steps are the production functions, not reimplementations — the
+        // boxes and the containment assignment are byte-identical to what a real
+        // count would have produced, which is the whole point of probing.
+        const { normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none');
+        const counted = await countFullImage(normalizedB64, stackBoxes, img, probeConfidence);
+
+        return NextResponse.json({
+            image: { width: img.width, height: img.height },
+            probeConfidence,
+            boxes: stackBoxes,
+            // One entry per ASSIGNED detection. Sweeping is then: for threshold
+            // T, a stack's count is how many of its detections scored >= T.
+            detections: counted.detected.map((d, i) => ({
+                stack: counted.chipStack[i],
+                confidence: d.confidence,
+            })),
+            // Detections outside every framing box AT THE PROBE CONFIDENCE. An
+            // upper bound for higher thresholds, since some of these would
+            // themselves be filtered out.
+            droppedAtProbe: counted.dropped,
+        });
+    } catch (err) {
+        return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    }
+}
