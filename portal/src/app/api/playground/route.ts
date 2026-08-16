@@ -105,12 +105,22 @@ async function jobFromUpload(req: NextRequest): Promise<Job | { error: string }>
     }
     if (!Array.isArray(parsed) || parsed.length === 0) return { error: 'List at least one denomination.' };
     if (parsed.length > MAX_DENOMINATIONS) return { error: `At most ${MAX_DENOMINATIONS} denominations.` };
-    const denominations: { value: number }[] = [];
+    const denominations: { value: number; color_name?: string }[] = [];
     for (const d of parsed) {
         const v = Number((d as { value?: unknown })?.value);
         if (!Number.isInteger(v) || v <= 0) return { error: 'Every denomination must be a whole number above zero.' };
         if (denominations.some((x) => x.value === v)) return { error: `${v} is listed twice.` };
-        denominations.push({ value: v });
+        // Colour is optional, and it earns its place: it is a resolution tier in
+        // its own right and it cross-checks the printed face. Bounded and
+        // character-restricted because it is free text from the public web.
+        const rawName = (d as { color_name?: unknown })?.color_name;
+        if (rawName == null || rawName === '') { denominations.push({ value: v }); continue; }
+        if (typeof rawName !== 'string') return { error: 'Colour names must be text.' };
+        const name = rawName.trim();
+        if (name.length > 24 || !/^[\p{L}][\p{L}\s-]*$/u.test(name)) {
+            return { error: `"${name.slice(0, 24)}" does not look like a colour name.` };
+        }
+        denominations.push({ value: v, color_name: name });
     }
 
     const filename = (image instanceof File && image.name) || 'upload.jpg';

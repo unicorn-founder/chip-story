@@ -183,18 +183,52 @@ const UPLOAD = '__upload__';
  *  message rather than as a 413 after a slow upload. */
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
-/** Free text -> the denominations array the API expects. Accepts "100, 500,
- *  1000" and tolerates the thousands separators people paste in from a chip
- *  chart. Colour names are optional in the API, so this does not ask for them. */
-function parseDenominations(raw: string): { ok: true; values: number[] } | { ok: false; error: string } {
-    const parts = raw.split(/[,\n]/).map((s) => s.trim().replace(/[\s,._]/g, '')).filter(Boolean);
+export interface ParsedDenomination {
+    value: number;
+    color_name?: string;
+}
+
+/**
+ * Free text -> the denominations array the API expects.
+ *
+ * One entry per comma or new line, each "value" or "value colour" — so
+ * "100 black, 500 purple" and a colour-per-line both work. The colour name is
+ * optional but worth asking for: it is a whole resolution tier (94.2% accurate
+ * on its own) and it cross-checks OCR, so a stack whose printed face is
+ * unreadable can still be valued.
+ *
+ * Thousands separators are tolerated INSIDE an entry as spaces, dots or
+ * apostrophes — but not commas, since a comma is what separates entries. "5,000"
+ * would silently become two denominations, so it is caught and explained.
+ */
+function parseDenominations(raw: string):
+    | { ok: true; values: ParsedDenomination[] }
+    | { ok: false; error: string } {
+    const parts = raw.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
     if (!parts.length) return { ok: false, error: 'Enter at least one denomination.' };
-    const values: number[] = [];
-    for (const p of parts) {
-        const n = Number(p);
-        if (!Number.isInteger(n) || n <= 0) return { ok: false, error: `"${p}" is not a whole number above zero.` };
-        if (values.includes(n)) return { ok: false, error: `${n} is listed twice.` };
-        values.push(n);
+
+    const values: ParsedDenomination[] = [];
+    for (const part of parts) {
+        // Leading number (with optional space/dot/apostrophe grouping), then an
+        // optional colour name.
+        const m = part.match(/^([0-9][0-9\s.']*)\s*(.*)$/);
+        if (!m) {
+            if (/^0{2,}$/.test(part)) {
+                return { ok: false, error: `Use a space or a dot inside a number — "5 000" or "5.000", not "5,000". A comma starts a new denomination.` };
+            }
+            return { ok: false, error: `"${part}" should start with a number, e.g. "1000 yellow".` };
+        }
+        const n = Number(m[1].replace(/[\s.']/g, ''));
+        if (!Number.isInteger(n) || n <= 0) {
+            return { ok: false, error: `"${part}" is not a whole number above zero.` };
+        }
+        if (values.some((v) => v.value === n)) return { ok: false, error: `${n} is listed twice.` };
+
+        const colour = m[2].trim();
+        if (colour && !/^[\p{L}][\p{L}\s-]{0,23}$/u.test(colour)) {
+            return { ok: false, error: `"${colour}" does not look like a colour name.` };
+        }
+        values.push(colour ? { value: n, color_name: colour } : { value: n });
     }
     if (values.length > 12) return { ok: false, error: 'Twelve denominations is the most this demo takes.' };
     return { ok: true, values };
@@ -208,11 +242,28 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
     const [copied, setCopied] = useState(false);
     const [file, setFile] = useState<File | null>(null);
     const [preview, setPreview] = useState<string | null>(null);
-    const [denomText, setDenomText] = useState('100, 500, 1000, 5000');
+    const [denomText, setDenomText] = useState('100 black, 500 purple, 1000 yellow, 5000 orange');
+    const [dragging, setDragging] = useState(false);
 
     const uploading = selected === UPLOAD;
     const sample = samples.find((s) => s.id === selected) ?? samples[0];
     if (!sample) return null;
+
+    /** Drag and drop. Switching to the upload tab on drop means dropping a photo
+     *  while a sample is selected does the obvious thing instead of nothing. */
+    function onDrop(e: React.DragEvent) {
+        e.preventDefault();
+        setDragging(false);
+        const f = e.dataTransfer.files?.[0] ?? null;
+        if (!f) return;
+        setSelected(UPLOAD);
+        pickFile(f);
+    }
+    function onDragOver(e: React.DragEvent) {
+        // Both handlers must preventDefault or the browser navigates to the file.
+        e.preventDefault();
+        if (e.dataTransfer.types.includes('Files')) setDragging(true);
+    }
 
     function pickFile(f: File | null) {
         setRun(null);
@@ -239,7 +290,7 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
             // Sent exactly as chosen — no client-side resize or crop. See the
             // note at the top of this file.
             form.append('image', file, file.name);
-            form.append('denominations', JSON.stringify(parsed.values.map((value) => ({ value }))));
+            form.append('denominations', JSON.stringify(parsed.values));
             body = form;
         } else {
             body = JSON.stringify({ sample_id: selected });
@@ -298,13 +349,27 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                 </button>
             </div>
 
-            <div className="playground__grid">
+            <div
+                className={`playground__grid${dragging ? ' playground__grid--dropping' : ''}`}
+                onDragOver={onDragOver}
+                onDragEnter={onDragOver}
+                onDragLeave={(e) => {
+                    // Only clear when the pointer leaves the grid itself, not when
+                    // it crosses between children.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+                }}
+                onDrop={onDrop}
+            >
                 <figure className="playground__figure">
                     {/* Plain <img>: local assets, or an object URL for an upload —
                         the optimiser buys nothing for either. */}
-                    {uploading && !preview ? (
+                    {dragging ? (
+                        <div className="playground__img playground__img--empty playground__img--drop">
+                            Drop the photo to count it
+                        </div>
+                    ) : uploading && !preview ? (
                         <div className="playground__img playground__img--empty">
-                            No photo chosen yet
+                            No photo chosen yet — drop one here, or browse below
                         </div>
                     ) : (
                         /* eslint-disable-next-line @next/next/no-img-element */
@@ -333,8 +398,9 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                                     onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
                                 />
                                 <p className="field__hint">
-                                    Sent exactly as you chose it — we do not crop or resize it first.
-                                    One row of stacks, side on, centred in the frame, filling it.
+                                    Or drop a photo anywhere on this panel. Sent exactly as you chose
+                                    it — we do not crop or resize it first. One row of stacks, side
+                                    on, centred in the frame, filling it.
                                 </p>
                             </div>
                             <div className="field">
@@ -346,11 +412,14 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                                     type="text"
                                     value={denomText}
                                     onChange={(e) => { setDenomText(e.target.value); setRun(null); }}
-                                    placeholder="100, 500, 1000, 5000"
+                                    placeholder="100 black, 500 purple, 1000 yellow, 5000 orange"
                                 />
                                 <p className="field__hint">
-                                    Comma separated. List every value that could be present and no
-                                    more — extra values give the reader more chances to pick wrong.
+                                    One per comma: the value, then the chip&apos;s colour if you know
+                                    it. The colour is optional but helps — it cross-checks the printed
+                                    face and can value a stack whose face is unreadable. List every
+                                    value that could be present and no more, since extra values give
+                                    the reader more chances to pick wrong.
                                 </p>
                             </div>
                         </>

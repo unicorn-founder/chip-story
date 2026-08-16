@@ -1182,6 +1182,17 @@ svg {
     background: var(--surface-3);
 }
 
+.playground__grid--dropping {
+    outline: 2px dashed var(--accent);
+    outline-offset: 6px;
+    border-radius: var(--radius);
+}
+
+.playground__img--drop {
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+
 .playground__img--empty {
     display: grid;
     place-items: center;
