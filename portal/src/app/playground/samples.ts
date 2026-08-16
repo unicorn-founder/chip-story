@@ -77,18 +77,6 @@ export interface PlaygroundSample {
 // the counting model and compare against expectedTotal.
 export const SAMPLES: PlaygroundSample[] = [
     {
-        id: 'row-of-seven',
-        label: 'Seven stacks · one row',
-        file: 'row-of-seven.jpg',
-        denominations: [
-            { value: 500, color_name: 'Purple', color: '#a18ed1' },
-            { value: 1000, color_name: 'Yellow', color: '#f1cb5e' },
-            { value: 5000, color_name: 'Red', color: '#ee8b8d' },
-            { value: 25000, color_name: 'Green', color: '#bbdeb3' },
-            { value: 100000, color_name: 'Blue', color: '#7bcaf8' },
-        ],
-    },
-    {
         id: 'wynn-four',
         label: 'Four stacks · large denominations',
         file: 'wynn-four.jpg',
@@ -123,21 +111,6 @@ export const SAMPLES: PlaygroundSample[] = [
         file: 'ept-five-even.jpg',
         expectedTotal: 240000,
         note: 'Four stacks of twenty and one of ten — the densest photo here, read in a single segmentation pass.',
-        denominations: [
-            { value: 100, color_name: 'Purple', color: '#b08a76' },
-            { value: 500, color_name: 'Pink', color: '#cb5665' },
-            { value: 1000, color_name: 'Yellow', color: '#c0a144' },
-            { value: 5000, color_name: 'Blue', color: '#697ca2' },
-            { value: 25000, color_name: 'Yellow-Green', color: '#bdd75f' },
-            { value: 100000, color_name: 'Gray', color: '#b97d6a' },
-        ],
-    },
-    {
-        id: 'high-denoms',
-        label: 'Five stacks · six-figure chips',
-        file: 'high-denoms.jpg',
-        expectedTotal: 1640000,
-        note: '1.64M off 67 chips. Miscounting one 100,000 chip costs more than miscounting every 500 on the table, which is why the count comes back per stack.',
         denominations: [
             { value: 100, color_name: 'Purple', color: '#b08a76' },
             { value: 500, color_name: 'Pink', color: '#cb5665' },

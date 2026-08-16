@@ -54,16 +54,18 @@ const CURL = `curl ${API}/api/v1/count \\
         {"value": 5000, "color_name": "orange"}
       ]'`;
 
-const SMOKE_TEST = `curl -s ${PORTAL}/samples/row-of-seven.jpg \\
+// Denominations must match the photo this pipes in — pass values the table does
+// not contain and you give the reader more chances to pick wrong, which is the
+// advice further down this same page. Keep the two in step if the sample changes.
+const SMOKE_TEST = `curl -s ${PORTAL}/samples/pokerstars-four.jpg \\
 | curl -s ${API}/api/v1/count \\
     -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
     -F "image=@-;filename=chips.jpg;type=image/jpeg" \\
     -F 'denominations=[
-          {"value": 500,    "color_name": "purple"},
-          {"value": 1000,   "color_name": "yellow"},
-          {"value": 5000,   "color_name": "red"},
-          {"value": 25000,  "color_name": "green"},
-          {"value": 100000, "color_name": "blue"}
+          {"value": 100,   "color_name": "purple"},
+          {"value": 500,   "color_name": "red"},
+          {"value": 1000,  "color_name": "orange"},
+          {"value": 5000,  "color_name": "blue"}
         ]'`;
 
 // The ordinary outcome: every stack read from its printed face, nothing
@@ -231,9 +233,9 @@ export default function DocsPage() {
                         <Pre>{SMOKE_TEST}</Pre>
                     </div>
                     <p className="prose" style={{ marginTop: 14 }}>
-                        A working key returns a <C>chip_count</C> of roughly 113 across 7 stacks.
-                        The exact number moves a little between runs — the denomination read is a
-                        model output, not a lookup.
+                        A working key returns a <C>chip_count</C> of 55 across 4 stacks. The count
+                        is stable; the <em>values</em> can move a little between runs, because the
+                        denomination read is a model output, not a lookup.
                     </p>
                     <p className="prose">
                         <C>401 invalid_key</C> means the key is wrong or was revoked;{' '}
