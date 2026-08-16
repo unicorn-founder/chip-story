@@ -1338,7 +1338,7 @@ svg {
     background: var(--text-faint);
 }
 
-/* The rail hangs at the page's left edge, not inside the centred prose column —
+/* The rail hangs at the page's right edge, not inside the centred prose column —
    see .container:has(.docs-layout). Its sticky offset differs by shell: the
    public pages have a top bar to clear, the signed-in console does not. */
 .docs-nav {
@@ -1356,9 +1356,18 @@ svg {
 
 .docs-layout {
     display: grid;
-    grid-template-columns: 188px minmax(0, 1fr);
+    /* Reading column first, rail against the right edge — the same split
+       Stripe and OpenAI use. It also keeps the signed-in console from having
+       two navigation columns stacked on the left. The aside stays first in the
+       DOM (it is navigation for the page, useful early to a screen reader) and
+       is placed second visually. */
+    grid-template-columns: minmax(0, 1fr) 188px;
     gap: 48px;
     align-items: start;
+}
+
+.docs-nav {
+    order: 2;
 }
 
 /* A page with a table of contents is not prose in a centred column — the rail
@@ -1371,7 +1380,7 @@ svg {
 
 /* Moving the rail out gave the content the leftover width, which is not a gift:
    a 990px line of prose is unreadable. The reading column keeps its measure and
-   the extra space becomes margin. */
+   the extra space becomes the gutter between prose and rail. */
 .docs-layout > :not(.docs-nav) {
     max-width: 860px;
 }
