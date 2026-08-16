@@ -173,12 +173,27 @@ boxes, count, shift the detections back. No extra inference. OFF BY DEFAULT.
 **`STACK_SEG_OVERLAP` has never been swept** and is not in the constants table
 above. It has been 0.8 since before any measurement work.
 
+**SHIPPED 2026-08-16, with a deadband.** `autoFit` is ON by default, triggering
+only above a median framing-box width of 220px and then padding all the way down
+to 150px. The deadband is the whole design, and it is measured: padding
+everything above the target instead fires on HALF the labelled set and makes it
+worse — images-exact 81.8% -> 72.7% on a 12-image like-for-like, value error
+tripling. Labelled medians run 115-201px, so at a 220 trigger it fires on 0 of
+10 sampled labelled images and is a no-op on the measured distribution. The
+close-ups that motivated it are 255px and 262px and still get the full
+correction: the 25-chip photo goes 30 -> 25 exact.
+
+The principle worth keeping: **only intervene outside the regime the eval set
+covers.** Inside it, measured behaviour already beats anything this step does.
+
 **Neither is settled, and the eval set cannot settle them.** Its stacks sit at
 120-150px wide; both close-ups measured 255-262px, a regime it contains nothing
 of. The padding response is also not monotonic (27, 29, 25, 24), which looks
 like noise rather than a clean lever. Validating either needs a handful of
 close-up photos with hand counts — see the monoculture note below, which is the
-same gap wearing a different hat.
+same gap wearing a different hat. Note the second close-up gets WORSE with
+padding (33 -> 35), but it has no hand count, so that comparison is worthless
+until it does.
 
 ## The eval set is a monoculture — every number here is conditioned on it
 

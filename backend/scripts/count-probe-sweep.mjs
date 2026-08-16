@@ -81,6 +81,7 @@ Usage: node scripts/count-probe-sweep.mjs [options]
   --concurrency <n>   Images in flight          (default 3)
   --probe-conf <n>    Floor to probe at         (default 0.25 — cannot sweep below it)
   --max-dim <n>       Normalise to this long edge (default: the pipeline's MAX_DIM)
+  --autofit <n>       Pad so the median framing box is n px wide (default: off)
   --thresholds <csv>  Thresholds to score       (default 0.75,0.70,0.65,0.60,0.55,0.50)
   --cache <path>      Probe cache               (default data/count-probe-cache.json)
   --refresh           Re-probe even if cached   (costs inferences again)
@@ -102,6 +103,11 @@ const THRESHOLDS = (flag('thresholds') ?? '0.75,0.70,0.65,0.60,0.55,0.50')
 const CACHE = resolve(BACKEND_DIR, flag('cache') ?? 'data/count-probe-cache.json');
 // Longest edge to normalise to. Unset means the pipeline's own MAX_DIM, so an
 // unflagged sweep still measures the incumbent.
+const AUTOFIT = flag('autofit') != null ? Number(flag('autofit')) : null;
+if (AUTOFIT != null && !(AUTOFIT >= 40 && AUTOFIT <= 800)) {
+    console.error(`--autofit must be between 40 and 800 px (got "${flag('autofit')}").`);
+    process.exit(1);
+}
 const MAX_DIM = flag('max-dim') != null ? Number(flag('max-dim')) : null;
 if (MAX_DIM != null && !(MAX_DIM >= 600 && MAX_DIM <= 4096)) {
     console.error(`--max-dim must be between 600 and 4096 (got "${flag('max-dim')}").`);
@@ -162,6 +168,7 @@ console.log(`  commit      ${sha ? sha.slice(0, 12) : 'unknown'}`);
 console.log(`  subset      ${subset.length} of ${eligible.length} labelled images with per-stack values`);
 console.log(`  probe at    ${PROBE_CONF}   (one segmentation per image; thresholds filtered offline)`);
 console.log(`  maxDim      ${MAX_DIM ?? 'pipeline default (1600)'}`);
+console.log(`  autoFit     ${AUTOFIT ?? 'off'}`);
 console.log(`  thresholds  ${THRESHOLDS.join(', ')}`);
 
 // ---------------------------------------------------------------------------
@@ -171,7 +178,8 @@ let cache = {};
 if (existsSync(CACHE) && !has('refresh')) {
     try { cache = JSON.parse(readFileSync(CACHE, 'utf8')); } catch { cache = {}; }
 }
-const cacheKey = (c) => `${c.id}@${PROBE_CONF}${MAX_DIM != null ? `@dim${MAX_DIM}` : ''}`;
+const cacheKey = (c) =>
+    `${c.id}@${PROBE_CONF}${MAX_DIM != null ? `@dim${MAX_DIM}` : ''}${AUTOFIT != null ? `@fit${AUTOFIT}` : ''}`;
 const todo = subset.filter((c) => !cache[cacheKey(c)]);
 console.log(`  cached      ${subset.length - todo.length} · to probe ${todo.length}` +
     `  (~${todo.length * 2} inferences, 0 gateway calls)\n`);
@@ -185,6 +193,7 @@ await pool(todo, CONCURRENCY, async (c) => {
                 imageUrl: c.imageUrl,
                 confidence: PROBE_CONF,
                 ...(MAX_DIM != null ? { maxDim: MAX_DIM } : {}),
+                ...(AUTOFIT != null ? { autoFitTarget: AUTOFIT } : {}),
             }),
         });
         cache[cacheKey(c)] = {

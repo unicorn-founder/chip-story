@@ -100,8 +100,10 @@ export async function POST(req: NextRequest) {
         // alone, which is what an unflagged probe measures.
         const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 20
             ? body.autoFitTarget : 0;
+        const trigger = typeof body?.autoFitTrigger === 'number' && body.autoFitTrigger > 20
+            ? body.autoFitTrigger : undefined;
         const fitted = target
-            ? await autoFitApparentSize(normalized, stackBoxes, img, target)
+            ? await autoFitApparentSize(normalized, stackBoxes, img, target, trigger)
             : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
         const countImg = fitted.padFactor > 1
             ? { width: Math.round(img.width * fitted.padFactor), height: Math.round(img.height * fitted.padFactor) }

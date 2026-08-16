@@ -138,7 +138,8 @@ export async function POST(req: NextRequest) {
                 ? Math.round(body.maxDim)
                 : undefined;
 
-        const autoFit = body?.autoFit === true;
+        // Defaults ON; only an explicit false turns it off.
+        const autoFit = body?.autoFit === false ? false : undefined;
         const autoFitTarget =
             typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 20
                 ? body.autoFitTarget
