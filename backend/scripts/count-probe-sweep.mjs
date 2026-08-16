@@ -80,6 +80,7 @@ Usage: node scripts/count-probe-sweep.mjs [options]
   --images <n>        Subset size               (default 60, 0 = every labelled image)
   --concurrency <n>   Images in flight          (default 3)
   --probe-conf <n>    Floor to probe at         (default 0.25 — cannot sweep below it)
+  --max-dim <n>       Normalise to this long edge (default: the pipeline's MAX_DIM)
   --thresholds <csv>  Thresholds to score       (default 0.75,0.70,0.65,0.60,0.55,0.50)
   --cache <path>      Probe cache               (default data/count-probe-cache.json)
   --refresh           Re-probe even if cached   (costs inferences again)
@@ -99,6 +100,13 @@ const PROBE_CONF = Number(flag('probe-conf', '0.25'));
 const THRESHOLDS = (flag('thresholds') ?? '0.75,0.70,0.65,0.60,0.55,0.50')
     .split(',').map(Number).filter((n) => n > 0 && n <= 1).sort((a, b) => b - a);
 const CACHE = resolve(BACKEND_DIR, flag('cache') ?? 'data/count-probe-cache.json');
+// Longest edge to normalise to. Unset means the pipeline's own MAX_DIM, so an
+// unflagged sweep still measures the incumbent.
+const MAX_DIM = flag('max-dim') != null ? Number(flag('max-dim')) : null;
+if (MAX_DIM != null && !(MAX_DIM >= 600 && MAX_DIM <= 4096)) {
+    console.error(`--max-dim must be between 600 and 4096 (got "${flag('max-dim')}").`);
+    process.exit(1);
+}
 
 if (!KEY) { console.error('No eval key. Set EVAL_SECRET / REVIEW_SECRET or pass --key.'); process.exit(1); }
 if (THRESHOLDS.some((t) => t < PROBE_CONF)) {
@@ -153,6 +161,7 @@ console.log(`count probe sweep → ${BASE}`);
 console.log(`  commit      ${sha ? sha.slice(0, 12) : 'unknown'}`);
 console.log(`  subset      ${subset.length} of ${eligible.length} labelled images with per-stack values`);
 console.log(`  probe at    ${PROBE_CONF}   (one segmentation per image; thresholds filtered offline)`);
+console.log(`  maxDim      ${MAX_DIM ?? 'pipeline default (1600)'}`);
 console.log(`  thresholds  ${THRESHOLDS.join(', ')}`);
 
 // ---------------------------------------------------------------------------
@@ -162,7 +171,7 @@ let cache = {};
 if (existsSync(CACHE) && !has('refresh')) {
     try { cache = JSON.parse(readFileSync(CACHE, 'utf8')); } catch { cache = {}; }
 }
-const cacheKey = (c) => `${c.id}@${PROBE_CONF}`;
+const cacheKey = (c) => `${c.id}@${PROBE_CONF}${MAX_DIM != null ? `@dim${MAX_DIM}` : ''}`;
 const todo = subset.filter((c) => !cache[cacheKey(c)]);
 console.log(`  cached      ${subset.length - todo.length} · to probe ${todo.length}` +
     `  (~${todo.length * 2} inferences, 0 gateway calls)\n`);
@@ -172,7 +181,11 @@ await pool(todo, CONCURRENCY, async (c) => {
     try {
         const p = await api('/api/eval/count-probe', {
             method: 'POST',
-            body: JSON.stringify({ imageUrl: c.imageUrl, confidence: PROBE_CONF }),
+            body: JSON.stringify({
+                imageUrl: c.imageUrl,
+                confidence: PROBE_CONF,
+                ...(MAX_DIM != null ? { maxDim: MAX_DIM } : {}),
+            }),
         });
         cache[cacheKey(c)] = {
             boxes: p.boxes, detections: p.detections, droppedAtProbe: p.droppedAtProbe,

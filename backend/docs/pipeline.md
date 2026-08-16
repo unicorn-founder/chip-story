@@ -146,6 +146,33 @@ threshold.
 
 Each of these looked plausible and died on measurement.
 
+**"`MAX_DIM = 1600` is throwing away resolution the counter needs."** It really
+is discarding pixels — every photo in the eval set is larger, typically 1920 on
+the long edge — and counting accuracy really does track apparent chip size
+(stacks at 12-14 px per chip run 76% exact against 94% at 22+). The inference
+did not follow. Swept with `eval:probe --max-dim` over a fixed 60-image subset,
+paired (detections differ on all 60, so the arms really are distinct):
+
+```
+maxDim   @0.70 stacks exact   img exact   value err   @0.60 stacks exact   value err
+1600         88.9%              76.8%       0.9%          85.2%              1.4%
+1920         86.4%              74.1%       0.9%          86.4%              0.9%
+2400         86.4%              74.1%       0.9%          86.4%              0.9%
+```
+
+No gain at 1920, and a 2.5pp loss at the better threshold. 2400 is identical to
+1920 because `withoutEnlargement` caps at native size and only 5 of 60 photos
+exceed 1920. The likely reason it cannot help: Roboflow rescales whatever it is
+handed to the model's own input size, so a larger upload changes the resampling
+path rather than the detail the model sees.
+
+**Keep `MAX_DIM` at 1600.** `maxDim` is now a per-call option so this can be
+re-checked cheaply, but low apparent chip size is a property of how far away the
+photo was taken, and it is not recoverable downstream. The lever is capture
+distance — an app hint, or a rejection gate — not normalisation. Caveat: 60
+images, and this same subset misranked the confidence thresholds against the
+full 249, so re-run it on everything before treating the 2.5pp as real.
+
 **"Tall stacks are occluded and undercounted."** Reported as a 10.4% miss rate on
 21+ stacks. That was an artifact of index-zip alignment in the *scorer*, on a run
 where OCR was also dead. With DP alignment and 22 properly-measured tall stacks

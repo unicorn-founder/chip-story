@@ -130,12 +130,21 @@ export async function POST(req: NextRequest) {
                 ? body.segConfidence
                 : undefined;
 
+        // Eval-only, like the knobs above. Bounded: below ~600 nothing is
+        // countable, and above 4096 we would be sending multi-megabyte frames to
+        // Roboflow for detail the camera probably never captured.
+        const maxDim =
+            typeof body?.maxDim === 'number' && body.maxDim >= 600 && body.maxDim <= 4096
+                ? Math.round(body.maxDim)
+                : undefined;
+
         const result = await runChipCount(original, eventChips, {
             debug,
             segConfidence,
             countMode,
             hybridMinCount,
             hybridMaxConfidence,
+            maxDim,
         });
 
         const references = eventChips.map((c) => ({

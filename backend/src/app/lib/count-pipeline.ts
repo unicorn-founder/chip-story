@@ -73,6 +73,19 @@ import {
     FRAMING_MIN_CONF,
 } from '@/app/lib/framing';
 
+/**
+ * Longest edge every upload is resized to before anything looks at it.
+ *
+ * This is the ceiling on all resolution work: measured on the eval set, EVERY
+ * stored photo is larger than this (typically 1920 on the long edge, some
+ * 3264), so ~17% of linear resolution is discarded on a normal upload before
+ * the first inference. That matters because counting accuracy tracks apparent
+ * chip size closely — stacks at 12-14 px per chip run 76% exact against 94% at
+ * 22+ — and 17% of linear size moves stacks between those bands.
+ *
+ * Overridable per call via `maxDim` so the eval can sweep it; production
+ * callers should leave it alone until a sweep says otherwise.
+ */
 export const MAX_DIM = 1600;
 export const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
@@ -240,10 +253,10 @@ const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi
  * evaluating the framing decision must normalise the same way or it is
  * measuring a different function than the one in production.
  */
-export async function normalizeForPipeline(original: Buffer): Promise<Buffer> {
+export async function normalizeForPipeline(original: Buffer, maxDim: number = MAX_DIM): Promise<Buffer> {
     return sharp(original)
         .rotate()
-        .resize({ width: MAX_DIM, height: MAX_DIM, fit: 'inside', withoutEnlargement: true })
+        .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 90 })
         .toBuffer();
 }
@@ -1053,14 +1066,15 @@ export interface CountResult {
  */
 export async function detectStackBoxes(
     original: Buffer,
-    framingCheck: 'none' | 'strict' = 'none'
+    framingCheck: 'none' | 'strict' = 'none',
+    maxDim: number = MAX_DIM
 ): Promise<{
     normalized: Buffer;
     normalizedB64: string;
     img: DecodedImage;
     stackBoxes: StackBox[];
 }> {
-    const normalized = await normalizeForPipeline(original);
+    const normalized = await normalizeForPipeline(original, maxDim);
     const normalizedB64 = normalized.toString('base64');
 
     // Framing + image decode concurrently.
@@ -1172,6 +1186,14 @@ export async function runChipCount(
          *  or below this. Defaults to HYBRID_MAX_MEAN_CONFIDENCE (1 — off, so
          *  height alone decides). */
         hybridMaxConfidence?: number;
+        /**
+         * Longest edge to resize the upload to, defaulting to MAX_DIM. Eval-only
+         * knob: it is the ceiling on every downstream resolution effect, and it
+         * has never been measured. Raising it cannot recover detail the camera
+         * did not capture, but every eval photo is larger than 1600, so there is
+         * real detail to give back.
+         */
+        maxDim?: number;
     } = {}
 ): Promise<CountResult> {
     const framingCheck = opts.framingCheck ?? 'none';
@@ -1185,7 +1207,8 @@ export async function runChipCount(
     // 1-3. Normalize, then find the stack boxes (one framing inference).
     const { normalized, normalizedB64, img, stackBoxes } = await detectStackBoxes(
         original,
-        framingCheck
+        framingCheck,
+        opts.maxDim ?? MAX_DIM
     );
 
     // Everything above is one framing inference; everything below is N stack

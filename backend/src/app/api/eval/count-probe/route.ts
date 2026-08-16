@@ -30,6 +30,7 @@ import {
     detectStackBoxes,
     countFullImage,
     MAX_SOURCE_BYTES,
+    MAX_DIM,
 } from '@/app/lib/count-pipeline';
 
 export const runtime = 'nodejs';
@@ -84,11 +85,19 @@ export async function POST(req: NextRequest) {
         // Both steps are the production functions, not reimplementations — the
         // boxes and the containment assignment are byte-identical to what a real
         // count would have produced, which is the whole point of probing.
-        const { normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none');
+        // Sweepable: MAX_DIM is the ceiling on apparent chip size, and apparent
+        // chip size is what counting accuracy tracks.
+        const maxDim =
+            typeof body?.maxDim === 'number' && body.maxDim >= 600 && body.maxDim <= 4096
+                ? Math.round(body.maxDim)
+                : MAX_DIM;
+
+        const { normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none', maxDim);
         const counted = await countFullImage(normalizedB64, stackBoxes, img, probeConfidence);
 
         return NextResponse.json({
             image: { width: img.width, height: img.height },
+            maxDim,
             probeConfidence,
             boxes: stackBoxes,
             // One entry per ASSIGNED detection. Sweeping is then: for threshold
