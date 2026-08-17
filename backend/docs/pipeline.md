@@ -8,13 +8,20 @@ This document records **what has been measured** and **what has already been
 ruled out**, because both are expensive to rediscover. Numbers are from the
 labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 
-> **SHIPPED 2026-08-15: the default is now `countMode: 'fullImage'` at
-> `STACK_SEG_CONFIDENCE = 0.6`** (was `perStack` at 0.75). Counting is measured
-> and decisively better. **Denomination and value under this mode are still
-> unmeasured** — every full-image run so far was gateway-degraded — so the one
-> thing still owed is a clean run, and it now measures production rather than a
-> candidate. `hybrid` is implemented, measured and NOT shipped. See
-> [TOP PRIORITY](#top-priority--count-on-the-full-image-not-per-stack-crops).
+> **State as of 2026-08-16.** Counting is in good shape and shipped:
+> `countMode: 'fullImage'` at `STACK_SEG_CONFIDENCE = 0.6`, plus `autoFit`,
+> which pads a photo's HEIGHT to 9:16 when it is wider than that. Both are
+> measured and both are on by default.
+>
+> **The single most valuable thing left is a dozen close-up photos with real
+> HAND COUNTS.** Four separate open questions below all reduce to it, and none
+> of them can be answered by the labelled set, which contains nothing like the
+> photos that fail. Second most valuable: one clean-gateway eval, because
+> denomination and value have never been measured under the shipped
+> configuration.
+>
+> Start at [Open work](#open-work). It is ordered by value and says what would
+> settle each item.
 
 ## Shape
 
@@ -491,7 +498,7 @@ option, which does not exist yet.
 These money figures use GROUND-TRUTH denominations, so unlike the runs' own
 MAPE they are unaffected by the 477/568 OCR failures in those two runs.
 
-### Status (2026-08-15): SHIPPED as the default at 0.7
+### Status: SHIPPED as the default (now at 0.6, see the constants table)
 
 `runChipCount(..., { countMode })` takes `'perStack' | 'fullImage' | 'hybrid'`,
 and `/api/chips/count` accepts `countMode` (plus `hybridMinCount` /
@@ -645,8 +652,11 @@ tuning knobs):
 
 | option | values | notes |
 | --- | --- | --- |
-| `segConfidence` | number | swept by `eval:sweep --thresholds` |
-| `countMode` | `perStack` \| `fullImage` | added 2026-08-15; `eval` and `eval:sweep` both take `--count-mode` |
+| `segConfidence` | number | swept by `eval:sweep --thresholds` and `eval:probe` |
+| `countMode` | `perStack` \| `fullImage` \| `hybrid` | `eval` and `eval:sweep` take `--count-mode` |
+| `hybridMinCount` / `hybridMaxConfidence` | number | the `hybrid` escalation trigger; `eval` takes `--hybrid-min-count` / `--hybrid-max-conf` |
+| `maxDim` | number | added 2026-08-16; `eval:probe --max-dim`. Swept and settled — see Ruled out |
+| `autoFit` / `autoFitTarget` | boolean / ratio | pad height to a minimum aspect; ON by default, `autoFitTarget` is the ratio (9:16) |
 | `framingCheck` | `none` \| `strict` | public API uses strict |
 
 **`labelModel`, `faceCropSource` and `rereadOnConflict` were listed here and DO
@@ -665,7 +675,8 @@ Adding the option is the fix; until then, do not trust that script.
 | `labelModel` | gateway id | `scripts/model-ab.mjs` already sends it and is silently a no-op without it — see above |
 | `countModel` / `countVersion` | Roboflow ids | currently the `STACK_COUNT_*` constants; a version bump should be an eval flag, not an edit |
 | `framingModel` / `framingVersion` / `framingMinConf` | ids + number | same reason; `FRAMING_MIN_CONF` went 0.40 -> 0.75 mid-session and its effect could not be isolated from the detector change |
-| `maxDim` | number | `MAX_DIM` caps every upload at 1600 before anything else; it is the ceiling on all resolution work and is currently unmeasurable |
+| `overlap` | number | `STACK_SEG_OVERLAP` is 0.8 and has never been swept — the one remaining unswept constant, and the other route to the close-up over-count. Needed on the probe endpoint to sweep it without gateway spend |
+| `hybridMaxCount` | number | to cap the `hybrid` band at 20, which is the untested narrower trigger |
 
 **Eval-harness selection already exists** — `scripts/eval-run.mjs` supports
 `--split regression|representative|holdout`, `--case <id>` (repeatable),
@@ -691,39 +702,148 @@ Adding the option is the fix; until then, do not trust that script.
 
 ## Open work
 
-1. **Look at the 24 stacks off by 4–14 chips.** A third of chip error from 2.6%
-   of stacks, and only 4 are zero-detects. An afternoon of looking, and it may
-   be systematic in a way annotation would not fix. Crops are already rendered:
-   `data/counting-fixes-2026-08-14/tail/` (and `with-boxes/` with the predicted
-   box drawn on). **These are eval images — for looking at, never for training.**
-2. **Annotate large stacks.** 3–20 chip stacks are 73% of value error; `21+` has
-   headroom at 92.7% recall. The dominant failure is off-by-one boundary
-   precision, which is exactly what more annotated stacks teach. **Keep the
-   labelled eval images out of the training set** — use the `holdout` split.
-3. **Reduce OCR abstentions** (273 vs 25 misreads) without trading them for
-   misreads. A crop/prompt problem, iterable in isolation, no retraining.
-   Note the direction is a genuine trade, not a free win: the native-resolution
-   crop experiment cut abstentions 260 -> 190 and doubled misreads 26 -> 54,
-   which lost on value because an abstention falls to a ~90% tier and a misread
-   is simply wrong.
-4. **Measure the new `needsReview` logic** on a clean run.
-5. **Gateway resilience is half-done.** `readLabel` now retries (3 attempts,
-   25s cap, 1s/2s backoff) — sized from the measured failure mix: 63 of 70 were
-   fast "Gateway request failed", 7 were 300s HTTP/2 hangs. Still open: when
-   OCR ends `failed` even after retries, `colorMatch` is still allowed to
-   guess, which is what turned an outage into a 63x overestimate. A failed-OCR
-   stack should surface as degraded/unvalued — `ocr.failed`, the `DEGRADED`
-   log and the public API's degraded block already exist; only the tier logic
-   ignores them.
-6. **Per-stack confidence relaxation** — designed, simulated, not implemented,
-   and **probably obsolete if the full-image change lands** (it exists to
-   rescue exactly the zero-detects that change eliminates). Idea: request
-   Roboflow at low confidence, filter at 0.75 client-side as today, and only
-   when a stack filters to zero accept its best detection above ~0.55. Probed
-   on the 34 zero-detect stacks under real staging: 28 had an in-crop
-   detection at conf 25, none reached 0.75. Evaluate only if full-image mode
-   is rejected.
+Ordered by value. Each says what is known, what is missing, and what would
+settle it.
 
-Short stacks (1–2 chips) are the worst slice by rate but only 2.7% of chips and
-14.5% of value error, and real photos rarely contain them. If that slice matters,
-stage a controlled shoot rather than waiting on real play.
+### 1. Get hand counts for close-up photos — this unblocks four other items
+
+The two photos that exposed the close-up failure live in the owner's Downloads
+as `Untitled-1.jpg` and `Untitled-2.jpg`. Only the second has a real count (25).
+**Do not estimate counts from a photo.** An eyeball count of the second said 18
+when it was 25, and every conclusion drawn from it was wrong until the owner
+corrected it — including a shipped default that had to be reverted the same day.
+
+A dozen deliberately close-up photos, hand-counted, would settle items 2, 3, 5
+and 7 at once. It is also the start of fixing the monoculture, since the
+labelled set contains no close-ups at all.
+
+### 2. `STACK_SEG_OVERLAP` has never been swept
+
+It has been `0.8` since before any measurement work and is not in the tuned
+constants table. It is the other route to the same cause `autoFit` addresses —
+on one close-up, dropping it to 0.5 took a count of 33 to 17. Whether it is
+still needed now that aspect is canonicalised is unknown, as is whether a lower
+value starts deleting real chips in tall stacks where neighbours genuinely
+touch. `npm run eval:probe` sweeps it without gateway spend once the probe
+endpoint takes an `overlap` parameter (it does not yet).
+
+### 3. One clean-gateway eval
+
+Denomination and value under the shipped configuration have never been
+measured: every full-image run lost 181-568 of ~957 stacks to AI Gateway
+failures, which pushes stacks onto colour matching at 67.6% and makes MAPE,
+denomination accuracy and the pass rate unreadable. Counting metrics survive
+degradation; money metrics do not. **Check `ocr.failed` before reading any
+number from a run.**
+
+### 4. Gateway resilience is half-done
+
+`readLabel` retries (3 attempts, 25s cap, 1s/2s backoff), sized from the
+measured failure mix: 63 of 70 were fast "Gateway request failed", 7 were 300s
+HTTP/2 hangs. Still open: when OCR ends `failed` even after retries,
+`colorMatch` is still allowed to guess, which is what turned an outage into a
+63x overestimate. A failed-OCR stack should surface as degraded/unvalued —
+`ocr.failed`, the `DEGRADED` log and the public API's `degraded` block all
+exist; only the tier logic ignores them. Suggested shape: all stacks failed ->
+`502 upstream_error`, not billed; some failed -> return the count with those
+stacks unvalued rather than guessed.
+
+### 5. `hybrid` is implemented, measured and NOT shipped
+
+Full-image, then a per-stack re-scan of stacks counting >= `hybridMinCount`.
+Paired against full-image over 249 images / 937 stacks, it escalated 311 stacks
+and fixed 44 while breaking 31, left 212 counts unchanged, and moved
+money-weighted bias from +0.01% to +1.18% for a value-error change inside
+noise. By height it wins +5.0pp on 11-20 and loses 5.6pp on 21+.
+
+The untested version is a narrower trigger: cap the band at 20, and/or use the
+`hybridMaxConfidence` arm to skip stacks the counter was already sure about
+(64% of escalations changed nothing). Capping needs a `hybridMaxCount` option,
+which does not exist.
+
+### 6. An input-quality gate, if you want to refuse rather than guess
+
+Apparent chip size predicts count error strongly — stacks under 12px per chip
+run 57% exact against 94% at 22+ — and it is computable at response time as box
+height over the count produced. Refusing below 12px/chip would drop 7.8% of
+stacks and lift the rest from 86.6% to 88.7%; below 14px, 20.1% refused for
+90.6%. **But two thirds of refused stacks were actually correct**, and those are
+STACK-level rates: an image fails if any of its ~3.7 stacks fails, so the
+image-level rejection rate is materially higher and has never been computed.
+Compute that before choosing a threshold.
+
+Note OCR abstention is NOT a usable trigger for this: it predicts denomination
+trouble, not counting trouble. One photo abstained on 4 of 5 stacks and counted
+perfectly.
+
+### 7. `autoFit` is unmeasured outside portrait phone photos
+
+It pads height to 9:16 and is a no-op on 17 of 18 sampled labelled images
+(0.489-0.502, the app's own shape); the one 0.750 exception was unchanged.
+Landscape input is capped at `AUTOFIT_MAX_PAD_FACTOR` (2x) rather than trusted,
+because a 16:9 frame would need its height tripled and nothing in the eval set
+is landscape. A business customer's fixed overhead camera is exactly that case.
+
+### 8. `labelModel` does not exist, and one script assumes it does
+
+`scripts/model-ab.mjs` posts `labelModel` to `/api/chips/count`, which ignores
+it. **Every A/B it has produced compared the same model against itself.** The
+label model is hardcoded to `anthropic/claude-sonnet-4.6` in `readLabelOnce`.
+Adding the option is the fix; until then do not trust that script.
+
+### 9. Older counting work, still valid
+
+- **Look at the 24 stacks off by 4-14 chips.** A third of chip error from 2.6%
+  of stacks, only 4 of them zero-detects. Crops are rendered in
+  `data/counting-fixes-2026-08-14/tail/` and `with-boxes/`. **Eval images — for
+  looking at, never for training.**
+- **Annotate large stacks.** 3-20 chip stacks carry 73% of value error. The
+  dominant failure is off-by-one boundary precision, which is what more
+  annotated stacks teach. Keep labelled eval images out via the `holdout` split.
+- **Reduce OCR abstentions** (273 vs 25 misreads) without trading them for
+  misreads. A crop/prompt problem, no retraining. The direction is a genuine
+  trade: a native-resolution crop cut abstentions 260 -> 190 and doubled
+  misreads 26 -> 54, losing on value because an abstention falls to a ~90% tier
+  while a misread is simply wrong.
+- **Measure the `needsReview` logic** on a clean run.
+- **Per-stack confidence relaxation** — designed, simulated, never implemented,
+  and probably obsolete: it existed to rescue the zero-detects that full-image
+  already eliminated. Evaluate only if full-image is ever rejected.
+
+Short stacks (1-2 chips) are the worst slice by rate but only 2.7% of chips and
+14.5% of value error, and real photos rarely contain them. If that slice
+matters, stage a shoot rather than waiting on real play.
+
+## Outside the pipeline, but owed
+
+Recorded here because there is no other handover document, not because it
+belongs to the CV work.
+
+**Eval harness.** Framing errors stopped failing a case on 2026-08-15 — an image
+is judged on the stacks the detector matched, and the chip and value tallies
+still charge the missed chips. Stored per-result scores are frozen at ingest and
+a run PATCH only re-aggregates, so **pass rate is not comparable across that
+date**; counting, denomination and value are.
+
+**Portal.** Three things:
+
+- `/api/playground` accepts uploads and **has no rate limiter** — it was removed
+  deliberately on 2026-08-16, so the endpoint is a free unauthenticated counting
+  API for anyone who finds it. The only ceiling is the demo org's monthly quota
+  in Postgres, which is real but shared: one visitor can drain the month.
+  `src/lib/rate-limit.ts` is intact and unused. Keep that org's quota at a
+  number you are willing to lose, and put the limiter back before the page gets
+  traffic worth abusing.
+- The redesigned console's **Overview, API keys and Usage pages have never been
+  rendered with the sidebar against real data** — they need a session, and the
+  work was done without one. Usage is the one to check first: its charts and
+  meters were re-tuned for the new light theme unseen.
+- The docs sidebar's **active-section highlight is unverified**. The browser
+  pane used for checking runs no animation frames and fires no scroll events for
+  programmatic scrolls, so neither the observer nor the scroll handler could be
+  observed there. The initial measure is confirmed correct. Scroll the docs page
+  once in a real browser.
+
+**Repo hygiene.** `backend/data/` is ~11MB of eval images and probe caches and is
+NOT gitignored, and `.DS_Store` files sit at the repo root and in `backend/`. One
+`git add -A` commits all of it.
