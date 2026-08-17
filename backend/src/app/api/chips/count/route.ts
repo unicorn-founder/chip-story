@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
                 : undefined;
 
         // Defaults ON; only an explicit false disables it.
-        const autoFit = body?.autoFit === false ? false : undefined;
+        const autoFit = false;
         const autoFitTarget =
             typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 0 && body.autoFitTarget < 2
                 ? body.autoFitTarget
