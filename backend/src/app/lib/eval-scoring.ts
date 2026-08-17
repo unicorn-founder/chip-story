@@ -225,6 +225,15 @@ export interface CaseScore {
          *  primary path was down. Folding these into `ocrAbstained` is what let
          *  a billing outage read as a well-behaved pipeline. */
         ocrFailed: number;
+        /** Denomination over the stacks whose OCR call returned. The figure to
+         *  compare across runs: unlike `stacksExact` it does not move when the
+         *  gateway does. Absent on pre-2026-08-17 stored scores. */
+        exGateway?: {
+            stacksScored: number;
+            stacksExact: number;
+            chipsScored: number;
+            chipsExact: number;
+        };
     };
 
     value: {
@@ -410,6 +419,12 @@ export function scoreCase(expected: ExpectedCase, actual: PipelineResult): CaseS
     let ocrWrong = 0;
     let ocrAbstained = 0;
     let ocrFailed = 0;
+    // Denomination restricted to stacks whose OCR call returned at all — see the
+    // note where these are incremented.
+    let denomScoredExGateway = 0;
+    let denomExactExGateway = 0;
+    let chipsScoredExGateway = 0;
+    let chipsExactExGateway = 0;
     let wrongFlagged = 0;
     let wrongUnflagged = 0;
     let rightFlagged = 0;
@@ -501,6 +516,29 @@ export function scoreCase(expected: ExpectedCase, actual: PipelineResult): CaseS
             if (a.ocrStatus === 'failed') ocrFailed++;
             else if (a.ocrStatus === 'abstained') ocrAbstained++;
             else if (a.ocrStatus == null && a.rawValue == null) ocrAbstained++;
+
+            /**
+             * Denomination among the stacks the GATEWAY DID NOT EAT.
+             *
+             * A stack whose OCR call failed never reached the primary path: it
+             * fell to colour matching, which measures the fallback tier rather
+             * than the pipeline. Folding those into one headline is what made
+             * five consecutive runs unreadable — run bb687256 reported 84.7%
+             * denomination, but 90.3% across the 639 stacks that actually got a
+             * reply, the difference being 298 timeouts and nothing else.
+             *
+             * This figure is comparable across runs regardless of gateway mood,
+             * which is the point: an outage should cost latency and money, not
+             * the ability to measure.
+             */
+            if (a.ocrStatus !== 'failed') {
+                denomScoredExGateway++;
+                chipsScoredExGateway += e.count;
+                if (valueOk) {
+                    denomExactExGateway++;
+                    chipsExactExGateway += e.count;
+                }
+            }
 
             const stackOk = countOk && valueOk;
             if (stackOk) {
@@ -625,6 +663,13 @@ export function scoreCase(expected: ExpectedCase, actual: PipelineResult): CaseS
             ocrWrong,
             ocrAbstained,
             ocrFailed,
+            /** Gateway-independent denomination. Compare THIS across runs. */
+            exGateway: {
+                stacksScored: denomScoredExGateway,
+                stacksExact: denomExactExGateway,
+                chipsScored: chipsScoredExGateway,
+                chipsExact: chipsExactExGateway,
+            },
         },
         value: {
             expected: expected.totalValue,
@@ -753,6 +798,18 @@ export interface RunMetrics {
         ocrWrong: number;
         ocrAbstained: number;
         ocrFailed: number;
+        /** Share of attempted stacks the gateway lost. Above ~0.05 and
+         *  `stackExactRate` is measuring the outage, not the pipeline. */
+        gatewayLossRate: number | null;
+        /** THE denomination figure to compare across runs — computed only over
+         *  stacks whose OCR call returned, so it holds still while the gateway
+         *  moves. */
+        exGateway: {
+            stacksScored: number;
+            stackExactRate: number | null;
+            chipsScored: number;
+            chipExactRate: number | null;
+        };
     };
     value: { scored: number; exactRate: number | null; mape: number | null };
     flags: {
@@ -803,6 +860,7 @@ export function aggregate(all: ScoredResult[]): RunMetrics {
     let stacksValue = 0, stacksValueExact = 0;
     const bySource = emptyBySource();
     let ocrWrong = 0, ocrAbstained = 0, ocrFailed = 0;
+    let exGatewayStacks = 0, exGatewayExact = 0, exGatewayChips = 0, exGatewayChipsExact = 0;
     let valueScored = 0, valueExact = 0;
     const pctErrors: number[] = [];
     let wrongFlagged = 0, wrongUnflagged = 0, rightFlagged = 0, rightUnflagged = 0;
@@ -867,6 +925,12 @@ export function aggregate(all: ScoredResult[]): RunMetrics {
         ocrWrong += s.denomination.ocrWrong;
         ocrAbstained += s.denomination.ocrAbstained;
         ocrFailed += s.denomination.ocrFailed ?? 0;
+        // Optional so a stored score written before 2026-08-17 still aggregates;
+        // those runs simply contribute nothing to the gateway-independent figure.
+        exGatewayStacks += s.denomination.exGateway?.stacksScored ?? 0;
+        exGatewayExact += s.denomination.exGateway?.stacksExact ?? 0;
+        exGatewayChips += s.denomination.exGateway?.chipsScored ?? 0;
+        exGatewayChipsExact += s.denomination.exGateway?.chipsExact ?? 0;
 
         if (s.value.ok != null) {
             valueScored++;
@@ -944,6 +1008,13 @@ export function aggregate(all: ScoredResult[]): RunMetrics {
             ocrWrong,
             ocrAbstained,
             ocrFailed,
+            gatewayLossRate: rate(ocrFailed, ocrFailed + exGatewayStacks),
+            exGateway: {
+                stacksScored: exGatewayStacks,
+                stackExactRate: rate(exGatewayExact, exGatewayStacks),
+                chipsScored: exGatewayChips,
+                chipExactRate: rate(exGatewayChipsExact, exGatewayChips),
+            },
         },
         value: {
             scored: valueScored,

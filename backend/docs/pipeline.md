@@ -8,17 +8,34 @@ This document records **what has been measured** and **what has already been
 ruled out**, because both are expensive to rediscover. Numbers are from the
 labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 
-> **State as of 2026-08-16.** Counting is in good shape and shipped:
-> `countMode: 'fullImage'` at `STACK_SEG_CONFIDENCE = 0.6`, plus `autoFit`,
-> which pads a photo's HEIGHT to 9:16 when it is wider than that. Both are
-> measured and both are on by default.
+> **State as of 2026-08-17.** Shipped: `countMode: 'fullImage'` at
+> `STACK_SEG_CONFIDENCE = 0.6`, `STACK_SEG_OVERLAP = 0.8`, and `autoFit`, which
+> now pads to 9:16 **before framing** rather than only before counting. All
+> measured, all on by default.
 >
-> **The single most valuable thing left is a dozen close-up photos with real
-> HAND COUNTS.** Four separate open questions below all reduce to it, and none
-> of them can be answered by the labelled set, which contains nothing like the
-> photos that fail. Second most valuable: one clean-gateway eval, because
-> denomination and value have never been measured under the shipped
-> configuration.
+> **The clean-gateway run finally happened, and the headline numbers moved
+> without the pipeline changing:**
+>
+> ```
+> counting          84.5%   stacks exact · 95.9% within ±1 · MAE 0.23
+> denomination      89.4%   ex-gateway (the figure to compare across runs)
+> value accounted   86.0%
+> totals exact      49.2%   median error 0.15%, but ~30 images badly wrong
+> ```
+>
+> Denomination was previously quoted at 84.7%. That was never the pipeline: it
+> was 302 of 962 stacks lost to gateway timeouts, dragged onto the colour-match
+> floor. **Always read `gatewayLossRate` before any denomination or value
+> figure** — the harness now prints it and refuses to let it hide.
+>
+> **Two open items closed today, both as negative results.**
+> `STACK_SEG_OVERLAP` was swept and is already optimal. Abstentions cannot be
+> recovered by asking the model to guess. Neither is a win, and both stop
+> costing time.
+>
+> **The single most valuable thing left is still a dozen close-up photos with
+> real HAND COUNTS**, and the biggest measured defect is now **~30 images whose
+> total is wrong by more than 50%** — nobody has yet looked at them one by one.
 >
 > Start at [Open work](#open-work). It is ordered by value and says what would
 > settle each item.
@@ -45,69 +62,125 @@ inference calls in the default `fullImage` mode, eleven in `perStack`.
 
 ### Denomination is tiered
 
+Measured on the first clean-gateway run (2026-08-17, 0.1% loss):
+
 | Tier | How | Measured accuracy | Volume |
 | --- | --- | --- | --- |
-| `ocr` | Claude reads the printed value | **96.3%** | 676 stacks |
-| `colorName` | Claude's colour name, only when it uniquely identifies one registered chip | 94.2% | 208 stacks |
-| `colorMatch` | Delta-E edge sampling against reference colours | **67.6%** | 71 stacks |
-| `unresolved` | nothing worked | — | 9 stacks |
+| `ocr` | Claude reads the printed value | **92.7%** | 673 stacks |
+| `colorName` | Claude's colour name, only when it uniquely identifies one registered chip | 87.2–91.1% | ~205 stacks |
+| `colorMatch` | Delta-E edge sampling against reference colours | **61.9–64.6%** | 63–82 stacks |
+| `unresolved` | nothing worked | — | 0 stacks |
 
-OCR is the primary path and it is good. `colorMatch` is a last resort and it is
-close to a coin flip on the hard cases that reach it — that is expected and
-acceptable **at its normal volume**. If `colorMatch` volume ever spikes, OCR is
-broken; see the 402 note in the root `CLAUDE.md`.
+**On a clean gateway, OCR misreads are the largest single source of denomination
+error — not colour matching.** 49 wrong reads across 673 stacks cost 425 chips,
+against colorMatch's 29 wrong stacks and 302 chips. The earlier picture, where
+colorMatch dominated with 358 stacks, was an outage: OCR failure and colour
+matching are the same event seen twice.
 
-OCR abstains far more than it errs: **273 abstentions to 25 misreads**. That is
-the prompt working as designed — it is told to omit rather than guess, because a
-confident wrong number is worse than no number. Reducing abstentions is a real
-opportunity but must not come at the cost of misreads.
+`colorName` is the noisiest tier — 87.2%, 90.6% and 91.1% across three runs on a
+near-identical population. Do not attribute a naming-work gain smaller than about
+3pp.
+
+**Gateway failure destroys the colour name too, not just the value.** The OCR
+call returns the denomination *and* the colour name together, so a timeout takes
+both: all 302 failed stacks in run `bb687256` had `colorName: null` and fell
+straight to pixel matching with no name to snap against. "Counting survives
+degradation, denomination does not" undersells it — denomination degrades twice.
+
+OCR abstains far more than it errs: **264 abstentions to 49 misreads** on the
+clean run. That is the prompt working as designed. **Reducing abstentions is no
+longer an open opportunity — see the ruled-out entry below.**
 
 ## Current accuracy
 
-Headline, over the 200 independently-labelled images (excludes `ai_confirmed`
+Run `f370d26e`, 2026-08-17, the first clean-gateway measurement (0.1% loss).
+Headline over the 200 independently-labelled images (excludes `ai_confirmed`
 labels, which cannot disagree with the pipeline that produced them):
 
 ```
-End-to-end        86.1%    chips both counted and valued right
-Count recall      94.7%    of real chips, how many were counted
-Count precision   98.2%    of counted chips, how many were real
-Denomination      90.9%    of counted chips, right value
-Value accounted   82.7%    money-weighted
+End-to-end        85.6%    chips both counted and valued right
+Count recall      97.5%    of real chips, how many were counted
+Count precision   99.0%    of counted chips, how many were real
+Denomination      89.4%    ex-gateway — COMPARE THIS ACROSS RUNS
+Value accounted   86.0%    money-weighted
 ```
 
-Per image: **39.7% exact**, 69.6% within ±1 chip, 85.4% within ±2.
+Per stack: **84.5% exact**, 95.9% within ±1, MAE 0.23.
+
+### How the total lands, which is what the product returns
+
+```
+exact          49.2%
+within 1%      56.6%
+within 5%      64.7%
+within 10%     72.1%
+median error    0.15%
+> 50% off      30 images
+> 200% off      9 images   (worst: 1,486%)
+```
+
+**Do not lead with "49% exact" and do not optimise it.** It fails an image for
+one miscounted chip in a hundred. And do not lead with MAPE (31.8%) either — it
+is mean-based, so a single 1,486% image drags it for everyone. The honest
+summary is the median (0.15%) plus the tail: **half of all images are
+essentially perfect, 72% are within 10%, and about 30 are catastrophically
+wrong.** Those 30 are the product problem.
+
+**Run-to-run noise, measured across three runs of identical code:** ~0.6pp on
+denomination, ~0.4pp on total-value-exact, and 0.0pp on counting (counting is
+deterministic given identical input — 241 of 258 images produced byte-identical
+counts across two runs). Do not read a counting delta under ~0.5pp, or a
+denomination delta under ~1pp, as real.
 
 ### How wrong is a wrong count
 
-Per stack, at production threshold, 933 stacks:
+Per stack under `fullImage` @0.6, 957 stacks:
 
-- **72.5% exact**
-- of the 27.5% wrong: **70% off by exactly one chip**, 16% by two, 4% by three,
-  9% by four or more
-- direction is lopsided — 187 undercounts to 70 overcounts
-- median error 1 chip, mean 1.74
+```
+exact      809  84.5%     —
+off by 1   109  11.4%   50.5% of all chip error
+off by 2    26   2.7%   24.1%
+off by 3     7   0.7%    9.7%
+off by 4+    6   0.6%   15.7%
+```
 
-Two distinct failure modes hide in that: the common off-by-one (40% of chip
-error, spread thin — a boundary-precision problem) and a rare catastrophic tail
-of **24 stacks off by 4–14 chips** which is a third of all chip error from 2.6%
-of stacks. Only 4 of those are zero-detects; the rest found some chips and
-missed a consecutive run.
+Direction is still lopsided — **206 undercounts to 77 overcounts**, a 2.7:1
+ratio unchanged from the per-stack era even though the absolute numbers fell.
+
+**The catastrophic tail has largely closed on its own.** It was 24 stacks off by
+4–14 chips carrying a third of all chip error; under full-image it is **6 stacks
+and 15.7%**. The off-by-one band is now the dominant share at 50.5%, which is a
+boundary-precision problem — and the overlap sweep proves it is not recoverable
+by tuning NMS.
 
 ### Where the error is, by stack height
 
+Run `f370d26e`, per-chip miss rate rather than recall — the shape that
+distinguishes causes:
+
 ```
-height   %chips   recall   %of all error   %of VALUE error
-1–2        2.7%    59.6%       20.3%           14.5%
-3–5        9.8%    91.7%       21.0%            9.4%
-6–10      24.4%    97.6%       18.8%           18.4%
-11–20     51.8%    98.7%       20.1%           44.4%   ← the money
-21+       11.3%    92.7%       19.9%           13.4%
+band      chips   under-rate   off by -1   off by -2 or worse
+1–2         228      0.88%          2          0
+3–5         825      0.97%          8          0
+6–10      2,101      1.43%         16          7
+11–20     4,547      1.94%         37         19
+21+         944      2.12%          4          5
 ```
 
-Chip error is spread almost evenly. **Value error is not** — 3–20 chip stacks
-carry 73% of it. Short stacks have the worst *rate* but a small share of
-*volume*, and real-world photos rarely contain them, so they are hard to collect
-more of.
+**The per-chip miss rate climbs monotonically with stack height, 0.88% →
+2.12%.** That is the signature of apparent size, not of a training gap: a
+missing chip *type* gives a roughly constant per-chip failure probability
+wherever it appears, while a rate that rises with height means chips getting
+physically closer together in the frame. 11–20 stacks carry ~13px of chip band
+in a 1600px frame.
+
+**Off-by-2-or-worse appears only above 6 chips** — zero cases in the two short
+bands, 31 above. An annotation-convention problem (a missed bottom chip, an
+inconsistently labelled top rim) produces off-by-one everywhere and nothing
+worse. Losing a *run* of consecutive chips is a resolution failure.
+
+Value error remains concentrated in 3–20 chip stacks. Short stacks have the
+worst rate but a small share of volume, and real photos rarely contain them.
 
 ## Tuned constants, and why
 
@@ -120,6 +193,10 @@ one without an eval run is guesswork.
 | `DEFAULT_COUNT_MODE` | `fullImage` | Moved from `perStack` 2026-08-15, together with the threshold above — one decision, not two. |
 | `STACK_TARGET_HEIGHT_FRAC` | `0.18` | Each stack crop is scaled so the box occupies this fraction of the canvas. Fixes short stacks falling under the detection threshold at native scale. |
 | `STACK_SCALE_MAX` | `2.5` | Cap on that upscale, so short stacks do not blur into mush. |
+| `STACK_SEG_OVERLAP` | `0.8` | **Swept 2026-08-17 — was the last unmeasured constant, and it is already optimal.** Higher = less suppression = more boxes. Plateau across 0.76–0.80, falling away both sides; 0.78 leads by 0.4pp which is inside noise. See the sweep below. |
+| `LABEL_ATTEMPT_TIMEOUT_MS` | `30_000` | Per OCR attempt. Healthy latency is p50 6.9s / max 16.3s measured over 40 calls, so this is ~2x headroom. Was 25s. |
+| `LABEL_TOTAL_BUDGET_MS` | `48_000` | Whole-stack retry budget, deadline-based. Exists because 3 × 25s + backoff = 78s exceeded the routes' own `maxDuration = 60`, so the third attempt could never return in production. |
+| `COLOR_MATCH_SETS_VALUE` | `true` | Whether colour matching may set a denomination or only advise. Withholding was tried and measured worse — see Ruled out. |
 | `COUNT_GAP_RATIO_MAX` | `1.6` | Counting-confidence gate. Chips sit at near-constant pitch; a largest-gap/median-gap ratio above this means a chip was skipped. 86% precision; loosening to 1.5 or 1.4 multiplied false alarms for little recall. |
 | `FRAMING_MIN_CONF` | `0.75` | In `framing.ts`. Raised from 0.40 alongside the retrained framing detector (`framing-detector-3-yolov8s-t1`, 2026-08-14) — probed live but **not yet measured by a full eval**. Passed to Roboflow as the API confidence param, so sub-threshold boxes are never returned: a missed stack vanishes silently. |
 
@@ -177,8 +254,50 @@ the median framing-box WIDTH (a chip diameter — unlike stack height it does no
 depend on how many chips are stacked), pad until it hits a target, shift the
 boxes, count, shift the detections back. No extra inference. OFF BY DEFAULT.
 
-**`STACK_SEG_OVERLAP` has never been swept** and is not in the constants table
-above. It has been 0.8 since before any measurement work.
+**`STACK_SEG_OVERLAP` is now swept and stays at 0.8** — see the sweep below. It
+is not the second route to this problem after all: loosening NMS does recover
+suppressed chips, but it invents more than it recovers at every step.
+
+**MOVED BEFORE FRAMING, 2026-08-17.** Until then `autoFit` ran *after* the
+framing inference and affected counting only — which meant it could never help
+the case it was built for. A close-up the framing detector returns no boxes for
+never reaches the padding step at all; there is no box to pad around.
+
+Measured on `20231125_135755.jpg`, a 1024×506 landscape close-up the detector
+fails completely on (one 0.125-confidence box, on a green glass ornament, and
+nothing on the three Triton stacks):
+
+```
+variant                  canvas       stack w   kept @0.75   top confidences
+original               1024x 506         29%        0         0.13
+height x2 (the cap)    1024x1012         29%        2         0.92 0.91
+width x2               2048x 506         14%        0         —
+both x2                2048x1012         14%        0         0.04
+both x3                3072x1518        9.6%        3         0.90 0.89 0.80
+both x4                4096x2024        7.2%        2         0.90 0.88 0.62
+```
+
+Three stacks found at 3× is the correct count. **The framing detector has the
+same apparent-size sensitivity as the counter**, and the padding autoFit already
+computes would have rescued 2 of 3 stacks had it run first. Both Roboflow models
+are trained on 9:16 frames, so the canonicalisation belongs before any inference.
+
+Note the curve is erratic rather than a clean threshold — 14% relative stack
+width finds nothing while both 29% and 9.6% work — so do not tune a constant on
+it. One photo.
+
+**Effect on the labelled set: none.** `npm run eval:framing` over all 334 images,
+padded and unpadded arms, returned identical verdicts, identical box counts and
+an identical rule breakdown. 241 of 258 labelled images are already ≥9:16, so the
+pad is a true no-op on them. The change is safe and inert here; its value is
+entirely on photos the eval set does not contain.
+
+**One coupling this exposed.** `MIN_BOX_AREA_FRAC` is a fraction of *image* area
+and padding grows the area without changing any box, so judging it on the padded
+frame tightens the filter by exactly the pad factor. It cost a real stack on two
+labelled photos (5 boxes → 4) at padFactor 2. Both `detectStackBoxes` and
+`/api/eval/framing` now divide the pad back out and measure boxes against the
+content.
 
 **SHIPPED 2026-08-16 as `autoFit`, ON by default: pad HEIGHT to 9:16.**
 
@@ -207,13 +326,14 @@ Landscape input is capped, not trusted: 16:9 would need its height tripled and
 nothing in the eval set is landscape, so AUTOFIT_MAX_PAD_FACTOR bounds it at 2x
 and such photos get part of the correction.
 
-**`STACK_SEG_OVERLAP` is still unswept**, and it is the other route to the same
-cause: on one close-up, dropping it to 0.5 took 33 -> 17. Whether it is still
-needed now that aspect is canonicalised is an open question, and answering it
-needs a handful of close-up photos with hand counts — see the monoculture note below, which is the
-same gap wearing a different hat. Note the second close-up gets WORSE with
-padding (33 -> 35), but it has no hand count, so that comparison is worthless
-until it does.
+**`STACK_SEG_OVERLAP` was swept on 2026-08-17 and is NOT the second route to
+this.** On one close-up, dropping it to 0.5 took 33 -> 17, which looked like a
+lever. Measured across the whole labelled set it is not one: 0.8 is already the
+optimum and every step away from it trades undercount for more overcount. It can
+still rescue an individual over-counting close-up, but only by wrecking
+everything else, so it is not a global fix. Note the second close-up gets WORSE
+with padding (33 -> 35), but it has no hand count, so that comparison is
+worthless until it does.
 
 ## The eval set is a monoculture — every number here is conditioned on it
 
@@ -238,7 +358,125 @@ staged shoot of deliberately off-centre photos, hand-counted.
 The public API docs now tell customers to centre the row, on the strength of
 "the model has only ever seen centred photos" rather than a measured penalty.
 
+## The overlap sweep — settled 2026-08-17, 0.80 is right
+
+`STACK_SEG_OVERLAP` had never been swept and was the last unmeasured constant.
+It is now measured and it is already at its optimum. Full labelled set, 249
+usable images, confidence held at 0.6:
+
+```
+thr    stacks exact   images exact   under   over    net    MAE
+0.70          78.1%         56.2%     393     52   -341   0.475
+0.76          83.2%         64.3%     257     67   -190   0.346
+0.78          83.8%         65.5%     243     75   -168   0.339
+0.80          83.4%         63.5%     224     97   -127   0.343   <- shipped
+0.82          81.5%         61.0%     200    127    -73   0.349
+0.84          77.1%         51.0%     179    206    +27   0.411
+0.88          62.9%         31.3%     124    612   +488   0.785
+```
+
+A live run at 0.9 confirmed the top of the curve on real inference: **51.3%
+stacks exact, undercount 206 → 73 but overcount 77 → 1,260.** Higher overlap
+means LESS suppression; moving it up to fix undercounting is the wrong
+direction.
+
+**The valuable part is the shape, not the winner.** Undercount genuinely falls
+as suppression loosens — 224 → 179 → 124 — so the missing chips *are* in the
+candidate set, being suppressed. But overcount rises faster at every step: 97 →
+206 → 612. There is no threshold that recovers a missed chip without inventing
+more than it gains. Duplicate proposals and genuinely adjacent chips are not
+separable by IoU at ~13px of chip band, so **the undercount cannot be tuned away
+and is a resolution/training problem.**
+
+### How the sweep works, and the trap in it
+
+NMS runs server-side at Roboflow, so unlike confidence it cannot be filtered back
+out of a response. `scripts/overlap-sweep.mjs` fetches the candidate set once per
+image with suppression nearly off (`overlap: 0.99`) and replays NMS locally at
+every threshold — one inference per image for the whole curve, Roboflow-only, and
+it can step in 0.01 increments. The replay was validated against real fetches at
+0.80: **5 of 5 images reproduced exactly.**
+
+**The trap:** the probe returns boxes in the framing detector's order, not
+left-to-right, while `expectedStacks` is left-to-right. The first version of the
+sweep zipped them by index and produced a confident, entirely fictional curve —
+0.80 at 40.5% stacks-exact against the real run's 84.5%. It was caught only
+because a real anchor existed to disagree with it. This is the same index-zip
+mistake that invented the "tall stacks are occluded" finding below. **Sort by
+`box.x` before pairing, and always sweep against a value you have measured for
+real.**
+
 ## Ruled out — do not re-investigate
+
+**"Reducing OCR abstentions is a real opportunity."** It is not, and this was
+the second attempt. Probed 145 abstained stacks by re-asking the model for a
+`bestGuess` alongside the usual abstention:
+
+```
+                              n     bestGuess   colour tier
+colour tier baseline        145         —          85.5%
+bestGuess                   145       46.9%          —
+  at high confidence          0         —             —
+  at medium                  47       63.8%        85.1%
+  at low                     98       38.8%        85.7%
+where the two disagree       79        5.1%        75.9%
+```
+
+The model returned **high confidence zero times** out of 145, and where its
+guess disagrees with the colour tier the colour tier is right fifteen times more
+often. Every policy loses: preferring the guess at medium-or-better costs 10
+stacks, always taking it costs 56. The control held — 100% still omitted `value`,
+so adding the ask did not relax the abstention rule.
+
+**Abstentions are an information problem, not a prompt problem.** The digits are
+not in the pixels. This also explains the earlier native-resolution-crop result
+(70 fewer abstentions, 28 more misreads): asking harder makes the model invent.
+The only real fix is capture-side — get the face legible. Abstained stacks
+already reach 85.5% through colour, only 7.7pp behind the OCR tier, so the whole
+item was worth ~2pp even if it had worked.
+
+**"Colour matching should stop guessing and return the stack unvalued."** Sound
+reasoning, measured worse, reverted. colorMatch is 8.7% of stacks at 64.6%, and
+of the 30 images off by >50%, fourteen held a wrong colorMatch stack while zero
+of the 128 exact images did. Withholding its guess:
+
+```
+images exact       49.6% -> 45.7%
+within 10%         72.1% -> 65.5%
+median error       0.15% -> 1.17%
+blowups >50%          30 -> 38      <- rose
+blowups >200%          9 -> 4       <- the one real gain
+worst case          1486% -> 900%
+MAPE               33.6% -> 24.4%   <- mean only, outlier-driven
+```
+
+The flaw was treating an unvalued stack as neutral. It is not: it makes the
+total too LOW by that stack's entire value, which is as large a percentage error
+as a wrong value. Moderate errors swap one-for-one and only the extreme tail
+improves. Worth revisiting only as a **targeted** rule — withhold on tall stacks,
+or on low Delta-E margin — never as a blanket policy. `colorMatchGuess` is on
+every stack in the response either way, so a stored run can always show what it
+would have said.
+
+**"The eval set contains images that are too hard and should be pruned."** The
+"hard" cases are gateway casualties, not hard photographs. Banding run
+`bb687256` by end-to-end score:
+
+```
+band          cases   avg px/chip   avg chips   framing broken   % stacks lost to gateway
+>= 90%          157          28.2          33         2                24%
+70-90%           52          24.0          33         3                33%
+50-70%           28          29.2          37         2                34%
+< 50%            21          26.6          37         2                61%
+```
+
+Every marker of a genuinely difficult photo is **flat** — apparent chip size,
+stack size, framing failures. The only column that moves is gateway loss. Also
+note the set *is* real production data (mobile-app snapshots) and is already
+narrower and easier than what a business customer's fixed overhead camera will
+send. If a slice needs separating, use `tags` and report per stratum; the
+`ignored_at` / `ignore_reason` mechanism already exists for genuinely
+out-of-scope cases and holds 76 `illegal_layout` images.
 
 **"Re-framing the input helps."** Four separate attempts, all neutral or
 harmful, on the shipped models:
@@ -656,7 +894,8 @@ tuning knobs):
 | `countMode` | `perStack` \| `fullImage` \| `hybrid` | `eval` and `eval:sweep` take `--count-mode` |
 | `hybridMinCount` / `hybridMaxConfidence` | number | the `hybrid` escalation trigger; `eval` takes `--hybrid-min-count` / `--hybrid-max-conf` |
 | `maxDim` | number | added 2026-08-16; `eval:probe --max-dim`. Swept and settled — see Ruled out |
-| `autoFit` / `autoFitTarget` | boolean / ratio | pad height to a minimum aspect; ON by default, `autoFitTarget` is the ratio (9:16) |
+| `autoFit` / `autoFitTarget` | boolean / ratio | pad height to a minimum aspect BEFORE framing and counting; ON by default. `eval` takes `--auto-fit` / `--autoFit` |
+| `overlap` | number | added 2026-08-17 on `countFullImage` and `/api/eval/count-probe`; swept by `scripts/overlap-sweep.mjs`. Settled at 0.8 |
 | `framingCheck` | `none` \| `strict` | public API uses strict |
 
 **`labelModel`, `faceCropSource` and `rereadOnConflict` were listed here and DO
@@ -675,7 +914,6 @@ Adding the option is the fix; until then, do not trust that script.
 | `labelModel` | gateway id | `scripts/model-ab.mjs` already sends it and is silently a no-op without it — see above |
 | `countModel` / `countVersion` | Roboflow ids | currently the `STACK_COUNT_*` constants; a version bump should be an eval flag, not an edit |
 | `framingModel` / `framingVersion` / `framingMinConf` | ids + number | same reason; `FRAMING_MIN_CONF` went 0.40 -> 0.75 mid-session and its effect could not be isolated from the detector change |
-| `overlap` | number | `STACK_SEG_OVERLAP` is 0.8 and has never been swept — the one remaining unswept constant, and the other route to the close-up over-count. Needed on the probe endpoint to sweep it without gateway spend |
 | `hybridMaxCount` | number | to cap the `hybrid` band at 20, which is the untested narrower trigger |
 
 **Eval-harness selection already exists** — `scripts/eval-run.mjs` supports
@@ -713,42 +951,122 @@ as `Untitled-1.jpg` and `Untitled-2.jpg`. Only the second has a real count (25).
 when it was 25, and every conclusion drawn from it was wrong until the owner
 corrected it — including a shipped default that had to be reverted the same day.
 
-A dozen deliberately close-up photos, hand-counted, would settle items 2, 3, 5
-and 7 at once. It is also the start of fixing the monoculture, since the
-labelled set contains no close-ups at all.
+A dozen deliberately close-up photos, hand-counted, would settle items 6, 7 and
+8 at once. It is also the start of fixing the monoculture, since the labelled set
+contains no close-ups at all — and it is now the ONLY way to judge the
+pad-before-framing change, which is measurably inert on everything currently
+labelled.
 
-### 2. `STACK_SEG_OVERLAP` has never been swept
+### 2. The ~30 catastrophically wrong images
 
-It has been `0.8` since before any measurement work and is not in the tuned
-constants table. It is the other route to the same cause `autoFit` addresses —
-on one close-up, dropping it to 0.5 took a count of 33 to 17. Whether it is
-still needed now that aspect is canonicalised is unknown, as is whether a lower
-value starts deleting real chips in tall stacks where neighbours genuinely
-touch. `npm run eval:probe` sweeps it without gateway spend once the probe
-endpoint takes an `overlap` parameter (it does not yet).
+The biggest measured defect and the one nobody has looked at. 30 images are off
+by more than 50% on the total, 9 by more than 200%, worst 1,486% — against a
+median error of 0.15%. Half the value error in the product sits in about 12% of
+images.
 
-### 3. One clean-gateway eval
+Fourteen of the 30 held a wrong `colorMatch` stack, but withholding those
+guesses made things worse overall (see Ruled out), so the fix is not the tier —
+it is whatever is actually happening on those specific photos. **Pull them up
+one by one and find out whether it is one repeated failure or thirty different
+ones.** No tuning, no eval run: just look.
 
-Denomination and value under the shipped configuration have never been
-measured: every full-image run lost 181-568 of ~957 stacks to AI Gateway
-failures, which pushes stacks onto colour matching at 67.6% and makes MAPE,
-denomination accuracy and the pass rate unreadable. Counting metrics survive
-degradation; money metrics do not. **Check `ocr.failed` before reading any
-number from a run.**
+### ~~3. One clean-gateway eval~~ — DONE 2026-08-17
 
-### 4. Gateway resilience is half-done
+Run `f370d26e`, 0.1% gateway loss. Denomination 89.4% ex-gateway, value
+accounted 86.0%, counting 84.5%. The figures are in Current accuracy above.
 
-`readLabel` retries (3 attempts, 25s cap, 1s/2s backoff), sized from the
-measured failure mix: 63 of 70 were fast "Gateway request failed", 7 were 300s
-HTTP/2 hangs. Still open: when OCR ends `failed` even after retries,
-`colorMatch` is still allowed to guess, which is what turned an outage into a
-63x overestimate. A failed-OCR stack should surface as degraded/unvalued —
-`ocr.failed`, the `DEGRADED` log and the public API's `degraded` block all
-exist; only the tier logic ignores them. Suggested shape: all stacks failed ->
-`502 upstream_error`, not billed; some failed -> return the count with those
-stacks unvalued rather than guessed.
+The lasting change is that this can no longer silently go wrong: the harness
+prints stacks lost to the gateway, shows a `⚠ DEGRADED RUN` banner above the
+accuracy figures when loss exceeds 2%, and reports **denomination ex-gateway**,
+computed only over stacks OCR actually answered. That figure holds still while
+the gateway moves and is the one to compare across runs.
 
-### 5. `hybrid` is implemented, measured and NOT shipped
+### 4. Gateway resilience — measured, partly fixed, one piece left
+
+**What the failures actually are.** All 302 in run `bb687256` carried the same
+error: `Gateway request failed: The operation was aborted due to timeout`. Not a
+402, not credit. They were spread evenly across all 32 minutes of the run at
+eval concurrency 2 — a steady ~30% of stacks, which at 3 attempts each means
+~67% of individual attempts exceeded the 25s cap.
+
+**But 25s was not too tight.** Measured over 40 real calls at the same
+concurrency: p50 6.9s, p90 14.7s, **max 16.3s, and zero exceeded 25s**. The
+gateway simply had a bad 32-minute stretch. Raising the cap would not have saved
+those calls unless bad-period latency happened to land between 25s and the new
+value.
+
+**What was genuinely broken:** 3 attempts × 25s + backoff = 78s against the count
+routes' own `maxDuration = 60`, so in production the third attempt could never
+return — Vercel killed the function first. Now a deadline-based
+`LABEL_TOTAL_BUDGET_MS = 48_000` with a 30s per-attempt cap, which fits.
+
+**Still open:** when OCR ends `failed` even after retries, `colorMatch` is still
+allowed to guess. Withholding unconditionally measured worse (see Ruled out), so
+the shape to try is narrower — all stacks failed → `502 upstream_error`, not
+billed; *some* failed → return the count with those stacks flagged, and consider
+withholding only where the guess is most expensive (tall stacks, low Delta-E
+margin).
+
+### 5. Colour names — tooling built, ceiling measured at ~2pp
+
+`snapByColorName` accepts a read name only when it identifies exactly ONE
+denomination in the event, so a name shared by two is worth nothing to either.
+Measured on `event_chips`: **18 of 135 events hold such a name, trapping 39
+denominations.** The 58 eval stacks sitting on a trapped denomination scored
+**63.8% on denomination against 86.1% for the rest — and `colorName` fired on
+exactly ZERO of them.** That is the mechanism, not a correlation. Almost every
+collision is a factor-of-ten pair (blue = 100/1000, white = 100/10000), so a
+wrong pick costs an order of magnitude.
+
+**The ceiling is low, and it is worth knowing before spending days here.** Taking
+the name the model most often actually calls each denomination in stored runs —
+a perfect oracle, unavailable to a human labeller — and requiring uniqueness:
+
+```
+stacks with a model-read colour name                       633
+  read their denomination's most common name               556   87.8%
+  would resolve CORRECTLY under a perfect registry         487   76.9%   <- ceiling
+denominations whose most common name collides with another  39 of 255  (15%)
+```
+
+**76.9% is the best any registry can achieve**, hand-written or not, and 15% of
+denominations are irreducible — the model calls two *different* denominations
+the same thing. Rolled through the abstained population that is roughly +2pp
+overall, and the estimate is optimistic because the modal name was derived from
+the run it was scored against.
+
+**Do not hand-label to human accuracy.** The target is not "what would a person
+call this chip" but "what will the model say at count time" — a human writing
+"burgundy" for a chip the model calls "Red" scores zero.
+
+Built today, all reusable:
+
+- `scripts/color-name-from-photo.mjs` names one **event** per call with every
+  reference photo in the message, so names can be made mutually distinguishing —
+  distinguishability is a property of the SET, and naming chips one at a time
+  cannot guarantee it. Resolved 18 colliding events down to 3, preferring two
+  different base names over a qualifier because a qualified name ("Navy") is one
+  the count-time prompt will not produce.
+- `scripts/color-name-fix.mjs --collisions-only` writes only the provably-safe
+  class — a duplicated name is worth zero, so any non-colliding replacement is a
+  strict improvement — leaving blanks and out-of-vocabulary names for a separate
+  pass.
+- `scripts/color-name-simulate.mjs` scores a proposed name set against a **stored
+  run** with no `event_chips` write and no inference: `snapByColorName` is a pure
+  function of (read name, registry), so it can be replayed exactly. This is how
+  the collisions-only plan was found to be worth **+1 stack net, fix:break 3:2** —
+  before writing anything.
+- `/eval/colors` and `/api/eval/chip-colors` for reviewing and correcting by
+  hand, with a guard that **rejects a rename that would create a collision** and
+  warns on a name outside the model's vocabulary.
+
+**The real unlock is not naming at all** — it is passing the event's registered
+names into the OCR prompt as a *closed vocabulary*, so the read lands inside the
+registry by construction. That also kills the separate finding that 157 of 657
+read names (24%) matched nothing registered. It is a pipeline change and needs
+its own eval.
+
+### 6. `hybrid` is implemented, measured and NOT shipped
 
 Full-image, then a per-stack re-scan of stacks counting >= `hybridMinCount`.
 Paired against full-image over 249 images / 937 stacks, it escalated 311 stacks
@@ -761,7 +1079,7 @@ The untested version is a narrower trigger: cap the band at 20, and/or use the
 (64% of escalations changed nothing). Capping needs a `hybridMaxCount` option,
 which does not exist.
 
-### 6. An input-quality gate, if you want to refuse rather than guess
+### 7. An input-quality gate, if you want to refuse rather than guess
 
 Apparent chip size predicts count error strongly — stacks under 12px per chip
 run 57% exact against 94% at 22+ — and it is computable at response time as box
@@ -776,7 +1094,7 @@ Note OCR abstention is NOT a usable trigger for this: it predicts denomination
 trouble, not counting trouble. One photo abstained on 4 of 5 stacks and counted
 perfectly.
 
-### 7. `autoFit` is unmeasured outside portrait phone photos
+### 8. `autoFit` is unmeasured outside portrait phone photos
 
 It pads height to 9:16 and is a no-op on 17 of 18 sampled labelled images
 (0.489-0.502, the app's own shape); the one 0.750 exception was unchanged.
@@ -784,14 +1102,14 @@ Landscape input is capped at `AUTOFIT_MAX_PAD_FACTOR` (2x) rather than trusted,
 because a 16:9 frame would need its height tripled and nothing in the eval set
 is landscape. A business customer's fixed overhead camera is exactly that case.
 
-### 8. `labelModel` does not exist, and one script assumes it does
+### 9. `labelModel` does not exist, and one script assumes it does
 
 `scripts/model-ab.mjs` posts `labelModel` to `/api/chips/count`, which ignores
 it. **Every A/B it has produced compared the same model against itself.** The
 label model is hardcoded to `anthropic/claude-sonnet-4.6` in `readLabelOnce`.
 Adding the option is the fix; until then do not trust that script.
 
-### 9. Older counting work, still valid
+### 10. Older counting work, still valid
 
 - **Look at the 24 stacks off by 4-14 chips.** A third of chip error from 2.6%
   of stacks, only 4 of them zero-detects. Crops are rendered in
@@ -823,7 +1141,38 @@ belongs to the CV work.
 is judged on the stacks the detector matched, and the chip and value tallies
 still charge the missed chips. Stored per-result scores are frozen at ingest and
 a run PATCH only re-aggregates, so **pass rate is not comparable across that
-date**; counting, denomination and value are.
+date**; counting, denomination and value are. Because scores are frozen, a new
+per-case metric only appears on runs made after it was added.
+
+**Harness bugs fixed 2026-08-17 — all three had corrupted stored results.**
+
+- **`ocrFailed` was never printed.** The summary showed `ocrWrong` and
+  `ocrAbstained` only, so a run that lost a third of its stacks to the gateway
+  read as a run with mediocre denomination accuracy. Five consecutive runs were
+  interpreted that way. Now: stacks lost, a `⚠ DEGRADED RUN` banner above the
+  accuracy figures when loss exceeds 2%, and `denomination.exGateway`.
+- **Unknown flags were silently dropped.** `--autoFit false` was not a flag the
+  harness had, so run `aae72120` is stored with the note "autoFit off" having run
+  with autoFit fully ON for all 258 images — 32 minutes and ~$3 producing a
+  record that contradicts itself. Unknown flags now abort.
+- **`--notes` discarded the machine record.** It was
+  `notes: flag('notes') ?? autoNotes`, so passing notes threw away the override
+  list *and* the working-tree-dirty marker. **This is why every run from
+  2026-08-14 to 08-16 stores `git_sha = e7d60c68`, a commit that predates
+  `fullImage` mode by two days.** Those runs' code state is unrecoverable from
+  the database. Now both are kept.
+
+**Two measurement traps worth remembering**, both of which produced confident
+false findings today before being caught:
+
+- **Index-zip alignment.** `expectedStacks` is left-to-right; the probe returns
+  boxes in detector order. Pairing them by index gave a fully plausible overlap
+  curve showing 0.80 at 40.5% stacks-exact against the real run's 84.5%. Sort by
+  `box.x`. The same mistake previously invented the "tall stacks are occluded"
+  finding.
+- **Sweep against a real anchor.** Both fictional results above were caught only
+  because a real measured value existed to disagree with them. An offline sweep
+  with no anchor is a hypothesis, not a measurement.
 
 **Portal.** Three things:
 

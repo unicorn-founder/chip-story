@@ -138,6 +138,38 @@ export const STACK_COUNT_VERSION = 'stack-count-inzqf-52-yolov8s-seg-t1';
 // swept. The two do not transfer: under 'fullImage', 0.75 is the WORST of the
 // six. Never move one of these without the other.
 export const STACK_SEG_CONFIDENCE = 0.6;
+
+/**
+ * NMS threshold handed to Roboflow. SWEPT 2026-08-17 and 0.80 is the optimum —
+ * this was the last constant in the file that had never been measured.
+ *
+ * Higher means LESS suppression, so more boxes survive. Full labelled set, 249
+ * images, confidence held at 0.6, NMS replayed offline from one candidate fetch
+ * per image (scripts/overlap-sweep.mjs):
+ *
+ *     thr     stacks exact   under   over    net
+ *     0.70          78.1%      393     52   -341
+ *     0.76          83.2%      257     67   -190
+ *     0.78          83.8%      243     75   -168
+ *     0.80          83.4%      224     97   -127   <- shipped
+ *     0.82          81.5%      200    127    -73
+ *     0.84          77.1%      179    206    +27
+ *     0.88          62.9%      124    612   +488
+ *
+ * A plateau across 0.76-0.80 falling away on both sides. 0.78 leads by 0.4pp,
+ * inside the ~0.6pp run-to-run noise, so it is not a real difference.
+ *
+ * THE USEFUL FINDING IS THE SHAPE, NOT THE WINNER. Undercount really does fall
+ * as suppression loosens — 224 -> 179 -> 124 — so the missing chips ARE in the
+ * candidate set being suppressed. But overcount rises faster at every step, 97
+ * -> 206 -> 612. There is no threshold that recovers a missed chip without
+ * inventing more than it gains: duplicate proposals and genuinely adjacent chips
+ * are not separable by IoU at ~13px of chip band. The undercount is a
+ * resolution/training problem and cannot be tuned away here.
+ *
+ * A live 0.9 run confirmed the top of that curve on real inference: 51.3% stacks
+ * exact, undercount 206 -> 73 but overcount 77 -> 1,260.
+ */
 export const STACK_SEG_OVERLAP = 0.8;
 
 /**
@@ -586,13 +618,18 @@ export async function countFullImage(
     normalizedB64: string,
     stackBoxes: StackBox[],
     img: { width: number; height: number },
-    segConfidence: number
+    segConfidence: number,
+    /** NMS threshold. Defaults to STACK_SEG_OVERLAP; exposed so the eval can
+     *  sweep the one constant in this file that has never been measured.
+     *  Higher = less suppression = more boxes kept: 0.9 turned 206 undercounted
+     *  chips into 73, and 77 overcounted into 1,260. */
+    segOverlap: number = STACK_SEG_OVERLAP
 ): Promise<CountedDetections> {
     const seg = await runSegmentation(normalizedB64, {
         modelId: STACK_COUNT_MODEL_ID,
         version: STACK_COUNT_VERSION,
         confidence: segConfidence,
-        overlap: STACK_SEG_OVERLAP,
+        overlap: segOverlap,
     });
 
     // Roboflow reports its own working resolution; scale back to decoded-image
@@ -816,9 +853,76 @@ type LabelRead =
  * and returned a 63x overestimate. Every failure this loop absorbs is a
  * catastrophic-guess opportunity removed.
  */
-const LABEL_ATTEMPT_TIMEOUT_MS = 25_000;
+/**
+ * MEASURED 2026-08-17, 40 real calls through the gateway at the eval's own
+ * concurrency: p50 6.9s, p90 14.7s, p95 16.0s, max 16.3s, and NOT ONE over 25s.
+ * So the old 25s cap was never tight against healthy latency — it has ~1.5x
+ * headroom on the worst observed call. 30s keeps that headroom and buys back the
+ * band between 25s and 30s, which costs nothing when the gateway is well.
+ *
+ * What the cap cannot fix: run bb687256 lost 302 of 962 stacks to this timeout,
+ * spread evenly across all 32 minutes at concurrency 2 — a steady ~30% of stacks,
+ * which at three attempts each means ~67% of individual attempts exceeded 25s.
+ * Against a p95 of 16s that is not tightness, it is a degraded gateway. No
+ * per-attempt value rescues a call that hangs.
+ */
+const LABEL_ATTEMPT_TIMEOUT_MS = 30_000;
 const LABEL_MAX_ATTEMPTS = 3;
 const LABEL_RETRY_BACKOFF_MS = 1_000;
+/**
+ * Ceiling on ALL attempts for one stack, so the retry loop can never outlive the
+ * route that called it.
+ *
+ * The routes set `maxDuration = 60`. Three 30s attempts plus backoff is 93s, so
+ * without a deadline the later retries are unreachable in production — Vercel
+ * kills the function first, and the work spent waiting is wasted rather than
+ * merely late. 48s leaves ~12s for normalisation, framing, counting and the crop
+ * work that runs alongside these reads.
+ *
+ * The effect is that attempt count becomes a function of how slow the gateway is
+ * rather than a constant: three quick attempts when it is healthy, one or two
+ * when each is grinding toward the cap. Raise `maxDuration` and this can rise
+ * with it — they have to move together.
+ */
+const LABEL_TOTAL_BUDGET_MS = 48_000;
+
+/**
+ * Whether the colour-match tier may SET a stack's denomination, or only advise.
+ *
+ * ON. Withholding was tried on 2026-08-17 and MEASURED WORSE — the reasoning for
+ * it was sound and the result did not follow, so it is recorded here rather than
+ * rediscovered.
+ *
+ * The case for withholding: on the first clean-gateway run colorMatch was 82 of
+ * 957 stacks (8.7%) and scored 64.6%, against 92.7% for OCR and 91.1% for colour
+ * names. Of the 30 images whose total was off by more than 50%, fourteen held a
+ * wrong colorMatch stack; of the 128 exact images, none did.
+ *
+ * What actually happened, same 258 images, colorMatch advisory only:
+ *
+ *     images exact       49.6% -> 45.7%
+ *     within 10%         72.1% -> 65.5%
+ *     median error       0.15% -> 1.17%
+ *     blowups >50%          30 -> 38      <- rose
+ *     blowups >200%          9 -> 4       <- the one real gain
+ *     worst case          1486% -> 900%
+ *     MAPE               33.6% -> 24.4%   <- mean only; outlier-driven
+ *
+ * The flaw in the argument was treating an unvalued stack as neutral. It is not:
+ * it makes the total too LOW by that stack's entire value, which is as large a
+ * percentage error as a wrong value. Withholding a 5,000 chip on a 20,000 total
+ * is a 25% miss. So moderate errors are swapped one-for-one, and only the
+ * extreme tail improves — MAPE fell because four 200%+ cases vanished while the
+ * median got eight times worse.
+ *
+ * Worth revisiting only as a TARGETED rule (withhold on tall stacks, or on low
+ * Delta-E margin), not as a blanket policy. `colorMatchGuess` stays in the
+ * response either way, so a stored run can always show what it would have said.
+ */
+const COLOR_MATCH_SETS_VALUE = true;
+/** Below this much remaining budget a further attempt cannot plausibly land, so
+ *  spending the backoff and opening another connection only delays the failure. */
+const LABEL_MIN_ATTEMPT_MS = 5_000;
 
 /** Ask Claude only for the denomination + human colour name of one chip face.
  *  Called concurrently across all stacks via Promise.all. */
@@ -831,15 +935,24 @@ async function readLabel(
         .map((v) => v.toLocaleString('en-US'))
         .join(', ');
     let lastError = 'unknown';
+    const deadline = Date.now() + LABEL_TOTAL_BUDGET_MS;
     for (let attempt = 1; attempt <= LABEL_MAX_ATTEMPTS; attempt++) {
+        // Each attempt gets whichever is smaller: its own cap, or the budget that
+        // is actually left. Without this the loop can promise more time than the
+        // route has, and the last attempt is abandoned mid-flight for nothing.
+        const remaining = deadline - Date.now();
+        if (remaining < LABEL_MIN_ATTEMPT_MS) {
+            lastError = `label budget exhausted after ${attempt - 1} attempt(s): ${lastError}`;
+            break;
+        }
         try {
-            return await readLabelOnce(base64, allowed);
+            return await readLabelOnce(base64, allowed, Math.min(LABEL_ATTEMPT_TIMEOUT_MS, remaining));
         } catch (e) {
             lastError = e instanceof Error ? e.message : String(e);
             if (attempt < LABEL_MAX_ATTEMPTS) {
                 console.warn(
                     `[count-pipeline] label read attempt ${attempt}/${LABEL_MAX_ATTEMPTS} failed ` +
-                    `(${lastError.slice(0, 90)}); retrying`
+                    `(${lastError.slice(0, 90)}); ${Math.round((deadline - Date.now()) / 1000)}s budget left, retrying`
                 );
                 await new Promise((r) => setTimeout(r, LABEL_RETRY_BACKOFF_MS * attempt));
             }
@@ -850,11 +963,17 @@ async function readLabel(
 }
 
 /** One attempt: the model call, capped so a dead connection cannot hold the
- *  stack hostage for the gateway's five-minute HTTP/2 timeout. */
-async function readLabelOnce(base64: string, allowed: string): Promise<LabelRead> {
+ *  stack hostage for the gateway's five-minute HTTP/2 timeout. The cap is passed
+ *  in rather than read from the constant, because the last attempt in a slow run
+ *  gets only the budget that remains — see readLabel. */
+async function readLabelOnce(
+    base64: string,
+    allowed: string,
+    timeoutMs: number = LABEL_ATTEMPT_TIMEOUT_MS
+): Promise<LabelRead> {
     {
         const { output } = await generateText({
-            abortSignal: AbortSignal.timeout(LABEL_ATTEMPT_TIMEOUT_MS),
+            abortSignal: AbortSignal.timeout(timeoutMs),
             model: 'anthropic/claude-sonnet-4.6',
             messages: [
                 {
@@ -1520,6 +1639,9 @@ export async function runChipCount(
             reviewReasons: string[];
             gapRatio: number | null;
             source: 'ocr' | 'colorName' | 'colorMatch' | null;
+            /** What colour matching WOULD have said, when it is advisory rather
+             *  than authoritative. Never contributes to `value` or `subtotal`. */
+            colorMatchGuess: number | null;
             cropB64: string;
         } = {
             // Which pass produced this count. In 'hybrid' the two differ per
@@ -1536,6 +1658,7 @@ export async function runChipCount(
             reviewReasons,
             gapRatio,
             source,
+            colorMatchGuess: null,
             cropB64: crops[i],
         };
         return stack;
@@ -1591,14 +1714,23 @@ export async function runChipCount(
 
     stacks.forEach((s, i) => {
         if (s.value == null && fallbackValue[i] != null) {
-            s.value = fallbackValue[i];
-            s.subtotal = s.value! * s.count;
+            if (COLOR_MATCH_SETS_VALUE) {
+                s.value = fallbackValue[i];
+                s.subtotal = s.value! * s.count;
+                s.source = 'colorMatch';
+            } else {
+                // ADVISORY ONLY (2026-08-17). The guess is reported so triage and
+                // the eval can still see what it would have said, but it does not
+                // become the stack's value and contributes nothing to the total.
+                s.colorMatchGuess = fallbackValue[i];
+            }
             s.needsReview = true;
             // Was already flagged for having no OCR value; restate the reason
             // now that the tier is known, so the list stays accurate.
             s.reviewReasons = s.reviewReasons.filter((r) => !r.startsWith('denomination_from_'));
-            s.reviewReasons.unshift('denomination_from_colorMatch');
-            s.source = 'colorMatch';
+            s.reviewReasons.unshift(
+                COLOR_MATCH_SETS_VALUE ? 'denomination_from_colorMatch' : 'colorMatch_guess_withheld'
+            );
         }
     });
 
@@ -1701,6 +1833,9 @@ export async function runChipCount(
             subtotal: s.subtotal,
             colorName: s.colorName,
             source: s.source,
+            /** Advisory only when colour matching is not allowed to set the
+             *  value — see COLOR_MATCH_SETS_VALUE. Null on a valued stack. */
+            colorMatchGuess: s.colorMatchGuess,
             needsReview: s.needsReview,
             reviewReasons: s.reviewReasons,
             countSource: s.countSource,
@@ -1717,6 +1852,7 @@ export async function runChipCount(
                     colorName: s.colorName,
                     value: s.value,
                     source: s.source,
+                    colorMatchGuess: s.colorMatchGuess,
                     ocrStatus: s.ocrStatus,
                     needsReview: s.needsReview,
                     reviewReasons: s.reviewReasons,

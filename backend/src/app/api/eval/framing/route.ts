@@ -59,7 +59,8 @@ export async function POST(req: NextRequest) {
     if (!evalAuthed(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
-        const { imageUrl } = await req.json();
+        const body = await req.json();
+        const { imageUrl } = body;
         if (!imageUrl) return NextResponse.json({ error: 'imageUrl is required.' }, { status: 400 });
 
         const res = await fetch(assertStorageUrl(imageUrl));
@@ -72,11 +73,19 @@ export async function POST(req: NextRequest) {
         // The 9:16 canonicalisation runs BEFORE framing in the pipeline as of
         // 2026-08-17, so it has to run here too or this endpoint measures the
         // pre-change decision. Same function, same default target.
+        //
+        // `autoFit: false` judges the unpadded frame — the pre-change arm. It is
+        // the only way to attribute a change in these figures to the pad, since
+        // the illegal population has grown since the 97.0%/5.9% in pipeline.md
+        // and those numbers are not a comparable baseline.
         const meta = await sharp(normalized).metadata();
-        const fitted = await autoFitApparentSize(normalized, [], {
-            width: meta.width ?? 0,
-            height: meta.height ?? 0,
-        });
+        const fitted =
+            body?.autoFit === false
+                ? { b64: normalized.toString('base64'), padFactor: 1, top: 0 }
+                : await autoFitApparentSize(normalized, [], {
+                      width: meta.width ?? 0,
+                      height: meta.height ?? 0,
+                  });
 
         const seg = await runSegmentation(fitted.b64, {
             modelId: FRAMING_MODEL_ID,

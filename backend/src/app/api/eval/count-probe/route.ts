@@ -120,7 +120,26 @@ export async function POST(req: NextRequest) {
         const countImg = fitted.padFactor > 1
             ? { width: img.width, height: canonicalPad.height }
             : img;
-        const counted = await countFullImage(fitted.b64, fitted.boxes, countImg, probeConfidence);
+        /**
+         * NMS threshold, sweepable — the one constant in count-pipeline.ts never
+         * measured. Unlike confidence, NMS runs SERVER-SIDE and cannot be
+         * filtered back out of a response, so a sweep either pays one inference
+         * per value or fetches the candidate set with suppression almost off
+         * (`overlap` near 1) and replays NMS locally. The second is what
+         * scripts/overlap-sweep.mjs does, which is why this parameter exists.
+         */
+        const overlap =
+            typeof body?.overlap === 'number' && body.overlap > 0 && body.overlap <= 1
+                ? body.overlap
+                : undefined;
+
+        const counted = await countFullImage(
+            fitted.b64,
+            fitted.boxes,
+            countImg,
+            probeConfidence,
+            overlap
+        );
 
         return NextResponse.json({
             image: { width: img.width, height: img.height },
@@ -131,9 +150,17 @@ export async function POST(req: NextRequest) {
             boxes: fitted.boxes,
             // One entry per ASSIGNED detection. Sweeping is then: for threshold
             // T, a stack's count is how many of its detections scored >= T.
+            overlap: overlap ?? null,
             detections: counted.detected.map((d, i) => ({
                 stack: counted.chipStack[i],
                 confidence: d.confidence,
+                // Geometry is here so NMS can be REPLAYED offline at any
+                // threshold from a single fetch at near-zero suppression.
+                // Without it an overlap sweep costs one inference per value.
+                cx: Number(d.center.x.toFixed(2)),
+                cy: Number(d.center.y.toFixed(2)),
+                w: Number(d.bbox.width.toFixed(2)),
+                h: Number(d.bbox.height.toFixed(2)),
             })),
             // Detections outside every framing box AT THE PROBE CONFIDENCE. An
             // upper bound for higher thresholds, since some of these would

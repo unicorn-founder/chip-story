@@ -69,6 +69,11 @@ Measures the strict framing gate against operator judgement.
   --key <secret>     Eval key              (default $EVAL_KEY / $EVAL_SECRET / $REVIEW_SECRET)
   --concurrency <n>  Images in flight      (default 4)
   --limit <n>        Cap each population    (default all)
+  --no-auto-fit      Judge the UNPADDED frame, as the gate did before
+                     2026-08-17. The pad is what this arm isolates: run
+                     with and without to attribute a change to it, since
+                     the illegal population has grown and the figures in
+                     pipeline.md are not a comparable baseline.
   --out <path>       Write full JSON results
 `);
     process.exit(0);
@@ -78,6 +83,7 @@ const BASE = (flag('base') ?? process.env.EVAL_BASE_URL ?? 'http://localhost:300
 const KEY = flag('key') ?? process.env.EVAL_KEY ?? process.env.EVAL_SECRET ?? process.env.REVIEW_SECRET;
 const CONCURRENCY = Math.max(1, Number(flag('concurrency', '4')));
 const LIMIT = flag('limit') ? Number(flag('limit')) : Infinity;
+const AUTO_FIT = !argv.includes('--no-auto-fit');
 
 if (!KEY) {
     console.error('No eval key. Pass --key or set EVAL_KEY / EVAL_SECRET / REVIEW_SECRET.');
@@ -142,7 +148,10 @@ const jobs = [
 
 const results = await pool(jobs, CONCURRENCY, async ({ c, expect }) => {
     try {
-        const r = await api('/api/eval/framing', { method: 'POST', body: JSON.stringify({ imageUrl: c.imageUrl }) });
+        const r = await api('/api/eval/framing', {
+            method: 'POST',
+            body: JSON.stringify({ imageUrl: c.imageUrl, autoFit: AUTO_FIT }),
+        });
         const got = r.valid ? 'accept' : 'reject';
         const ok = got === expect;
         if (!ok) {

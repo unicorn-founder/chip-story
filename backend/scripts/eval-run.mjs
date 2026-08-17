@@ -131,6 +131,47 @@ if (SEG_CONFIDENCE != null && !(SEG_CONFIDENCE > 0 && SEG_CONFIDENCE <= 1)) {
     console.error(`--seg-confidence must be in (0, 1] (got "${flag('seg-confidence')}").`);
     process.exit(1);
 }
+/**
+ * autoFit, which pads the frame to 9:16 before framing and counting.
+ *
+ * Accepts both `--auto-fit` (this script's kebab convention) and `--autoFit`,
+ * because the camelCase spelling is what gets typed and until now it was
+ * silently discarded: run aae72120 is stored with the note "autoFit off" and had
+ * autoFit fully ON for all 258 images. Only an explicit false is sent — an
+ * unflagged run must measure the pipeline's own default, not a value this script
+ * decided to pin.
+ */
+const AUTO_FIT_RAW = flag('auto-fit') ?? flag('autoFit');
+if (AUTO_FIT_RAW != null && !['true', 'false'].includes(AUTO_FIT_RAW)) {
+    console.error(`--auto-fit must be true or false (got "${AUTO_FIT_RAW}").`);
+    process.exit(1);
+}
+const AUTO_FIT = AUTO_FIT_RAW == null ? null : AUTO_FIT_RAW === 'true';
+
+/**
+ * Anything unrecognised is a hard error, not a shrug.
+ *
+ * This is the actual lesson of aae72120: 32 minutes and ~$3 produced a run whose
+ * stored notes contradicted what it measured, because a typo'd flag was dropped
+ * in silence. A mislabelled baseline is worse than no baseline — it gets quoted.
+ */
+const KNOWN_FLAGS = new Set([
+    'base', 'key', 'split', 'case', 'tag', 'repeats', 'concurrency', 'label', 'notes',
+    'count-mode', 'hybrid-min-count', 'hybrid-max-conf', 'seg-confidence', 'max-dim',
+    'auto-fit', 'autoFit', 'out',
+]);
+const BOOLEAN_FLAGS = new Set(['labelled-only', 'labeled-only', 'help', 'dry-run']);
+const unknown = argv
+    .filter((a) => a.startsWith('--'))
+    .map((a) => a.slice(2).split('=')[0])
+    .filter((n) => !KNOWN_FLAGS.has(n) && !BOOLEAN_FLAGS.has(n));
+if (unknown.length) {
+    console.error(`Unknown flag(s): ${unknown.map((u) => `--${u}`).join(', ')}`);
+    console.error('Refusing to run — a dropped flag produces a run whose notes lie about it.');
+    console.error('See --help for the supported set.');
+    process.exit(1);
+}
+
 // Every override goes in the run's own label and notes. A stored run whose
 // configuration is not written down is unattributable a week later, which is
 // the failure this whole flag exists to prevent.
@@ -139,6 +180,7 @@ const OVERRIDES = [
     SEG_CONFIDENCE != null ? `segConfidence=${SEG_CONFIDENCE}` : null,
     HYBRID_MIN_COUNT != null ? `hybridMinCount=${HYBRID_MIN_COUNT}` : null,
     HYBRID_MAX_CONF != null ? `hybridMaxConf=${HYBRID_MAX_CONF}` : null,
+    AUTO_FIT != null ? `autoFit=${AUTO_FIT}` : null,
 ].filter(Boolean);
 
 if (!KEY) {
@@ -298,7 +340,11 @@ try {
             label:
                 flag('label') ??
                 [`cli · ${SPLITS.length ? SPLITS.join('+') : 'all'}`, ...OVERRIDES].join(' · '),
-            notes: flag('notes') ?? (autoNotes || null),
+            // Manual notes AND the machine record, not one or the other. `??`
+            // here meant that passing --notes silently dropped the override list
+            // and the working-tree-dirty marker — which is why every run from
+            // 2026-08-14 to 08-16 stores a sha that predates the code it ran.
+            notes: [flag('notes'), autoNotes].filter(Boolean).join(' · ') || null,
         }),
     }));
 } catch (e) {
@@ -352,6 +398,9 @@ await pool(jobs, CONCURRENCY, async ({ c, r }) => {
                 debug: true,
                 ...(COUNT_MODE ? { countMode: COUNT_MODE } : {}),
                 ...(SEG_CONFIDENCE != null ? { segConfidence: SEG_CONFIDENCE } : {}),
+                // The route only honours an explicit false (route.ts), so sending
+                // `true` would be a no-op that still reads as a pinned setting.
+                ...(AUTO_FIT === false ? { autoFit: false } : {}),
                 ...(HYBRID_MIN_COUNT != null ? { hybridMinCount: HYBRID_MIN_COUNT } : {}),
                 ...(HYBRID_MAX_CONF != null ? { hybridMaxConfidence: HYBRID_MAX_CONF } : {}),
             }),
@@ -437,10 +486,36 @@ if (unlabelled > 0) {
 `);
 }
 
+/**
+ * Gateway health, stated before any accuracy figure.
+ *
+ * Until 2026-08-17 this summary printed `ocrWrong` and `ocrAbstained` and not
+ * `ocrFailed`, so a run that lost a third of its stacks to gateway timeouts read
+ * as a run with mediocre denomination accuracy. Five consecutive runs were
+ * interpreted that way; bb687256 reported 84.7% denomination where the 639
+ * stacks that actually got a reply scored 90.3%.
+ *
+ * 2% is deliberately low for a threshold. A healthy run loses none, so any
+ * visible loss is worth a sentence — and the cost of over-warning is a line of
+ * output, against quoting an outage as an accuracy number.
+ */
+const gwLoss = m.denomination.gatewayLossRate ?? 0;
+const gwFailed = m.denomination.ocrFailed ?? 0;
+const gwAttempted = gwFailed + (m.denomination.exGateway?.stacksScored ?? 0);
+const degradedBlock = gwLoss > 0.02
+    ? `
+  ⚠  DEGRADED RUN — the gateway lost ${gwFailed} of ${gwAttempted} stacks (${pctf(gwLoss)})
+     Those stacks never reached OCR; they fell to colour matching. Every
+     denomination, value, pass-rate and needsReview figure below is diluted by
+     an outage rather than by the pipeline. Counting is unaffected.
+     Compare "Denomination ex-gateway" across runs, not the raw figure.
+`
+    : '';
+
 console.log(`
 ─────────────────────────────────────────────────────────────
   ${passed} passed · ${failed} failed · ${errored} errored${unlabelled ? ` · ${unlabelled} unlabelled` : ''}
-
+${degradedBlock}
   Label coverage       ${pctf(m.labelCoverage)}   ${m.cases.ran} of ${m.cases.ran + m.cases.unscored} scored${
       m.cases.ignored
           ? `\n  Excluded             ${String(m.cases.ignored).padStart(6)}   ${Object.entries(m.ignoredByReason ?? {})
@@ -461,7 +536,10 @@ ${chipBlock(m)}
                        colorName ${pctf(m.denomination.bySource.colorName.rate)} (n=${m.denomination.bySource.colorName.n})
                        colorMatch ${pctf(m.denomination.bySource.colorMatch.rate)} (n=${m.denomination.bySource.colorMatch.n})
                        unresolved n=${m.denomination.bySource.unresolved.n}
-  OCR                  ${m.denomination.ocrWrong} wrong · ${m.denomination.ocrAbstained} abstained
+  OCR                  ${m.denomination.ocrWrong} wrong · ${m.denomination.ocrAbstained} abstained · ${gwFailed} LOST TO GATEWAY${gwFailed ? ` (${pctf(gwLoss)})` : ''}
+  Denomination         ${pctf(m.denomination.stackExactRate)}   raw, diluted by any gateway loss above
+  Denomination ex-gwy  ${pctf(m.denomination.exGateway?.stackExactRate)}   over the ${m.denomination.exGateway?.stacksScored ?? 0} stacks OCR actually answered
+                       ${pctf(m.denomination.exGateway?.chipExactRate)} chip-weighted · COMPARE THIS ACROSS RUNS
 
   needsReview          recall ${pctf(m.flags.recall)} · precision ${pctf(m.flags.precision)}
   Silent errors        ${m.flags.silentCaseErrors}   ${pctf(m.flags.silentCaseErrorRate)} of scored runs
