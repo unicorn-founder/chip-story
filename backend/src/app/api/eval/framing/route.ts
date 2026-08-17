@@ -8,9 +8,11 @@
 //
 // It reproduces steps 1-3 of runChipCount exactly: the SAME normalisation
 // (shared via normalizeForPipeline — `.rotate()` matters, since EXIF
-// orientation changes a horizontal-arrangement verdict), the same framing
-// model, the same filterStacks, the same validateArrangement. Anything less and
-// the eval would measure a lookalike rather than the shipped decision.
+// orientation changes a horizontal-arrangement verdict), the same 9:16
+// canonicalisation (autoFitApparentSize, which since 2026-08-17 runs BEFORE
+// framing), the same framing model, the same filterStacks, the same
+// validateArrangement. Anything less and the eval would measure a lookalike
+// rather than the shipped decision.
 //
 // Deliberately NOT reusing /api/chips/frame-validity: that route feeds the
 // detector the RAW bytes with no normalisation, so it can disagree with the
@@ -20,7 +22,12 @@
 // sweeping the whole set is cheap next to a counting run.
 import { NextRequest, NextResponse } from 'next/server';
 import { evalAuthed } from '@/app/lib/eval-auth';
-import { normalizeForPipeline, MAX_SOURCE_BYTES } from '@/app/lib/count-pipeline';
+import {
+    normalizeForPipeline,
+    autoFitApparentSize,
+    MAX_SOURCE_BYTES,
+} from '@/app/lib/count-pipeline';
+import sharp from 'sharp';
 import { runSegmentation } from '@/app/lib/roboflow';
 import {
     filterStacks,
@@ -61,7 +68,17 @@ export async function POST(req: NextRequest) {
         if (original.byteLength > MAX_SOURCE_BYTES) throw new Error('Photo exceeds maximum size.');
 
         const normalized = await normalizeForPipeline(original);
-        const seg = await runSegmentation(normalized.toString('base64'), {
+
+        // The 9:16 canonicalisation runs BEFORE framing in the pipeline as of
+        // 2026-08-17, so it has to run here too or this endpoint measures the
+        // pre-change decision. Same function, same default target.
+        const meta = await sharp(normalized).metadata();
+        const fitted = await autoFitApparentSize(normalized, [], {
+            width: meta.width ?? 0,
+            height: meta.height ?? 0,
+        });
+
+        const seg = await runSegmentation(fitted.b64, {
             modelId: FRAMING_MODEL_ID,
             version: FRAMING_VERSION,
             confidence: Math.round(FRAMING_MIN_CONF * 100),
@@ -69,7 +86,11 @@ export async function POST(req: NextRequest) {
 
         // Judged in the detector's own pixel space, before any scaling — the
         // space runChipCount uses, so all callers agree on a given photo.
-        const area = seg.image.width * seg.image.height;
+        // Against the CONTENT area, not the padded frame — see the same
+        // reasoning in detectStackBoxes. Padding grows the area without changing
+        // any box, so judging MIN_BOX_AREA_FRAC on the padded frame would
+        // tighten it by the pad factor.
+        const area = seg.image.width * (seg.image.height / (fitted.padFactor || 1));
         const stacks = filterStacks(seg.predictions, area);
         const validity = validateArrangement(stacks);
 
@@ -78,6 +99,8 @@ export async function POST(req: NextRequest) {
             reason: validity.reason ?? null,
             stackCount: stacks.length,
             rawDetections: seg.predictions.length,
+            // Marker, so a stored framing result says which frame it judged.
+            autoFitPad: Number(fitted.padFactor.toFixed(3)),
         });
     } catch (err) {
         return NextResponse.json({ error: (err as Error).message }, { status: 500 });

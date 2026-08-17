@@ -29,7 +29,6 @@ import { evalAuthed } from '@/app/lib/eval-auth';
 import {
     detectStackBoxes,
     countFullImage,
-    autoFitApparentSize,
     MAX_SOURCE_BYTES,
     MAX_DIM,
 } from '@/app/lib/count-pipeline';
@@ -93,18 +92,33 @@ export async function POST(req: NextRequest) {
                 ? Math.round(body.maxDim)
                 : MAX_DIM;
 
-        const { normalized, normalizedB64, img, stackBoxes } = await detectStackBoxes(original, 'none', maxDim);
-
         // Apparent-size canonicalisation, sweepable. `autoFitTarget` is the
-        // median framing-box width to aim for; 0 or absent leaves the frame
-        // alone, which is what an unflagged probe measures.
+        // minimum width/height ratio to pad up to; absent means the pipeline's
+        // own 9:16. Since 2026-08-17 the pad happens BEFORE framing, so it has
+        // to be passed into detectStackBoxes — padding afterwards here would
+        // measure a frame production no longer uses, and would leave the
+        // framing boxes themselves derived from the unpadded frame.
         const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 0 && body.autoFitTarget < 2
             ? body.autoFitTarget : null;
-        const fitted = body?.autoFit === false
-            ? { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 }
-            : await autoFitApparentSize(normalized, stackBoxes, img, target ?? undefined);
+
+        const { img, stackBoxes, canonicalB64, canonicalPad } = await detectStackBoxes(
+            original,
+            'none',
+            maxDim,
+            { autoFit: body?.autoFit !== false, autoFitTarget: target ?? undefined }
+        );
+
+        // Back into canonical space for the counting call, exactly as
+        // runChipCount does with the same values.
+        const fitted = {
+            b64: canonicalB64,
+            boxes: canonicalPad.top
+                ? stackBoxes.map((s) => ({ ...s, y: s.y + canonicalPad.top }))
+                : stackBoxes,
+            padFactor: canonicalPad.padFactor,
+        };
         const countImg = fitted.padFactor > 1
-            ? { width: img.width, height: Math.round(img.height * fitted.padFactor) }
+            ? { width: img.width, height: canonicalPad.height }
             : img;
         const counted = await countFullImage(fitted.b64, fitted.boxes, countImg, probeConfidence);
 

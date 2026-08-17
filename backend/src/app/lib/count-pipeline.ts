@@ -644,6 +644,16 @@ export async function countFullImage(
  * shift the boxes to match. Returns the original untouched when the photo is
  * already at least that tall, which is the common case.
  *
+ * BOTH Roboflow models — framing and counting — were trained on 9:16 frames, so
+ * this is the canonical shape for either of them and the pad belongs BEFORE any
+ * inference. `detectStackBoxes` calls it with no boxes to obtain that frame,
+ * runs framing against it, and translates the boxes back; `runChipCount` then
+ * reuses the same buffer for counting. Called once per photo, not twice.
+ *
+ * `top` is returned because the translation has to be undone by the caller:
+ * everything the pipeline reports — boxes, chip polygons, the colour sampling —
+ * stays in unpadded coordinates.
+ *
  * Padding colour is sampled from the frame itself rather than being black: a
  * black surround is the synthetic staging that made per-stack mode worse,
  * whereas extending the felt keeps the scene plausible.
@@ -653,15 +663,15 @@ export async function autoFitApparentSize(
     stackBoxes: StackBox[],
     img: { width: number; height: number },
     minAspect: number = AUTOFIT_MIN_ASPECT
-): Promise<{ b64: string; boxes: StackBox[]; padFactor: number }> {
+): Promise<{ b64: string; boxes: StackBox[]; padFactor: number; top: number }> {
     const aspect = img.height > 0 ? img.width / img.height : 1;
     if (!(aspect > minAspect + 0.005)) {
-        return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
+        return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1, top: 0 };
     }
     const wantedH = Math.round(img.width / minAspect);
     const newH = Math.min(wantedH, Math.round(img.height * AUTOFIT_MAX_PAD_FACTOR));
     const dv = newH - img.height;
-    if (dv < 2) return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1 };
+    if (dv < 2) return { b64: normalized.toString('base64'), boxes: stackBoxes, padFactor: 1, top: 0 };
     const top = Math.round(dv / 2);
 
     // Mean colour of a heavily downsampled copy — the felt, in nearly every photo.
@@ -680,6 +690,7 @@ export async function autoFitApparentSize(
         b64: padded.toString('base64'),
         boxes: stackBoxes.map((s) => ({ ...s, y: s.y + top })),
         padFactor: newH / img.height,
+        top,
     };
 }
 
@@ -1150,19 +1161,40 @@ export interface CountResult {
 export async function detectStackBoxes(
     original: Buffer,
     framingCheck: 'none' | 'strict' = 'none',
-    maxDim: number = MAX_DIM
+    maxDim: number = MAX_DIM,
+    opts: { autoFit?: boolean; autoFitTarget?: number } = {}
 ): Promise<{
     normalized: Buffer;
     normalizedB64: string;
     img: DecodedImage;
     stackBoxes: StackBox[];
+    /** The 9:16 frame the framing model was actually given. Reused verbatim for
+     *  counting so the pad is computed once and both models see one frame. */
+    canonicalB64: string;
+    canonicalPad: { top: number; padFactor: number; height: number };
 }> {
     const normalized = await normalizeForPipeline(original, maxDim);
     const normalizedB64 = normalized.toString('base64');
 
+    // Dimensions for the pad decision, from the header rather than a full
+    // decode — decodeImage still runs concurrently with the framing call below.
+    const meta = await sharp(normalized).metadata();
+    const size = { width: meta.width ?? 0, height: meta.height ?? 0 };
+
+    // Canonicalise the aspect BEFORE the framing inference. Both models were
+    // trained on 9:16, and the framing detector is at least as sensitive to
+    // apparent size as the counter: on a 1024x506 close-up it returned ZERO
+    // boxes at 0.75 unpadded, and two at 0.92/0.91 once the height was padded.
+    // Padding after framing — where this used to sit — cannot help a photo the
+    // detector never found a stack in, because there is no box to pad around.
+    const fitted = (opts.autoFit ?? true)
+        ? await autoFitApparentSize(normalized, [], size, opts.autoFitTarget ?? AUTOFIT_MIN_ASPECT)
+        : { b64: normalizedB64, boxes: [] as StackBox[], padFactor: 1, top: 0 };
+    const canonicalHeight = Math.round(size.height * fitted.padFactor);
+
     // Framing + image decode concurrently.
     const [frameSeg, img]: [RoboflowResponse, DecodedImage] = await Promise.all([
-        runSegmentation(normalizedB64, {
+        runSegmentation(fitted.b64, {
             modelId: FRAMING_MODEL_ID,
             version: FRAMING_VERSION,
             confidence: Math.round(FRAMING_MIN_CONF * 100),
@@ -1173,7 +1205,14 @@ export async function detectStackBoxes(
     // Under 'strict', filterStacks additionally drops boxes below
     // MIN_BOX_AREA_FRAC — specks and chip stacks on a neighbouring table that
     // would otherwise be counted as if they were the subject.
-    const frameArea = frameSeg.image.width * frameSeg.image.height;
+    // MIN_BOX_AREA_FRAC is a fraction of IMAGE area, and the pad grows that area
+    // without changing any box — so measuring against the padded frame would
+    // tighten the filter by exactly the pad factor and silently drop borderline
+    // stacks. Measured on two labelled photos it cost a real stack each (5 boxes
+    // -> 4) at padFactor 2. Divide the pad back out: the filter judges boxes
+    // against the CONTENT, which is what it was calibrated against.
+    const frameArea =
+        frameSeg.image.width * (frameSeg.image.height / (fitted.padFactor || 1));
     const framePreds =
         framingCheck === 'strict'
             ? filterStacks(frameSeg.predictions, frameArea)
@@ -1194,16 +1233,27 @@ export async function detectStackBoxes(
         }
     }
 
-    const fx = frameSeg.image.width ? img.width / frameSeg.image.width : 1;
-    const fy = frameSeg.image.height ? img.height / frameSeg.image.height : 1;
+    // Detector space -> CANONICAL image space (the padded frame it was given),
+    // then subtract the pad so every box leaves here in unpadded coordinates.
+    // Everything downstream — OCR crops, colour sampling, the boxes reported to
+    // the caller — is expressed against the unpadded frame, and stays that way.
+    const fx = frameSeg.image.width ? size.width / frameSeg.image.width : 1;
+    const fy = frameSeg.image.height ? canonicalHeight / frameSeg.image.height : 1;
     const stackBoxes: StackBox[] = framePreds.map((p) => ({
         x: p.x * fx,
-        y: p.y * fy,
+        y: p.y * fy - fitted.top,
         width: p.width * fx,
         height: p.height * fy,
     }));
 
-    return { normalized, normalizedB64, img, stackBoxes };
+    return {
+        normalized,
+        normalizedB64,
+        img,
+        stackBoxes,
+        canonicalB64: fitted.b64,
+        canonicalPad: { top: fitted.top, padFactor: fitted.padFactor, height: canonicalHeight },
+    };
 }
 
 /**
@@ -1278,13 +1328,17 @@ export async function runChipCount(
          */
         maxDim?: number;
         /**
-         * Pad the frame so the stacks occupy the fraction of it the counting
-         * model prefers — see autoFitApparentSize. Only affects COUNTING; the
-         * OCR face crops are always taken from the unpadded frame, at full
-         * resolution.
+         * Canonicalise the frame to 9:16 before ANY inference — see
+         * autoFitApparentSize. Both Roboflow models were trained on that shape,
+         * so framing and counting both see it. The OCR face crops are still
+         * taken from the unpadded frame, at full resolution.
+         *
+         * Until 2026-08-17 this ran after framing and affected counting only,
+         * which meant it could never help a photo the framing detector failed
+         * on — the case it was built for.
          *
          * ON by default. It is a no-op on any photo already at least 9:16
-         * tall, which is 17 of 18 sampled labelled images and every capture the
+         * tall, which is 241 of the 258 labelled images and every capture the
          * mobile app produces. Pass false to disable it.
          */
         autoFit?: boolean;
@@ -1301,12 +1355,13 @@ export async function runChipCount(
     }
     const knownValues: number[] = [...new Set(eventChips.map((c) => Number(c.value)))];
 
-    // 1-3. Normalize, then find the stack boxes (one framing inference).
-    const { normalized, normalizedB64, img, stackBoxes } = await detectStackBoxes(
-        original,
-        framingCheck,
-        opts.maxDim ?? MAX_DIM
-    );
+    // 1-3. Normalize, canonicalise the aspect, then find the stack boxes (one
+    //      framing inference, against the 9:16 frame both models expect).
+    const { normalized, normalizedB64, img, stackBoxes, canonicalB64, canonicalPad } =
+        await detectStackBoxes(original, framingCheck, opts.maxDim ?? MAX_DIM, {
+            autoFit: opts.autoFit,
+            autoFitTarget: opts.autoFitTarget,
+        });
 
     // Everything above is one framing inference; everything below is N stack
     // segmentations plus N OCR reads. This is the seam a streaming caller wants.
@@ -1322,18 +1377,27 @@ export async function runChipCount(
     //    'fullImage' mode and one per stack in 'perStack'; both hand back
     //    detections in decoded-image space with a stack index each, so
     //    everything downstream is mode-agnostic.
-    // Apparent-size canonicalisation, when asked for. Counting sees the padded
-    // frame and shifted boxes; everything else — OCR crops, the boxes reported
-    // to the caller — stays in the original coordinate space.
-    const fitted = (opts.autoFit ?? true)
-        ? await autoFitApparentSize(normalized, stackBoxes, img, opts.autoFitTarget ?? AUTOFIT_MIN_ASPECT)
-        : { b64: normalizedB64, boxes: stackBoxes, padFactor: 1 };
+    // The canonical frame the framing model already saw, reused verbatim — the
+    // pad is computed once per photo and both models see the same pixels. Boxes
+    // came back in unpadded space, so they go back into canonical space here.
+    // Everything else — OCR crops, the boxes reported to the caller — stays
+    // unpadded.
+    const fitted = {
+        b64: canonicalB64,
+        boxes: canonicalPad.top
+            ? stackBoxes.map((s) => ({ ...s, y: s.y + canonicalPad.top }))
+            : stackBoxes,
+        padFactor: canonicalPad.padFactor,
+    };
     // Only the height grew.
     const countImg = fitted.padFactor > 1
-        ? { width: img.width, height: Math.round(img.height * fitted.padFactor) }
+        ? { width: img.width, height: canonicalPad.height }
         : img;
     if (fitted.padFactor > 1) {
-        console.log(`[count-pipeline] autoFit padded the frame ${fitted.padFactor.toFixed(2)}x for counting`);
+        console.log(
+            `[count-pipeline] autoFit padded the frame ${fitted.padFactor.toFixed(2)}x ` +
+            `before framing and counting`
+        );
     }
 
     const [counted, labels] = await Promise.all([
@@ -1351,7 +1415,7 @@ export async function runChipCount(
     // Undo the pad translation so chip coordinates, polygons and the colour
     // sampling below all line up with the original image again.
     const dx = 0;
-    const dy = fitted.padFactor > 1 ? Math.round((countImg.height - img.height) / 2) : 0;
+    const dy = canonicalPad.top;
     const detected = dx || dy
         ? counted.detected.map((d) => ({
               ...d,
