@@ -15,11 +15,11 @@ const outfit = Outfit({
 
 export const metadata: Metadata = {
     title: {
-        default: 'Chips Story — Track your poker tournament journey',
+        default: 'Chips Story — The poker chip counting API',
         template: '%s — Chips Story',
     },
     description:
-        'Snap your chips at every break. Watch your stack evolve across tournaments. Know exactly where you stand.',
+        'Send a photo of stacked poker chips, get back the chip count, per-stack breakdown, and total value as structured JSON. Built for casinos, tournament organisers, and streamers.',
 };
 
 export const viewport: Viewport = {

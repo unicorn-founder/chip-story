@@ -20,6 +20,8 @@ const COLORS = {
     greyDark: "#3a4544",
 };
 
+const PORTAL = "https://portal.chipsstory.com";
+
 function useInView(threshold = 0.15): [React.RefObject<HTMLDivElement | null>, boolean] {
     const ref = useRef<HTMLDivElement>(null);
     const [visible, setVisible] = useState(false);
@@ -98,16 +100,19 @@ function Nav() {
         </span>
             </div>
             <div style={{ display: "flex", gap: 28, alignItems: "center" }}>
-                <a href="#features" style={{ color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500 }}>Features</a>
-                <a href="#how" style={{ color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500 }}>How it works</a>
-                <a href="#waitlist" style={{
+                <a className="nav-link" href="#api" style={{ color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500, whiteSpace: "nowrap" }}>Why the API</a>
+                <a className="nav-link" href="#how" style={{ color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500, whiteSpace: "nowrap" }}>How it works</a>
+                <a className="nav-link" href={`${PORTAL}/docs`} style={{ color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500 }}>Docs</a>
+                <a href={PORTAL} style={{
                     padding: "10px 24px", borderRadius: 50,
                     background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
                     color: "#fff", fontWeight: 600, fontSize: "0.9rem", textDecoration: "none",
                     boxShadow: `0 0 30px ${COLORS.greenGlow}`,
                     transition: "transform 0.3s, box-shadow 0.3s",
-                }}>Join Waitlist</a>
+                    whiteSpace: "nowrap",
+                }}>Get an API key</a>
             </div>
+            <style>{`@media (max-width: 720px) { .nav-link { display: none; } }`}</style>
         </nav>
     );
 }
@@ -136,48 +141,49 @@ function Hero() {
             <FadeIn delay={0.1}>
                 <h1 style={{
                     fontSize: "clamp(2.8rem, 7vw, 5rem)", fontWeight: 900,
-                    lineHeight: 1.05, letterSpacing: -2, maxWidth: 780,
+                    lineHeight: 1.05, letterSpacing: -2, maxWidth: 820,
                     color: COLORS.white,
                 }}>
-                    Track your{" "}
+                    Count poker chips with{" "}
                     <span style={{
                         background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
                         WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-                    }}>poker tournament</span>{" "}
-                    journey
+                    }}>one API call</span>
                 </h1>
             </FadeIn>
 
             <FadeIn delay={0.2}>
                 <p style={{
-                    fontSize: "1.15rem", color: COLORS.grey, maxWidth: 500,
+                    fontSize: "1.15rem", color: COLORS.grey, maxWidth: 560,
                     margin: "24px auto 40px", lineHeight: 1.7, fontWeight: 300,
                 }}>
-                    Snap your chips at every break. Watch your stack evolve across tournaments. Know exactly where you stand.
+                    Send a photo of stacked chips, get back the chip count, the per-stack
+                    breakdown, and the total value as structured JSON. Built for casinos,
+                    tournament organisers, and streamers.
                 </p>
             </FadeIn>
 
             <FadeIn delay={0.3}>
                 <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center" }}>
-                    <a href="#waitlist" style={{
+                    <a href={PORTAL} style={{
                         padding: "14px 32px", borderRadius: 50,
                         background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
                         color: "#fff", fontWeight: 600, fontSize: "1rem", textDecoration: "none",
                         boxShadow: `0 4px 30px ${COLORS.greenGlow}`,
                         transition: "transform 0.3s",
-                    }}>Join the Waitlist</a>
-                    <a href="#how" style={{
+                    }}>Get an API key</a>
+                    <a href={`${PORTAL}/docs`} style={{
                         padding: "14px 32px", borderRadius: 50,
                         background: "transparent", color: COLORS.white,
                         border: `1px solid ${COLORS.border}`,
                         fontWeight: 600, fontSize: "1rem", textDecoration: "none",
                         transition: "border-color 0.3s",
-                    }}>See how it works</a>
+                    }}>Read the docs</a>
                 </div>
             </FadeIn>
 
             <FadeIn delay={0.5}>
-                <PhoneMockup />
+                <ApiDemo />
             </FadeIn>
 
             <style>{`@keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.3} }`}</style>
@@ -185,87 +191,75 @@ function Hero() {
     );
 }
 
-function PhoneMockup() {
+function ApiDemo() {
+    const request = `curl https://api.chipsstory.com/api/v1/count \\
+  -H "Authorization: Bearer $CHIPS_STORY_KEY" \\
+  -F image=@table.jpg \\
+  -F 'denominations=[{"value":25},{"value":100},{"value":500}]'`;
+
+    const response = `{
+  "object": "chip_count",
+  "total": 4725,
+  "chip_count": 47,
+  "stack_count": 3,
+  "stacks": [
+    { "value": 25,  "count": 20, "subtotal": 500,  "resolved_by": "ocr" },
+    { "value": 100, "count": 17, "subtotal": 1700, "resolved_by": "ocr" },
+    { "value": 500, "count": 5,  "subtotal": 2500, "resolved_by": "ocr" }
+  ],
+  "usage": { "units": 1, "quota_remaining": 249 }
+}`;
+
     return (
         <div style={{
-            marginTop: 64, width: 260, height: 520, borderRadius: 36,
-            background: COLORS.bgCard, border: `2px solid ${COLORS.border}`,
-            padding: 12, position: "relative",
+            marginTop: 64, width: "min(680px, 92vw)", textAlign: "left",
+            borderRadius: 18, background: COLORS.bgCard,
+            border: `1px solid ${COLORS.border}`, overflow: "hidden",
             boxShadow: `0 40px 80px rgba(0,0,0,0.6), 0 0 80px ${COLORS.greenGlow}`,
         }}>
             <div style={{
-                width: 100, height: 24, background: COLORS.bg,
-                borderRadius: "0 0 14px 14px",
-                position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)",
-            }} />
-            <div style={{
-                width: "100%", height: "100%", background: "#111415",
-                borderRadius: 26, overflow: "hidden", display: "flex",
-                flexDirection: "column", padding: "40px 14px 14px",
+                display: "flex", alignItems: "center", gap: 8,
+                padding: "12px 18px", borderBottom: `1px solid ${COLORS.border}`,
             }}>
-        <span style={{ fontSize: "0.6rem", color: COLORS.grey, fontWeight: 600, textTransform: "uppercase", letterSpacing: 1 }}>
-          Tournament Progress
-        </span>
-                <span style={{ fontSize: "0.95rem", fontWeight: 700, color: COLORS.white, marginTop: 6, marginBottom: 16 }}>
-          WSOP Europe — Day 2
-        </span>
-
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-                    <svg viewBox="0 0 230 130" fill="none" style={{ width: "100%", height: 130 }}>
-                        <defs>
-                            <linearGradient id="lg" x1="0" y1="0" x2="0" y2="130">
-                                <stop offset="0%" stopColor={COLORS.green} stopOpacity="0.2" />
-                                <stop offset="100%" stopColor={COLORS.green} stopOpacity="0" />
-                            </linearGradient>
-                        </defs>
-                        <path d="M0,110 L28,95 L56,102 L84,65 L112,78 L140,35 L168,48 L196,18 L230,25 L230,130 L0,130Z" fill="url(#lg)" />
-                        <path d="M0,110 L28,95 L56,102 L84,65 L112,78 L140,35 L168,48 L196,18 L230,25" stroke={COLORS.greenLight} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-                        <circle cx="196" cy="18" r="4" fill={COLORS.greenLight} />
-                        <circle cx="196" cy="18" r="9" fill="none" stroke={COLORS.greenLight} strokeOpacity="0.25" strokeWidth="1.5" />
-                    </svg>
-
-                    <div style={{ display: "flex", gap: 5, marginTop: 14, flexWrap: "wrap" }}>
-                        {[
-                            { color: "#C9A84C", label: "5K × 3" },
-                            { color: "#3B8DD4", label: "1K × 12" },
-                            { color: "#D44B4B", label: "500 × 8" },
-                            { color: "#555", label: "100 × 20" },
-                        ].map((c, i) => (
-                            <span key={i} style={{
-                                display: "inline-flex", alignItems: "center", gap: 4,
-                                padding: "3px 8px", borderRadius: 16,
-                                background: `${c.color}18`, fontSize: "0.55rem",
-                                fontWeight: 600, color: c.color, fontFamily: "monospace",
-                            }}>
-                <ChipIcon color={c.color} size={12} />
-                                {c.label}
-              </span>
-                        ))}
-                    </div>
-                </div>
+                {["#D44B4B", "#C9A84C", "#22B573"].map(c => (
+                    <span key={c} style={{ width: 10, height: 10, borderRadius: "50%", background: c, opacity: 0.7 }} />
+                ))}
+                <span style={{ marginLeft: 10, fontSize: "0.7rem", color: COLORS.grey, fontFamily: "monospace" }}>
+                    POST /api/v1/count
+                </span>
             </div>
+            <pre style={{
+                margin: 0, padding: "18px 20px", fontSize: "0.72rem", lineHeight: 1.65,
+                color: COLORS.greyLight, fontFamily: "monospace",
+                overflowX: "auto", borderBottom: `1px solid ${COLORS.border}`,
+            }}>{request}</pre>
+            <pre style={{
+                margin: 0, padding: "18px 20px", fontSize: "0.72rem", lineHeight: 1.65,
+                color: COLORS.greenLight, fontFamily: "monospace", overflowX: "auto",
+                background: "rgba(27,140,90,0.04)",
+            }}>{response}</pre>
         </div>
     );
 }
 
 function Features() {
     const features = [
-        { icon: "📸", title: "Snap at every break", desc: "Take a quick photo of your chip stack during tournament breaks. Enter your counts in seconds." },
-        { icon: "📈", title: "Visual progression", desc: "Watch your stack size evolve across rounds and tournaments with clear, beautiful graphs." },
-        { icon: "🤖", title: "AI chip counting", desc: "Coming soon — our AI will count your chips from the photo automatically. No manual entry needed." },
-        { icon: "🏆", title: "Tournament history", desc: "See your performance across every tournament. Spot trends and patterns in your game." },
-        { icon: "⚡", title: "Works offline", desc: "No internet at the casino? No problem. Chips Story works fully offline and syncs later." },
-        { icon: "🎯", title: "Any chip set", desc: "Works with every casino's chips. Map denomination to color once per tournament and go." },
+        { icon: "🧮", title: "Counts and values", desc: "One request returns the chip count, a per-stack and per-denomination breakdown with subtotals, and the total value on the table." },
+        { icon: "🔍", title: "Reads the chip faces", desc: "Denominations come from the printed face of the chips first, with colour matching as a fallback — and every value tells you how it was resolved." },
+        { icon: "🚦", title: "Honest about uncertainty", desc: "Stacks that need a human look are flagged needs_review, and if a fallback path was used the response says so in a degraded block. No silent guesses." },
+        { icon: "📐", title: "Framing feedback", desc: "Enable strict framing and the API rejects photos it can't count reliably, so bad captures fail fast instead of returning bad numbers." },
+        { icon: "📊", title: "Metering built in", desc: "Every response reports your remaining quota, usage is visible in the dashboard, and failed requests on our side are never counted against you." },
+        { icon: "🃏", title: "Any chip set", desc: "You define the denominations in play — values, colours, or both — per request. No pre-registration, no fixed chip catalogue." },
     ];
 
     return (
-        <section id="features" style={{ padding: "100px 24px", maxWidth: 1080, margin: "0 auto" }}>
+        <section id="api" style={{ padding: "100px 24px", maxWidth: 1080, margin: "0 auto" }}>
             <FadeIn>
                 <p style={{ fontSize: "0.8rem", color: COLORS.gold, fontWeight: 700, textTransform: "uppercase", letterSpacing: 3, textAlign: "center", marginBottom: 14 }}>
-                    Features
+                    Why the API
                 </p>
                 <h2 style={{ fontSize: "clamp(1.8rem, 4vw, 2.8rem)", fontWeight: 800, textAlign: "center", letterSpacing: -1, color: COLORS.white, marginBottom: 56 }}>
-                    Everything you need to track your game
+                    Computer vision for the felt, as an endpoint
                 </h2>
             </FadeIn>
 
@@ -307,9 +301,9 @@ function Features() {
 
 function HowItWorks() {
     const steps = [
-        { title: "Set up your tournament", desc: "Enter the tournament name and map each chip color to its denomination. Takes 30 seconds — once per event." },
-        { title: "Snap your stack at every break", desc: "Photograph your chips and enter the count per denomination. Quick, simple, done before the coffee's ready." },
-        { title: "Track your journey", desc: "Watch your stack progression graph update in real time. See how you're performing across rounds and tournaments." },
+        { title: "Create a key", desc: "Sign up in the developer portal and issue an API key. The free tier includes 250 requests a month — no card required." },
+        { title: "POST a photo", desc: "Send the image and the denominations in play to /api/v1/count — multipart or JSON, whichever fits your stack. Try it live in the portal playground first." },
+        { title: "Use the JSON", desc: "Get back the count, per-stack subtotals, the total value, and confidence signals — ready to feed a tournament clock, an overlay, or a floor report." },
     ];
 
     return (
@@ -319,7 +313,7 @@ function HowItWorks() {
                     How it works
                 </p>
                 <h2 style={{ fontSize: "clamp(1.8rem, 4vw, 2.8rem)", fontWeight: 800, textAlign: "center", letterSpacing: -1, color: COLORS.white, marginBottom: 56 }}>
-                    Three steps. Every break.
+                    Photo in. Numbers out.
                 </h2>
             </FadeIn>
 
@@ -350,12 +344,38 @@ function HowItWorks() {
     );
 }
 
-function CTA() {
-    const [email, setEmail] = useState("");
-    const [submitted, setSubmitted] = useState(false);
-
+function AppMention() {
     return (
-        <section id="waitlist" style={{ padding: "80px 24px 100px", textAlign: "center" }}>
+        <section style={{ padding: "20px 24px 60px", maxWidth: 700, margin: "0 auto" }}>
+            <FadeIn>
+                <div style={{
+                    display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap",
+                    padding: "28px 32px", borderRadius: 16,
+                    background: COLORS.bgCard, border: `1px solid ${COLORS.border}`,
+                }}>
+                    <div style={{ display: "flex", gap: 4 }}>
+                        <ChipIcon color={COLORS.gold} size={26} />
+                        <ChipIcon color="#3B8DD4" size={26} />
+                        <ChipIcon color="#D44B4B" size={26} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 240 }}>
+                        <h3 style={{ fontSize: "1rem", fontWeight: 700, color: COLORS.white, marginBottom: 4 }}>
+                            Playing, not building?
+                        </h3>
+                        <p style={{ fontSize: "0.85rem", color: COLORS.grey, lineHeight: 1.6, fontWeight: 300 }}>
+                            The Chips Story mobile app puts the same counting engine in your pocket —
+                            snap your stack at every break and track your tournament journey.
+                        </p>
+                    </div>
+                </div>
+            </FadeIn>
+        </section>
+    );
+}
+
+function CTA() {
+    return (
+        <section id="get-started" style={{ padding: "40px 24px 100px", textAlign: "center" }}>
             <FadeIn>
                 <div style={{
                     maxWidth: 640, margin: "0 auto", padding: "64px 40px",
@@ -370,50 +390,27 @@ function CTA() {
                     }} />
 
                     <h2 style={{ fontSize: "clamp(1.6rem, 3vw, 2.2rem)", fontWeight: 800, letterSpacing: -0.5, color: COLORS.white, marginBottom: 12 }}>
-                        Ready to track your game?
+                        Start counting today
                     </h2>
                     <p style={{ color: COLORS.grey, fontSize: "1rem", marginBottom: 32, fontWeight: 300 }}>
-                        Join the waitlist and be the first to try Chips Story.
+                        Free tier with 250 requests a month. Issue a key, open the playground,
+                        and make your first count in minutes.
                     </p>
 
-                    {submitted ? (
-                        <div style={{
-                            padding: "14px 28px", borderRadius: 12,
-                            background: "rgba(27,140,90,0.1)", border: `1px solid rgba(27,140,90,0.2)`,
-                            color: COLORS.greenLight, fontWeight: 600,
-                        }}>
-                            You're on the list! We'll be in touch.
-                        </div>
-                    ) : (
-                        <div style={{ display: "flex", gap: 10, maxWidth: 420, margin: "0 auto" }}>
-                            <input
-                                type="email"
-                                placeholder="Enter your email"
-                                value={email}
-                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
-                                style={{
-                                    flex: 1, padding: "14px 18px", borderRadius: 50,
-                                    border: `1px solid ${COLORS.border}`,
-                                    background: "rgba(255,255,255,0.03)",
-                                    color: COLORS.white, fontSize: "0.95rem", outline: "none",
-                                    fontFamily: "inherit",
-                                }}
-                                onFocus={(e: React.FocusEvent<HTMLInputElement>) => e.target.style.borderColor = COLORS.green}
-                                onBlur={(e: React.FocusEvent<HTMLInputElement>) => e.target.style.borderColor = COLORS.border}
-                            />
-                            <button
-                                onClick={() => { if (email.includes("@")) setSubmitted(true); }}
-                                style={{
-                                    padding: "14px 28px", borderRadius: 50, border: "none",
-                                    background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                                    color: "#fff", fontWeight: 600, fontSize: "0.95rem",
-                                    cursor: "pointer", fontFamily: "inherit",
-                                    boxShadow: `0 4px 24px ${COLORS.greenGlow}`,
-                                    whiteSpace: "nowrap",
-                                }}
-                            >Join Waitlist</button>
-                        </div>
-                    )}
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center" }}>
+                        <a href={PORTAL} style={{
+                            padding: "14px 32px", borderRadius: 50,
+                            background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
+                            color: "#fff", fontWeight: 600, fontSize: "0.95rem", textDecoration: "none",
+                            boxShadow: `0 4px 24px ${COLORS.greenGlow}`,
+                        }}>Get an API key</a>
+                        <a href={`${PORTAL}/docs`} style={{
+                            padding: "14px 32px", borderRadius: 50,
+                            background: "transparent", color: COLORS.white,
+                            border: `1px solid ${COLORS.border}`,
+                            fontWeight: 600, fontSize: "0.95rem", textDecoration: "none",
+                        }}>Read the docs</a>
+                    </div>
                 </div>
             </FadeIn>
         </section>
@@ -437,9 +434,10 @@ function Footer() {
                 <span style={{ fontWeight: 600, color: COLORS.grey }}>Chips Story</span>
             </div>
             <div style={{ display: "flex", gap: 20 }}>
-                {["Privacy", "Terms", "Contact"].map(l => (
-                    <a key={l} href={l === "Privacy" ? "/privacy" : "#"} style={{ color: COLORS.greyDark, textDecoration: "none" }}>{l}</a>
-                ))}
+                <a href={`${PORTAL}/docs`} style={{ color: COLORS.greyDark, textDecoration: "none" }}>API Docs</a>
+                <a href="/privacy" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Privacy</a>
+                <a href="/terms" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Terms</a>
+                <a href="/support" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Support</a>
             </div>
         </footer>
     );
@@ -452,6 +450,7 @@ export default function ChipsStoryLanding() {
             <Hero />
             <Features />
             <HowItWorks />
+            <AppMention />
             <CTA />
             <Footer />
         </div>
