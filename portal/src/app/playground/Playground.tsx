@@ -410,6 +410,7 @@ export function Playground({ samples, apiBase }: { samples: PlaygroundSample[]; 
                                 <input
                                     id="pg-denoms"
                                     type="text"
+                                    className="input"
                                     value={denomText}
                                     onChange={(e) => { setDenomText(e.target.value); setRun(null); }}
                                     placeholder="100 black, 500 purple, 1000 yellow, 5000 orange"

@@ -275,8 +275,11 @@ svg {
 }
 
 @media (max-width: 900px) {
+    /* minmax(0, …), not bare 1fr: a bare 1fr track refuses to shrink below
+       the strip's content width, and the whole page inherits a horizontal
+       scroll from a nav that was supposed to scroll internally. */
     .shell--app {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .container--app {
         padding: 0 20px;
@@ -284,8 +287,10 @@ svg {
 }
 
 @media (max-width: 640px) {
-    .container {
-        padding: 0 16px;
+    .container,
+    .container--app {
+        padding: 0 max(16px, env(safe-area-inset-right)) 0
+            max(16px, env(safe-area-inset-left));
     }
 }
 
@@ -386,28 +391,47 @@ svg {
     overflow-wrap: anywhere;
 }
 
-/* Narrow: the sidebar stops being a column and becomes a strip on top. */
+/* Narrow: the sidebar stops being a column and becomes a strip on top. It
+   stays sticky — on a phone the nav is the only way around, and losing it a
+   screenful down means scrolling all the way back to change page. */
 @media (max-width: 900px) {
     .sidebar {
-        position: static;
+        position: sticky;
+        top: 0;
+        z-index: 50;
         height: auto;
         flex-direction: row;
         align-items: center;
         gap: 16px;
-        padding: 12px 20px;
+        padding: 12px max(20px, env(safe-area-inset-right)) 12px
+            max(20px, env(safe-area-inset-left));
         border-right: 0;
         border-bottom: 1px solid var(--border);
+        background: color-mix(in srgb, var(--bg-subtle) 86%, transparent);
+        backdrop-filter: saturate(180%) blur(16px);
     }
     .sidebar__nav {
         flex-direction: row;
         gap: 14px;
         overflow-x: auto;
+        /* The one flexible piece of the strip: it takes the leftover width
+           and scrolls inside itself, so brand and buttons never get pushed
+           off-screen. */
+        flex: 1;
+        min-width: 0;
+        scrollbar-width: none;
+    }
+    .sidebar__nav::-webkit-scrollbar {
+        display: none;
     }
     .sidebar__group {
         flex-direction: row;
         gap: 2px;
     }
-    /* The strip is one row: anything that is not a destination goes. */
+    /* The strip is one row: anything that is not a destination goes. (The
+       docs anchor list goes too, but its base rule is declared further down
+       the file, so its strip override lives in the Mobile section at the
+       end — source order is what decides between equal specificities.) */
     .sidebar__heading,
     .sidebar__email,
     .sidebar__org,
@@ -1005,12 +1029,16 @@ svg {
     transition: opacity var(--dur) var(--ease);
 }
 
-.bars:hover .bar {
-    opacity: 0.45;
-}
+/* Hover-only: on touch the dimmed state would stick to whatever was tapped
+   last, so the whole spotlight effect is gated on a real pointer. */
+@media (hover: hover) {
+    .bars:hover .bar {
+        opacity: 0.45;
+    }
 
-.bars .bar:hover {
-    opacity: 1;
+    .bars .bar:hover {
+        opacity: 1;
+    }
 }
 
 /* Deliberately dimmer than --accent. Thirty bars of full-strength green is a
@@ -1435,4 +1463,129 @@ svg {
     font-size: 0.74rem;
     color: var(--text-faint);
     font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================================
+   Mobile
+
+
+   Last on purpose: these override component rules above at equal specificity,
+   and source order is what makes that reliable. Two concerns, kept separate —
+   width (phone-sized viewports) and input (touch), because an iPad Pro is
+   touch at desktop width and a resized desktop window is narrow with a mouse.
+   ========================================================================= */
+
+/* The docs anchor list cannot live inside the horizontal strip: a vertical
+   sub-list breaks the row, and the sticky strip already keeps the section
+   links reachable while reading. Declared here rather than in the strip's own
+   block above because the base .sidebar__sub rule comes after that block. */
+@media (max-width: 900px) {
+    .sidebar__sub {
+        display: none;
+    }
+}
+
+@media (max-width: 640px) {
+    /* The strip has three claims on ~340px — brand, nav links, account
+       buttons — and they do not fit in one row: whichever loses gets scrolled
+       off-screen, which on /docs was the Documentation link itself. So the
+       phone strip is two rows: brand and account actions on top, the nav on
+       its own full-width line where every destination is visible. */
+    .sidebar {
+        flex-wrap: wrap;
+        gap: 10px;
+        padding-bottom: 8px;
+    }
+    .sidebar__nav {
+        order: 3;
+        flex-basis: 100%;
+    }
+    .sidebar__foot {
+        gap: 6px;
+    }
+
+    .main {
+        padding: 24px 0 72px;
+    }
+
+    /* A 22px frame inside a 375px screen leaves ~290px of content. Tighter
+       padding gives the actual content — tables, code, charts — the width. */
+    .card {
+        padding: 16px;
+        border-radius: var(--r-md);
+    }
+    .card--flush {
+        padding: 0;
+    }
+    .card--pad-head {
+        padding: 16px 16px 0;
+    }
+
+    .page-title {
+        font-size: var(--step-3);
+    }
+
+    /* auto-fit at minmax(180px) collapses to one tile per row on a phone,
+       which turns four stats into a screenful of scrolling. Two-up with a
+       smaller numeral keeps them one glance. */
+    .stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .stat {
+        padding: 12px 14px;
+    }
+    .stat__value {
+        font-size: var(--step-3);
+    }
+
+    .pre {
+        padding: 12px 14px;
+        font-size: 0.76rem;
+    }
+
+    .bars {
+        height: 104px;
+    }
+
+    .auth {
+        margin-top: 24px;
+    }
+
+    /* Full-width primary actions in forms: a lone 120px button floating at
+       the end of a wrapped column reads unfinished on a phone. */
+    .form-row > .btn {
+        width: 100%;
+    }
+    .form-row > .field {
+        flex-basis: 100%;
+    }
+}
+
+/* Touch. iOS Safari zooms the whole page into any focused input whose font is
+   under 16px — 1rem here is exactly 16px, which disarms that without visually
+   shouting next to the 14.5px desktop size. Tap targets get Apple's 44px. */
+@media (pointer: coarse) {
+    .input,
+    .select {
+        font-size: 1rem;
+        min-height: 44px;
+    }
+
+    .btn {
+        min-height: 44px;
+    }
+    .btn--sm {
+        min-height: 38px;
+    }
+
+    .sidebar__link {
+        padding: 10px 12px;
+    }
+    .sidebar__sublink {
+        padding: 8px 10px;
+    }
+    .nav-link {
+        padding: 10px 12px;
+    }
 }
