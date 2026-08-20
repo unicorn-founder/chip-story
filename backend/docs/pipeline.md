@@ -28,14 +28,23 @@ labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 > floor. **Always read `gatewayLossRate` before any denomination or value
 > figure** — the harness now prints it and refuses to let it hide.
 >
-> **Two open items closed today, both as negative results.**
-> `STACK_SEG_OVERLAP` was swept and is already optimal. Abstentions cannot be
-> recovered by asking the model to guess. Neither is a win, and both stop
-> costing time.
+> **`referenceMatch` is shipped on the public API, 2026-08-20, as an inline
+> per-call attachment — not enrolment.** Sending each denomination's reference
+> photo alongside the face crop took **abstentions from 263 to 50** and moved
+> value accounted 86.0% -> 88.7%. A caller who attaches
+> `denominations[i].image_base64` (or a `reference_image_<i>` multipart part)
+> pays the ~3x label-read cost for that request; callers who don't are
+> unaffected. See the entry below.
+>
+> **Two open items closed, both as negative results.** `STACK_SEG_OVERLAP` was
+> swept and is already optimal. Abstentions cannot be recovered by asking the
+> model to READ harder — though `referenceMatch` recovers them by not asking it
+> to read at all.
 >
 > **The single most valuable thing left is still a dozen close-up photos with
-> real HAND COUNTS**, and the biggest measured defect is now **~30 images whose
-> total is wrong by more than 50%** — nobody has yet looked at them one by one.
+> real HAND COUNTS**, and the biggest measured defect is **~32 images whose
+> total is wrong by more than 50%** ([`value-errors.md`](./value-errors.md)) —
+> nobody has yet looked at them one by one.
 >
 > Start at [Open work](#open-work). It is ordered by value and says what would
 > settle each item.
@@ -88,8 +97,13 @@ straight to pixel matching with no name to snap against. "Counting survives
 degradation, denomination does not" undersells it — denomination degrades twice.
 
 OCR abstains far more than it errs: **264 abstentions to 49 misreads** on the
-clean run. That is the prompt working as designed. **Reducing abstentions is no
-longer an open opportunity — see the ruled-out entry below.**
+clean run. That is the prompt working as designed — a confident wrong number is
+worse than none.
+
+**Those abstentions are recoverable, but not by better reading.** With the
+event's reference photos in the same call (`referenceMatch`) they drop to 50 and
+the OCR tier grows to 863 stacks while holding 92.5% accuracy. See the section
+below.
 
 ## Current accuracy
 
@@ -406,6 +420,87 @@ mistake that invented the "tall stacks are occluded" finding below. **Sort by
 `box.x` before pairing, and always sweep against a value you have measured for
 real.**
 
+## `referenceMatch` — measured 2026-08-17, shipped 2026-08-20
+
+Send each denomination's enrolled reference photo alongside the face crop, so the
+label read can match on appearance instead of digits alone. `runChipCount({
+referenceMatch: true })`, `--reference-match` on the eval. OFF by default.
+
+**Why it was tried.** Of the 51 stacks OCR read confidently and got WRONG, 45 are
+exact multiples of another denomination registered in the *same event* —
+100→1000, 500→5000, 1000→500. The prompt already lists the allowed values, so the
+model is not hallucinating numbers into noise; it is picking the wrong member of
+a set it already knows. Knowing the set is evidently not enough.
+
+**Full labelled set, against the `f370d26e` baseline:**
+
+```
+                         baseline    referenceMatch
+denomination ex-gwy         89.4%          90.8%
+end-to-end                  85.6%          87.3%
+value accounted             86.0%          88.7%
+totals exact                49.2%          50.8%
+MAPE                        31.8%          29.8%
+stack count exact           84.5%          84.6%    <- untouched, as expected
+
+  ocr                 92.7%  n=673   92.5%  n=863
+  colorName           87.2%  n=211   72.7%  n=33
+  colorMatch          61.9%  n=63    72.1%  n=61
+  abstentions           263             50
+```
+
+**The gain is not where the probe predicted.** A pre-flight probe
+(`scripts/chip-identity-probe.mjs`) measured it on the stacks production already
+got wrong and found 28 of 51 misreads fixed. The full run shows something larger:
+**abstentions collapsed 263 → 50**, moving ~190 stacks up from the colour tiers
+(85-88%) to the OCR tier, which held 92.5% on a base a third larger. Misread RATE
+was flat — 65/863 against 49/673, both ~7.4% — so it converted abstentions into
+answers without trading accuracy for them.
+
+That is the opposite of what asking the model to *guess* did (46.9% correct, see
+Ruled out). Given reference photos it does not have to read the digits at all.
+
+**Counting is untouched**, 84.5% → 84.6% and identical count recall, which is the
+correct signature: the option only changes the label read. Movement there would
+mean something leaked.
+
+**How it shipped, and why not the other way:** `/api/v1/count` took
+`[{value, color_name}]` and no images, so before this there was nothing to
+match against. The open question was enrolment (a reference photo registered
+once per API key, reused across calls) vs. attaching it inline on every call.
+Enrolment fits a casino's fixed chip set better and avoids re-paying the
+upload on every request, but it means a new table, a new endpoint, and turning
+a stateless call into a stateful one. **Inline per-call won**: each entry in
+`denominations` can now carry an `image_base64` (or, in multipart, a sibling
+`reference_image_<index>` file part) — see `PipelineChip.photo_b64` in
+`count-pipeline.ts` and `/api/v1/count/route.ts`. `referenceMatch` on
+`runChipCount` is set automatically when any denomination has one, so a caller
+who never attaches a reference photo is byte-for-byte unaffected and pays
+nothing extra. The internal route is untouched: `event_chips.photo_url` was
+already enrolment, and still is — `loadReferenceBytes` reads whichever of
+`photo_url` / `photo_b64` is present.
+
+**Cost.** 4-5 extra images per stack roughly triples the label read: ~$0.0115
+→ ~$0.030 per request. Real per-request when a caller opts in — there is no
+global flag, so a caller who never sends reference images never pays it.
+
+**Caveats that still apply:**
+- **+1.4pp denomination is ~2x the measured noise band**, so probably real but
+  not settled. Value accounted at +2.7pp is the stronger signal. One repeat run
+  would confirm it.
+- **The run took 3.6% gateway loss**, so read 90.8% ex-gateway rather than the
+  raw 90.5%.
+- Enrolment (register once, reuse across calls) is still worth revisiting if
+  per-call re-upload turns out to be the friction point for fixed-chip-set
+  customers — nothing here forecloses adding it later alongside the inline
+  path.
+
+**Do not read this as an argument for training an embedding model.** On
+abstentions, in-context identity tied the colour tiers exactly (88.8% each in the
+probe), so a trained embedding would largely reproduce a tier that already
+exists. Its unique contribution is the misreads. Measured ceiling ~+3pp for weeks
+of work plus a schema/enrolment change this shape avoided.
+
 ## Ruled out — do not re-investigate
 
 **"Reducing OCR abstentions is a real opportunity."** It is not, and this was
@@ -428,12 +523,16 @@ often. Every policy loses: preferring the guess at medium-or-better costs 10
 stacks, always taking it costs 56. The control held — 100% still omitted `value`,
 so adding the ask did not relax the abstention rule.
 
-**Abstentions are an information problem, not a prompt problem.** The digits are
-not in the pixels. This also explains the earlier native-resolution-crop result
-(70 fewer abstentions, 28 more misreads): asking harder makes the model invent.
-The only real fix is capture-side — get the face legible. Abstained stacks
-already reach 85.5% through colour, only 7.7pp behind the OCR tier, so the whole
-item was worth ~2pp even if it had worked.
+**Abstentions cannot be recovered by asking the model to READ harder.** The
+digits are not in the pixels. This also explains the earlier
+native-resolution-crop result (70 fewer abstentions, 28 more misreads): asking
+harder makes the model invent.
+
+**They CAN be recovered by not asking it to read at all** — see `referenceMatch`
+below, which took abstentions from 263 to 50 by showing the model the event's
+registered chips and letting it match on appearance. Both results stand: the
+conclusion above is about reading, and was over-generalised at the time to
+"abstentions are dead". They were not; the question was wrong.
 
 **"Colour matching should stop guessing and return the stack unvalued."** Sound
 reasoning, measured worse, reverted. colorMatch is 8.7% of stacks at 64.6%, and
@@ -896,6 +995,7 @@ tuning knobs):
 | `maxDim` | number | added 2026-08-16; `eval:probe --max-dim`. Swept and settled — see Ruled out |
 | `autoFit` / `autoFitTarget` | boolean / ratio | pad height to a minimum aspect BEFORE framing and counting; ON by default. `eval` takes `--auto-fit` / `--autoFit` |
 | `overlap` | number | added 2026-08-17 on `countFullImage` and `/api/eval/count-probe`; swept by `scripts/overlap-sweep.mjs`. Settled at 0.8 |
+| `referenceMatch` | boolean | send reference photos (`photo_url` or `photo_b64`) with each label read; `eval` takes `--reference-match`. Shipped on `/api/v1/count`, triggered by an attached `image_base64` rather than exposed as a raw flag — see the section above |
 | `framingCheck` | `none` \| `strict` | public API uses strict |
 
 **`labelModel`, `faceCropSource` and `rereadOnConflict` were listed here and DO
@@ -957,18 +1057,21 @@ contains no close-ups at all — and it is now the ONLY way to judge the
 pad-before-framing change, which is measurably inert on everything currently
 labelled.
 
-### 2. The ~30 catastrophically wrong images
+### 2. The ~32 catastrophically wrong images — see `value-errors.md`
 
-The biggest measured defect and the one nobody has looked at. 30 images are off
-by more than 50% on the total, 9 by more than 200%, worst 1,486% — against a
-median error of 0.15%. Half the value error in the product sits in about 12% of
-images.
+The biggest measured defect, and it has its own document now:
+**[`value-errors.md`](./value-errors.md)**.
 
-Fourteen of the 30 held a wrong `colorMatch` stack, but withholding those
-guesses made things worse overall (see Ruled out), so the fix is not the tier —
-it is whatever is actually happening on those specific photos. **Pull them up
-one by one and find out whether it is one repeated failure or thirty different
-ones.** No tuning, no eval run: just look.
+The short version: 32 images are off by more than 50% on the total against a
+median error of 0.15%, **every one of them is a denomination error**, counting
+alone never causes one, and no single tier is responsible — `colorName`,
+`colorMatch` and `ocr` contribute ~15 wrong stacks each. 43 of the 46 wrong
+stacks are off by 5× or more.
+
+Two consequences for the roadmap below. **Counting work does not touch this** —
+it moves 84.5% toward 90% without fixing one of these images. And the candidate
+fix is not a better tier but a **cross-stack plausibility check**, since it is
+the only intervention that catches all three at once.
 
 ### ~~3. One clean-gateway eval~~ — DONE 2026-08-17
 

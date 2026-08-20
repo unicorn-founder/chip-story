@@ -924,11 +924,70 @@ const COLOR_MATCH_SETS_VALUE = true;
  *  spending the backoff and opening another connection only delays the failure. */
 const LABEL_MIN_ATTEMPT_MS = 5_000;
 
+/** One enrolled reference photo, downscaled and ready to send. */
+export interface ChipReference {
+    value: number;
+    b64: string;
+}
+
+/** Longest edge for a reference photo. They are whole-table shots, not crops, so
+ *  they need enough resolution to make out one chip's edge pattern — but each one
+ *  is ~350 image tokens at this size and there are 4-5 per event, so this is the
+ *  dominant cost of the feature. */
+const REFERENCE_MAX_PX = 640;
+
+/**
+ * Fetch and downscale the enrolled reference photo for each denomination.
+ *
+ * ONE per value: duplicate rows for the same denomination add cost and no
+ * information. Failures are dropped rather than thrown — a missing reference
+ * degrades the read to what it would have been anyway, and an enrolment gap must
+ * not take down a count.
+ */
+async function loadReferenceBytes(c: PipelineChip): Promise<Buffer | null> {
+    if (c.photo_b64) return Buffer.from(c.photo_b64, 'base64');
+    if (c.photo_url) {
+        const res = await fetch(c.photo_url);
+        if (!res.ok) return null;
+        return Buffer.from(await res.arrayBuffer());
+    }
+    return null;
+}
+
+async function loadChipReferences(eventChips: PipelineChip[]): Promise<ChipReference[]> {
+    const seen = new Set<number>();
+    const wanted = eventChips.filter((c) => {
+        const v = Number(c.value);
+        if ((!c.photo_url && !c.photo_b64) || seen.has(v)) return false;
+        seen.add(v);
+        return true;
+    });
+
+    const loaded = await Promise.all(
+        wanted.map(async (c) => {
+            try {
+                const buf = await loadReferenceBytes(c);
+                if (!buf) return null;
+                const out = await sharp(buf)
+                    .rotate()
+                    .resize({ width: REFERENCE_MAX_PX, height: REFERENCE_MAX_PX, fit: 'inside', withoutEnlargement: true })
+                    .jpeg({ quality: 82 })
+                    .toBuffer();
+                return { value: Number(c.value), b64: out.toString('base64') };
+            } catch {
+                return null;
+            }
+        })
+    );
+    return loaded.filter((r): r is ChipReference => r !== null).sort((a, b) => a.value - b.value);
+}
+
 /** Ask Claude only for the denomination + human colour name of one chip face.
  *  Called concurrently across all stacks via Promise.all. */
 async function readLabel(
     base64: string,
-    knownValues: number[]
+    knownValues: number[],
+    references: ChipReference[] = []
 ): Promise<LabelRead> {
     const allowed = [...knownValues]
         .sort((a, b) => a - b)
@@ -946,7 +1005,12 @@ async function readLabel(
             break;
         }
         try {
-            return await readLabelOnce(base64, allowed, Math.min(LABEL_ATTEMPT_TIMEOUT_MS, remaining));
+            return await readLabelOnce(
+                base64,
+                allowed,
+                Math.min(LABEL_ATTEMPT_TIMEOUT_MS, remaining),
+                references
+            );
         } catch (e) {
             lastError = e instanceof Error ? e.message : String(e);
             if (attempt < LABEL_MAX_ATTEMPTS) {
@@ -969,7 +1033,8 @@ async function readLabel(
 async function readLabelOnce(
     base64: string,
     allowed: string,
-    timeoutMs: number = LABEL_ATTEMPT_TIMEOUT_MS
+    timeoutMs: number = LABEL_ATTEMPT_TIMEOUT_MS,
+    references: ChipReference[] = []
 ): Promise<LabelRead> {
     {
         const { output } = await generateText({
@@ -979,11 +1044,29 @@ async function readLabelOnce(
                 {
                     role: 'user',
                     content: [
+                        /**
+                         * Enrolled reference photos first, when the caller has
+                         * them. The task and the schema below are UNCHANGED —
+                         * this adds context, it does not replace reading with
+                         * matching, because `colorName` still has to come back
+                         * for snapByColorName and checkOcrColor.
+                         */
+                        ...references.flatMap((r) => ([
+                            { type: 'image' as const, image: r.b64, mediaType: 'image/jpeg' as const },
+                            {
+                                type: 'text' as const,
+                                text: `Reference photo for the ${r.value.toLocaleString('en-US')} chip.`,
+                            },
+                        ])),
                         { type: 'image', image: base64, mediaType: 'image/jpeg' },
                         {
                             type: 'text',
                             text: `
-This image shows the printed face of a single poker chip, cropped from a photo of
+${references.length ? `The ${references.length} images above are the registered reference photos for this
+event's chips, each labelled with its denomination. The image below is the one to
+read.
+
+` : ''}This image shows the printed face of a single poker chip, cropped from a photo of
 a stack on a table. Read its denomination.
 
 The denomination is EXACTLY ONE of these allowed values: ${allowed}.
@@ -999,6 +1082,20 @@ The face may be hard to read, and that is expected:
 Read the full printed number carefully, including EVERY trailing zero. These
 values differ only by digit count — 500 vs 5000 vs 25000 — so count the zeros and
 commas before deciding. "5,000" is 5000, not 500.
+${references.length ? `
+Use the reference photos to settle exactly that ambiguity. Compare the whole
+appearance — rim and edge colour, the pattern and colour of the edge spots, the
+inlay design — against each registered chip, not the digits alone. On this data
+the printed number is the LEAST reliable single feature when two denominations
+differ only by a trailing zero, and colour or edge pattern separates them far
+more clearly. Each reference photo may contain several chips; the one that
+matters is the one printed with that photo's stated denomination, and some
+references are photographs of a screen.
+
+If the close-up matches one registered chip's appearance but you read a different
+number on it, trust the appearance and say so by returning the matched chip's
+value. If it could plausibly be two of them, omit the value.
+` : ''}
 
 Do NOT guess. It is correct and expected to leave the value out when you are not
 sure. OMIT "value" entirely if: glare or blur hides any digit, the number is only
@@ -1161,6 +1258,14 @@ export interface PipelineChip {
     value: number;
     color: string | null;
     color_name: string | null;
+    /** Reference photo of this denomination, when the caller has enrolled one.
+     *  Only used by `referenceMatch` — see the option on runChipCount. */
+    photo_url?: string | null;
+    /** Reference photo as base64 bytes, for callers who attach it inline on the
+     *  request instead of enrolling a URL — the public API's only option, since
+     *  it does not fetch caller-supplied URLs. Takes precedence over `photo_url`
+     *  when both are set. Only used by `referenceMatch`. */
+    photo_b64?: string | null;
 }
 
 export interface CountedChip {
@@ -1464,6 +1569,25 @@ export async function runChipCount(
         /** Minimum width/height ratio to pad up to. Defaults to
          *  AUTOFIT_MIN_ASPECT (9:16); exposed so the eval can sweep it. */
         autoFitTarget?: number;
+        /**
+         * Send each denomination's reference photo alongside the face crop, so
+         * the label read can match on appearance rather than digits alone. Reads
+         * `photo_url` (fetched — internal route, enrolled via `event_chips`) or
+         * `photo_b64` (already in hand — public API, attached inline per call)
+         * on each `eventChips` row; see `PipelineChip`.
+         *
+         * Measured on the full labelled set 2026-08-17 against the `f370d26e`
+         * baseline: abstentions 263 -> 50, value accounted 86.0% -> 88.7%,
+         * denomination 89.4% -> 90.8%, misread rate flat (~7.4%). Counting
+         * untouched (84.5% -> 84.6%), the correct signature — this option only
+         * changes the label read. See docs/pipeline.md for the full table.
+         *
+         * COST: 4-5 extra images per stack, roughly tripling the label read
+         * (~$0.0115 -> ~$0.030 per request). The public route turns this on
+         * only when the caller actually attached a reference image, so the cost
+         * is opt-in per request rather than a global flag.
+         */
+        referenceMatch?: boolean;
     } = {}
 ): Promise<CountResult> {
     const framingCheck = opts.framingCheck ?? 'none';
@@ -1485,6 +1609,17 @@ export async function runChipCount(
     // Everything above is one framing inference; everything below is N stack
     // segmentations plus N OCR reads. This is the seam a streaming caller wants.
     opts.onFramingPassed?.(stackBoxes.length);
+
+    // 4a. Enrolled reference photos, when asked for. Fetched ONCE per request and
+    //     shared by every stack's read; an event with 5 chips is 5 downloads, not
+    //     5 per stack. Empty when the option is off or nothing is enrolled, in
+    //     which case the label prompt is byte-identical to before.
+    const chipReferences = (opts.referenceMatch ?? false)
+        ? await loadChipReferences(eventChips)
+        : [];
+    if (chipReferences.length) {
+        console.log(`[count-pipeline] referenceMatch: ${chipReferences.length} enrolled chip photo(s)`);
+    }
 
     // 4. Top-face crops (CPU/sharp) for OCR — needed before we fire the reads.
     const crops = await Promise.all(
@@ -1528,7 +1663,7 @@ export async function runChipCount(
                     maxConfidence: opts.hybridMaxConfidence ?? HYBRID_MAX_MEAN_CONFIDENCE,
                 })
               : countPerStack(normalized, stackBoxes, img, segConfidence),
-        Promise.all(crops.map((b64) => readLabel(b64, knownValues))),
+        Promise.all(crops.map((b64) => readLabel(b64, knownValues, chipReferences))),
     ]);
     const { chipStack, cropRegions } = counted;
     // Undo the pad translation so chip coordinates, polygons and the colour

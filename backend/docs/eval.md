@@ -271,6 +271,16 @@ so a mode comparison at a fixed confidence and a confidence sweep within a mode
 are two different runs — see `docs/pipeline.md`. Changing both at once is how a
 result stops being attributable to either.
 
+`--reference-match` sends each denomination's enrolled reference photo with every
+label read, so the model can match on appearance rather than digits. It roughly
+triples the label-read cost and is never a default — measured, not shipped, see
+`docs/pipeline.md`. Like the others it is stamped into the run's overrides.
+
+**Unrecognised flags are a hard error.** They used to be dropped in silence,
+which produced run `aae72120`: 32 minutes and ~$3 stored under the note "autoFit
+off" having run with autoFit fully ON for all 258 images. A mislabelled baseline
+is worse than no baseline, because it gets quoted.
+
 Or `/eval` → Runs → **Run suite**. Same three endpoints, same stored run.
 
 The CLI is the one to reach for while tuning: it stamps the run with the git sha
@@ -278,11 +288,42 @@ The CLI is the one to reach for while tuning: it stamps the run with the git sha
 it), survives a closed laptop, and runs from the terminal you are already editing
 in.
 
+### Watching a run against a baseline
+
+`node scripts/eval-watch.mjs --log <run.log> --baseline <finished.log>` tails a
+run in flight and keeps running totals, redrawing every few seconds.
+
+It scores the baseline **over the same prefix** — the first N cases of both runs,
+never N against a finished 258. That distinction is the whole point: the early
+cases in this suite are harder than its average, so a partial run compared to a
+complete one reads as a catastrophe every time. The baseline itself sits at 23%
+pass over its first 43 cases and finishes at 50%.
+
+Deltas inside the measured noise band print grey rather than as wins. Movement in
+counting is worth attention on any run that only changes the label read — there
+should be none, so any is a leak.
+
 ### Concurrency
 
 Default 2. Each case is already one framing inference, then N segmentations and
 N Claude calls in parallel — a five-stack photo is eleven inference calls. Raise
 it only if the providers keep up.
+
+## Seeing the photo
+
+Every row in a run's per-case list carries a thumbnail and opens on click. The
+viewer draws the framing boxes over the photo, tagged `count× value` and turned
+red where they disagree with ground truth, alongside a per-stack table of what
+each tier decided and what the model actually read.
+
+`raw` is ~25KB a row, so the list never fetches it; the viewer pulls it for the
+one case on screen (`/api/eval/runs/<id>?caseId=<id>&raw=1`).
+
+Expected values are **hidden** when framing found a different number of stacks
+than the label has, rather than pairing them by index. Ground truth is
+left-to-right and `debug` is in the detector's order, so that pairing is only
+safe at equal counts — an index-zip here is the mistake that once invented a
+"tall stacks are occluded" finding that did not exist.
 
 ## Reading a run
 

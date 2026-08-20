@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
         // Load event denominations + fetch the image concurrently.
         const validatedUrl = assertAllowedUrl(imageUrl);
         const [eventChipsResult, original] = await Promise.all([
-            supabase.from('event_chips').select('id, value, color, color_name').eq('event_id', eventId),
+            supabase.from('event_chips').select('id, value, color, color_name, photo_url').eq('event_id', eventId),
             fetchImage(validatedUrl),
         ]);
 
@@ -140,6 +140,10 @@ export async function POST(req: NextRequest) {
 
         // Defaults ON; only an explicit false disables it.
         const autoFit = body?.autoFit === false ? false : undefined;
+        /** Send enrolled reference photos with each label read. Internal route
+         *  only — the public API has no enrolled photos to send. Costs ~3x the
+         *  label read, so it is opt-in per call. */
+        const referenceMatch = body?.referenceMatch === true;
         const autoFitTarget =
             typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 0 && body.autoFitTarget < 2
                 ? body.autoFitTarget
@@ -154,6 +158,7 @@ export async function POST(req: NextRequest) {
             maxDim,
             autoFit,
             autoFitTarget,
+            referenceMatch,
         });
 
         const references = eventChips.map((c) => ({

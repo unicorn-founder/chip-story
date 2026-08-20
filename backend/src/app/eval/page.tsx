@@ -88,6 +88,11 @@ interface PipelineResult {
     denominations: { value: number; count: number }[];
     image: { width: number; height: number };
     debug?: PipelineDebugStack[];
+    /** OCR tier health. Optional because results stored before the distinction
+     *  existed carry no such block, and a missing value must never read as
+     *  "nothing failed" — that is exactly how a gateway outage once passed for a
+     *  well-behaved pipeline. */
+    ocr?: { attempted: number; read: number; abstained: number; failed: number; error?: string | null };
 }
 
 interface RunSummary {
@@ -1730,9 +1735,191 @@ function LabelQueue({ api, runId, onPickRun }: {
     );
 }
 
+/**
+ * One case's photo, with what the pipeline found drawn over it.
+ *
+ * The per-case list previously showed only numbers, so "why did this fail" meant
+ * copying an id into a script. The photo answers most of those questions on
+ * sight: a box round empty felt, a stack the framing missed, a chip face that is
+ * plainly unreadable.
+ *
+ * `raw` is fetched for THIS CASE ONLY (`?caseId=&raw=1`). It is ~25KB a row and
+ * the list deliberately does without it; pulling it for 258 rows to show one
+ * image would be 6MB nobody asked for.
+ */
+function ResultPreview({
+    api, runId, caseId, evalCase, score, onClose,
+}: {
+    api: Api;
+    runId: string;
+    caseId: string;
+    evalCase: EvalCase | undefined;
+    score: CaseScore | null;
+    onClose: () => void;
+}) {
+    const [raw, setRaw] = useState<PipelineResult | null>(null);
+    const [err, setErr] = useState<string | null>(null);
+    const [showBoxes, setShowBoxes] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const r = await api(`/api/eval/runs/${runId}?caseId=${encodeURIComponent(caseId)}&raw=1`);
+                const body = await r.json();
+                if (cancelled) return;
+                if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+                setRaw(body.results?.[0]?.raw ?? null);
+            } catch (e) {
+                if (!cancelled) setErr((e as Error).message);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [api, runId, caseId]);
+
+    // Escape closes, because this covers the list.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    const img = raw?.image;
+    const stacks = [...(raw?.debug ?? [])].sort((a, b) => (a.box?.x ?? 0) - (b.box?.x ?? 0));
+    const expected = evalCase?.expectedStacks ?? null;
+    /**
+     * Ground truth is left-to-right and `debug` is in the detector's order, so
+     * the two are only safely paired when framing found exactly the labelled
+     * stacks. Otherwise the expected column is hidden rather than guessed — an
+     * index-zip here is the same mistake that once invented a "tall stacks are
+     * occluded" finding.
+     */
+    const alignable = !!expected && expected.length === stacks.length && score?.framing?.ok === true;
+
+    return (
+        <div className="ev-lightbox" onClick={onClose}>
+            <div className="ev-lightinner" onClick={(e) => e.stopPropagation()}>
+                <div className="ev-lighthead">
+                    <b>{evalCase?.label || evalCase?.eventName || caseId.slice(0, 8)}</b>
+                    {score && (
+                        <span className={score.pass ? 'ev-pass' : 'ev-fail'}>{score.pass ? 'PASS' : 'FAIL'}</span>
+                    )}
+                    {score?.chips && (
+                        <span className="ev-dim ev-small">
+                            {pct(score.chips.endToEnd)} of {score.chips.expected} chips
+                            {score.chips.under ? ` · −${score.chips.under}` : ''}
+                            {score.chips.over ? ` · +${score.chips.over}` : ''}
+                            {score.bucket && score.bucket !== 'clean' ? ` · ${score.bucket}` : ''}
+                        </span>
+                    )}
+                    <span style={{ flex: 1 }} />
+                    <label className="ev-small ev-dim" style={{ cursor: 'pointer' }}>
+                        <input type="checkbox" checked={showBoxes} onChange={(e) => setShowBoxes(e.target.checked)} />{' '}
+                        boxes
+                    </label>
+                    <button className="ev-btn" onClick={onClose}>close</button>
+                </div>
+
+                <div className="ev-lightbody">
+                    <div className="ev-shotwrap">
+                        {evalCase?.imageUrl
+                            ? (
+                                <div className="ev-shot">
+                                    <img src={evalCase.imageUrl} alt={evalCase.label ?? caseId} />
+                                    {showBoxes && img && stacks.map((d, i) => {
+                                        // Boxes are in normalised UNPADDED image space, and the
+                                        // browser bakes EXIF the same way normalizeForPipeline
+                                        // does, so percentages line up with what is rendered.
+                                        const L = ((d.box.x - d.box.width / 2) / img.width) * 100;
+                                        const T = ((d.box.y - d.box.height / 2) / img.height) * 100;
+                                        const W = (d.box.width / img.width) * 100;
+                                        const H = (d.box.height / img.height) * 100;
+                                        const exp = alignable ? expected![i] : null;
+                                        const bad = exp != null && (exp.count !== d.count || Number(exp.value) !== Number(d.value));
+                                        return (
+                                            <div
+                                                key={i}
+                                                className={`ev-box ${bad ? 'ev-boxbad' : ''}`}
+                                                style={{ left: `${L}%`, top: `${T}%`, width: `${W}%`, height: `${H}%` }}
+                                            >
+                                                <span className="ev-boxtag">
+                                                    {d.count}× {d.value == null ? '—' : fmt(d.value)}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )
+                            : <div className="ev-dim">no image url on this case</div>}
+                    </div>
+
+                    <div className="ev-shotside">
+                        {err && <div className="ev-bad ev-small">{err}</div>}
+                        {!raw && !err && <div className="ev-dim ev-small">loading stacks…</div>}
+                        {raw && (
+                            <>
+                                <div className="ev-rollhead">Stacks, left to right</div>
+                                {!alignable && expected && (
+                                    <div className="ev-dim ev-small" style={{ marginBottom: 6 }}>
+                                        framing found {stacks.length} of {expected.length} — expected values hidden,
+                                        the pairing would be a guess
+                                    </div>
+                                )}
+                                <table className="ev-stacktbl">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th><th>got</th>{alignable && <th>truth</th>}<th>tier</th><th>read</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {stacks.map((d, i) => {
+                                            const exp = alignable ? expected![i] : null;
+                                            const countBad = exp != null && exp.count !== d.count;
+                                            const valBad = exp != null && Number(exp.value) !== Number(d.value);
+                                            return (
+                                                <tr key={i}>
+                                                    <td className="ev-dim">{i + 1}</td>
+                                                    <td className={countBad || valBad ? 'ev-bad' : ''}>
+                                                        {d.count}× {d.value == null ? '—' : fmt(d.value)}
+                                                    </td>
+                                                    {alignable && (
+                                                        <td className="ev-dim">
+                                                            {exp!.count}× {exp!.value == null ? '—' : fmt(Number(exp!.value))}
+                                                        </td>
+                                                    )}
+                                                    <td className="ev-dim ev-small">
+                                                        {d.source ?? '—'}
+                                                        {d.ocrStatus && d.ocrStatus !== 'read' ? ` (${d.ocrStatus})` : ''}
+                                                    </td>
+                                                    <td className="ev-dim ev-small">
+                                                        {d.colorName ?? '—'}
+                                                        {d.rawValue != null ? ` · ${fmt(d.rawValue)}` : ''}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                                {raw.ocr && (raw.ocr.failed ?? 0) > 0 && (
+                                    <div className="ev-flag ev-flagbad" style={{ marginTop: 8 }}>
+                                        {raw.ocr.failed} of {raw.ocr.attempted} label reads lost to the gateway —
+                                        denominations here fell to colour matching
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function RunDetail({ api, runId }: { api: Api; runId: string }) {
     const [data, setData] = useState<{ run: RunSummary; results: { caseId: string; repeatIndex: number; ok: boolean; error: string | null; score: CaseScore | null }[] } | null>(null);
     const [cases, setCases] = useState<Record<string, EvalCase>>({});
+    /** Which case's photo is open. Null = list only. */
+    const [preview, setPreview] = useState<{ caseId: string; score: CaseScore | null } | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -1766,7 +1953,15 @@ function RunDetail({ api, runId }: { api: Api; runId: string }) {
                 {data.results.map((r, i) => {
                     const c = cases[r.caseId];
                     return (
-                        <div key={i} className="ev-resrow">
+                        <div
+                            key={i}
+                            className="ev-resrow ev-resrow-click"
+                            onClick={() => setPreview({ caseId: r.caseId, score: r.score })}
+                            title="open the photo"
+                        >
+                            {c?.imageUrl
+                                ? <img className="ev-thumb" src={c.imageUrl} alt="" loading="lazy" />
+                                : <span className="ev-thumb ev-thumbnone" />}
                             <span className={r.ok ? (r.score?.pass ? 'ev-pass' : 'ev-fail') : 'ev-fail'}>
                                 {r.ok ? (r.score?.pass ? 'PASS' : 'FAIL') : 'ERROR'}
                             </span>
@@ -1787,6 +1982,17 @@ function RunDetail({ api, runId }: { api: Api; runId: string }) {
                     );
                 })}
             </div>
+
+            {preview && (
+                <ResultPreview
+                    api={api}
+                    runId={runId}
+                    caseId={preview.caseId}
+                    evalCase={cases[preview.caseId]}
+                    score={preview.score}
+                    onClose={() => setPreview(null)}
+                />
+            )}
         </div>
     );
 }
@@ -2317,7 +2523,26 @@ body{margin:0;background:${BG};color:${TEXT};font:14px/1.5 ui-sans-serif,system-
 .ev-tiers{display:flex;flex-direction:column;gap:6px}
 .ev-results{display:flex;flex-direction:column;gap:4px}
 .ev-resrow{display:flex;gap:10px;align-items:baseline;padding:5px 8px;background:${BG};border:1px solid ${BORDER};border-radius:6px;font-size:12px}
-.ev-resrow>span:first-child{width:46px;font-weight:600;flex-shrink:0}
+.ev-resrow>span.ev-pass,.ev-resrow>span.ev-fail{width:46px;font-weight:600;flex-shrink:0}
+.ev-resrow-click{cursor:pointer}
+.ev-resrow-click:hover{border-color:${ACCENT}}
+.ev-thumb{width:38px;height:28px;object-fit:cover;border-radius:3px;flex-shrink:0;background:${SURFACE};border:1px solid ${BORDER}}
+.ev-thumbnone{display:inline-block}
+.ev-lightbox{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:50;padding:24px}
+.ev-lightinner{background:${SURFACE};border:1px solid ${BORDER};border-radius:10px;max-width:1200px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+.ev-lighthead{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid ${BORDER};font-size:12px}
+.ev-lightbody{display:flex;gap:14px;padding:14px;overflow:auto}
+.ev-shotwrap{flex:2;min-width:0}
+.ev-shot{position:relative;display:inline-block;max-width:100%}
+.ev-shot img{max-width:100%;max-height:74vh;display:block;border-radius:6px}
+.ev-box{position:absolute;border:2px solid ${ACCENT};border-radius:3px;box-shadow:0 0 0 1px #0008}
+.ev-boxbad{border-color:${RED}}
+.ev-boxtag{position:absolute;top:-17px;left:-2px;background:${ACCENT};color:#111;font-size:10px;font-weight:600;padding:1px 4px;border-radius:3px;white-space:nowrap}
+.ev-boxbad .ev-boxtag{background:${RED};color:#fff}
+.ev-shotside{flex:1;min-width:260px}
+.ev-stacktbl{width:100%;border-collapse:collapse;font-size:12px}
+.ev-stacktbl th{text-align:left;font-weight:500;color:${DIM};font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:2px 6px 4px 0}
+.ev-stacktbl td{padding:3px 6px 3px 0;border-top:1px solid ${BORDER}}
 .ev-queue{display:grid;grid-template-columns:1.15fr 1fr;gap:18px;background:${SURFACE};border:1px solid ${BORDER};border-radius:10px;padding:16px}
 .ev-qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ev-progress{flex:1;max-width:280px;height:6px;background:${BORDER};border-radius:99px;overflow:hidden}

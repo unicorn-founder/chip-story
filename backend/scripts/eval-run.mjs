@@ -148,6 +148,12 @@ if (AUTO_FIT_RAW != null && !['true', 'false'].includes(AUTO_FIT_RAW)) {
 }
 const AUTO_FIT = AUTO_FIT_RAW == null ? null : AUTO_FIT_RAW === 'true';
 
+/** Send each denomination's enrolled reference photo with every label read.
+ *  Measured only on stacks production already got wrong (54.9% of 51 misreads
+ *  fixed); a full run is what shows whether it breaks stacks that work today.
+ *  Roughly triples label-read cost, so it is never a default. */
+const REFERENCE_MATCH = argv.includes('--reference-match') || argv.includes('--referenceMatch');
+
 /**
  * Anything unrecognised is a hard error, not a shrug.
  *
@@ -155,11 +161,13 @@ const AUTO_FIT = AUTO_FIT_RAW == null ? null : AUTO_FIT_RAW === 'true';
  * stored notes contradicted what it measured, because a typo'd flag was dropped
  * in silence. A mislabelled baseline is worse than no baseline — it gets quoted.
  */
+const BOOLEAN_EXTRA = ['reference-match', 'referenceMatch'];
 const KNOWN_FLAGS = new Set([
     'base', 'key', 'split', 'case', 'tag', 'repeats', 'concurrency', 'label', 'notes',
     'count-mode', 'hybrid-min-count', 'hybrid-max-conf', 'seg-confidence', 'max-dim',
     'auto-fit', 'autoFit', 'out',
 ]);
+BOOLEAN_EXTRA.forEach((f) => KNOWN_FLAGS.add(f));
 const BOOLEAN_FLAGS = new Set(['labelled-only', 'labeled-only', 'help', 'dry-run']);
 const unknown = argv
     .filter((a) => a.startsWith('--'))
@@ -181,6 +189,7 @@ const OVERRIDES = [
     HYBRID_MIN_COUNT != null ? `hybridMinCount=${HYBRID_MIN_COUNT}` : null,
     HYBRID_MAX_CONF != null ? `hybridMaxConf=${HYBRID_MAX_CONF}` : null,
     AUTO_FIT != null ? `autoFit=${AUTO_FIT}` : null,
+    REFERENCE_MATCH ? 'referenceMatch=true' : null,
 ].filter(Boolean);
 
 if (!KEY) {
@@ -401,6 +410,7 @@ await pool(jobs, CONCURRENCY, async ({ c, r }) => {
                 // The route only honours an explicit false (route.ts), so sending
                 // `true` would be a no-op that still reads as a pinned setting.
                 ...(AUTO_FIT === false ? { autoFit: false } : {}),
+                ...(REFERENCE_MATCH ? { referenceMatch: true } : {}),
                 ...(HYBRID_MIN_COUNT != null ? { hybridMinCount: HYBRID_MIN_COUNT } : {}),
                 ...(HYBRID_MAX_CONF != null ? { hybridMaxConfidence: HYBRID_MAX_CONF } : {}),
             }),

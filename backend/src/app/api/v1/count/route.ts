@@ -17,11 +17,18 @@
 //   POST /api/v1/count
 //   Authorization: Bearer cs_live_...
 //   Content-Type: multipart/form-data
-//     image         (file, required)
-//     denominations (JSON string, required) — [{"value":100,"color_name":"red"}]
+//     image              (file, required)
+//     denominations      (JSON string, required) — [{"value":100,"color_name":"red"}]
+//     reference_image_N  (file, optional) — reference photo for denominations[N],
+//                        0-based. Lets the label read match on appearance instead
+//                        of digits alone; see docs/pipeline.md `referenceMatch`.
 //
 // or Content-Type: application/json
-//     {"image_base64": "...", "denominations": [...]}
+//     {"image_base64": "...", "denominations": [{"value":100,"image_base64":"..."}]}
+//
+// A reference photo is attached inline per call, not enrolled — every request
+// pays to re-send it. There is no persistent enrollment; a caller with a fixed
+// chip set (e.g. a casino) is expected to cache and resend the same bytes.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -38,6 +45,9 @@ export const maxDuration = 60;
 
 const ENDPOINT = '/v1/count';
 const MAX_DENOMINATIONS = 24;
+/** Same cap as the main photo — these get downscaled to 640px server-side, so
+ *  nothing is gained by allowing a caller to send more than that. */
+const MAX_REFERENCE_BYTES = MAX_SOURCE_BYTES;
 
 const denominationSchema = z.object({
     value: z.number().int().positive(),
@@ -46,6 +56,11 @@ const denominationSchema = z.object({
     color_name: z.string().trim().min(1).max(40).optional(),
     /** Hex swatch, e.g. "#c0392b". Used only by the Delta-E fallback tier. */
     color: z.string().trim().regex(/^#?[0-9a-fA-F]{6}$/).optional(),
+    /** Base64 reference photo of this denomination — a whole-table shot or a
+     *  crop of the caller's own chip, used to match the label read by
+     *  appearance instead of digits alone. In multipart requests a raw file
+     *  part named `reference_image_<index>` is preferred over this field. */
+    image_base64: z.string().trim().min(1).optional(),
 });
 
 const denominationsSchema = z
@@ -58,6 +73,9 @@ type DenominationInput = z.infer<typeof denominationSchema>;
 interface ParsedRequest {
     image: Buffer;
     denominations: DenominationInput[];
+    /** Reference photo bytes per denomination, aligned by index. `null` where
+     *  none was attached. */
+    referenceImages: (Buffer | null)[];
     /** Reject photos that aren't a single row of side-by-side stacks. */
     strictFraming: boolean;
 }
@@ -99,6 +117,46 @@ function parseDenominations(raw: unknown): DenominationInput[] {
     return parsed.data;
 }
 
+function decodeReferenceBase64(raw: string, index: number): Buffer {
+    const cleaned = raw.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+    const buf = Buffer.from(cleaned, 'base64');
+    if (buf.byteLength === 0) {
+        throw new BadRequest(`denominations[${index}].image_base64 did not decode to any bytes.`);
+    }
+    if (buf.byteLength > MAX_REFERENCE_BYTES) {
+        throw new BadRequest(
+            `denominations[${index}].image_base64 exceeds the ${Math.floor(MAX_REFERENCE_BYTES / 1024 / 1024)}MB limit.`,
+            'payload_too_large'
+        );
+    }
+    return buf;
+}
+
+/** One reference image per denomination, in order. A multipart file part
+ *  named `reference_image_<index>` wins over an inline `image_base64` on the
+ *  same denomination — the file part is the cheaper way to send bytes, so a
+ *  caller using both is assumed to want the file. */
+async function collectReferenceImages(
+    denominations: DenominationInput[],
+    form?: FormData
+): Promise<(Buffer | null)[]> {
+    return Promise.all(
+        denominations.map(async (d, i) => {
+            const filePart = form?.get(`reference_image_${i}`);
+            if (filePart instanceof File && filePart.size > 0) {
+                if (filePart.size > MAX_REFERENCE_BYTES) {
+                    throw new BadRequest(
+                        `reference_image_${i} exceeds the ${Math.floor(MAX_REFERENCE_BYTES / 1024 / 1024)}MB limit.`,
+                        'payload_too_large'
+                    );
+                }
+                return Buffer.from(await filePart.arrayBuffer());
+            }
+            return d.image_base64 ? decodeReferenceBase64(d.image_base64, i) : null;
+        })
+    );
+}
+
 async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
     const contentType = req.headers.get('content-type') ?? '';
 
@@ -116,9 +174,11 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
         }
         const image = Buffer.from(await file.arrayBuffer());
         if (image.byteLength === 0) throw new BadRequest('`image` is empty.');
+        const denominations = parseDenominations(form.get('denominations'));
         return {
             image,
-            denominations: parseDenominations(form.get('denominations')),
+            denominations,
+            referenceImages: await collectReferenceImages(denominations, form),
             strictFraming: parseStrictFraming(form.get('strict_framing')),
         };
     }
@@ -145,9 +205,11 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
                 'payload_too_large'
             );
         }
+        const denominations = parseDenominations(obj.denominations);
         return {
             image,
-            denominations: parseDenominations(obj.denominations),
+            denominations,
+            referenceImages: await collectReferenceImages(denominations),
             strictFraming: parseStrictFraming(obj.strict_framing),
         };
     }
@@ -160,12 +222,13 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest> {
 
 /** Give the pipeline the `event_chips`-shaped rows it expects. The ids are
  *  synthetic and stable within one request; nothing is persisted. */
-function toPipelineChips(denominations: DenominationInput[]): PipelineChip[] {
+function toPipelineChips(denominations: DenominationInput[], referenceImages: (Buffer | null)[]): PipelineChip[] {
     return denominations.map((d, i) => ({
         id: `denom_${i}`,
         value: d.value,
         color: d.color ? (d.color.startsWith('#') ? d.color : `#${d.color}`) : null,
         color_name: d.color_name ?? null,
+        photo_b64: referenceImages[i]?.toString('base64') ?? null,
     }));
 }
 
@@ -185,9 +248,17 @@ export async function POST(req: NextRequest) {
     if (!gate.ok) return gate.response;
 
     try {
-        const result = await runChipCount(parsed.image, toPipelineChips(parsed.denominations), {
-            framingCheck: parsed.strictFraming ? 'strict' : 'none',
-        });
+        const result = await runChipCount(
+            parsed.image,
+            toPipelineChips(parsed.denominations, parsed.referenceImages),
+            {
+                framingCheck: parsed.strictFraming ? 'strict' : 'none',
+                // Only pay for the extra label-read cost when the caller
+                // actually attached a reference photo — see MAX_REFERENCE_BYTES
+                // and `referenceMatch` on runChipCount.
+                referenceMatch: parsed.referenceImages.some((b) => b !== null),
+            }
+        );
 
         return gate.finish(
             NextResponse.json({

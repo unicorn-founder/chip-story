@@ -41,6 +41,18 @@ const CURL = `curl ${API}/api/v1/count \\
         {"value": 5000, "color_name": "orange"}
       ]'`;
 
+// One reference photo, attached as its own multipart part rather than base64
+// inline — cheaper to send and easier to reuse the same file across requests
+// for a fixed chip set.
+const REFERENCE_CURL = `curl ${API}/api/v1/count \\
+  -H "Authorization: Bearer $CHIPS_STORY_API_KEY" \\
+  -F "image=@table.jpg" \\
+  -F "reference_image_0=@chip-25.jpg" \\
+  -F 'denominations=[
+        {"value": 25,  "color_name": "green"},
+        {"value": 100, "color_name": "black"}
+      ]'`;
+
 // Denominations must match the photo this pipes in — pass values the table does
 // not contain and you give the reader more chances to pick wrong, which is the
 // advice further down this same page. Keep the two in step if the sample changes.
@@ -351,8 +363,22 @@ export default function DocsPage() {
                                     <td>JSON array</td>
                                     <td style={{ whiteSpace: 'normal' }}>
                                         Required. 1–24 entries, each with a positive integer{' '}
-                                        <C>value</C> and optionally <C>color_name</C> and a hex{' '}
-                                        <C>color</C>. Values must be unique.
+                                        <C>value</C> and optionally <C>color_name</C>, a hex{' '}
+                                        <C>color</C>, and a reference photo (see below). Values must be
+                                        unique.
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td className="mono td-strong">denominations[i].image_base64</td>
+                                    <td>string</td>
+                                    <td style={{ whiteSpace: 'normal' }}>
+                                        Optional. A reference photo of that denomination&rsquo;s own chip —
+                                        a whole-table shot or a crop is fine. In a{' '}
+                                        <C>multipart/form-data</C> request you can send the same photo
+                                        as a file part named <C>reference_image_&lt;i&gt;</C> instead
+                                        (0-based, matching the denomination&rsquo;s position in the array);
+                                        the file part is preferred if both are sent. Same size cap as{' '}
+                                        <C>image</C>.
                                     </td>
                                 </tr>
                             </tbody>
@@ -366,6 +392,22 @@ export default function DocsPage() {
                         unreadable. Denominations resolved that way come back flagged{' '}
                         <C>needs_review</C>.
                     </p>
+
+                    <p className="prose">
+                        <strong>Attach a reference photo for a bigger accuracy gain.</strong> When a
+                        denomination carries a reference photo, its label read compares the chip&rsquo;s
+                        whole appearance — rim colour, edge pattern, inlay — against the reference,
+                        not just the printed digits. Measured on our labelled set: value accounted
+                        for rose from 86.0% to 88.7%, and denomination accuracy from 89.4% to 90.8%,
+                        driven mostly by abstentions turning into confident reads. It costs roughly
+                        3x the normal label-read time per stack, and only applies to requests that
+                        actually attach a reference photo — no flag to opt in, and no cost if you
+                        don&rsquo;t use it.
+                    </p>
+
+                    <div style={{ marginTop: 16 }}>
+                        <Pre>{REFERENCE_CURL}</Pre>
+                    </div>
 
                     <div style={{ marginTop: 16 }}>
                         <Pre>{CURL}</Pre>

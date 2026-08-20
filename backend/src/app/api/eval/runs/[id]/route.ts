@@ -165,9 +165,21 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         .single();
     if (error) return NextResponse.json({ error: error.message }, { status: 404 });
 
+    /**
+     * `?caseId=X&raw=1` returns that one case's rows WITH `raw`.
+     *
+     * The list deliberately never carries `raw` — 25KB a row, 10MB on a 400-row
+     * run, and nothing on screen reads it. But the per-case image view needs the
+     * stack boxes to draw an overlay, so it asks for exactly the one row it is
+     * showing.
+     */
+    const url = new URL(req.url);
+    const onlyCase = url.searchParams.get('caseId');
+    const wantRaw = url.searchParams.get('raw') === '1';
+
     let rows: ResultRow[];
     try {
-        rows = await loadResults(id);
+        rows = await loadResults(id, onlyCase && wantRaw ? { withRaw: true, caseId: onlyCase } : {});
     } catch (e) {
         return NextResponse.json({ error: (e as Error).message }, { status: 500 });
     }
@@ -203,6 +215,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
                 error: r.error,
                 durationMs: r.duration_ms,
                 score: r.score,
+                // Only ever present on a `?caseId=&raw=1` fetch — see loadResults.
+                ...(wantRaw && onlyCase ? { raw: r.raw ?? null } : {}),
                 caseLabel: c?.label ?? null,
                 imageUrl: c?.imageUrl ?? null,
                 labeled: c?.labeled ?? false,
