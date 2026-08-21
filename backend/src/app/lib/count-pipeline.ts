@@ -195,7 +195,7 @@ export const STACK_SEG_OVERLAP = 0.8;
  * reverting them means moving these two constants back together.
  */
 export type CountMode = 'perStack' | 'fullImage' | 'hybrid';
-export const DEFAULT_COUNT_MODE: CountMode = 'hybrid';
+export const DEFAULT_COUNT_MODE: CountMode = 'fullImage';
 
 /**
  * 'hybrid' trigger defaults — which stacks get a second, staged look.
