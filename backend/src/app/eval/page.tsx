@@ -1748,44 +1748,79 @@ function LabelQueue({ api, runId, onPickRun }: {
  * image would be 6MB nobody asked for.
  */
 function ResultPreview({
-    api, runId, caseId, evalCase, score, onClose,
+    api, runId, resultId, caseId, evalCase, score, index, total, onStep, onClose, onSaved,
 }: {
     api: Api;
     runId: string;
+    resultId: string;
     caseId: string;
     evalCase: EvalCase | undefined;
     score: CaseScore | null;
+    index: number;
+    total: number;
+    onStep: (delta: number) => void;
     onClose: () => void;
+    onSaved: (updatedCase: EvalCase, score: CaseScore | null) => void;
 }) {
     const [raw, setRaw] = useState<PipelineResult | null>(null);
+    const [chips, setChips] = useState<ChipRef[]>([]);
     const [err, setErr] = useState<string | null>(null);
     const [showBoxes, setShowBoxes] = useState(true);
 
+    const [editing, setEditing] = useState(false);
+    const [draftStacks, setDraftStacks] = useState<ExpectedStack[]>([]);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [saveErr, setSaveErr] = useState<string | null>(null);
+    const [ignoring, setIgnoring] = useState(false);
+    const [ignoreReason, setIgnoreReason] = useState(IGNORE_REASONS[0].id);
+    const [ignoreNote, setIgnoreNote] = useState('');
+
+    const [framing, setFraming] = useState<{ valid: boolean; reason: string | null; stackCount: number; rawDetections: number } | null>(null);
+    const [framingBusy, setFramingBusy] = useState(false);
+    const [framingErr, setFramingErr] = useState<string | null>(null);
+
+    // Same request the LabelQueue uses for its detail panel: raw pipeline
+    // output, the case, AND that event's registered denominations in one round
+    // trip — the dropdowns in the ground-truth editor need the denominations,
+    // which the run-scoped `?caseId=&raw=1` fetch does not carry.
     useEffect(() => {
         let cancelled = false;
+        // A fresh photo — any in-flight edit on the last one is stale, and
+        // showing its editor or framing result over the new image would lie.
+        setEditing(false); setIgnoring(false); setSaveErr(null);
+        setFraming(null); setFramingErr(null);
         (async () => {
             try {
-                const r = await api(`/api/eval/runs/${runId}?caseId=${encodeURIComponent(caseId)}&raw=1`);
+                const r = await api(`/api/eval/results/${resultId}`);
                 const body = await r.json();
                 if (cancelled) return;
                 if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
-                setRaw(body.results?.[0]?.raw ?? null);
+                setRaw(body.result?.raw ?? null);
+                setChips(body.chips ?? []);
             } catch (e) {
                 if (!cancelled) setErr((e as Error).message);
             }
         })();
         return () => { cancelled = true; };
-    }, [api, runId, caseId]);
+    }, [api, resultId]);
 
-    // Escape closes, because this covers the list.
+    // Escape closes; ← → step through the list — same keys as the Label
+    // queue. Skipped while a form field has focus so editing a count with the
+    // arrow keys, or typing a note, does not also flip the photo.
     useEffect(() => {
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        const onKey = (e: KeyboardEvent) => {
+            const t = e.target as HTMLElement | null;
+            if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
+            if (e.key === 'Escape') onClose();
+            else if (e.key === 'ArrowRight') onStep(1);
+            else if (e.key === 'ArrowLeft') onStep(-1);
+        };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [onClose]);
+    }, [onClose, onStep]);
 
     const img = raw?.image;
-    const stacks = [...(raw?.debug ?? [])].sort((a, b) => (a.box?.x ?? 0) - (b.box?.x ?? 0));
+    const aiStacks = [...(raw?.debug ?? [])].sort((a, b) => (a.box?.x ?? 0) - (b.box?.x ?? 0));
     const expected = evalCase?.expectedStacks ?? null;
     /**
      * Ground truth is left-to-right and `debug` is in the detector's order, so
@@ -1794,12 +1829,98 @@ function ResultPreview({
      * index-zip here is the same mistake that once invented a "tall stacks are
      * occluded" finding.
      */
-    const alignable = !!expected && expected.length === stacks.length && score?.framing?.ok === true;
+    const alignable = !!expected && expected.length === aiStacks.length && score?.framing?.ok === true;
+
+    function startEditing() {
+        setDraftStacks(
+            evalCase?.expectedStacks?.length
+                ? evalCase.expectedStacks
+                : aiStacks.map((s) => ({ value: s.value, count: s.count }))
+        );
+        setSaveErr(null);
+        setEditing(true);
+    }
+
+    /** Save ground truth, then rescore only this result — same targeted path
+     *  LabelQueue uses, so a hundred other stored results are not re-derived
+     *  for one correction. */
+    async function saveStacks() {
+        if (!evalCase) return;
+        setBusy('save'); setSaveErr(null);
+        try {
+            const unchanged = aiStacks.length === draftStacks.length
+                && aiStacks.every((s, i) => s.value === draftStacks[i].value && s.count === draftStacks[i].count);
+
+            const res = await api('/api/eval/cases', {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: evalCase.id, stacks: draftStacks, labelSource: unchanged ? 'ai_confirmed' : 'ai_corrected' }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error);
+
+            const rr = await api(`/api/eval/runs/${runId}?rescore=1&caseId=${evalCase.id}`, { method: 'PATCH' });
+            const rd = await rr.json();
+            if (!rr.ok) throw new Error(rd.error);
+            const newScore = (rd.updated ?? []).find((u: { id: string; score: CaseScore | null }) => u.id === resultId)?.score ?? null;
+
+            onSaved({ ...d.case, eventName: evalCase.eventName }, newScore);
+            setEditing(false);
+        } catch (e) { setSaveErr((e as Error).message); }
+        finally { setBusy(null); }
+    }
+
+    /** Take this image out of the eval, or put it back — the same
+     *  `ignored_at`/`ignore_reason` mechanism whether the reason is
+     *  `illegal_layout` or anything else on the list. */
+    async function setIgnored(on: boolean) {
+        if (!evalCase) return;
+        setBusy('ignore'); setSaveErr(null);
+        try {
+            const body = on
+                ? { id: evalCase.id, ignore: { reason: ignoreReason, note: ignoreNote.trim() || null } }
+                : { id: evalCase.id, ignore: false };
+            const res = await api('/api/eval/cases', {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error);
+
+            const rr = await api(`/api/eval/runs/${runId}?rescore=1&caseId=${evalCase.id}`, { method: 'PATCH' });
+            const rd = await rr.json();
+            if (!rr.ok) throw new Error(rd.error);
+            const newScore = (rd.updated ?? []).find((u: { id: string; score: CaseScore | null }) => u.id === resultId)?.score ?? null;
+
+            onSaved({ ...d.case, eventName: evalCase.eventName }, newScore);
+            setIgnoring(false); setIgnoreNote('');
+        } catch (e) { setSaveErr((e as Error).message); }
+        finally { setBusy(null); }
+    }
+
+    /** Just the framing decision, on demand — one inference, no segmentation,
+     *  no Claude. Reproduces the exact strict-framing check `/api/v1/count`
+     *  runs; see `/api/eval/framing`. */
+    async function runFraming() {
+        if (!evalCase?.imageUrl) return;
+        setFramingBusy(true); setFramingErr(null);
+        try {
+            const res = await api('/api/eval/framing', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ imageUrl: evalCase.imageUrl }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error);
+            setFraming(d);
+        } catch (e) { setFramingErr((e as Error).message); }
+        finally { setFramingBusy(false); }
+    }
 
     return (
         <div className="ev-lightbox" onClick={onClose}>
             <div className="ev-lightinner" onClick={(e) => e.stopPropagation()}>
                 <div className="ev-lighthead">
+                    <button className="ev-btn ev-sm" onClick={() => onStep(-1)} disabled={index <= 0} title="Previous (←)">←</button>
+                    <span className="ev-dim ev-small">{index + 1} / {total}</span>
+                    <button className="ev-btn ev-sm" onClick={() => onStep(1)} disabled={index >= total - 1} title="Next (→)">→</button>
                     <b>{evalCase?.label || evalCase?.eventName || caseId.slice(0, 8)}</b>
                     {score && (
                         <span className={score.pass ? 'ev-pass' : 'ev-fail'}>{score.pass ? 'PASS' : 'FAIL'}</span>
@@ -1812,13 +1933,28 @@ function ResultPreview({
                             {score.bucket && score.bucket !== 'clean' ? ` · ${score.bucket}` : ''}
                         </span>
                     )}
+                    {evalCase?.ignored && (
+                        <span className="ev-chip ev-regression">ignored · {evalCase.ignoreReason}</span>
+                    )}
                     <span style={{ flex: 1 }} />
                     <label className="ev-small ev-dim" style={{ cursor: 'pointer' }}>
                         <input type="checkbox" checked={showBoxes} onChange={(e) => setShowBoxes(e.target.checked)} />{' '}
                         boxes
                     </label>
+                    <button className="ev-btn ev-xs" onClick={runFraming} disabled={framingBusy || !evalCase?.imageUrl}>
+                        {framingBusy ? 'running…' : 'Run framing'}
+                    </button>
                     <button className="ev-btn" onClick={onClose}>close</button>
                 </div>
+
+                {framingErr && <div className="ev-err ev-small">{framingErr}</div>}
+                {framing && (
+                    <div className="ev-note ev-small">
+                        Framing: <b className={framing.valid ? '' : 'ev-warn'}>{framing.valid ? 'VALID' : 'REJECTED'}</b>
+                        {framing.reason ? ` — ${framing.reason}` : ''}
+                        {' · '}{framing.stackCount} stack{framing.stackCount === 1 ? '' : 's'} of {framing.rawDetections} raw detection{framing.rawDetections === 1 ? '' : 's'}
+                    </div>
+                )}
 
                 <div className="ev-lightbody">
                     <div className="ev-shotwrap">
@@ -1826,7 +1962,7 @@ function ResultPreview({
                             ? (
                                 <div className="ev-shot">
                                     <img src={evalCase.imageUrl} alt={evalCase.label ?? caseId} />
-                                    {showBoxes && img && stacks.map((d, i) => {
+                                    {showBoxes && img && aiStacks.map((d, i) => {
                                         // Boxes are in normalised UNPADDED image space, and the
                                         // browser bakes EXIF the same way normalizeForPipeline
                                         // does, so percentages line up with what is rendered.
@@ -1856,12 +1992,15 @@ function ResultPreview({
                     <div className="ev-shotside">
                         {err && <div className="ev-bad ev-small">{err}</div>}
                         {!raw && !err && <div className="ev-dim ev-small">loading stacks…</div>}
-                        {raw && (
+                        {raw && !editing && (
                             <>
-                                <div className="ev-rollhead">Stacks, left to right</div>
+                                <div className="ev-rollhead">
+                                    Stacks, left to right
+                                    {evalCase && <button className="ev-btn ev-xs" onClick={startEditing}>Correct ground truth…</button>}
+                                </div>
                                 {!alignable && expected && (
                                     <div className="ev-dim ev-small" style={{ marginBottom: 6 }}>
-                                        framing found {stacks.length} of {expected.length} — expected values hidden,
+                                        framing found {aiStacks.length} of {expected.length} — expected values hidden,
                                         the pairing would be a guess
                                     </div>
                                 )}
@@ -1872,7 +2011,7 @@ function ResultPreview({
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {stacks.map((d, i) => {
+                                        {aiStacks.map((d, i) => {
                                             const exp = alignable ? expected![i] : null;
                                             const countBad = exp != null && exp.count !== d.count;
                                             const valBad = exp != null && Number(exp.value) !== Number(d.value);
@@ -1906,6 +2045,60 @@ function ResultPreview({
                                         denominations here fell to colour matching
                                     </div>
                                 )}
+
+                                {saveErr && <div className="ev-err ev-small">{saveErr}</div>}
+                                <div className="ev-wbactions">
+                                    {evalCase?.ignored ? (
+                                        <button className="ev-btn ev-sm" onClick={() => setIgnored(false)} disabled={busy !== null}>
+                                            Put back in the eval
+                                        </button>
+                                    ) : (
+                                        <button className="ev-btn ev-sm" onClick={() => setIgnoring((v) => !v)} disabled={busy !== null || !evalCase}>
+                                            Ignore…
+                                        </button>
+                                    )}
+                                </div>
+
+                                {ignoring && (
+                                    <div className="ev-ignorebox">
+                                        <div className="ev-rollhead">Take this image out of the eval</div>
+                                        {IGNORE_REASONS.map((r) => (
+                                            <label key={r.id} className="ev-radio">
+                                                <input type="radio" name="preview-ignore" value={r.id}
+                                                    checked={ignoreReason === r.id} onChange={() => setIgnoreReason(r.id)} />
+                                                <span><b>{r.label}</b> <span className="ev-dim">— {r.hint}</span></span>
+                                            </label>
+                                        ))}
+                                        <input className="ev-input" placeholder={ignoreReason === 'other' ? 'Note (required)' : 'Note (optional)'}
+                                            value={ignoreNote} onChange={(e) => setIgnoreNote(e.target.value)} />
+                                        <div className="ev-wbactions">
+                                            <button className="ev-btn ev-sm" onClick={() => setIgnoring(false)}>Cancel</button>
+                                            <button className="ev-btn ev-primary ev-sm" onClick={() => setIgnored(true)}
+                                                disabled={busy !== null || (ignoreReason === 'other' && !ignoreNote.trim())}>
+                                                {busy === 'ignore' ? '…' : 'Ignore'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </>
+                        )}
+
+                        {raw && editing && evalCase && (
+                            <>
+                                <StackEditor
+                                    stacks={draftStacks}
+                                    setStacks={setDraftStacks}
+                                    chipValues={chips.map((c) => c.value)}
+                                    aiStacks={aiStacks}
+                                    aiPrefill={aiStacks.map((s) => ({ value: s.value, count: s.count }))}
+                                />
+                                {saveErr && <div className="ev-err ev-small">{saveErr}</div>}
+                                <div className="ev-wbactions">
+                                    <button className="ev-btn ev-sm" onClick={() => setEditing(false)} disabled={busy !== null}>Cancel</button>
+                                    <button className="ev-btn ev-primary ev-sm" onClick={saveStacks} disabled={busy !== null || !draftStacks.length}>
+                                        {busy === 'save' ? 'Saving…' : 'Save ground truth'}
+                                    </button>
+                                </div>
                             </>
                         )}
                     </div>
@@ -1916,10 +2109,20 @@ function ResultPreview({
 }
 
 function RunDetail({ api, runId }: { api: Api; runId: string }) {
-    const [data, setData] = useState<{ run: RunSummary; results: { caseId: string; repeatIndex: number; ok: boolean; error: string | null; score: CaseScore | null }[] } | null>(null);
+    const [data, setData] = useState<{ run: RunSummary; results: { id: string; caseId: string; repeatIndex: number; ok: boolean; error: string | null; score: CaseScore | null }[] } | null>(null);
     const [cases, setCases] = useState<Record<string, EvalCase>>({});
-    /** Which case's photo is open. Null = list only. */
-    const [preview, setPreview] = useState<{ caseId: string; score: CaseScore | null } | null>(null);
+    /** Index into `data.results` of the open photo. Null = list only. An index
+     *  rather than the row's own id/caseId/score is what makes prev/next a
+     *  clamped +-1 instead of a re-lookup. */
+    const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
+    /** A save inside the lightbox (ground truth, ignore state) lands here so the
+     *  list behind it — score, PASS/FAIL, ignored badge — reflects it without a
+     *  full reload. */
+    const handleSaved = useCallback((updatedCase: EvalCase, score: CaseScore | null) => {
+        setCases((p) => ({ ...p, [updatedCase.id]: updatedCase }));
+        setData((p) => (p ? { ...p, results: p.results.map((r) => (r.caseId === updatedCase.id ? { ...r, score } : r)) } : p));
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -1956,7 +2159,7 @@ function RunDetail({ api, runId }: { api: Api; runId: string }) {
                         <div
                             key={i}
                             className="ev-resrow ev-resrow-click"
-                            onClick={() => setPreview({ caseId: r.caseId, score: r.score })}
+                            onClick={() => setPreviewIndex(i)}
                             title="open the photo"
                         >
                             {c?.imageUrl
@@ -1983,14 +2186,19 @@ function RunDetail({ api, runId }: { api: Api; runId: string }) {
                 })}
             </div>
 
-            {preview && (
+            {previewIndex != null && (
                 <ResultPreview
                     api={api}
                     runId={runId}
-                    caseId={preview.caseId}
-                    evalCase={cases[preview.caseId]}
-                    score={preview.score}
-                    onClose={() => setPreview(null)}
+                    resultId={data.results[previewIndex].id}
+                    caseId={data.results[previewIndex].caseId}
+                    evalCase={cases[data.results[previewIndex].caseId]}
+                    score={data.results[previewIndex].score}
+                    index={previewIndex}
+                    total={data.results.length}
+                    onStep={(delta) => setPreviewIndex((i) => Math.max(0, Math.min(data.results.length - 1, (i ?? 0) + delta)))}
+                    onClose={() => setPreviewIndex(null)}
+                    onSaved={handleSaved}
                 />
             )}
         </div>

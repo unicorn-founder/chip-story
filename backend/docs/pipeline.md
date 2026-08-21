@@ -36,6 +36,11 @@ labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 > pays the ~3x label-read cost for that request; callers who don't are
 > unaffected. See the entry below.
 >
+> **`needsReview` precision fixed, 2026-08-20** — see
+> [needsReview precision](#needsreview-precision--fixed-2026-08-20) below.
+> Removing the `colour_conflicts_with_ocr` reason moved it 38.3% -> 50.9%
+> precision (60.7% -> 41.7% recall) on run `818254dc`.
+>
 > **Two open items closed, both as negative results.** `STACK_SEG_OVERLAP` was
 > swept and is already optimal. Abstentions cannot be recovered by asking the
 > model to READ harder — though `referenceMatch` recovers them by not asking it
@@ -500,6 +505,53 @@ abstentions, in-context identity tied the colour tiers exactly (88.8% each in th
 probe), so a trained embedding would largely reproduce a tier that already
 exists. Its unique contribution is the misreads. Measured ceiling ~+3pp for weeks
 of work plus a schema/enrolment change this shape avoided.
+
+## `needsReview` precision — fixed 2026-08-20
+
+`needsReview` (and `reviewReasons`) exists so a caller — or the `/eval` label
+queue — knows which stacks to double-check instead of trusting every number.
+Measured against stored run `818254dc` (258 images, post-`referenceMatch`,
+query run directly over `eval_results.score` and `.raw` in Postgres, no
+inference spent): **38.3% precision at 60.7% recall.** Firing on more than
+60% of *correct* stacks is not a flag anyone can act on — value-errors.md
+called this out as the reason its own suggested plausibility check "would make
+the flag mean something for the first time."
+
+**The fix: removed the `colour_conflicts_with_ocr` reason.** It fired when
+OCR read a value but the model's colour name for that stack didn't match the
+event's registered `color_name` for that value — flag-only, never touched
+`value` or `count`. Measured in isolation: 170 stacks flagged, only 50
+actually wrong — **29.4% precision**, worse than the 41.9% base wrong-rate of
+the stacks it was drawn from. 157 of those 170 were flagged for *this reason
+alone*, so removing it is the whole lever.
+
+**Ruled out in the same pass: tightening it instead of removing it.**
+Restricting the check to fire only when the seen colour name *uniquely*
+resolves to a *different* specific registered denomination — ruling out
+registry-vocabulary noise (a name that matches nothing, or that collides
+across denominations) — barely moved precision, 29.4% -> 30.0%, while cutting
+what it caught from 170 to 50. The miscalibration is not ambiguous naming; on
+this data the model's colour perception is just less trustworthy than its own
+digit read when the two disagree, full stop. Don't re-try a smarter version of
+this check without new evidence.
+
+**Result, whole-pipeline, same run:** removing it alone moved needsReview from
+38.3%/60.7% to **50.9% precision / 41.7% recall** — real recall given up (81
+newly-missed wrong stacks) for a flag that is now right about as often as it
+is wrong, instead of wrong twice as often as it is right. `denomination_from_*`
+(the tier-provenance reasons — colorName and colorMatch are always flagged)
+and `uneven_chip_spacing`/`zero_chips_in_detected_stack`/
+`count_floored_from_zero` (the counting-confidence gate, see
+`COUNT_GAP_RATIO_MAX` above) were left untouched: the tier flags are an honest
+"this wasn't read directly" rather than a claim of error, and the
+counting-confidence signals were already measured at 86-96% precision when
+they shipped.
+
+**This is a different intervention from the value-errors.md plausibility
+check.** That is a cross-stack, order-of-magnitude-outlier rule aimed at the
+32-image catastrophic tail specifically, still unbuilt. This is a same-stack
+precision fix to the flag that already exists. They compose — a future
+plausibility rule would add reasons, not replace these.
 
 ## Ruled out — do not re-investigate
 
@@ -991,7 +1043,7 @@ tuning knobs):
 | --- | --- | --- |
 | `segConfidence` | number | swept by `eval:sweep --thresholds` and `eval:probe` |
 | `countMode` | `perStack` \| `fullImage` \| `hybrid` | `eval` and `eval:sweep` take `--count-mode` |
-| `hybridMinCount` / `hybridMaxConfidence` | number | the `hybrid` escalation trigger; `eval` takes `--hybrid-min-count` / `--hybrid-max-conf` |
+| `hybridMinCount` / `hybridMaxCount` / `hybridMaxConfidence` | number | the `hybrid` escalation trigger; `eval` takes `--hybrid-min-count` / `--hybrid-max-count` / `--hybrid-max-conf`. `hybridMaxCount` added 2026-08-20, defaults to uncapped (`HYBRID_MAX_STACK_COUNT = Infinity`) — see Open work #6 |
 | `maxDim` | number | added 2026-08-16; `eval:probe --max-dim`. Swept and settled — see Ruled out |
 | `autoFit` / `autoFitTarget` | boolean / ratio | pad height to a minimum aspect BEFORE framing and counting; ON by default. `eval` takes `--auto-fit` / `--autoFit` |
 | `overlap` | number | added 2026-08-17 on `countFullImage` and `/api/eval/count-probe`; swept by `scripts/overlap-sweep.mjs`. Settled at 0.8 |
@@ -1169,7 +1221,7 @@ registry by construction. That also kills the separate finding that 157 of 657
 read names (24%) matched nothing registered. It is a pipeline change and needs
 its own eval.
 
-### 6. `hybrid` is implemented, measured and NOT shipped
+### 6. `hybrid` is implemented, `hybridMaxCount` added 2026-08-20, still NOT shipped
 
 Full-image, then a per-stack re-scan of stacks counting >= `hybridMinCount`.
 Paired against full-image over 249 images / 937 stacks, it escalated 311 stacks
@@ -1177,10 +1229,32 @@ and fixed 44 while breaking 31, left 212 counts unchanged, and moved
 money-weighted bias from +0.01% to +1.18% for a value-error change inside
 noise. By height it wins +5.0pp on 11-20 and loses 5.6pp on 21+.
 
-The untested version is a narrower trigger: cap the band at 20, and/or use the
-`hybridMaxConfidence` arm to skip stacks the counter was already sure about
-(64% of escalations changed nothing). Capping needs a `hybridMaxCount` option,
-which does not exist.
+**`hybridMaxCount` now exists** (`runChipCount`, `/api/chips/count`, `eval`'s
+`--hybrid-max-count`) — defaults to `HYBRID_MAX_STACK_COUNT = Infinity`, so
+today's behaviour is unchanged until someone passes it. A Roboflow-only probe
+sweep (`scripts/hybrid-probe-sweep.mjs` — see the header comment for why this
+tool exists: it tries any trigger window offline against one cached per-image
+probe, no OCR, no gateway) on 227 images / 844 stacks, capping at 20:
+
+```
+window                        stacks exact   value err   bias      11-20    21+
+fullImage (current default)       86.1%         3.5%     +0.2%     75.4%   64.3%
+hybrid  min=11 max=inf            87.9%         3.0%     +1.0%     81.3%   60.7%
+hybrid  min=11 max=20             88.0%         2.9%     +1.0%     81.3%   64.3%   <- best on money
+```
+
+Capping at 20 keeps the full 11-20 gain AND fully recovers 21+ back to the
+fullImage baseline — exactly the hypothesis above. **It does not fix the bias**
+though: +1.0%, same as uncapped, both worse than fullImage's +0.2%. Whatever is
+driving the overcount lives inside 11-20 itself, escalated identically by both
+variants, not in 21+ as the original write-up implied.
+
+This is Roboflow-only counting — no OCR, no gateway, so it says nothing about
+value/denomination interaction or gateway health. **Still needs one real
+`npm run eval -- --count-mode hybrid --hybrid-min-count 11 --hybrid-max-count 20`**
+against the labelled set before this moves from "implemented" to "measured
+end-to-end," per the pattern every other constant in this doc follows. Not run
+yet as of this entry.
 
 ### 7. An input-quality gate, if you want to refuse rather than guess
 

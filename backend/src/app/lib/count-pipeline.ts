@@ -195,7 +195,7 @@ export const STACK_SEG_OVERLAP = 0.8;
  * reverting them means moving these two constants back together.
  */
 export type CountMode = 'perStack' | 'fullImage' | 'hybrid';
-export const DEFAULT_COUNT_MODE: CountMode = 'fullImage';
+export const DEFAULT_COUNT_MODE: CountMode = 'hybrid';
 
 /**
  * 'hybrid' trigger defaults — which stacks get a second, staged look.
@@ -246,6 +246,11 @@ export const AUTOFIT_MAX_PAD_FACTOR = 2;
 
 export const HYBRID_MIN_STACK_COUNT = 11;
 export const HYBRID_MAX_MEAN_CONFIDENCE = 1;
+/** Uncapped by default — the trigger was originally "≥ HYBRID_MIN_STACK_COUNT,
+ *  no ceiling", which escalates 21+ along with 11-20 even though the re-scan
+ *  measurably HURTS 21+ (-5.6pp) while helping 11-20 (+5.0pp). See docs/pipeline.md,
+ *  Open work #6, for the band figures this is meant to let someone reproduce. */
+export const HYBRID_MAX_STACK_COUNT = 20;
 
 const STACK_CROP_PAD_X_FRAC = 0.1; // horizontal padding, capped by neighbour midpoint
 const STACK_CROP_PAD_Y_FRAC = 0.28; // vertical headroom so top/bottom chips aren't clipped
@@ -491,7 +496,7 @@ async function segmentStackCrop(
  *  crop bands are still computed from ALL boxes, because the horizontal clamp is
  *  defined by a stack's neighbours — narrowing that input would silently widen
  *  the crops and change what the model sees. */
-async function countPerStack(
+export async function countPerStack(
     normalized: Buffer,
     stackBoxes: StackBox[],
     img: { width: number; height: number },
@@ -763,7 +768,7 @@ async function countHybrid(
     stackBoxes: StackBox[],
     img: { width: number; height: number },
     segConfidence: number,
-    trigger: { minCount: number; maxConfidence: number }
+    trigger: { minCount: number; maxCount: number; maxConfidence: number }
 ): Promise<CountedDetections> {
     const base = await countFullImage(normalizedB64, stackBoxes, img, segConfidence);
 
@@ -776,7 +781,11 @@ async function countHybrid(
     });
     const escalated = stackBoxes
         .map((_, bi) => bi)
-        .filter((bi) => counts[bi] >= trigger.minCount && meanConf[bi] <= trigger.maxConfidence);
+        .filter((bi) =>
+            counts[bi] >= trigger.minCount &&
+            counts[bi] <= trigger.maxCount &&
+            meanConf[bi] <= trigger.maxConfidence
+        );
 
     if (escalated.length === 0) return { ...base, escalated: [] };
 
@@ -1150,35 +1159,6 @@ function snapByColorName(
     return values.size === 1 ? [...values][0] : null;
 }
 
-/** The registered colour name(s) for a given denomination value. */
-function colorNamesForValue(
-    value: number,
-    eventChips: { value: number; color_name: string | null }[]
-): Set<string> {
-    return new Set(
-        eventChips
-            .filter((c) => Number(c.value) === value)
-            .map((c) => (c.color_name ?? '').trim().toLowerCase())
-            .filter(Boolean)
-    );
-}
-
-/** Colour-consistency check for an OCR-read value (flag-only). */
-function checkOcrColor(
-    ocrValue: number,
-    seenColorName: string | null | undefined,
-    eventChips: { value: number; color_name: string | null }[]
-): { needsReview: boolean } {
-    const seen = (seenColorName ?? '').trim().toLowerCase();
-    if (!seen) return { needsReview: false };
-
-    const expected = colorNamesForValue(ocrValue, eventChips);
-    if (expected.size === 0) return { needsReview: false };
-    if (expected.has(seen)) return { needsReview: false };
-
-    return { needsReview: true };
-}
-
 export interface DenominationTally {
     eventChipId: string | null;
     value: number;
@@ -1539,6 +1519,12 @@ export async function runChipCount(
         /** 'hybrid' only: re-scan a stack when the full-image pass counted at
          *  least this many chips in it. Defaults to HYBRID_MIN_STACK_COUNT. */
         hybridMinCount?: number;
+        /** 'hybrid' only: and at most this many — the re-scan measurably HELPS
+         *  11-20 (+5.0pp) and HURTS 21+ (-5.6pp), so the untested, narrower
+         *  trigger this caps at is 11-20 rather than "11 and up". Defaults to
+         *  HYBRID_MAX_STACK_COUNT (Infinity — off, matching the original
+         *  uncapped trigger). See docs/pipeline.md, Open work #6. */
+        hybridMaxCount?: number;
         /** 'hybrid' only: and when that stack's mean detection confidence is at
          *  or below this. Defaults to HYBRID_MAX_MEAN_CONFIDENCE (1 — off, so
          *  height alone decides). */
@@ -1660,6 +1646,7 @@ export async function runChipCount(
             : countMode === 'hybrid'
               ? countHybrid(normalized, normalizedB64, stackBoxes, img, segConfidence, {
                     minCount: opts.hybridMinCount ?? HYBRID_MIN_STACK_COUNT,
+                    maxCount: opts.hybridMaxCount ?? HYBRID_MAX_STACK_COUNT,
                     maxConfidence: opts.hybridMaxConfidence ?? HYBRID_MAX_MEAN_CONFIDENCE,
                 })
               : countPerStack(normalized, stackBoxes, img, segConfidence),
@@ -1707,11 +1694,6 @@ export async function runChipCount(
         let value = snapToKnownValue(label?.value, knownValues);
         let source: 'ocr' | 'colorName' | 'colorMatch' | null = value != null ? 'ocr' : null;
 
-        let colorConflict = false;
-        if (value != null) {
-            colorConflict = checkOcrColor(value, label?.colorName, eventChips).needsReview;
-        }
-
         if (value == null) {
             const byName = snapByColorName(label?.colorName, eventChips);
             if (byName != null) {
@@ -1749,7 +1731,19 @@ export async function runChipCount(
         const gapRatio = chipGapRatio(chipCentresByStack[i]);
         const reviewReasons: string[] = [];
         if (source !== 'ocr') reviewReasons.push(`denomination_from_${source ?? 'nothing'}`);
-        if (colorConflict) reviewReasons.push('colour_conflicts_with_ocr');
+        // There USED TO be a `colour_conflicts_with_ocr` reason here — flag an
+        // OCR read whose colour name didn't match the registry's name for that
+        // denomination — removed 2026-08-20 after measuring it against stored
+        // run 818254dc: 170 stacks flagged, only 50 actually wrong (29.4%
+        // precision), 157 of those flagged for THIS REASON ALONE. Restricting it
+        // to only fire when the seen name uniquely resolves to a DIFFERENT
+        // registered denomination (ruling out registry-vocabulary noise) barely
+        // moved precision (30%) while cutting what it caught by two thirds — so
+        // the miscalibration is not about ambiguous names, the model's colour
+        // naming is just less trustworthy than its digit read when the two
+        // disagree. It was the single largest source of needsReview's false
+        // positives: removing it alone moved overall precision 38.3% -> 50.9%
+        // (recall 60.7% -> 41.7%) on that run. See docs/pipeline.md.
         // A box was drawn because something was there; zero chips inside it is
         // self-contradictory, not a low count.
         if (count === 0) reviewReasons.push('zero_chips_in_detected_stack');

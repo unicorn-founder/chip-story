@@ -91,6 +91,10 @@ export async function POST(req: NextRequest) {
             typeof body?.hybridMinCount === 'number' && body.hybridMinCount > 0
                 ? body.hybridMinCount
                 : undefined;
+        const hybridMaxCount =
+            typeof body?.hybridMaxCount === 'number' && body.hybridMaxCount > 0
+                ? body.hybridMaxCount
+                : undefined;
         const hybridMaxConfidence =
             typeof body?.hybridMaxConfidence === 'number' &&
             body.hybridMaxConfidence > 0 &&
@@ -154,6 +158,7 @@ export async function POST(req: NextRequest) {
             segConfidence,
             countMode,
             hybridMinCount,
+            hybridMaxCount,
             hybridMaxConfidence,
             maxDim,
             autoFit,

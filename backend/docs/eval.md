@@ -316,14 +316,33 @@ viewer draws the framing boxes over the photo, tagged `count× value` and turned
 red where they disagree with ground truth, alongside a per-stack table of what
 each tier decided and what the model actually read.
 
-`raw` is ~25KB a row, so the list never fetches it; the viewer pulls it for the
-one case on screen (`/api/eval/runs/<id>?caseId=<id>&raw=1`).
+`raw` is ~25KB a row, so the list never fetches it; the viewer pulls it plus the
+case and that event's denominations in one request when a case is opened
+(`/api/eval/results/<resultId>` — the same one the Label queue uses).
 
 Expected values are **hidden** when framing found a different number of stacks
 than the label has, rather than pairing them by index. Ground truth is
 left-to-right and `debug` is in the detector's order, so that pairing is only
 safe at equal counts — an index-zip here is the mistake that once invented a
 "tall stacks are occluded" finding that did not exist.
+
+**The viewer can also correct what it is showing**, added 2026-08-20 so a
+labelling fix does not require switching to the Label tab and walking the
+queue to find the same image again:
+
+- **Correct ground truth…** swaps the read-only stack table for the same
+  `StackEditor` the Label queue uses, seeded from existing ground truth (or the
+  pipeline's own answer if there is none yet). Saving PATCHes `eval_cases` and
+  rescores only this result (`?rescore=1&caseId=`), and the list behind the
+  lightbox updates its PASS/FAIL and score in place — no refetch of the run.
+- **Ignore…** is the same `ignored_at`/`ignore_reason` mechanism as everywhere
+  else, `illegal_layout` included — see
+  [The loop: run everything, then label](#the-loop-run-everything-then-label)
+  above for why there is no "too hard" option on the list.
+- **Run framing** calls `/api/eval/framing` for just this photo — one
+  inference, no segmentation, no Claude — and shows valid/rejected, the reason,
+  and stack count inline. Useful for checking the framing gate on a photo
+  without waiting on a full sweep.
 
 ## Reading a run
 

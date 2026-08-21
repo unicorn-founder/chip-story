@@ -24,11 +24,21 @@
 // answer a money question, and `docs/pipeline.md` is emphatic that threshold
 // decisions must be ranked on value — score these detections against the
 // GROUND-TRUTH denominations in `eval_cases`, which need no inference at all.
+//
+// `rescanStacks: true` additionally probes EVERY framing box with a per-stack
+// staged crop (`countPerStack`, the same call `countMode: 'hybrid'` makes for
+// its escalated stacks), at the same low probe confidence, and returns those
+// detections alongside the full-image ones. Still Roboflow-only. This is what
+// lets a hybrid-trigger sweep (`scripts/hybrid-probe-sweep.mjs`) try any
+// (minCount, maxCount, maxConfidence) window OFFLINE, against one cached probe
+// per image, instead of paying a real per-stack call for every candidate
+// window swept.
 import { NextRequest, NextResponse } from 'next/server';
 import { evalAuthed } from '@/app/lib/eval-auth';
 import {
     detectStackBoxes,
     countFullImage,
+    countPerStack,
     MAX_SOURCE_BYTES,
     MAX_DIM,
 } from '@/app/lib/count-pipeline';
@@ -101,7 +111,7 @@ export async function POST(req: NextRequest) {
         const target = typeof body?.autoFitTarget === 'number' && body.autoFitTarget > 0 && body.autoFitTarget < 2
             ? body.autoFitTarget : null;
 
-        const { img, stackBoxes, canonicalB64, canonicalPad } = await detectStackBoxes(
+        const { normalized, img, stackBoxes, canonicalB64, canonicalPad } = await detectStackBoxes(
             original,
             'none',
             maxDim,
@@ -141,6 +151,17 @@ export async function POST(req: NextRequest) {
             overlap
         );
 
+        // Optional: a per-stack staged-crop rescan of EVERY box, at the same
+        // probe confidence — exactly what a `hybrid`-mode escalation calls for
+        // one stack, done for all of them so a trigger sweep can pick any
+        // (minCount, maxCount, maxConfidence) window offline afterwards. Uses
+        // the UNPADDED `normalized`/`stackBoxes`/`img`, matching how
+        // `countHybrid` calls it in runChipCount — the padded `fitted` frame is
+        // a `countFullImage`-only concern.
+        const rescan = body?.rescanStacks === true
+            ? await countPerStack(normalized, stackBoxes, img, probeConfidence)
+            : null;
+
         return NextResponse.json({
             image: { width: img.width, height: img.height },
             maxDim,
@@ -166,6 +187,22 @@ export async function POST(req: NextRequest) {
             // upper bound for higher thresholds, since some of these would
             // themselves be filtered out.
             droppedAtProbe: counted.dropped,
+            // Only present when `rescanStacks` was requested. `stack` indexes
+            // the SAME `boxes` array as `detections` above, but the geometry
+            // here is in the UNPADDED normalized frame (countPerStack's own
+            // space) rather than `fitted`'s padded one — fine for a confidence
+            // sweep, which never compares the two coordinate spaces, but do not
+            // mix cx/cy/w/h between `detections` and `perStackDetections`.
+            ...(rescan ? {
+                perStackDetections: rescan.detected.map((d, i) => ({
+                    stack: rescan.chipStack[i],
+                    confidence: d.confidence,
+                    cx: Number(d.center.x.toFixed(2)),
+                    cy: Number(d.center.y.toFixed(2)),
+                    w: Number(d.bbox.width.toFixed(2)),
+                    h: Number(d.bbox.height.toFixed(2)),
+                })),
+            } : {}),
         });
     } catch (err) {
         return NextResponse.json({ error: (err as Error).message }, { status: 500 });

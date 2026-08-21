@@ -11,6 +11,7 @@
     "eval:framing": "node scripts/framing-check.mjs",
     "eval:sweep": "node scripts/threshold-sweep.mjs",
     "eval:probe": "node scripts/count-probe-sweep.mjs",
+    "eval:probe:hybrid": "node scripts/hybrid-probe-sweep.mjs",
     "eval:compare": "node scripts/compare-runs.mjs"
   },
   "dependencies": {

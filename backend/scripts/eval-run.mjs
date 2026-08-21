@@ -92,6 +92,7 @@ without re-running inference.
   --concurrency <n>    Cases in flight at once    (default 2)
   --count-mode <mode>  perStack | fullImage | hybrid  (default: the pipeline's own)
   --hybrid-min-count <n>   hybrid: re-scan stacks counting >= n   (default 11)
+  --hybrid-max-count <n>   hybrid: ...and <= n                    (default off, uncapped)
   --hybrid-max-conf <n>    hybrid: ...and mean confidence <= n    (default off)
   --seg-confidence <n> Per-chip segmentation threshold (default: the pipeline's own)
   --label <text>       Run label
@@ -121,8 +122,9 @@ if (COUNT_MODE && !['perStack', 'fullImage', 'hybrid'].includes(COUNT_MODE)) {
     process.exit(1);
 }
 const HYBRID_MIN_COUNT = flag('hybrid-min-count') != null ? Number(flag('hybrid-min-count')) : null;
+const HYBRID_MAX_COUNT = flag('hybrid-max-count') != null ? Number(flag('hybrid-max-count')) : null;
 const HYBRID_MAX_CONF = flag('hybrid-max-conf') != null ? Number(flag('hybrid-max-conf')) : null;
-if ((HYBRID_MIN_COUNT != null || HYBRID_MAX_CONF != null) && COUNT_MODE !== 'hybrid') {
+if ((HYBRID_MIN_COUNT != null || HYBRID_MAX_COUNT != null || HYBRID_MAX_CONF != null) && COUNT_MODE !== 'hybrid') {
     console.error('--hybrid-* only applies with --count-mode hybrid.');
     process.exit(1);
 }
@@ -164,7 +166,7 @@ const REFERENCE_MATCH = argv.includes('--reference-match') || argv.includes('--r
 const BOOLEAN_EXTRA = ['reference-match', 'referenceMatch'];
 const KNOWN_FLAGS = new Set([
     'base', 'key', 'split', 'case', 'tag', 'repeats', 'concurrency', 'label', 'notes',
-    'count-mode', 'hybrid-min-count', 'hybrid-max-conf', 'seg-confidence', 'max-dim',
+    'count-mode', 'hybrid-min-count', 'hybrid-max-count', 'hybrid-max-conf', 'seg-confidence', 'max-dim',
     'auto-fit', 'autoFit', 'out',
 ]);
 BOOLEAN_EXTRA.forEach((f) => KNOWN_FLAGS.add(f));
@@ -187,6 +189,7 @@ const OVERRIDES = [
     COUNT_MODE ? `countMode=${COUNT_MODE}` : null,
     SEG_CONFIDENCE != null ? `segConfidence=${SEG_CONFIDENCE}` : null,
     HYBRID_MIN_COUNT != null ? `hybridMinCount=${HYBRID_MIN_COUNT}` : null,
+    HYBRID_MAX_COUNT != null ? `hybridMaxCount=${HYBRID_MAX_COUNT}` : null,
     HYBRID_MAX_CONF != null ? `hybridMaxConf=${HYBRID_MAX_CONF}` : null,
     AUTO_FIT != null ? `autoFit=${AUTO_FIT}` : null,
     REFERENCE_MATCH ? 'referenceMatch=true' : null,
@@ -412,6 +415,7 @@ await pool(jobs, CONCURRENCY, async ({ c, r }) => {
                 ...(AUTO_FIT === false ? { autoFit: false } : {}),
                 ...(REFERENCE_MATCH ? { referenceMatch: true } : {}),
                 ...(HYBRID_MIN_COUNT != null ? { hybridMinCount: HYBRID_MIN_COUNT } : {}),
+                ...(HYBRID_MAX_COUNT != null ? { hybridMaxCount: HYBRID_MAX_COUNT } : {}),
                 ...(HYBRID_MAX_CONF != null ? { hybridMaxConfidence: HYBRID_MAX_CONF } : {}),
             }),
         });
