@@ -12,6 +12,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.chipstory.app",
+      "appleTeamId": "8K4M9859XS",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Used to pre-fill the event location.",
         "NSCameraUsageDescription": "Used to photograph your chip stack",
@@ -96,7 +97,13 @@
       ],
       "expo-web-browser",
       "expo-notifications",
-      "@giphy/react-native-sdk"
+      "@giphy/react-native-sdk",
+      [
+        "./plugins/with-pod-deployment-target",
+        {
+          "deploymentTarget": "15.1"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
