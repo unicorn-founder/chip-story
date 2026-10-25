@@ -1,19 +1,16 @@
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useLocalSearchParams, useRouter} from 'expo-router';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
+import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import {supabase} from '@/services/supabase';
+import {color, radius, type} from '@/constants/design';
+import {Icon} from '@/components/cs/icon';
+import {Button} from '@/components/cs/controls';
+import {NavBar, SIDE, SheetGrabber} from '@/components/cs/layout';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {DEMO_EVENTS} from '@/services/screenshot-fixtures';
 import ChipSetupModal from './chip-setup-modal';
-
-const ACCENT = '#D4E815';
-const BG = '#111412';
-const SURFACE = '#1c1f1c';
-const BORDER = '#2a2e2a';
-const MUTED = '#555e55';
-const TEXT = '#eef0ee';
-const TEXT_DIM = '#8a918a';
 
 interface Event {
     id: string;
@@ -44,15 +41,21 @@ export default function SelectEventScreen() {
     // Launched with an event id → resolve it straight through (no list).
     // Launched without → show the picker.
     useEffect(() => {
-        if (eventId) {
+        if (eventId && !SCREENSHOT_MODE) {
             resolveSingle(eventId);
         } else {
+            if (eventId) setOverrideList(true);
             loadList();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [eventId]);
 
     async function loadList() {
+        if (SCREENSHOT_MODE) {
+            setEvents(DEMO_EVENTS);
+            setLoading(false);
+            return;
+        }
         try {
             const {data, error} = await supabase
                 .from('events')
@@ -163,34 +166,39 @@ export default function SelectEventScreen() {
     if (resolving) {
         return (
             <View style={[styles.container, styles.centered]}>
-                <ActivityIndicator size="large" color={ACCENT}/>
+                <ActivityIndicator size="large" color={color.lime}/>
                 {setupModal}
             </View>
         );
     }
 
     return (
-        <View style={[styles.container, {paddingTop: insets.top}]}>
-            <View style={styles.header}>
-                <Pressable style={styles.backBtn} onPress={() => router.back()}>
-                    <IconSymbol name="chevron.left" size={18} color={TEXT}/>
-                </Pressable>
-                <Text style={styles.headerTitle}>Select Event</Text>
-                <View style={{width: 36}}/>
-            </View>
+        // The native SafeAreaView measures this view, so it adds no top inset when
+        // iOS presents the screen as a sheet below the status bar.
+        <SafeAreaView edges={['top']} style={styles.container}>
+            {Platform.OS === 'ios' && <SheetGrabber style={styles.grabber}/>}
+            <NavBar title="Select event" onBack={() => router.back()} backIcon="close" style={styles.nav}/>
 
             {loading ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator size="small" color={ACCENT}/>
+                    <ActivityIndicator size="small" color={color.lime}/>
                 </View>
             ) : events.length === 0 ? (
-                <View style={styles.centered}>
-                    <IconSymbol name="trophy" size={40} color={MUTED}/>
-                    <Text style={styles.emptyTitle}>No events yet</Text>
-                    <Text style={styles.emptyBody}>Create an event to start logging stacks.</Text>
-                    <Pressable style={styles.createBtn} onPress={() => router.push('/add-event')}>
-                        <Text style={styles.createBtnText}>Create Event</Text>
-                    </Pressable>
+                <View style={[styles.centered, {paddingBottom: insets.bottom + 60}]}>
+                    <View style={styles.emptyTile}>
+                        <Icon name="trophy" size={30} color={color.textTertiary}/>
+                    </View>
+                    <Text style={[type.displayM, styles.center]}>No events yet</Text>
+                    <Text style={[type.bodyM, styles.center, {color: color.textSecondary}]}>
+                        Create an event to start logging stacks.
+                    </Text>
+                    <Button
+                        label="Create event"
+                        icon="plus"
+                        size="sm"
+                        onPress={() => router.push('/add-event')}
+                        style={{alignSelf: 'center', marginTop: 8}}
+                    />
                 </View>
             ) : (
                 <ScrollView
@@ -198,76 +206,75 @@ export default function SelectEventScreen() {
                     contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 24}]}
                     showsVerticalScrollIndicator={false}
                 >
-                    <Text style={styles.hint}>Which event are these chips for?</Text>
-                    {events.map(event => {
-                        const hasChips = event.event_chips.length > 0;
-                        return (
-                            <Pressable key={event.id} style={styles.row} onPress={() => pickEvent(event)}>
-                                <View style={styles.rowIcon}>
-                                    <IconSymbol name="trophy.fill" size={16} color={ACCENT}/>
-                                </View>
-                                <View style={{flex: 1}}>
-                                    <Text style={styles.rowName}>{event.name}</Text>
-                                    <Text style={styles.rowSub}>{formatDate(event.date)}</Text>
-                                </View>
-                                {hasChips ? (
-                                    <Text style={styles.chipCount}>
-                                        {event.event_chips.length} chip{event.event_chips.length === 1 ? '' : 's'}
-                                    </Text>
-                                ) : (
-                                    <Text style={styles.setupNeeded}>Set up chips</Text>
-                                )}
-                                <IconSymbol name="chevron.right" size={14} color={MUTED}/>
-                            </Pressable>
-                        );
-                    })}
+                    <Text style={[type.displayM, styles.heading]}>Which event are these chips for?</Text>
+                    {events.map(event => (
+                        <EventRow
+                            key={event.id}
+                            name={event.name}
+                            date={formatDate(event.date)}
+                            chipCount={event.event_chips.length}
+                            onPress={() => pickEvent(event)}
+                        />
+                    ))}
                 </ScrollView>
             )}
 
             {setupModal}
-        </View>
+        </SafeAreaView>
+    );
+}
+
+function EventRow({name, date, chipCount, onPress}: {
+    name: string;
+    date: string;
+    chipCount: number;
+    onPress: () => void;
+}) {
+    return (
+        <Pressable style={({pressed}) => [styles.row, pressed && {backgroundColor: color.raised}]} onPress={onPress}>
+            <View style={styles.rowTile}>
+                <Icon name="trophy" size={20} color={color.lime}/>
+            </View>
+            <View style={styles.rowText}>
+                <Text style={type.labelL} numberOfLines={1}>{name}</Text>
+                <Text style={[type.numS, {color: color.textTertiary}]}>{date}</Text>
+            </View>
+            {chipCount > 0 ? (
+                <Text style={[type.bodyS, {color: color.textSecondary}]}>
+                    {chipCount} chip{chipCount === 1 ? '' : 's'}
+                </Text>
+            ) : (
+                <Text style={[type.labelS, {color: color.lime}]}>Set up chips</Text>
+            )}
+            <Icon name="chevron-right" size={18} color={color.textTertiary}/>
+        </Pressable>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: BG},
-    header: {
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingHorizontal: 20, paddingVertical: 14,
-        borderBottomWidth: 1, borderBottomColor: BORDER,
-    },
-    backBtn: {
-        width: 36, height: 36, borderRadius: 18,
-        backgroundColor: SURFACE, justifyContent: 'center', alignItems: 'center',
-    },
-    headerTitle: {color: TEXT, fontSize: 16, fontWeight: '700', letterSpacing: 0.3},
+    container: {flex: 1, backgroundColor: color.canvas},
+    grabber: {marginTop: 8, marginBottom: 6},
+    nav: {height: 'auto', paddingTop: 4, paddingBottom: 8},
 
-    centered: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, paddingHorizontal: 40},
-    emptyTitle: {color: TEXT, fontSize: 18, fontWeight: '700', marginTop: 8},
-    emptyBody: {color: TEXT_DIM, fontSize: 14, textAlign: 'center', lineHeight: 20},
-    createBtn: {
-        marginTop: 12, backgroundColor: ACCENT, borderRadius: 14,
-        paddingVertical: 14, paddingHorizontal: 32,
+    centered: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, paddingHorizontal: 40},
+    center: {textAlign: 'center'},
+    emptyTile: {
+        width: 72, height: 72, borderRadius: 36, backgroundColor: color.raised,
+        alignItems: 'center', justifyContent: 'center', marginBottom: 8,
     },
-    createBtnText: {color: BG, fontSize: 15, fontWeight: '700'},
 
     scroll: {flex: 1},
-    scrollContent: {paddingHorizontal: 20, paddingTop: 20},
-    hint: {color: TEXT_DIM, fontSize: 14, marginBottom: 16},
+    scrollContent: {paddingHorizontal: SIDE, paddingTop: 4, gap: 10},
+    heading: {marginBottom: 8},
     row: {
-        flexDirection: 'row', alignItems: 'center', gap: 12,
-        backgroundColor: SURFACE, borderRadius: 12,
-        borderWidth: 1, borderColor: BORDER,
-        paddingHorizontal: 14, paddingVertical: 14,
-        marginBottom: 10,
+        flexDirection: 'row', alignItems: 'center', gap: 14,
+        backgroundColor: color.surface, borderRadius: radius.lg,
+        borderWidth: 1, borderColor: color.borderSubtle,
+        paddingLeft: 14, paddingRight: 12, paddingVertical: 14,
     },
-    rowIcon: {
-        width: 36, height: 36, borderRadius: 18,
-        backgroundColor: ACCENT + '18',
-        justifyContent: 'center', alignItems: 'center',
+    rowTile: {
+        width: 44, height: 44, borderRadius: 12, backgroundColor: color.limeSoft,
+        alignItems: 'center', justifyContent: 'center',
     },
-    rowName: {color: TEXT, fontSize: 15, fontWeight: '600'},
-    rowSub: {color: TEXT_DIM, fontSize: 12, marginTop: 2},
-    chipCount: {color: TEXT_DIM, fontSize: 12, fontWeight: '600'},
-    setupNeeded: {color: ACCENT, fontSize: 12, fontWeight: '700'},
+    rowText: {flex: 1, gap: 3},
 });

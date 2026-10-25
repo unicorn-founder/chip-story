@@ -32,6 +32,7 @@ const MAPPING = {
   'arrow.triangle.2.circlepath.camera': 'flip-camera-ios',
   'message': 'chat-bubble-outline',
   'arrow.right.square': 'logout',
+  'creditcard': 'credit-card',
 
   // Legacy
   'chevron.left.forwardslash.chevron.right': 'code',

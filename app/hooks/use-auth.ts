@@ -8,20 +8,24 @@ export function useAuth() {
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
+        // isLoading holds the splash screen, so it must clear even if something
+        // here throws, and must not wait on an analytics round-trip.
         const bootstrap = async () => {
-            const { data: { session } } = await supabase.auth.getSession();
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
 
-            setSession(session);
+                setSession(session);
 
-            if (session?.user) {
-                await analytics.identify({
-                    id: session.user.id,
-                    email: session.user.email,
-                    name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
-                });
+                if (session?.user) {
+                    void analytics.identify({
+                        id: session.user.id,
+                        email: session.user.email,
+                        name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
+                    });
+                }
+            } finally {
+                setIsLoading(false);
             }
-
-            setIsLoading(false);
         };
 
         void bootstrap();

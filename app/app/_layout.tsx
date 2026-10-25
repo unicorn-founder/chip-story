@@ -1,13 +1,36 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navigation/native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 
+import { useFonts } from 'expo-font';
+import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
+import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold } from '@expo-google-fonts/geist';
+import { GeistMono_400Regular, GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
+
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/hooks/use-auth';
+import { useSubscription } from '@/hooks/use-subscription';
 import {initAnalytics} from "@/services/mixpanel";
+import { consumePostPurchaseWelcome, syncOnboardingAnswers } from '@/services/onboarding';
+import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { GiphySDK } from '@giphy/react-native-sdk';
+
+// Hold the native splash until auth has resolved and we are on the screen we
+// will stay on. Left to auto-hide, it dropped on the first JS frame — which
+// rendered nothing while the session loaded — and that gap was the white screen.
+void SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({ fade: true, duration: 250 });
+
+// Every screen paints its own dark background, but the navigator paints the
+// theme's background underneath first, and in light mode that is white.
+const BG = '#0a0c0a';
+const withAppBackground = (theme: Theme): Theme => ({
+    ...theme,
+    colors: { ...theme.colors, background: BG },
+});
 
 export const unstable_settings = {
     anchor: '(tabs)',
@@ -16,34 +39,79 @@ export const unstable_settings = {
 export default function RootLayout() {
     const colorScheme = useColorScheme();
     const { user, isLoading } = useAuth();
+    const subscription = useSubscription(user?.id ?? null);
     const router = useRouter();
     const segments = useSegments();
+    const [fontsLoaded, fontError] = useFonts({
+        InstrumentSerif_400Regular,
+        InstrumentSerif_400Regular_Italic,
+        Geist_400Regular,
+        Geist_500Medium,
+        Geist_600SemiBold,
+        GeistMono_400Regular,
+        GeistMono_500Medium,
+    });
+    // A font that fails to load falls back to the system font; it must not
+    // hold the splash forever.
+    const fontsReady = fontsLoaded || !!fontError;
 
     GiphySDK.configure({ apiKey: process.env.EXPO_PUBLIC_GIPHY_API_KEY! });
 
     useEffect(() => {
-        if (isLoading) return;
+        if (isLoading || !fontsReady) return;
+        // Signed in but the entitlement is not known yet: hold where we are
+        // rather than flash the paywall at someone who has already paid.
+        if (user && subscription === 'loading') return;
 
-        const inAuthGroup = segments[0] === 'login';
+        const screen = segments[0];
+        const subscribed = subscription === 'active';
 
-        if (!user && !inAuthGroup) {
-            router.replace('/login');
-        } else if (user && inAuthGroup) {
-            router.replace('/');
+        // Screenshot builds go wherever the deep link points (services/screenshot-mode.ts).
+        if (SCREENSHOT_MODE) {
+            SplashScreen.hide();
+            return;
         }
-    }, [user, isLoading, segments]);
+
+        // Signed out: onboarding, which hands over to login itself.
+        if (!user && screen !== 'onboarding' && screen !== 'login') {
+            router.replace('/onboarding');
+        } else if (user && !subscribed && screen !== 'paywall') {
+            router.replace('/paywall');
+        } else if (user && subscribed && (screen === 'login' || screen === 'paywall' || screen === 'onboarding')) {
+            router.replace(consumePostPurchaseWelcome() ? '/trial-started' : '/');
+        } else {
+            SplashScreen.hide();
+        }
+    }, [user, isLoading, fontsReady, subscription, segments, router]);
 
     useEffect(() => {
         initAnalytics();
     }, []);
 
-    if (isLoading) return null;
+    const userId = user?.id;
+    useEffect(() => {
+        if (userId) void syncOnboardingAnswers(userId);
+    }, [userId]);
+
+    if (isLoading || !fontsReady) return null;
 
     return (
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <ThemeProvider value={withAppBackground(colorScheme === 'dark' ? DarkTheme : DefaultTheme)}>
             <Stack>
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen
+                    name="onboarding"
+                    options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }}
+                />
                 <Stack.Screen name="login" options={{ headerShown: false }} />
+                <Stack.Screen
+                    name="paywall"
+                    options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }}
+                />
+                <Stack.Screen
+                    name="trial-started"
+                    options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }}
+                />
                 <Stack.Screen
                     name="select-event"
                     options={{
@@ -95,7 +163,8 @@ export default function RootLayout() {
                 />
                 <Stack.Screen name="event-chart-share" options={{presentation: 'fullScreenModal', headerShown: false}}/>
             </Stack>
-            <StatusBar style="auto" />
+            {/* Screenshot builds hide it; the listing compositor draws a clean 9:41 bar. */}
+            <StatusBar style="auto" hidden={SCREENSHOT_MODE} />
         </ThemeProvider>
     );
 }

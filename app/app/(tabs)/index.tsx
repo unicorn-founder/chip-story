@@ -1,28 +1,23 @@
 // app/(tabs)/index.tsx
-import React, {useCallback, useEffect, useState} from 'react';
-import {
-    View, Text, ScrollView, Pressable,
-    StyleSheet, ActivityIndicator, RefreshControl,
-} from 'react-native';
-import {useRouter} from 'expo-router';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useFocusEffect} from '@react-navigation/native';
-import {IconSymbol} from '@/components/ui/icon-symbol';
-import {supabase} from '@/services/supabase';
-import {sendDebugEvent} from "@/services/mixpanel";
-import PrimaryButton from "@/components/ui/primary-button";
+//
+// The events list (Figma "Events", "Events — Empty", "Events — Error"). Each
+// card shows the event's status, date, name, buy-in, starting stack and chip
+// colours, and opens event-detail.
 
-const ACCENT = '#D4E815';
-const BG = '#111412';
-const SURFACE = '#1c1f1c';
-const BORDER = '#2a2e2a';
-const TEXT = '#eef0ee';
-const TEXT_DIM = '#8a918a';
-const MUTED = '#555e55';
-
-interface ChipColor {
-    color: string;
-}
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { supabase } from '@/services/supabase';
+import { color, type } from '@/constants/design';
+import { Badge, Button } from '@/components/cs/controls';
+import { Icon } from '@/components/cs/icon';
+import { Glow } from '@/components/cs/art';
+import { Card, ChipStackRow, Divider, LargeTitle, StatCell, StatePanel, formatNumber } from '@/components/cs/layout';
+import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
+import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
+import { DEMO_EVENTS, DEMO_LATEST } from '@/services/screenshot-fixtures';
 
 interface Event {
     id: string;
@@ -31,8 +26,33 @@ interface Event {
     buy_in: number;
     starting_stack: number;
     currency: string | null;
-    status: string;
-    event_chips: ChipColor[];
+    created_at: string;
+    event_chips: { color: string | null }[];
+    /** Latest snapshot only (the query limits the embed to one row). */
+    stack_snapshots: { total_value: number; created_at: string }[];
+}
+
+type Status = 'live' | 'busted' | 'finished';
+
+/** An event counts as live while it has had activity in the last two days. */
+const LIVE_WINDOW_MS = 48 * 3_600_000;
+
+function statusOf(event: Event): Status {
+    const latest = event.stack_snapshots[0];
+    if (latest && latest.total_value === 0) return 'busted';
+    const lastActivity = new Date(latest?.created_at ?? event.created_at).getTime();
+    return Date.now() - lastActivity < LIVE_WINDOW_MS ? 'live' : 'finished';
+}
+
+const STATUS_BADGE: Record<Status, { label: string; tone: 'lime' | 'negative' | 'neutral' }> = {
+    live: { label: 'Live', tone: 'lime' },
+    busted: { label: 'Busted', tone: 'negative' },
+    finished: { label: 'Finished', tone: 'neutral' },
+};
+
+function formatDate(iso: string) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export default function EventsScreen() {
@@ -47,15 +67,21 @@ export default function EventsScreen() {
     async function fetchEvents() {
         try {
             setError(null);
-            const {data, error: sbError} = await supabase
+            if (SCREENSHOT_MODE) {
+                setEvents(DEMO_EVENTS.map((e) => ({ ...e, stack_snapshots: [DEMO_LATEST[e.id]] })));
+                return;
+            }
+            const { data, error: sbError } = await supabase
                 .from('events')
-                .select(`id, name, date, buy_in, starting_stack, currency, event_chips(color)`)
+                .select('id, name, date, buy_in, starting_stack, currency, created_at, event_chips(color), stack_snapshots(total_value, created_at)')
                 .is('archived_at', null)
-                .order('created_at', {ascending: false});
+                .order('created_at', { ascending: false })
+                .order('created_at', { referencedTable: 'stack_snapshots', ascending: false })
+                .limit(1, { referencedTable: 'stack_snapshots' });
 
             if (sbError) throw sbError;
-            setEvents(data ?? []);
-        } catch (e: any) {
+            setEvents((data as Event[] | null) ?? []);
+        } catch {
             setError('Failed to load events.');
         } finally {
             setLoading(false);
@@ -67,133 +93,93 @@ export default function EventsScreen() {
     useFocusEffect(
         useCallback(() => {
             setLoading(true);
-            fetchEvents();
+            void fetchEvents();
         }, [])
     );
 
     const handleRefresh = () => {
         setRefreshing(true);
-        fetchEvents();
+        void fetchEvents();
     };
 
-    const formatDate = (iso: string) => {
-        if (!iso) return '—';
-        return new Date(iso).toLocaleDateString('en-US', {
-            month: 'short', day: 'numeric', year: 'numeric',
-        });
-    };
-
-    function formatBuyIn(amount: number, currency: string | null) {
-        return `${amount.toLocaleString()} ${currency ?? 'USD'}`;
-    }
+    const refresh = <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={color.lime} />;
 
     return (
-        <View style={[styles.container, {paddingTop: insets.top}]}>
-            <View style={styles.header}>
-                <Text style={styles.headerTitle}>Events</Text>
+        <View style={[styles.container, { paddingTop: insets.top }]}>
+            <Glow width={260} height={160} opacity={0.22} style={{ right: -47, top: insets.top - 114 }} />
+            <LargeTitle
+                title="Events"
+                action={<Button label="New event" icon="plus" size="sm" onPress={() => router.push('/add-event')} />}
+            />
 
-                <PrimaryButton
-                    label="New Event"
-                    variant={"pill"}
-                    onPress={() => router.push('/add-event')}
-                />
-            </View>
-
-            {loading ? (
+            {loading && !refreshing ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator color={ACCENT}/>
+                    <ActivityIndicator color={color.lime} />
                 </View>
             ) : error ? (
                 <View style={styles.centered}>
-                    <IconSymbol name="exclamationmark.circle" size={36} color={MUTED}/>
-                    <Text style={styles.emptyTitle}>Something went wrong</Text>
-                    <Text style={styles.emptyBody}>{error}</Text>
-                    <Pressable style={styles.retryBtn} onPress={() => {
-                        setLoading(true);
-                        fetchEvents();
-                    }}>
-                        <Text style={styles.retryText}>Try again</Text>
-                    </Pressable>
+                    <StatePanel
+                        kind="error"
+                        title="Something went wrong"
+                        body={error}
+                        actionLabel="Try again"
+                        actionIcon="rotate"
+                        onAction={() => {
+                            setLoading(true);
+                            void fetchEvents();
+                        }}
+                    />
                 </View>
             ) : events.length === 0 ? (
-                <ScrollView
-                    contentContainerStyle={styles.centeredScroll}
-                    refreshControl={
-                        <RefreshControl
-                            refreshing={refreshing}
-                            onRefresh={handleRefresh}
-                            tintColor={ACCENT}
-                        />
-                    }
-                >
-                    <View style={styles.centered}>
-                        <IconSymbol name="trophy.fill" size={40} color={MUTED}/>
-                        <Text style={styles.emptyTitle}>No events yet</Text>
-                        <Text style={styles.emptyBody}>Tap "New Event" to add your first tournament</Text>
-                    </View>
+                <ScrollView contentContainerStyle={styles.centeredScroll} refreshControl={refresh}>
+                    <StatePanel title="No events yet" body={'Tap “New event” to add your first tournament.'} />
                 </ScrollView>
             ) : (
                 <ScrollView
-                    contentContainerStyle={[styles.list, {paddingBottom: insets.bottom + 80}]}
+                    contentContainerStyle={[styles.list, { paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]}
                     showsVerticalScrollIndicator={false}
-                    refreshControl={
-                        <RefreshControl
-                            refreshing={refreshing}
-                            onRefresh={handleRefresh}
-                            tintColor={ACCENT}
-                        />
-                    }
+                    refreshControl={refresh}
                 >
-                    {events.map(event => (
-                        <Pressable
-                            key={event.id}
-                            style={styles.card}
-                            onPress={() => router.push({pathname: '/event-detail', params: {id: event.id}})}
-                        >
-                            <View style={styles.cardTop}>
-                                <View style={{flex: 1}}>
+                    <Text style={[type.overline, styles.meta]}>
+                        {events.length} {events.length === 1 ? 'event' : 'events'}
+                    </Text>
+                    {events.map((event) => {
+                        const badge = STATUS_BADGE[statusOf(event)];
+                        return (
+                            <Card
+                                key={event.id}
+                                onPress={() => router.push({ pathname: '/event-detail', params: { id: event.id } })}
+                            >
+                                <View style={styles.cardTop}>
                                     <View style={styles.cardMeta}>
-                                        <View style={[
-                                            styles.statusDot,
-                                            {backgroundColor: event.status === 'active' ? ACCENT : MUTED}
-                                        ]}/>
-                                        <Text style={styles.cardDate}>{formatDate(event.date)}</Text>
+                                        <Badge label={badge.label} tone={badge.tone} dot />
+                                        <Text style={[type.numS, { color: color.textTertiary, flex: 1 }]} numberOfLines={1}>
+                                            {formatDate(event.date)}
+                                        </Text>
+                                        <Icon name="chevron-right" size={18} color={color.textTertiary} />
                                     </View>
-                                    <Text style={styles.cardName}>{event.name}</Text>
+                                    <Text style={type.displayM} numberOfLines={2}>{event.name}</Text>
                                 </View>
-                                <IconSymbol name="chevron.right" size={16} color={MUTED}/>
-                            </View>
-
-                            <View style={styles.cardStats}>
-                                <View style={styles.stat}>
-                                    <Text style={styles.statLabel}>BUY-IN</Text>
-                                    <Text style={styles.statValue}>
-                                        {event.buy_in ? formatBuyIn(event.buy_in, event.currency) : '—'}
-                                    </Text>
-                                </View>
-                                <View style={styles.statDivider}/>
-                                <View style={styles.stat}>
-                                    <Text style={styles.statLabel}>STACK</Text>
-                                    <Text style={styles.statValue}>
-                                        {event.starting_stack ? event.starting_stack.toLocaleString() : '—'}
-                                    </Text>
-                                </View>
-                                <View style={styles.statDivider}/>
-                                <View style={styles.stat}>
-                                    <Text style={styles.statLabel}>CHIPS</Text>
-                                    <View style={styles.chipDots}>
-                                        {event.event_chips.length > 0
-                                            ? event.event_chips.map((c, i) => (
-                                                <View key={i}
-                                                      style={[styles.chipDot, {backgroundColor: c.color ?? MUTED}]}/>
-                                            ))
-                                            : <Text style={styles.noneText}>—</Text>
-                                        }
+                                <Divider />
+                                <View style={styles.cardStats}>
+                                    <StatCell
+                                        label="Buy-in"
+                                        value={event.buy_in ? `${formatNumber(event.buy_in)} ${event.currency ?? 'USD'}` : '—'}
+                                        style={{ flex: 1.15 }}
+                                    />
+                                    <StatCell
+                                        label="Stack"
+                                        value={event.starting_stack ? formatNumber(event.starting_stack) : '—'}
+                                        style={{ flex: 1 }}
+                                    />
+                                    <View style={styles.chipsCell}>
+                                        <Text style={[type.overline, { color: color.textTertiary }]}>Chips</Text>
+                                        <ChipStackRow colors={event.event_chips.map((c) => c.color)} size={20} />
                                     </View>
                                 </View>
-                            </View>
-                        </Pressable>
-                    ))}
+                            </Card>
+                        );
+                    })}
                 </ScrollView>
             )}
         </View>
@@ -201,58 +187,13 @@ export default function EventsScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: BG},
-    header: {
-        flexDirection: 'row', alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20, paddingVertical: 16,
-    },
-    headerTitle: {color: TEXT, fontSize: 28, fontWeight: '800', letterSpacing: -0.5},
-    addBtn: {
-        flexDirection: 'row', alignItems: 'center', gap: 6,
-        backgroundColor: ACCENT, borderRadius: 20,
-        paddingHorizontal: 14, paddingVertical: 8,
-    },
-    addBtnText: {color: '#000', fontWeight: '700', fontSize: 14},
-    centered: {
-        flex: 1, alignItems: 'center', justifyContent: 'center',
-        gap: 12, paddingHorizontal: 40,
-    },
-    centeredScroll: {
-        flex: 1, alignItems: 'center', justifyContent: 'center',
-        gap: 12, paddingHorizontal: 40,
-    },
-    emptyTitle: {color: TEXT, fontSize: 18, fontWeight: '700'},
-    emptyBody: {color: TEXT_DIM, fontSize: 14, textAlign: 'center', lineHeight: 20},
-    retryBtn: {
-        marginTop: 4, backgroundColor: SURFACE,
-        borderWidth: 1, borderColor: BORDER,
-        borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10,
-    },
-    retryText: {color: TEXT, fontSize: 14, fontWeight: '600'},
-    list: {paddingHorizontal: 20, paddingTop: 8, gap: 12},
-    card: {
-        backgroundColor: SURFACE, borderRadius: 16,
-        borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
-    },
-    cardTop: {
-        flexDirection: 'row', alignItems: 'center',
-        padding: 16, gap: 12,
-    },
-    cardMeta: {flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4},
-    statusDot: {width: 6, height: 6, borderRadius: 3},
-    cardDate: {color: TEXT_DIM, fontSize: 12},
-    cardName: {color: TEXT, fontSize: 16, fontWeight: '700'},
-    cardStats: {
-        flexDirection: 'row',
-        borderTopWidth: 1, borderTopColor: BORDER,
-        paddingVertical: 12, paddingHorizontal: 16,
-    },
-    stat: {flex: 1, alignItems: 'center', gap: 4},
-    statDivider: {width: 1, backgroundColor: BORDER, marginVertical: 2},
-    statLabel: {color: MUTED, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
-    statValue: {color: TEXT, fontSize: 14, fontWeight: '700'},
-    chipDots: {flexDirection: 'row', gap: 4},
-    chipDot: {width: 10, height: 10, borderRadius: 5},
-    noneText: {color: MUTED, fontSize: 14},
+    container: { flex: 1, backgroundColor: color.canvas, overflow: 'hidden' },
+    centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: TAB_BAR_CLEARANCE / 2 },
+    centeredScroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: TAB_BAR_CLEARANCE / 2 },
+    list: { paddingHorizontal: 24, gap: 12 },
+    meta: { color: color.textTertiary, marginLeft: -4, marginBottom: 2 },
+    cardTop: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 16, gap: 10 },
+    cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    cardStats: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16, gap: 12 },
+    chipsCell: { alignItems: 'flex-end', gap: 6 },
 });

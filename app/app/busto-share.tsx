@@ -1,4 +1,9 @@
 // app/busto-share.tsx
+//
+// The "busted" recap: a collage of the event's snapshot photos with a draggable
+// title card, BUSTED stamp and stats card, captured and shared like the other
+// posters. Matches "Share — Busted recap" on the Figma App screens page. No
+// route pushes here today (Bust records a 0 stack and goes back).
 import React, {useEffect, useRef, useState} from 'react';
 import {
     ActivityIndicator,
@@ -12,9 +17,9 @@ import {
     View,
 } from 'react-native';
 import {Image as ExpoImage} from 'expo-image';
+import {LinearGradient as ExpoLinearGradient} from 'expo-linear-gradient';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
 import {supabase} from '@/services/supabase';
 import {captureRef} from 'react-native-view-shot';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -24,22 +29,18 @@ import Share from 'react-native-share';
 import * as MediaLibrary from 'expo-media-library';
 import * as ExpoSharing from 'expo-sharing';
 import {analytics} from '@/services/mixpanel';
+import {color, radius, type} from '@/constants/design';
+import {IconButton} from '@/components/cs/controls';
+import {Icon, type IconName} from '@/components/cs/icon';
+import {SheetGrabber, abbreviate} from '@/components/cs/layout';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {demoEvent, demoSnapshotsFor} from '@/services/screenshot-fixtures';
 
 const {width: W, height: H} = Dimensions.get('window');
 
-const ACCENT = '#D4E815';
-const ACCENT_DEPTH = '#8aac00';
-const BG = '#0e100f';
-const TEXT_PRIMARY = '#f0f2f0';
-const TEXT_DIM = '#ffffffaa';
-const DANGER = '#ef4444';
-const SUCCESS = '#4ade80';
-const GLASS = 'rgba(14,16,15,0.55)';
-const GLASS_BORDER = 'rgba(255,255,255,0.10)';
-const DEPTH_OFFSET = 4;
-
 const FACEBOOK_APP_ID = '934211069229145';
 const MAX_COLLAGE_PHOTOS = 6;
+const STAMP_RED = 'rgba(255,107,94,0.94)';
 
 interface Snapshot {
     id: string;
@@ -63,98 +64,54 @@ function formatDate(iso: string) {
     return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
 
-function abbreviate(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
-    return n.toString();
-}
-
 /* ── Share targets ── */
-const SHARE_TARGETS = [
+const INSTAGRAM = ['#FCB045', '#DB2980', '#8233B5'];
+
+const SHARE_TARGETS: {
+    /** Also the analytics `target` value — keep stable. */
+    name: string;
+    /** Shorter label under the tile, when it differs from `name`. */
+    label?: string;
+    icon: IconName;
+    colors: string[];
+    social: typeof Share.Social[keyof typeof Share.Social] | null;
+    isStories: boolean;
+    isNative: boolean;
+}[] = [
     {
         name: 'Instagram',
-        logo: require('@/assets/images/instagram.png'),
+        icon: 'instagram',
+        colors: INSTAGRAM,
         social: Share.Social.INSTAGRAM,
         isStories: false,
         isNative: false,
     },
     {
         name: 'Instagram Stories',
-        logo: require('@/assets/images/instagram-stories.png'),
+        label: 'Stories',
+        icon: 'camera',
+        colors: INSTAGRAM,
         social: Share.Social.INSTAGRAM_STORIES,
         isStories: true,
         isNative: false,
     },
     {
         name: 'Telegram',
-        logo: require('@/assets/images/telegram.jpg'),
+        icon: 'share',
+        colors: ['#29A8EB', '#2180C9'],
         social: Share.Social.TELEGRAM,
         isStories: false,
         isNative: false,
     },
     {
         name: 'Discord',
-        logo: require('@/assets/images/discord.png'),
+        icon: 'users',
+        colors: ['#5966F2', '#454DCC'],
         social: null,
         isStories: false,
         isNative: true,
     },
 ];
-
-/* ── Icon button ── */
-function IconBtn({
-    name,
-    onPress,
-    accent = false,
-    disabled = false,
-    loading = false,
-}: {
-    name: string;
-    onPress: () => void;
-    accent?: boolean;
-    disabled?: boolean;
-    loading?: boolean;
-}) {
-    const pressAnim = useRef(new Animated.Value(0)).current;
-
-    const handlePressIn = () => {
-        if (disabled) return;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0}).start();
-    };
-    const handlePressOut = () => {
-        Animated.spring(pressAnim, {toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4}).start();
-    };
-
-    const translateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [0, DEPTH_OFFSET]});
-    const depthTranslateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [DEPTH_OFFSET, 0]});
-    const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
-
-    return (
-        <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
-            {accent && (
-                <Animated.View
-                    pointerEvents="none"
-                    style={[styles.iconBtnDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]}
-                />
-            )}
-            <Animated.View style={{transform: [{translateY}]}}>
-                <Pressable
-                    style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]}
-                    onPress={onPress}
-                    onPressIn={handlePressIn}
-                    onPressOut={handlePressOut}
-                    disabled={disabled}
-                >
-                    {loading
-                        ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY}/>
-                        : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY}/>
-                    }
-                </Pressable>
-            </Animated.View>
-        </View>
-    );
-}
 
 const SNAP_THRESHOLD = 8;
 
@@ -370,11 +327,11 @@ function Collage({photos}: {photos: Snapshot[]}) {
             ))}
             {/* Separator lines between tiles for visual clarity */}
             {photos.length > 1 && <CollageDividers count={photos.length}/>}
-            {/* Overlay gradient for text legibility */}
+            {/* Overlay for text legibility */}
             <View style={styles.collageOverlay} pointerEvents="none"/>
             {extra > 0 && (
                 <View style={styles.extraBadge} pointerEvents="none">
-                    <Text style={styles.extraBadgeText}>+{extra} more</Text>
+                    <Text style={[type.labelS, {color: color.text}]}>+{extra} more</Text>
                 </View>
             )}
         </View>
@@ -382,7 +339,7 @@ function Collage({photos}: {photos: Snapshot[]}) {
 }
 
 function CollageDividers({count}: {count: number}) {
-    const lineStyle = {backgroundColor: 'rgba(0,0,0,0.3)', position: 'absolute' as const};
+    const lineStyle = {backgroundColor: color.canvas, position: 'absolute' as const};
     const thickness = 2;
 
     if (count === 2) {
@@ -421,6 +378,15 @@ function CollageDividers({count}: {count: number}) {
     );
 }
 
+function RecapStat({label, value, accent = false}: {label: string; value: string; accent?: boolean}) {
+    return (
+        <View style={styles.recapStat}>
+            <Text style={[type.overline, {color: color.textTertiary}]}>{label}</Text>
+            <Text style={[type.numM, accent && {color: color.lime}]}>{value}</Text>
+        </View>
+    );
+}
+
 /* ── Main screen ── */
 export default function BustoShareScreen() {
     const {eventId} = useLocalSearchParams<{eventId: string}>();
@@ -448,6 +414,13 @@ export default function BustoShareScreen() {
 
     useEffect(() => {
         async function load() {
+            if (SCREENSHOT_MODE) {
+                const demo = demoEvent(eventId);
+                setEvent(demo);
+                setSnapshots(demoSnapshotsFor(demo.id).filter(s => s.total_value > 0).slice(-4));
+                setLoading(false);
+                return;
+            }
             try {
                 const [eventRes, snapsRes] = await Promise.all([
                     supabase
@@ -537,7 +510,7 @@ export default function BustoShareScreen() {
     if (loading) {
         return (
             <View style={[styles.container, {paddingTop: insets.top}]}>
-                <View style={styles.centered}><ActivityIndicator color={ACCENT}/></View>
+                <View style={styles.centered}><ActivityIndicator color={color.lime}/></View>
             </View>
         );
     }
@@ -546,7 +519,7 @@ export default function BustoShareScreen() {
         return (
             <View style={[styles.container, {paddingTop: insets.top}]}>
                 <View style={styles.centered}>
-                    <Text style={styles.errorText}>{error ?? 'Event not found.'}</Text>
+                    <Text style={[type.bodyM, {color: color.textSecondary}]}>{error ?? 'Event not found.'}</Text>
                 </View>
             </View>
         );
@@ -564,13 +537,13 @@ export default function BustoShareScreen() {
                 {snapshots.length > 0 ? (
                     <Collage photos={snapshots}/>
                 ) : (
-                    <View style={[StyleSheet.absoluteFill, {backgroundColor: BG}]}/>
+                    <View style={[StyleSheet.absoluteFill, {backgroundColor: color.canvas}]}/>
                 )}
 
                 {/* Watermark */}
                 <View style={styles.watermarkFixed} pointerEvents="none">
                     <View style={styles.watermark}>
-                        <Text style={styles.watermarkText}>Chips Story</Text>
+                        <Text style={[type.labelS, {color: color.lime}]}>Chips Story</Text>
                     </View>
                 </View>
 
@@ -583,8 +556,8 @@ export default function BustoShareScreen() {
                     onDragEnd={handleDragEnd}
                 >
                     <View style={styles.titleCard}>
-                        <Text style={styles.titleName} numberOfLines={2}>{event.name}</Text>
-                        <Text style={styles.titleMeta}>
+                        <Text style={[type.displayM, {textAlign: 'center'}]} numberOfLines={2}>{event.name}</Text>
+                        <Text style={[type.numS, {color: color.textSecondary, textAlign: 'center'}]}>
                             {formatDate(event.date)}{event.location ? ` · ${event.location}` : ''}
                         </Text>
                     </View>
@@ -598,15 +571,7 @@ export default function BustoShareScreen() {
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
                 >
-                    <View style={[
-                        styles.bustedStampBase,
-                        {
-                            shadowColor: '#000',
-                            shadowOffset: {width: 0, height: 4},
-                            shadowOpacity: 0.4,
-                            shadowRadius: 8,
-                        }
-                    ]}>
+                    <View style={styles.bustedStamp}>
                         <Text style={styles.bustedText}>BUSTED</Text>
                     </View>
                 </DraggableElement>
@@ -614,59 +579,57 @@ export default function BustoShareScreen() {
                 {/* Recap card */}
                 <DraggableElement
                     initialX={0}
-                    initialY={H - 200}
+                    initialY={H - 262}
                     centerHorizontally
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
                 >
                     <View style={styles.recapCard}>
-                        <View style={styles.recapStatRow}>
-                            {event.buy_in != null && (
-                                <View style={styles.recapStat}>
-                                    <Text style={styles.recapStatVal}>
-                                        {event.currency === 'EUR' ? '€' : '$'}{abbreviate(event.buy_in)}
-                                    </Text>
-                                    <Text style={styles.recapStatLabel}>BUY-IN</Text>
-                                </View>
-                            )}
-                            {event.starting_stack != null && (
-                                <View style={styles.recapStat}>
-                                    <Text style={styles.recapStatVal}>{abbreviate(event.starting_stack)}</Text>
-                                    <Text style={styles.recapStatLabel}>START</Text>
-                                </View>
-                            )}
-                            {peak != null && (
-                                <View style={styles.recapStat}>
-                                    <Text style={[styles.recapStatVal, {color: ACCENT}]}>{abbreviate(peak)}</Text>
-                                    <Text style={styles.recapStatLabel}>PEAK</Text>
-                                </View>
-                            )}
-                            <View style={styles.recapStat}>
-                                <Text style={styles.recapStatVal}>{snapshots.length}</Text>
-                                <Text style={styles.recapStatLabel}>SNAPS</Text>
-                            </View>
-                        </View>
+                        {event.buy_in != null && (
+                            <RecapStat
+                                label="Buy-in"
+                                value={`${event.currency === 'EUR' ? '€' : '$'}${abbreviate(event.buy_in)}`}
+                            />
+                        )}
+                        {event.starting_stack != null && (
+                            <RecapStat label="Start" value={abbreviate(event.starting_stack)}/>
+                        )}
+                        {peak != null && <RecapStat label="Peak" value={abbreviate(peak)} accent/>}
+                        <RecapStat label="Snaps" value={String(snapshots.length)}/>
                     </View>
                 </DraggableElement>
             </View>
 
             {/* Close */}
-            <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
-                <IconBtn name="xmark" onPress={() => router.back()}/>
+            <Animated.View style={[styles.topLeft, {top: insets.top + 4, opacity: barOpacity}]}>
+                <IconButton
+                    icon="close"
+                    variant="glass"
+                    onPress={() => {
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        router.back();
+                    }}
+                    accessibilityLabel="Close"
+                />
             </Animated.View>
 
             {/* Bottom bar */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
-                <View style={[styles.zone, styles.zoneLeft]}/>
-                <View style={[styles.zone, styles.zoneCenter]}>
-                    <IconBtn
-                        name="square.and.arrow.up"
-                        onPress={() => openShareModal()}
-                        accent
-                        loading={sharing}
+                {sharing ? (
+                    <View style={styles.shareBusy}><ActivityIndicator color={color.onAccent}/></View>
+                ) : (
+                    <IconButton
+                        icon="share"
+                        variant="lime"
+                        size={56}
+                        accessibilityLabel="Share"
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            openShareModal();
+                        }}
+                        style={styles.shareGlow}
                     />
-                </View>
-                <View style={[styles.zone, styles.zoneRight]}/>
+                )}
             </Animated.View>
 
             {/* Share modal */}
@@ -690,25 +653,30 @@ export default function BustoShareScreen() {
                             },
                         ]}
                     >
-                        <View style={styles.modalHandle}/>
-                        <Text style={styles.modalTitle}>Share to</Text>
+                        <SheetGrabber/>
+                        <Text style={type.titleL}>Share to</Text>
                         <View style={styles.shareAppRow}>
                             {SHARE_TARGETS.map(target => (
                                 <Pressable
                                     key={target.name}
-                                    style={styles.shareAppBtn}
+                                    style={({pressed}) => [styles.shareAppBtn, pressed && {opacity: 0.7}]}
                                     onPress={() => handleShareTo(target)}
                                 >
-                                    <ExpoImage
-                                        source={target.logo}
-                                        style={styles.shareAppLogo}
-                                        contentFit="contain"
-                                        cachePolicy="memory"
-                                    />
-                                    <Text style={styles.shareAppName}>{target.name}</Text>
+                                    <ExpoLinearGradient
+                                        colors={target.colors as [string, string, ...string[]]}
+                                        start={{x: 0, y: 0}}
+                                        end={{x: 1, y: 1}}
+                                        style={styles.shareAppTile}
+                                    >
+                                        <Icon name={target.icon} size={28} color="#FFFFFF"/>
+                                    </ExpoLinearGradient>
+                                    <Text style={type.labelS}>{target.label ?? target.name}</Text>
                                 </Pressable>
                             ))}
                         </View>
+                        <Text style={[type.bodyS, {color: color.textTertiary}]}>
+                            Your recap is also saved to your photo library.
+                        </Text>
                     </Animated.View>
                 </Pressable>
             )}
@@ -718,9 +686,8 @@ export default function BustoShareScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: BG},
+    container: {flex: 1, backgroundColor: color.canvas},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
-    errorText: {color: '#7a837a', fontSize: 14},
 
     canvas: {
         position: 'absolute', top: 0, left: 0,
@@ -735,138 +702,99 @@ const styles = StyleSheet.create({
     extraBadge: {
         position: 'absolute',
         right: 12, bottom: 12,
-        backgroundColor: GLASS,
-        borderRadius: 16,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 10, paddingVertical: 5,
-    },
-    extraBadgeText: {
-        color: TEXT_PRIMARY, fontSize: 11, fontWeight: '700', letterSpacing: 0.3,
+        backgroundColor: color.overlay,
+        borderRadius: radius.full,
+        borderWidth: 1, borderColor: color.borderStrong,
+        paddingHorizontal: 10, paddingVertical: 4,
     },
 
     draggable: {position: 'absolute'},
 
     snapLineV: {
         position: 'absolute', left: W / 2, top: 0,
-        width: 1, height: H, backgroundColor: ACCENT, opacity: 0.6,
+        width: 1, height: H, backgroundColor: color.lime, opacity: 0.6,
     },
     snapLineH: {
         position: 'absolute', top: H / 2, left: 0,
-        width: W, height: 1, backgroundColor: ACCENT, opacity: 0.6,
+        width: W, height: 1, backgroundColor: color.lime, opacity: 0.6,
     },
 
     topLeft: {position: 'absolute', left: 16},
 
     bottomBar: {
         position: 'absolute', left: 0, right: 0,
-        flexDirection: 'row', alignItems: 'center',
-        paddingHorizontal: 24,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     },
-    zone: {
-        width: (W - 48) / 3,
-        alignItems: 'center',
-        flexDirection: 'row',
+    shareGlow: {
+        shadowColor: color.lime, shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: {width: 0, height: 8},
     },
-    zoneLeft: {justifyContent: 'flex-start'},
-    zoneCenter: {justifyContent: 'center', gap: 10},
-    zoneRight: {justifyContent: 'flex-end', gap: 8},
-
-    iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {
-        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 999, backgroundColor: ACCENT_DEPTH,
-    },
-    iconBtnBase: {
-        width: 48, height: 48, borderRadius: 999,
+    shareBusy: {
+        width: 56, height: 56, borderRadius: 28, backgroundColor: color.lime,
         alignItems: 'center', justifyContent: 'center',
     },
-    iconBtnGlass: {
-        backgroundColor: GLASS,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-    },
-    iconBtnAccent: {backgroundColor: ACCENT},
 
     watermarkFixed: {
         position: 'absolute',
         right: 16,
-        bottom: 96,
+        bottom: 126,
     },
     watermark: {
-        backgroundColor: GLASS, borderRadius: 20,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 10, paddingVertical: 5,
+        backgroundColor: color.overlay, borderRadius: radius.full,
+        borderWidth: 1, borderColor: color.borderStrong,
+        paddingHorizontal: 10, paddingVertical: 4,
     },
-    watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
 
     titleCard: {
-        backgroundColor: GLASS, borderRadius: 14,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 16, paddingVertical: 10,
-        maxWidth: 240, alignItems: 'center', gap: 3,
+        backgroundColor: color.overlay, borderRadius: radius.lg - 2,
+        borderWidth: 1, borderColor: color.borderStrong,
+        paddingHorizontal: 18, paddingVertical: 12,
+        maxWidth: W - 64, alignItems: 'center', gap: 4,
     },
-    titleName: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3},
-    titleMeta: {color: TEXT_DIM, fontSize: 11, textAlign: 'center'},
 
-    bustedStampBase: {
-        backgroundColor: 'rgba(239,68,68,0.92)',
-        borderRadius: 8,
+    bustedStamp: {
+        backgroundColor: STAMP_RED,
+        borderRadius: radius.md - 2,
         borderWidth: 3,
-        borderColor: '#ffffff',
-        paddingHorizontal: 28,
-        paddingVertical: 14,
+        borderColor: '#FFFFFF',
+        paddingHorizontal: 22,
+        paddingVertical: 8,
+        transform: [{rotate: '8deg'}],
+        shadowColor: '#000',
+        shadowOffset: {width: 0, height: 12},
+        shadowOpacity: 0.5,
+        shadowRadius: 24,
     },
     bustedText: {
-        color: '#ffffff',
-        fontSize: 44,
+        color: '#FFFFFF',
+        fontSize: 46,
         fontWeight: '900',
         letterSpacing: 4,
     },
 
     recapCard: {
-        backgroundColor: GLASS,
-        borderRadius: 14,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 18, paddingVertical: 12,
-        minWidth: 300,
+        flexDirection: 'row', gap: 20,
+        backgroundColor: color.overlay,
+        borderRadius: radius.lg - 2,
+        borderWidth: 1, borderColor: color.borderStrong,
+        paddingHorizontal: 20, paddingVertical: 14,
     },
-    recapStatRow: {
-        flexDirection: 'row', justifyContent: 'space-around',
-    },
-    recapStat: {alignItems: 'center', gap: 3},
-    recapStatVal: {color: TEXT_PRIMARY, fontSize: 15, fontWeight: '800'},
-    recapStatLabel: {color: TEXT_DIM, fontSize: 9, fontWeight: '700', letterSpacing: 0.8},
+    recapStat: {gap: 3},
 
     modalBackdrop: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        backgroundColor: color.overlay,
         justifyContent: 'flex-end',
     },
     modalSheet: {
-        backgroundColor: '#171a17',
-        borderTopLeftRadius: 24, borderTopRightRadius: 24,
-        paddingHorizontal: 20, paddingTop: 12,
+        backgroundColor: color.surface,
+        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+        borderWidth: 1, borderBottomWidth: 0, borderColor: color.borderSubtle,
+        paddingHorizontal: 20, paddingTop: 10, gap: 18,
     },
-    modalHandle: {
-        width: 36, height: 4, borderRadius: 2,
-        backgroundColor: '#2a2e2a', alignSelf: 'center', marginBottom: 20,
-    },
-    modalTitle: {
-        color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 20,
-    },
-
-    shareAppRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-around',
-        paddingBottom: 8,
-    },
-    shareAppBtn: {
-        alignItems: 'center', gap: 8, flex: 1,
-    },
-    shareAppLogo: {
-        width: 56, height: 56, borderRadius: 28,
-        overflow: 'hidden',
-    },
-    shareAppName: {
-        color: TEXT_DIM, fontSize: 11, fontWeight: '500', textAlign: 'center',
+    shareAppRow: {flexDirection: 'row', justifyContent: 'space-between'},
+    shareAppBtn: {alignItems: 'center', gap: 8},
+    shareAppTile: {
+        width: 64, height: 64, borderRadius: 20, overflow: 'hidden',
+        alignItems: 'center', justifyContent: 'center',
     },
 });

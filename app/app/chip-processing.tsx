@@ -1,24 +1,20 @@
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Animated, Easing, StyleSheet, Text, View} from 'react-native';
 import {Image} from 'expo-image';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
+import {SafeAreaView} from 'react-native-safe-area-context';
+import Svg, {Circle, Path} from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import * as Crypto from 'expo-crypto';
 import {supabase} from '@/services/supabase';
 import {API_BASE_URL} from '@/services/config';
-import PrimaryButton from '@/components/ui/primary-button';
 import {fetch as expoFetch} from 'expo/fetch';
-
-// -- Design tokens (match chip-detail) --
-const ACCENT = '#D4E815';
-const BG = '#111412';
-const SURFACE = '#1c1f1c';
-const BORDER = '#2a2e2a';
-const TEXT = '#eef0ee';
-const TEXT_DIM = '#8a918a';
-const ERROR = '#ff6b6b';
+import {color, radius, type} from '@/constants/design';
+import {Icon} from '@/components/cs/icon';
+import {Button, IconButton} from '@/components/cs/controls';
+import {BrandChip} from '@/components/cs/art';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {DEMO_PHOTO_URI} from '@/services/screenshot-fixtures';
 
 // -- Backend wiring: hosts live in services/config.ts --
 const SCAN_PATH = '/api/chips/scan';
@@ -39,9 +35,9 @@ interface CountResponse {
 type Phase = 'uploading' | 'checking' | 'counting' | 'error';
 
 const PHASE_LABEL: Record<Exclude<Phase, 'error'>, string> = {
-    uploading: 'Uploading photo\u2026',
-    checking: 'Checking framing\u2026',
-    counting: 'Counting chips\u2026',
+    uploading: 'Uploading photo',
+    checking: 'Checking framing',
+    counting: 'Counting chips',
 };
 
 const PHASE_ORDER: Exclude<Phase, 'error'>[] = ['uploading', 'checking', 'counting'];
@@ -92,9 +88,15 @@ async function uploadImage(uri: string, eventId: string, captureId: string): Pro
 }
 
 export default function ChipProcessingScreen() {
-    const {uri, eventId} = useLocalSearchParams<{ uri: string; eventId: string }>();
+    const {uri, eventId, demo, state} = useLocalSearchParams<{
+        uri: string;
+        eventId: string;
+        /** Screenshot builds: hold a state without uploading (chipstory://chip-processing?demo=1[&state=error]). */
+        demo?: string;
+        state?: 'error';
+    }>();
+    const isDemo = SCREENSHOT_MODE && !!demo;
     const router = useRouter();
-    const insets = useSafeAreaInsets();
 
     const [phase, setPhase] = useState<Phase>('uploading');
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -170,8 +172,13 @@ export default function ChipProcessingScreen() {
     useEffect(() => {
         if (startedRef.current) return;
         startedRef.current = true;
+        if (isDemo) {
+            setPhase(state === 'error' ? 'error' : 'counting');
+            if (state === 'error') setErrorMsg('Request failed (502)');
+            return;
+        }
         run();
-    }, [run]);
+    }, [run, isDemo, state]);
 
     // Manual fallback after an error: skip AI, go straight to manual entry.
     // captureId is passed so the save step can reuse the already-uploaded photo
@@ -188,95 +195,145 @@ export default function ChipProcessingScreen() {
     };
 
     const isError = phase === 'error';
+    const backdrop = uri || (isDemo ? DEMO_PHOTO_URI : null);
 
     return (
         <View style={styles.container}>
             {/* Captured photo as a dimmed backdrop so the user sees what's being processed */}
-            {uri ? (
-                <Image source={{uri}} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={2}/>
+            {backdrop ? (
+                <Image source={{uri: backdrop}} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={3}/>
             ) : null}
             <View style={[StyleSheet.absoluteFill, styles.scrim]}/>
 
-            {/* Cancel */}
-            <Pressable
-                style={[styles.cancelBtn, {top: insets.top + 8}]}
-                onPress={() => {
-                    Haptics.selectionAsync();
-                    goToCamera();
-                }}
-                hitSlop={12}
-            >
-                <IconSymbol name="xmark" size={18} color="#fff"/>
-            </Pressable>
+            <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
+                {/* Cancel */}
+                <View style={styles.topBar}>
+                    <IconButton
+                        icon="close"
+                        variant="glass"
+                        accessibilityLabel="Cancel"
+                        onPress={() => {
+                            Haptics.selectionAsync();
+                            goToCamera();
+                        }}
+                    />
+                </View>
 
-            <View style={styles.center}>
-                {isError ? (
-                    <View style={styles.card}>
-                        <View style={styles.errorIcon}>
-                            <IconSymbol name="exclamationmark.triangle.fill" size={26} color={ERROR}/>
+                <View style={styles.center}>
+                    {isError ? (
+                        <View style={styles.card}>
+                            <View style={styles.errorIcon}>
+                                <Icon name="alert" size={32} color={color.negative}/>
+                            </View>
+                            <Text style={[type.titleL, styles.textCenter]}>Couldn{'’'}t process the photo</Text>
+                            <Text style={[type.numS, styles.textCenter, {color: color.textSecondary}]}>{errorMsg}</Text>
+                            <View style={styles.actions}>
+                                <Button label="Try again" icon="rotate" onPress={retry}/>
+                                <Button label="Enter manually" icon="pencil" variant="secondary" onPress={enterManually}/>
+                            </View>
                         </View>
-                        <Text style={styles.title}>Couldn't process the photo</Text>
-                        <Text style={styles.body}>{errorMsg}</Text>
-                        <View style={styles.actions}>
-                            <PrimaryButton label="Try again" onPress={retry}/>
-                            <PrimaryButton
-                                label="Enter manually"
-                                onPress={enterManually}
-                                tone="secondary"
-                                variant="block"
-                            />
-                        </View>
-                    </View>
-                ) : (
-                    <View style={styles.card}>
-                        <ActivityIndicator size="large" color={ACCENT}/>
-                        <Text style={styles.status}>{PHASE_LABEL[phase]}</Text>
+                    ) : (
+                        <View style={styles.card}>
+                            <View style={styles.ring}>
+                                <SpinnerRing size={84} stroke={5}/>
+                                <BrandChip size={44} style={styles.ringChip}/>
+                            </View>
+                            <Text style={[type.displayM, styles.textCenter]}>{PHASE_LABEL[phase]}{'…'}</Text>
 
-                        {/* Step dots */}
-                        <View style={styles.dots}>
-                            {PHASE_ORDER.map((p) => {
-                                const reached = PHASE_ORDER.indexOf(p) <= PHASE_ORDER.indexOf(phase as Exclude<Phase, 'error'>);
-                                return <View key={p} style={[styles.dot, reached && styles.dotActive]}/>;
-                            })}
+                            <View style={styles.steps}>
+                                {PHASE_ORDER.map((p) => {
+                                    const current = PHASE_ORDER.indexOf(phase as Exclude<Phase, 'error'>);
+                                    const index = PHASE_ORDER.indexOf(p);
+                                    return (
+                                        <Step
+                                            key={p}
+                                            label={PHASE_LABEL[p]}
+                                            status={index < current ? 'done' : index === current ? 'active' : 'pending'}
+                                        />
+                                    );
+                                })}
+                            </View>
                         </View>
-                    </View>
-                )}
-            </View>
+                    )}
+                </View>
+                <View style={styles.bottomSpacer}/>
+            </SafeAreaView>
         </View>
     );
 }
 
+function Step({label, status}: { label: string; status: 'done' | 'active' | 'pending' }) {
+    return (
+        <View style={styles.step}>
+            {status === 'done' ? (
+                <View style={styles.stepDone}>
+                    <Icon name="check" size={14} color={color.onAccent}/>
+                </View>
+            ) : status === 'active' ? (
+                <SpinnerRing size={22} stroke={2.5}/>
+            ) : (
+                <View style={styles.stepPending}/>
+            )}
+            <Text style={[type.bodyM, {color: status === 'active' ? color.text : status === 'done' ? color.textSecondary : color.textTertiary}]}>
+                {label}
+            </Text>
+        </View>
+    );
+}
+
+/** A faint track with a lime quarter arc, spinning. */
+function SpinnerRing({size, stroke}: { size: number; stroke: number }) {
+    const spin = useRef(new Animated.Value(0)).current;
+    useEffect(() => {
+        const loop = Animated.loop(Animated.timing(spin, {toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true}));
+        loop.start();
+        return () => loop.stop();
+    }, [spin]);
+    const rotate = spin.interpolate({inputRange: [0, 1], outputRange: ['0deg', '360deg']});
+    const c = size / 2;
+    const r = c - stroke;
+    return (
+        <Animated.View style={{width: size, height: size, transform: [{rotate}]}}>
+            <Svg width={size} height={size}>
+                <Circle cx={c} cy={c} r={r} stroke="#FFFFFF" strokeOpacity={0.1} strokeWidth={stroke} fill="none"/>
+                <Path d={`M${c} ${c - r} A${r} ${r} 0 0 1 ${c + r} ${c}`} stroke={color.lime} strokeWidth={stroke} strokeLinecap="round" fill="none"/>
+            </Svg>
+        </Animated.View>
+    );
+}
+
 const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: BG},
-    scrim: {backgroundColor: 'rgba(10,12,10,0.82)'},
-    cancelBtn: {
-        position: 'absolute', left: 20, zIndex: 10,
-        width: 40, height: 40, borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        justifyContent: 'center', alignItems: 'center',
-    },
-    center: {flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32},
+    container: {flex: 1, backgroundColor: color.sunken},
+    scrim: {backgroundColor: 'rgba(11,14,12,0.82)'},
+    safe: {flex: 1},
+    topBar: {paddingLeft: 16, paddingTop: 4},
+    center: {flex: 1, justifyContent: 'center', paddingHorizontal: 24},
+    bottomSpacer: {height: 60},
+    textCenter: {textAlign: 'center'},
     card: {
-        width: '100%',
-        backgroundColor: SURFACE,
-        borderRadius: 20,
+        backgroundColor: color.surface,
+        borderRadius: radius.xl,
         borderWidth: 1,
-        borderColor: BORDER,
-        paddingVertical: 32,
-        paddingHorizontal: 28,
+        borderColor: color.borderSubtle,
+        paddingTop: 32,
+        paddingBottom: 26,
+        paddingHorizontal: 24,
         alignItems: 'center',
         gap: 16,
     },
-    status: {color: TEXT, fontSize: 16, fontWeight: '600', letterSpacing: 0.2},
-    dots: {flexDirection: 'row', gap: 8, marginTop: 4},
-    dot: {width: 7, height: 7, borderRadius: 4, backgroundColor: BORDER},
-    dotActive: {backgroundColor: ACCENT},
+    ring: {width: 84, height: 84, alignItems: 'center', justifyContent: 'center'},
+    ringChip: {position: 'absolute'},
+    steps: {alignSelf: 'stretch', gap: 12, paddingTop: 6},
+    step: {flexDirection: 'row', alignItems: 'center', gap: 12},
+    stepDone: {
+        width: 22, height: 22, borderRadius: 11, backgroundColor: color.lime,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    stepPending: {width: 22, height: 22, borderRadius: 11, borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.1)'},
     errorIcon: {
-        width: 56, height: 56, borderRadius: 28,
-        backgroundColor: ERROR + '1a',
+        width: 72, height: 72, borderRadius: 36,
+        backgroundColor: color.negativeSoft,
         justifyContent: 'center', alignItems: 'center',
     },
-    title: {color: TEXT, fontSize: 18, fontWeight: '700', textAlign: 'center'},
-    body: {color: TEXT_DIM, fontSize: 14, textAlign: 'center', lineHeight: 20},
-    actions: {width: '100%', gap: 10, marginTop: 8},
+    actions: {alignSelf: 'stretch', gap: 10, paddingTop: 8},
 });

@@ -1,33 +1,32 @@
-// app/profile.tsx
+// app/(tabs)/profile.tsx
+//
+// Account, subscription and legal links (Figma "Profile"). Only reachable with
+// an active subscription — the root layout routes everyone else to the paywall —
+// so the account card always shows the Pro badge.
+
 import React, { useEffect, useState } from 'react';
-import {
-    View, Text, StyleSheet, Pressable, Alert,
-    ActivityIndicator, Modal,
-} from 'react-native';
-import { useRouter } from 'expo-router';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { supabase } from '@/services/supabase';
-import {TERMS_URL, PRIVACY_URL} from '@/services/config';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import {analytics} from "@/services/mixpanel";
-import WebView from "react-native-webview";
 import * as WebBrowser from 'expo-web-browser';
-
-const ACCENT = '#D4E815';
-const BG = '#111412';
-const SURFACE = '#1c1f1c';
-const BORDER = '#2a2e2a';
-const TEXT_PRIMARY = '#eef0ee';
-const TEXT_DIM = '#8a918a';
-const MUTED = '#555e55';
-const RED = '#ef4444';
-
+import Constants from 'expo-constants';
+import WebView from 'react-native-webview';
+import { supabase } from '@/services/supabase';
+import { TERMS_URL, PRIVACY_URL } from '@/services/config';
+import { analytics } from '@/services/mixpanel';
+import { openSubscriptionManagement } from '@/services/purchases';
+import { confirmDeleteAccount } from '@/services/account';
+import { color, radius, type } from '@/constants/design';
+import { Badge } from '@/components/cs/controls';
+import { Glow } from '@/components/cs/art';
+import { Card, Divider, LargeTitle, ListRow, SectionLabel } from '@/components/cs/layout';
+import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
+import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
+import { DEMO_USER_EMAIL } from '@/services/screenshot-fixtures';
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 
 export default function ProfileScreen() {
-    const router = useRouter();
     const insets = useSafeAreaInsets();
 
     const [email, setEmail] = useState<string | null>(null);
@@ -36,15 +35,18 @@ export default function ProfileScreen() {
     const [showFeedback, setShowFeedback] = useState(false);
 
     useEffect(() => {
+        if (SCREENSHOT_MODE) {
+            setEmail(DEMO_USER_EMAIL);
+            setLoading(false);
+            return;
+        }
         supabase.auth.getUser().then(({ data }) => {
             setEmail(data.user?.email ?? null);
             setLoading(false);
         });
     }, []);
 
-    const initials = email
-        ? email.slice(0, 2).toUpperCase()
-        : '?';
+    const initials = email ? email.slice(0, 2).toUpperCase() : '?';
 
     async function handleLogout() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -63,105 +65,92 @@ export default function ProfileScreen() {
         ]);
     }
 
-    async function handleDelete() {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        Alert.alert(
-            'Delete Account',
-            'This will permanently delete your account and all data. This cannot be undone.',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                        setLoggingOut(true);
-                        try {
-                            const { error } = await supabase.functions.invoke('delete-account');
-                            if (error) throw error;
-                            analytics.reset();
-                            await supabase.auth.signOut();
-                        } catch (e) {
-                            setLoggingOut(false);
-                            Alert.alert('Error', 'Could not delete account. Please contact support@chipsstory.com');
-                        }
-                    },
-                },
-            ],
-        );
+    function handleDelete() {
+        confirmDeleteAccount(setLoggingOut);
     }
 
     return (
         <View style={[styles.container, { paddingTop: insets.top }]}>
-            {/* Header */}
-            <View style={styles.header}>
-                <View style={{ width: 36 }} />
-                <Text style={styles.headerTitle}>Profile</Text>
-                <View style={{ width: 36 }} />
-            </View>
+            <LargeTitle title="Profile" />
 
             {loading ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator color={ACCENT} />
+                    <ActivityIndicator color={color.lime} />
                 </View>
             ) : (
-                <View style={styles.content}>
-                    {/* Avatar + email */}
-                    <View style={styles.avatarSection}>
+                <ScrollView
+                    contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]}
+                    showsVerticalScrollIndicator={false}
+                >
+                    <Card style={styles.account}>
+                        <Glow width={260} height={150} tint={color.lime} opacity={0.12} style={{ right: -60, top: -40 }} />
                         <View style={styles.avatar}>
-                            <Text style={styles.avatarText}>{initials}</Text>
+                            <Text style={[type.titleM, { color: color.lime }]}>{initials}</Text>
                         </View>
-                        {email && <Text style={styles.email}>{email}</Text>}
+                        <View style={{ flex: 1, gap: 8 }}>
+                            {email ? <Text style={type.labelL} numberOfLines={1}>{email}</Text> : null}
+                            <Badge label="Pro member" tone="solid" />
+                        </View>
+                    </Card>
+
+                    <View style={styles.section}>
+                        <SectionLabel label="Subscription" style={styles.sectionLabel} />
+                        <Card>
+                            <ListRow
+                                icon="credit-card"
+                                label="Manage subscription"
+                                onPress={() => void openSubscriptionManagement()}
+                            />
+                        </Card>
                     </View>
 
-                    {/* Actions */}
-                    <View style={styles.card}>
-                        <View style={styles.divider} />
-                        <Row
-                            icon="lock.shield"
-                            label="Privacy Policy"
-                            onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}
-                        />
-                        <View style={styles.divider} />
-                        <Row
-                            icon="doc.text"
-                            label="Terms of Service"
-                            onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}
-                        />
-                        <View style={styles.divider} />
-                        <Row
-                            icon="arrow.right.square"
-                            label={loggingOut ? 'Signing out…' : 'Sign Out'}
-                            onPress={handleLogout}
-                            disabled={loggingOut}
-                        />
-                        <View style={styles.divider} />
-                        <Row
-                            icon="trash"
-                            label="Delete Account"
-                            onPress={handleDelete}
-                            destructive
-                        />
+                    <View style={styles.section}>
+                        <SectionLabel label="Legal" style={styles.sectionLabel} />
+                        <Card>
+                            <ListRow icon="shield" label="Privacy Policy" onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />
+                            <Divider style={styles.rowDivider} />
+                            <ListRow icon="file-text" label="Terms of Service" onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} />
+                        </Card>
                     </View>
-                </View>
+
+                    <View style={styles.section}>
+                        <SectionLabel label="Account" style={styles.sectionLabel} />
+                        <Card>
+                            <ListRow
+                                icon="log-out"
+                                label={loggingOut ? 'Signing out…' : 'Sign out'}
+                                onPress={handleLogout}
+                                loading={loggingOut}
+                                chevron={false}
+                            />
+                            <Divider style={styles.rowDivider} />
+                            <ListRow icon="trash" label="Delete account" onPress={handleDelete} destructive />
+                        </Card>
+                    </View>
+
+                    <Text style={[type.numS, styles.version]}>
+                        Chips Story {Constants.expoConfig?.version ?? ''}
+                    </Text>
+                </ScrollView>
             )}
             <Modal
                 visible={showFeedback}
                 animationType="slide"
                 onRequestClose={() => setShowFeedback(false)}
             >
-                <View style={[styles.feedbackContainer, {paddingTop: insets.top}]}>
+                <View style={[styles.feedbackContainer, { paddingTop: insets.top }]}>
                     <View style={styles.feedbackHeader}>
-                        <View>
-                            <Text style={styles.feedbackTitle}>Share feedback</Text>
-                            <Text style={styles.feedbackSub}>Help us improve Chips Story</Text>
+                        <View style={{ gap: 2 }}>
+                            <Text style={type.titleM}>Share feedback</Text>
+                            <Text style={[type.bodyS, { color: color.textSecondary }]}>Help us improve Chips Story</Text>
                         </View>
-                        <Pressable onPress={() => setShowFeedback(false)} style={styles.feedbackSkip}>
-                            <Text style={styles.feedbackSkipText}>Close</Text>
+                        <Pressable onPress={() => setShowFeedback(false)} style={styles.feedbackClose}>
+                            <Text style={[type.labelM, { color: color.textSecondary }]}>Close</Text>
                         </Pressable>
                     </View>
                     <WebView
-                        source={{uri: TALLY_FORM_URL}}
-                        style={{flex: 1, backgroundColor: BG}}
+                        source={{ uri: TALLY_FORM_URL }}
+                        style={{ flex: 1, backgroundColor: color.canvas }}
                         onNavigationStateChange={(state) => {
                             if (state.url.includes('thank-you')) {
                                 setShowFeedback(false);
@@ -174,98 +163,31 @@ export default function ProfileScreen() {
     );
 }
 
-function Row({ icon, label, onPress, destructive = false, disabled = false }: {
-    icon: string; label: string; onPress: () => void;
-    destructive?: boolean; disabled?: boolean;
-}) {
-    return (
-        <Pressable
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={onPress}
-            disabled={disabled}
-        >
-            <IconSymbol name={icon as any} size={18} color={destructive ? RED : TEXT_DIM} />
-            <Text style={[styles.rowLabel, destructive && { color: RED }]}>{label}</Text>
-            <IconSymbol name="chevron.right" size={14} color={MUTED} />
-        </Pressable>
-    );
-}
-
 const styles = StyleSheet.create({
-    feedbackContainer: {
-        flex: 1,
-        backgroundColor: BG,
-    },
-    feedbackHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingVertical: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: BORDER,
-    },
-    feedbackTitle: {
-        color: TEXT_PRIMARY,
-        fontSize: 16,
-        fontWeight: '700',
-    },
-    feedbackSub: {
-        color: TEXT_DIM,
-        fontSize: 12,
-        marginTop: 2,
-    },
-    feedbackSkip: {
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        backgroundColor: SURFACE,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: BORDER,
-    },
-    feedbackSkipText: {
-        color: TEXT_DIM,
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    container: { flex: 1, backgroundColor: BG },
+    container: { flex: 1, backgroundColor: color.canvas },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-
-    header: {
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingHorizontal: 20, paddingVertical: 14,
+    content: { paddingHorizontal: 24, paddingTop: 10, gap: 26 },
+    account: {
+        flexDirection: 'row', alignItems: 'center', gap: 16,
+        padding: 18, backgroundColor: color.raised,
     },
-    backBtn: {
-        width: 36, height: 36, borderRadius: 18,
-        backgroundColor: SURFACE, justifyContent: 'center', alignItems: 'center',
-    },
-    headerTitle: { color: TEXT_PRIMARY, fontSize: 17, fontWeight: '700' },
-
-    content: { flex: 1, paddingHorizontal: 20, paddingTop: 24 },
-
-    avatarSection: { alignItems: 'center', marginBottom: 32, gap: 12 },
     avatar: {
-        width: 72, height: 72, borderRadius: 36,
-        backgroundColor: ACCENT + '18',
-        borderWidth: 2, borderColor: ACCENT + '40',
-        justifyContent: 'center', alignItems: 'center',
+        width: 58, height: 58, borderRadius: 29,
+        backgroundColor: color.limeSoft, borderWidth: 1.5, borderColor: color.lime,
+        alignItems: 'center', justifyContent: 'center',
     },
-    avatarText: { color: ACCENT, fontSize: 24, fontWeight: '800', letterSpacing: 1 },
-    email: { color: TEXT_PRIMARY, fontSize: 15, fontWeight: '600' },
-    card: {
-        backgroundColor: SURFACE, borderRadius: 14,
-        borderWidth: 1, borderColor: BORDER, overflow: 'hidden',
+    section: { gap: 10 },
+    sectionLabel: { paddingHorizontal: 0 },
+    rowDivider: { marginLeft: 62 },
+    version: { color: color.textTertiary, textAlign: 'center', marginTop: 4 },
+    feedbackContainer: { flex: 1, backgroundColor: color.canvas },
+    feedbackHeader: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+        paddingHorizontal: 20, paddingVertical: 16,
+        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.borderStrong,
     },
-    divider: { height: 1, backgroundColor: BORDER, marginHorizontal: 16 },
-    row: {
-        flexDirection: 'row', alignItems: 'center', gap: 12,
-        paddingHorizontal: 16, paddingVertical: 15,
-    },
-    rowPressed: { backgroundColor: BORDER + '60' },
-    rowLabel: { flex: 1, color: TEXT_PRIMARY, fontSize: 15, fontWeight: '500' },
-
-    version: {
-        color: MUTED, fontSize: 12, textAlign: 'center',
-        marginTop: 'auto', paddingBottom: 24,
+    feedbackClose: {
+        paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.full,
+        backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle,
     },
 });

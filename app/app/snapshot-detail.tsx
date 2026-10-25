@@ -1,3 +1,10 @@
+// app/snapshot-detail.tsx
+//
+// The story editor: a snapshot photo full screen with draggable Chips Story
+// stickers, text, GIFs and emoji on top, exported as an image (or a 6-second
+// video when a GIF is on it) to the photo library and a share target. Opened
+// from a snapshot in event history and after "Save & share" on stack details.
+
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
     ActivityIndicator,
@@ -15,9 +22,9 @@ import {
     View,
 } from 'react-native';
 import {Image as ExpoImage} from 'expo-image';
+import {LinearGradient as ExpoLinearGradient} from 'expo-linear-gradient';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
 import {supabase} from '@/services/supabase';
 import {captureRef} from 'react-native-view-shot';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -38,19 +45,18 @@ import {
 } from '@giphy/react-native-sdk';
 import Svg, {Path, Circle, Line, Text as SvgText, Defs, LinearGradient, Stop, G} from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {color, font, radius, type} from '@/constants/design';
+import {Icon, type IconName} from '@/components/cs/icon';
+import {Badge} from '@/components/cs/controls';
+import {BrandChip, PokerChip} from '@/components/cs/art';
+import {SheetGrabber, StatePanel, abbreviate, formatNumber} from '@/components/cs/layout';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {DEMO_SNAPSHOTS, demoEvent, demoSnapshot, type DemoSnapshot} from '@/services/screenshot-fixtures';
 
 GiphySDK.configure({apiKey: process.env.EXPO_PUBLIC_GIPHY_API_KEY!});
 
 const {width: W, height: H} = Dimensions.get('window');
 
-const ACCENT = '#D4E815';
-const ACCENT_DEPTH = '#8aac00';
-const BG = '#0e100f';
-const TEXT_PRIMARY = '#f0f2f0';
-const TEXT_DIM = '#ffffffaa';
-const GLASS = 'rgba(14,16,15,0.55)';
-const GLASS_BORDER = 'rgba(255,255,255,0.10)';
-const DEPTH_OFFSET = 4;
 const FACEBOOK_APP_ID = '934211069229145';
 const TRASH_ZONE_HEIGHT = 100;
 
@@ -77,11 +83,12 @@ const FONTS = [
     {id: 'literature', label: 'Literature', family: 'Palatino', weight: '400' as const},
 ];
 
+// Tapping a Chips Story sticker cycles through these looks.
 const STICKER_THEMES = [
-    {id: 'glass', bg: GLASS, border: GLASS_BORDER, text: TEXT_PRIMARY, label: 'Glass'},
-    {id: 'lime', bg: 'rgba(212,232,21,0.15)', border: ACCENT, text: ACCENT, label: 'Lime'},
-    {id: 'white', bg: '#ffffff', border: 'transparent', text: '#0e100f', label: 'White'},
-    {id: 'outline', bg: 'transparent', border: TEXT_PRIMARY, text: TEXT_PRIMARY, label: 'Outline'},
+    {id: 'glass', bg: color.overlay, border: color.borderStrong, text: color.text, sub: color.textSecondary, up: color.lime, down: color.negative, label: 'Glass'},
+    {id: 'lime', bg: 'rgba(212,232,21,0.16)', border: color.lime, text: color.lime, sub: 'rgba(212,232,21,0.72)', up: color.lime, down: color.negative, label: 'Lime'},
+    {id: 'white', bg: color.text, border: 'transparent', text: color.onAccent, sub: '#5B6259', up: '#4F6B00', down: '#C2362B', label: 'White'},
+    {id: 'outline', bg: 'transparent', border: color.text, text: color.text, sub: 'rgba(242,241,234,0.72)', up: color.lime, down: color.negative, label: 'Outline'},
 ];
 
 const TEXT_COLORS = [
@@ -318,22 +325,56 @@ function deserialiseElements(
     });
 }
 
+/** Screenshot builds: a demo snapshot in the shape of the Supabase query below. */
+function demoSnapshotDetail(s: DemoSnapshot): SnapshotDetail {
+    const ev = demoEvent(s.event_id);
+    return {
+        id: s.id,
+        total_value: s.total_value,
+        chip_counts: s.chip_counts,
+        created_at: s.created_at,
+        photo_url: s.photo_url,
+        big_blind: s.big_blind,
+        players_remaining: s.players_remaining,
+        total_players: s.total_players,
+        notes: s.notes,
+        event: {
+            id: ev.id,
+            name: ev.name,
+            starting_stack: ev.starting_stack,
+            starting_players: null,
+            event_chips: ev.event_chips.map(c => ({id: c.id, value: c.value, color: c.color})),
+        },
+    };
+}
+
 const ALL_STATS_ITEMS: { type: StatsItem; icon: string; label: string }[] = [
     {type: 'stack', icon: '💰', label: 'Stack'},
-    {type: 'bigblind', icon: '🎯', label: 'Big Blind'},
-    {type: 'players', icon: '👥', label: 'Players Left'},
-    {type: 'avgstack', icon: '📊', label: 'Avg Stack'},
+    {type: 'bigblind', icon: '🎯', label: 'Big blind'},
+    {type: 'players', icon: '👥', label: 'Players left'},
+    {type: 'avgstack', icon: '📊', label: 'Avg stack'},
 ];
 
 const ALL_TOP_ITEMS: { type: TopItem; icon: string; label: string }[] = [
-    {type: 'eventname', icon: '🏆', label: 'Event Name'},
-    {type: 'datetime', icon: '🕐', label: 'Date & Time'},
+    {type: 'eventname', icon: '🏆', label: 'Event name'},
+    {type: 'datetime', icon: '🕐', label: 'Date & time'},
 ];
 
-const SHARE_TARGETS = [
+const SHARE_TARGETS: {
+    name: string;
+    label: string;
+    icon: IconName;
+    gradient: [string, string, ...string[]];
+    social: any;
+    isStories: boolean;
+    isNative: boolean;
+    androidOnly: boolean;
+}[] = [
     {
         name: 'Instagram Stories',
-        logo: require('@/assets/images/instagram-stories.png'),
+        label: 'Stories',
+        icon: 'camera',
+        gradient: ['#FCB045', '#DB2980', '#8233B5'],
         social: Share.Social.INSTAGRAM_STORIES,
         isStories: true,
         isNative: false,
@@ -341,7 +382,9 @@ const SHARE_TARGETS = [
     },
     {
         name: 'WhatsApp',
-        logo: require('@/assets/images/whatsapp.jpg'),
+        label: 'WhatsApp',
+        icon: 'message',
+        gradient: ['#26D466', '#128C54'],
         social: Share.Social.WHATSAPP,
         isStories: false,
         isNative: false,
@@ -349,7 +392,9 @@ const SHARE_TARGETS = [
     },
     {
         name: 'Telegram',
-        logo: require('@/assets/images/telegram.jpg'),
+        label: 'Telegram',
+        icon: 'send',
+        gradient: ['#29A8EB', '#2180C9'],
         social: Share.Social.TELEGRAM,
         isStories: false,
         isNative: false,
@@ -357,7 +402,9 @@ const SHARE_TARGETS = [
     },
     {
         name: 'Discord',
-        logo: require('@/assets/images/discord.png'),
+        label: 'Discord',
+        icon: 'users',
+        gradient: ['#5966F2', '#454DCC'],
         social: null,
         isStories: false,
         isNative: true,
@@ -384,7 +431,7 @@ function hasAnimatedContent(elements: AnyElement[]): boolean {
     return elements.some(el => el.type === 'giphy');
 }
 
-async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
+async function captureCanvasAsVideo(compositeRef: any, onProgress?: (fraction: number) => void): Promise<string> {
     const frameDir = `${FileSystem.cacheDirectory}cs_frames/`;
     const dirInfo = await FileSystem.getInfoAsync(frameDir);
     if (dirInfo.exists) await FileSystem.deleteAsync(frameDir, {idempotent: true});
@@ -396,6 +443,7 @@ async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
         const uri = await captureRef(compositeRef, {format: 'jpg', quality: 0.92});
         const padded = String(i).padStart(4, '0');
         await FileSystem.copyAsync({from: uri, to: `${frameDir}frame${padded}.jpg`});
+        onProgress?.((i + 1) / VIDEO_FRAME_COUNT);
     }
 
     const outputPath = `${FileSystem.cacheDirectory}cs_story.mp4`;
@@ -429,13 +477,13 @@ async function captureCanvasAsVideo(compositeRef: any): Promise<string> {
 // ─────────────────────────────────────────────
 const CUSTOM_STICKERS: { type: CustomStickerType; label: string; icon: string }[] = [
     {type: 'event', label: 'Event', icon: '🏆'},
-    {type: 'statsstrip', label: 'Stats Strip', icon: '📊'},
+    {type: 'statsstrip', label: 'Stats strip', icon: '📊'},
     {type: 'stack', label: 'Stack', icon: '💰'},
-    {type: 'bigblind', label: 'Big Blind', icon: '🎯'},
-    {type: 'chips', label: 'Chip Breakdown', icon: '🪙'},
+    {type: 'bigblind', label: 'Big blind', icon: '🎯'},
+    {type: 'chips', label: 'Chip breakdown', icon: '🪙'},
     {type: 'notes', label: 'Notes', icon: '📝'},
-    {type: 'datetime', label: 'Date & Time', icon: '🕐'},
-    {type: 'stackgraph', label: 'Stack Graph', icon: '📈'},
+    {type: 'datetime', label: 'Date & time', icon: '🕐'},
+    {type: 'stackgraph', label: 'Stack graph', icon: '📈'},
 ];
 
 // ─────────────────────────────────────────────
@@ -444,12 +492,6 @@ const CUSTOM_STICKERS: { type: CustomStickerType; label: string; icon: string }[
 const GRAPH_W = 220;
 const GRAPH_H = 130;
 const GRAPH_PAD = {top: 16, right: 12, bottom: 28, left: 40};
-
-function abbreviate(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
-    return n.toString();
-}
 
 function smoothPath(pts: { x: number; y: number }[]): string {
     if (pts.length === 0) return '';
@@ -517,9 +559,11 @@ function MiniStackGraph({
     const lastPt = points[points.length - 1];
     const areaPath = `${linePath} L ${lastPt.x} ${pad.top + plotH} L ${firstPt.x} ${pad.top + plotH} Z`;
 
-    const lineColor = theme.id === 'white' ? '#0e100f' : ACCENT;
-    const gridColor = theme.id === 'white' ? '#e5e5e5' : 'rgba(255,255,255,0.08)';
-    const bgFill = theme.id === 'white' ? '#fff' : BG;
+    const light = theme.id === 'white';
+    const lineColor = light ? color.onAccent : color.lime;
+    const gridColor = light ? 'rgba(11,14,12,0.12)' : 'rgba(255,255,255,0.08)';
+    const bgFill = light ? color.text : color.canvas;
+    const troughColor = theme.down;
     const yTicks = [rawMin, rawMax].map(v => Math.round(v));
 
     const snapshotPoints = startingStack != null ? points.slice(1) : points;
@@ -539,17 +583,11 @@ function MiniStackGraph({
     const showSameDate = firstSnapDate === lastSnapDate;
 
     return (
-        <View style={{
-            backgroundColor: theme.bg,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.border,
-            overflow: 'hidden',
-        }}>
+        <View style={[stickerStyles.graph, {backgroundColor: theme.bg, borderColor: theme.border}]}>
             <Svg width={GRAPH_W} height={GRAPH_H}>
                 <Defs>
                     <LinearGradient id="miniAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                        <Stop offset="0%" stopColor={lineColor} stopOpacity="0.25"/>
+                        <Stop offset="0%" stopColor={lineColor} stopOpacity="0.28"/>
                         <Stop offset="100%" stopColor={lineColor} stopOpacity="0.01"/>
                     </LinearGradient>
                 </Defs>
@@ -559,8 +597,8 @@ function MiniStackGraph({
                     if (y < pad.top || y > pad.top + plotH) return null;
                     return (
                         <G key={i}>
-                            <Line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke={gridColor} strokeWidth={1}/>
-                            <SvgText x={pad.left - 4} y={y + 3} fill={theme.text} fontSize={8} textAnchor="end" opacity={0.6}>
+                            <Line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke={gridColor} strokeWidth={1} strokeDasharray="3 3"/>
+                            <SvgText x={pad.left - 4} y={y + 3} fill={theme.sub} fontSize={8} fontFamily={font.mono} textAnchor="end">
                                 {abbreviate(tick)}
                             </SvgText>
                         </G>
@@ -577,8 +615,8 @@ function MiniStackGraph({
 
                 {!isSamePt && !isTroughLast && (
                     <G>
-                        <Circle cx={troughPt.x} cy={troughPt.y} r={4.5} fill={bgFill} stroke="#EF4444" strokeWidth={1.5}/>
-                        <SvgText x={troughPt.x} y={troughPt.y + 13} fill="#EF4444" fontSize={7} textAnchor="middle">
+                        <Circle cx={troughPt.x} cy={troughPt.y} r={4.5} fill={bgFill} stroke={troughColor} strokeWidth={1.5}/>
+                        <SvgText x={troughPt.x} y={troughPt.y + 13} fill={troughColor} fontSize={7} fontFamily={font.mono} textAnchor="middle">
                             {abbreviate(troughPt.value)}
                         </SvgText>
                     </G>
@@ -587,29 +625,29 @@ function MiniStackGraph({
                 {!isPeakLast && (
                     <G>
                         <Circle cx={peakPt.x} cy={peakPt.y} r={4.5} fill={bgFill} stroke={lineColor} strokeWidth={1.5}/>
-                        <SvgText x={peakPt.x} y={peakPt.y - 8} fill={lineColor} fontSize={7} textAnchor="middle" fontWeight="700">
+                        <SvgText x={peakPt.x} y={peakPt.y - 8} fill={lineColor} fontSize={7} fontFamily={font.monoMedium} textAnchor="middle">
                             ▲ {abbreviate(peakPt.value)}
                         </SvgText>
                     </G>
                 )}
 
-                <Circle cx={lastPt.x} cy={lastPt.y} r={6} fill={lineColor} opacity={0.15}/>
+                <Circle cx={lastPt.x} cy={lastPt.y} r={6} fill={lineColor} opacity={0.18}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={3.5} fill={bgFill} stroke={lineColor} strokeWidth={1.5}/>
                 <Circle cx={lastPt.x} cy={lastPt.y} r={1.5} fill={lineColor}/>
 
-                <SvgText x={lastPt.x - 6} y={lastPt.y - 9} fill={lineColor} fontSize={8} textAnchor="end" fontWeight="700">
+                <SvgText x={lastPt.x - 6} y={lastPt.y - 9} fill={lineColor} fontSize={8} fontFamily={font.monoMedium} textAnchor="end">
                     {abbreviate(lastPt.value)}
                 </SvgText>
 
-                <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={bgFill} stroke={theme.text} strokeWidth={1.5} opacity={0.5}/>
+                <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={bgFill} stroke={theme.sub} strokeWidth={1.5}/>
 
                 {firstSnapDate && (
-                    <SvgText x={pad.left} y={GRAPH_H - 4} fill={theme.text} fontSize={7} textAnchor="start" opacity={0.5}>
+                    <SvgText x={pad.left} y={GRAPH_H - 4} fill={theme.sub} fontSize={7} fontFamily={font.mono} textAnchor="start">
                         {firstSnapDate}
                     </SvgText>
                 )}
                 {lastSnapDate && !showSameDate && firstSnapPt !== lastSnapPt && (
-                    <SvgText x={pad.left + plotW} y={GRAPH_H - 4} fill={theme.text} fontSize={7} textAnchor="end" opacity={0.5}>
+                    <SvgText x={pad.left + plotW} y={GRAPH_H - 4} fill={theme.sub} fontSize={7} fontFamily={font.mono} textAnchor="end">
                         {lastSnapDate}
                     </SvgText>
                 )}
@@ -618,106 +656,12 @@ function MiniStackGraph({
     );
 }
 
-// ─────────────────────────────────────────────
-// StackGraph Filter Bar
-// ─────────────────────────────────────────────
 const GRAPH_FILTER_OPTIONS: { label: string; value: 3 | 5 | 10 | null }[] = [
     {label: 'Last 3', value: 3},
     {label: 'Last 5', value: 5},
     {label: 'Last 10', value: 10},
     {label: 'All', value: null},
 ];
-
-function StackGraphFilterBar({
-                                 value,
-                                 onChange,
-                             }: {
-    value: 3 | 5 | 10 | null;
-    onChange: (v: 3 | 5 | 10 | null) => void;
-}) {
-    return (
-        <View style={filterBarStyles.row}>
-            {GRAPH_FILTER_OPTIONS.map(opt => {
-                const active = opt.value === value;
-                return (
-                    <Pressable
-                        key={String(opt.value)}
-                        onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            onChange(opt.value);
-                        }}
-                        style={[filterBarStyles.pill, active && filterBarStyles.pillActive]}
-                    >
-                        <Text style={[filterBarStyles.pillText, active && filterBarStyles.pillTextActive]}>
-                            {opt.label}
-                        </Text>
-                    </Pressable>
-                );
-            })}
-        </View>
-    );
-}
-
-const filterBarStyles = StyleSheet.create({
-    row: {
-        flexDirection: 'row',
-        gap: 6,
-        justifyContent: 'center',
-        paddingHorizontal: 20,
-    },
-    pill: {
-        paddingHorizontal: 14,
-        paddingVertical: 6,
-        borderRadius: 20,
-        backgroundColor: GLASS,
-        borderWidth: 1,
-        borderColor: GLASS_BORDER,
-    },
-    pillActive: {
-        backgroundColor: ACCENT,
-        borderColor: ACCENT,
-    },
-    pillText: {
-        color: TEXT_DIM,
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    pillTextActive: {
-        color: BG,
-        fontWeight: '800',
-    },
-});
-
-const modalFilterStyles = StyleSheet.create({
-    row: {
-        flexDirection: 'row',
-        gap: 8,
-        paddingHorizontal: 16,
-        marginBottom: 16,
-    },
-    pill: {
-        flex: 1,
-        alignItems: 'center',
-        paddingVertical: 8,
-        borderRadius: 20,
-        backgroundColor: '#ffffff14',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.12)',
-    },
-    pillActive: {
-        backgroundColor: ACCENT,
-        borderColor: ACCENT,
-    },
-    pillText: {
-        color: TEXT_DIM,
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    pillTextActive: {
-        color: BG,
-        fontWeight: '800',
-    },
-});
 
 // ─────────────────────────────────────────────
 // CustomStickerContent
@@ -727,12 +671,8 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
     const s = el.snapshot;
     const chipCounts = Array.isArray(s.chip_counts) ? s.chip_counts : [];
     const activeChips = chipCounts.filter(c => c.count > 0).sort((a, b) => b.value - a.value);
-
-    const labelStyle = {
-        color: theme.text, fontSize: 9, fontWeight: '700' as const,
-        letterSpacing: 1.2, opacity: 0.7, marginBottom: 4,
-    };
-    const valueStyle = {color: theme.text, fontSize: 16, fontWeight: '800' as const};
+    const surface = {backgroundColor: theme.bg, borderColor: theme.border};
+    const overline = [type.overline, {color: theme.sub, marginBottom: 4}];
 
     if (el.stickerType === 'statsstrip') {
         const items = el.statsItems ?? ['stack', 'bigblind'];
@@ -752,77 +692,50 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
                 ? Math.round((s.total_players * s.event.starting_stack) / s.players_remaining)
                 : null;
 
-        const hasAbove = showStack || (showBB && !showStack);
+        const showPlayers = items.includes('players') && s.players_remaining != null;
+        const showAvg = items.includes('avgstack') && avgStack != null;
+        const hasLeft = showStack || (showBB && bbs != null);
+        const hasRight = showPlayers || showAvg;
 
         return (
-            <View style={{
-                backgroundColor: theme.bg,
-                borderWidth: 1,
-                borderColor: theme.border,
-                borderRadius: 20,
-                paddingHorizontal: 20,
-                paddingVertical: 14,
-                minWidth: 200,
-                alignItems: 'center',
-            }}>
-                {showStack && (
-                    <>
-                        <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
-                            <Text style={{color: theme.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5}}>
-                                {s.total_value.toLocaleString()}
-                            </Text>
-                            {showBB && bbs != null && (
-                                <Text style={{color: theme.text, fontSize: 14, fontWeight: '600', opacity: 0.6}}>
-                                    / {bbs} BBs
-                                </Text>
-                            )}
-                        </View>
-                        {diff != null && pct != null && (
-                            <View style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4}}>
-                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700'}}>
-                                    {isUp ? '▲' : '▼'} {Math.abs(diff).toLocaleString()}
-                                </Text>
-                                <Text style={{color: isUp ? '#D4E815' : '#EF4444', fontSize: 12, fontWeight: '700', opacity: 0.8}}>
-                                    {isUp ? '+' : ''}{pct.toFixed(0)}%
-                                </Text>
-                            </View>
+            <View style={[stickerStyles.strip, surface]}>
+                {hasLeft && (
+                    <View style={{gap: 2}}>
+                        {showStack ? (
+                            <>
+                                <View style={{flexDirection: 'row', alignItems: 'baseline', gap: 6}}>
+                                    <Text style={[type.numL, {color: theme.text}]}>{formatNumber(s.total_value)}</Text>
+                                    {showBB && bbs != null && (
+                                        <Text style={[type.numS, {color: theme.sub}]}>/ {formatNumber(bbs)} BBs</Text>
+                                    )}
+                                </View>
+                                {diff != null && pct != null && (
+                                    <Text style={[type.numS, {color: isUp ? theme.up : theme.down}]}>
+                                        {isUp ? '▲' : '▼'} {formatNumber(Math.abs(diff))}{'  '}{isUp ? '+' : ''}{pct.toFixed(1)}%
+                                    </Text>
+                                )}
+                            </>
+                        ) : (
+                            <Text style={[type.numL, {color: theme.text}]}>{formatNumber(bbs!)} BBs</Text>
                         )}
-                    </>
-                )}
-
-                {showBB && !showStack && bbs != null && (
-                    <Text style={{color: theme.text, fontSize: 20, fontWeight: '800'}}>
-                        {bbs} BBs
-                    </Text>
-                )}
-
-                {items.includes('players') && s.players_remaining != null && (
-                    <View style={{
-                        marginTop: hasAbove ? 10 : 0,
-                        paddingTop: hasAbove ? 10 : 0,
-                        borderTopWidth: hasAbove ? 1 : 0,
-                        borderTopColor: 'rgba(255,255,255,0.1)',
-                        alignItems: 'center',
-                    }}>
-                        <Text style={{color: theme.text, fontSize: 14, fontWeight: '700'}}>
-                            {s.players_remaining}
-                            {s.total_players != null ? ` / ${s.total_players}` : ''} players left
-                        </Text>
                     </View>
                 )}
 
-                {items.includes('avgstack') && avgStack != null && (
-                    <View style={{
-                        flexDirection: 'row', alignItems: 'center', gap: 6,
-                        marginTop: (hasAbove || (items.includes('players') && s.players_remaining != null)) ? 6 : 0,
-                        paddingTop: (!items.includes('players') && hasAbove) ? 10 : 0,
-                        borderTopWidth: (!items.includes('players') && hasAbove) ? 1 : 0,
-                        borderTopColor: 'rgba(255,255,255,0.1)',
-                    }}>
-                        <Text style={{color: theme.text, fontSize: 13, opacity: 0.7}}>Avg stack:</Text>
-                        <Text style={{color: theme.text, fontSize: 13, fontWeight: '800'}}>
-                            {avgStack.toLocaleString()}
-                        </Text>
+                {hasLeft && hasRight && (
+                    <View style={[stickerStyles.stripDivider, {backgroundColor: theme.id === 'white' ? 'rgba(11,14,12,0.14)' : color.borderStrong}]}/>
+                )}
+
+                {hasRight && (
+                    <View style={{gap: 2}}>
+                        {showPlayers && (
+                            <Text style={[type.labelS, {color: theme.text}]}>
+                                {formatNumber(s.players_remaining!)}
+                                {s.total_players != null ? ` / ${formatNumber(s.total_players)}` : ''} left
+                            </Text>
+                        )}
+                        {showAvg && (
+                            <Text style={[type.numS, {color: theme.sub}]}>Avg stack: {abbreviate(avgStack!)}</Text>
+                        )}
                     </View>
                 )}
             </View>
@@ -841,68 +754,64 @@ function CustomStickerContent({el}: { el: CustomStickerElement }) {
 
     if (el.stickerType === 'notes' && !s.notes) return null;
 
-    const containerStyle = {
-        backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border,
-        borderRadius: 14, padding: 12, minWidth: 140, maxWidth: 240,
-        alignItems: el.stickerType === 'notes' ? 'center' as const : 'flex-start' as const,
-    };
+    if (el.stickerType === 'event') {
+        const topItems = el.topItems ?? ['eventname', 'datetime'];
+        const showName = topItems.includes('eventname');
+        const showDT = topItems.includes('datetime');
+        return (
+            <View style={[stickerStyles.eventCard, surface]}>
+                {showName && (
+                    <Text style={[type.titleM, {color: theme.text, textAlign: 'center'}]} numberOfLines={2}>{s.event.name}</Text>
+                )}
+                {showDT && (
+                    <Text style={[type.numS, {color: theme.sub}]}>
+                        {formatDate(s.created_at)} · {formatTime(s.created_at)}
+                    </Text>
+                )}
+            </View>
+        );
+    }
 
     return (
-        <View style={containerStyle}>
-            {el.stickerType === 'event' && (() => {
-                const topItems = el.topItems ?? ['eventname', 'datetime'];
-                const showName = topItems.includes('eventname');
-                const showDT = topItems.includes('datetime');
-                if (!showName && !showDT) return null;
-                return (
-                    <>
-                        {showName && <Text style={valueStyle} numberOfLines={2}>{s.event.name}</Text>}
-                        {showDT && (
-                            <Text style={{color: theme.text, fontSize: 11, fontWeight: '500', opacity: 0.6, marginTop: showName ? 4 : 0}}>
-                                {formatDate(s.created_at)} · {formatTime(s.created_at)}
-                            </Text>
-                        )}
-                    </>
-                );
-            })()}
+        <View style={[stickerStyles.card, surface, el.stickerType === 'notes' && {alignItems: 'center'}]}>
             {el.stickerType === 'stack' && (
                 <>
-                    <Text style={labelStyle}>STACK</Text>
-                    <Text style={[valueStyle, {fontSize: 22}]}>{s.total_value.toLocaleString()}</Text>
+                    <Text style={overline}>Stack</Text>
+                    <Text style={[type.numL, {color: theme.text}]}>{formatNumber(s.total_value)}</Text>
                 </>
             )}
             {el.stickerType === 'bigblind' && s.big_blind != null && (
                 <>
-                    <Text style={labelStyle}>BIG BLIND</Text>
-                    <Text style={valueStyle}>{s.big_blind.toLocaleString()}</Text>
-                    <Text style={[labelStyle, {marginTop: 2}]}>{Math.round(s.total_value / s.big_blind)} BBs</Text>
+                    <Text style={overline}>Big blind</Text>
+                    <Text style={[type.numM, {color: theme.text}]}>{formatNumber(s.big_blind)}</Text>
+                    <Text style={[type.numS, {color: theme.sub, marginTop: 2}]}>{formatNumber(Math.round(s.total_value / s.big_blind))} BBs</Text>
                 </>
             )}
             {el.stickerType === 'chips' && (
                 <>
-                    <Text style={labelStyle}>CHIP BREAKDOWN</Text>
+                    <Text style={overline}>Chip breakdown</Text>
                     {activeChips.slice(0, 4).map(chip => {
-                        const color = el.colorMap[chip.chip_id];
+                        const chipHex = el.colorMap[chip.chip_id];
                         return (
-                            <View key={chip.chip_id} style={{flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3}}>
-                                {color && <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color}}/>}
-                                <Text style={{color: theme.text, fontSize: 12, fontWeight: '600'}}>{chip.value.toLocaleString()}</Text>
-                                <Text style={{color: theme.text, fontSize: 12, opacity: 0.6}}>×{chip.count}</Text>
+                            <View key={chip.chip_id} style={stickerStyles.chipRow}>
+                                {chipHex && <PokerChip base={chipHex} size={14}/>}
+                                <Text style={[type.numS, {color: theme.text}]}>{formatNumber(chip.value)}</Text>
+                                <Text style={[type.numS, {color: theme.sub}]}>×{chip.count}</Text>
                             </View>
                         );
                     })}
                 </>
             )}
             {el.stickerType === 'notes' && s.notes && (
-                <Text style={{color: theme.text, fontSize: 13, fontWeight: '500', lineHeight: 18, textAlign: 'center'}} numberOfLines={3}>
+                <Text style={[type.bodyM, {color: theme.text, textAlign: 'center'}]} numberOfLines={3}>
                     {s.notes}
                 </Text>
             )}
             {el.stickerType === 'datetime' && (
                 <>
-                    <Text style={labelStyle}>TIME</Text>
-                    <Text style={valueStyle}>{formatTime(s.created_at)}</Text>
-                    <Text style={[labelStyle, {marginTop: 2}]}>{formatDate(s.created_at)}</Text>
+                    <Text style={overline}>Time</Text>
+                    <Text style={[type.numM, {color: theme.text}]}>{formatTime(s.created_at)}</Text>
+                    <Text style={[type.numS, {color: theme.sub, marginTop: 2}]}>{formatDate(s.created_at)}</Text>
                 </>
             )}
         </View>
@@ -922,46 +831,53 @@ function TrashZone({visible, active}: { visible: boolean; active: boolean }) {
         ]).start();
     }, [visible]);
     return (
-        <Animated.View style={[styles.trashZone, {opacity, transform: [{scale}]}]}>
-            <View style={[styles.trashCircle, active && styles.trashCircleActive]}>
-                <Text style={styles.trashIcon}>🗑️</Text>
-            </View>
-            <Text style={styles.trashLabel}>Drop to delete</Text>
+        <Animated.View style={[styles.trashZone, {opacity}]}>
+            <ExpoLinearGradient
+                pointerEvents="none"
+                colors={['rgba(255,107,94,0)', active ? 'rgba(255,107,94,0.32)' : 'rgba(255,107,94,0.16)']}
+                style={styles.trashGlow}
+            />
+            <Animated.View style={{alignItems: 'center', gap: 8, transform: [{scale}]}}>
+                <View style={[styles.trashCircle, active && styles.trashCircleActive]}>
+                    <Icon name="trash" size={24} color={color.text}/>
+                </View>
+                <Text style={[type.labelS, {color: color.text}]}>Drop to delete</Text>
+            </Animated.View>
         </Animated.View>
     );
 }
 
 // ─────────────────────────────────────────────
-// IconBtn
+// ChromeButton — round glass / lime buttons over the photo
 // ─────────────────────────────────────────────
-function IconBtn({name, onPress, accent = false, disabled = false, loading = false}: {
-    name: string; onPress: () => void; accent?: boolean; disabled?: boolean; loading?: boolean;
+function ChromeButton({icon, onPress, label, lime = false, disabled = false, loading = false}: {
+    icon: IconName; onPress: () => void; label: string; lime?: boolean; disabled?: boolean; loading?: boolean;
 }) {
-    const pressAnim = useRef(new Animated.Value(0)).current;
+    const pressAnim = useRef(new Animated.Value(1)).current;
+    const size = lime ? 56 : 44;
+    const fg = lime ? color.onAccent : color.text;
     const handlePressIn = () => {
         if (disabled) return;
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0}).start();
+        Animated.spring(pressAnim, {toValue: 0.92, useNativeDriver: true, speed: 40, bounciness: 0}).start();
     };
     const handlePressOut = () => {
-        Animated.spring(pressAnim, {toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4}).start();
+        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 30, bounciness: 4}).start();
     };
-    const translateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [0, DEPTH_OFFSET]});
-    const depthTranslateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [DEPTH_OFFSET, 0]});
-    const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
     return (
-        <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
-            {accent && <Animated.View pointerEvents="none" style={[styles.iconBtnDepth, {transform: [{translateY: depthTranslateY}], opacity: depthOpacity}]}/>}
-            <Animated.View style={{transform: [{translateY}]}}>
-                <Pressable style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]}
-                           onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}>
-                    {loading
-                        ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY}/>
-                        : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY}/>
-                    }
-                </Pressable>
-            </Animated.View>
-        </View>
+        <Animated.View style={[{transform: [{scale: pressAnim}]}, disabled && {opacity: 0.35}]}>
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                style={[styles.chromeBtn, {width: size, height: size}, lime ? styles.chromeBtnLime : styles.chromeBtnGlass]}
+                onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}
+            >
+                {loading
+                    ? <ActivityIndicator size="small" color={fg}/>
+                    : <Icon name={icon} size={lime ? 24 : 20} color={fg}/>
+                }
+            </Pressable>
+        </Animated.View>
     );
 }
 
@@ -1167,9 +1083,42 @@ function DraggableElement({
 }
 
 // ─────────────────────────────────────────────
+// Sheet pieces
+// ─────────────────────────────────────────────
+
+/** Emoji + label toggle in the Chips Story sheet: lime when on, raised when off. */
+function StickerToggle({icon, label, active, onPress}: { icon: string; label: string; active: boolean; onPress: () => void }) {
+    return (
+        <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityState={{selected: active}}
+            style={({pressed}) => [sheetStyles.toggle, active ? sheetStyles.toggleOn : sheetStyles.toggleOff, pressed && {opacity: 0.85}]}
+        >
+            <Text style={type.labelM}>{icon}</Text>
+            <Text style={[type.labelM, {color: active ? color.onAccent : color.text}]}>{label}</Text>
+        </Pressable>
+    );
+}
+
+/** Small capsule choice (range, hashtags): light fill when selected. */
+function SmallPill({label, active, onPress}: { label: string; active: boolean; onPress: () => void }) {
+    return (
+        <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityState={{selected: active}}
+            style={({pressed}) => [sheetStyles.pill, active ? sheetStyles.pillOn : sheetStyles.pillOff, pressed && {opacity: 0.8}]}
+        >
+            <Text style={[type.labelS, {color: active ? color.onAccent : color.textSecondary}]}>{label}</Text>
+        </Pressable>
+    );
+}
+
+// ─────────────────────────────────────────────
 // ChipsStoryModal
 // ─────────────────────────────────────────────
-function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggleStatsItem, onToggleTopItem, onStackGraphFilter, stackGraphFilter, onClose}: {
+function ChipsStoryModal({snapshot, elements, onCustomSticker, onToggleStatsItem, onToggleTopItem, onStackGraphFilter, stackGraphFilter, onClose}: {
     snapshot: SnapshotDetail;
     colorMap: Record<string, string | null>;
     elements: AnyElement[];
@@ -1181,10 +1130,13 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
     onClose: () => void;
 }) {
     const slideAnim = useRef(new Animated.Value(H)).current;
+    const insets = useSafeAreaInsets();
 
     const statsStrip = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'statsstrip') as (CustomStickerElement & ElementPosition) | undefined;
     const activeStatsItems: StatsItem[] = statsStrip?.statsItems ?? ['stack', 'bigblind'];
     const hasStackGraph = elements.some(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'stackgraph');
+    const eventEl = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'event') as (CustomStickerElement & ElementPosition) | undefined;
+    const activeTopItems: TopItem[] = eventEl?.topItems ?? ['eventname', 'datetime'];
 
     useEffect(() => {
         Animated.spring(slideAnim, {toValue: 0, useNativeDriver: true, speed: 20, bounciness: 6}).start();
@@ -1201,100 +1153,87 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
     });
 
     return (
-        <Pressable style={styles.stickerModalBackdrop} onPress={close}>
-            <Animated.View style={[styles.stickerModalSheet, {transform: [{translateY: slideAnim}]}]}>
+        <Pressable style={sheetStyles.backdrop} onPress={close}>
+            <Animated.View style={[sheetStyles.sheet, {maxHeight: H * 0.82, transform: [{translateY: slideAnim}]}]}>
                 <Pressable>
-                    <View style={styles.modalHandle}/>
-                    <Text style={styles.modalTitle}>Chips Story Stickers</Text>
+                    <SheetGrabber style={{marginBottom: 18}}/>
+                    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{gap: 18, paddingBottom: insets.bottom + 24}}>
+                        <Text style={type.titleL}>Chips Story stickers</Text>
 
-                    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom: 40}}>
-                        <Text style={styles.stickerSectionLabel}>EVENT CARD</Text>
-                        <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
-                            {(() => {
-                                const eventEl = elements.find(el => el.type === 'custom' && (el as CustomStickerElement).stickerType === 'event') as (CustomStickerElement & ElementPosition) | undefined;
-                                const activeTopItems: TopItem[] = eventEl?.topItems ?? ['eventname', 'datetime'];
-                                return ALL_TOP_ITEMS.map(item => {
-                                    const isActive = activeTopItems.includes(item.type);
-                                    return (
-                                        <Pressable
-                                            key={item.type}
-                                            style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
-                                            onPress={() => onToggleTopItem(item.type)}
-                                        >
-                                            <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                            <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
-                                        </Pressable>
-                                    );
-                                });
-                            })()}
-                        </View>
-
-                        <Text style={styles.stickerSectionLabel}>STATS STRIP</Text>
-                        <View style={[styles.customStickerGrid, {marginBottom: 16}]}>
-                            {ALL_STATS_ITEMS.filter(i => {
-                                if (i.type === 'bigblind') return snapshot.big_blind != null;
-                                if (i.type === 'players') return snapshot.players_remaining != null;
-                                if (i.type === 'avgstack') return (
-                                    snapshot.players_remaining != null &&
-                                    snapshot.total_players != null &&
-                                    snapshot.event.starting_stack != null
-                                );
-                                return true;
-                            }).map(item => {
-                                const isActive = activeStatsItems.includes(item.type);
-                                return (
-                                    <Pressable
+                        <View style={sheetStyles.group}>
+                            <Text style={sheetStyles.groupLabel}>Event card</Text>
+                            <View style={sheetStyles.wrap}>
+                                {ALL_TOP_ITEMS.map(item => (
+                                    <StickerToggle
                                         key={item.type}
-                                        style={[styles.customStickerPill, isActive && styles.customStickerPillActive]}
-                                        onPress={() => onToggleStatsItem(item.type)}
-                                    >
-                                        <Text style={styles.customStickerPillIcon}>{item.icon}</Text>
-                                        <Text style={[styles.customStickerPillLabel, isActive && {color: BG}]}>{item.label}</Text>
-                                    </Pressable>
-                                );
-                            })}
+                                        icon={item.icon}
+                                        label={item.label}
+                                        active={activeTopItems.includes(item.type)}
+                                        onPress={() => onToggleTopItem(item.type)}
+                                    />
+                                ))}
+                            </View>
                         </View>
 
-                        <Text style={styles.stickerSectionLabel}>CHIPS STORY</Text>
-                        <View style={styles.customStickerGrid}>
-                            {availableStickers
-                                .filter(cs => cs.type !== 'statsstrip' && cs.type !== 'stack' && cs.type !== 'bigblind' && cs.type !== 'datetime' && cs.type !== 'event')
-                                .map(cs => (
-                                    <Pressable
-                                        key={cs.type}
-                                        style={styles.customStickerPill}
-                                        onPress={() => { onCustomSticker(cs.type); close(); }}
-                                    >
-                                        <Text style={styles.customStickerPillIcon}>{cs.icon}</Text>
-                                        <Text style={styles.customStickerPillLabel}>{cs.label}</Text>
-                                    </Pressable>
-                                ))
-                            }
+                        <View style={sheetStyles.group}>
+                            <Text style={sheetStyles.groupLabel}>Stats strip</Text>
+                            <View style={sheetStyles.wrap}>
+                                {ALL_STATS_ITEMS.filter(i => {
+                                    if (i.type === 'bigblind') return snapshot.big_blind != null;
+                                    if (i.type === 'players') return snapshot.players_remaining != null;
+                                    if (i.type === 'avgstack') return (
+                                        snapshot.players_remaining != null &&
+                                        snapshot.total_players != null &&
+                                        snapshot.event.starting_stack != null
+                                    );
+                                    return true;
+                                }).map(item => (
+                                    <StickerToggle
+                                        key={item.type}
+                                        icon={item.icon}
+                                        label={item.label}
+                                        active={activeStatsItems.includes(item.type)}
+                                        onPress={() => onToggleStatsItem(item.type)}
+                                    />
+                                ))}
+                            </View>
+                        </View>
+
+                        <View style={sheetStyles.group}>
+                            <Text style={sheetStyles.groupLabel}>Add to story</Text>
+                            <View style={sheetStyles.wrap}>
+                                {availableStickers
+                                    .filter(cs => cs.type !== 'statsstrip' && cs.type !== 'stack' && cs.type !== 'bigblind' && cs.type !== 'datetime' && cs.type !== 'event')
+                                    .map(cs => (
+                                        <StickerToggle
+                                            key={cs.type}
+                                            icon={cs.icon}
+                                            label={`+ ${cs.label}`}
+                                            active={false}
+                                            onPress={() => { onCustomSticker(cs.type); close(); }}
+                                        />
+                                    ))
+                                }
+                            </View>
                         </View>
 
                         {hasStackGraph && (
-                            <>
-                                <Text style={[styles.stickerSectionLabel, {marginTop: 4}]}>STACK GRAPH · RANGE</Text>
-                                <View style={modalFilterStyles.row}>
-                                    {GRAPH_FILTER_OPTIONS.map(opt => {
-                                        const active = opt.value === stackGraphFilter;
-                                        return (
-                                            <Pressable
-                                                key={String(opt.value)}
-                                                onPress={() => {
-                                                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                                                    onStackGraphFilter(opt.value);
-                                                }}
-                                                style={[modalFilterStyles.pill, active && modalFilterStyles.pillActive]}
-                                            >
-                                                <Text style={[modalFilterStyles.pillText, active && modalFilterStyles.pillTextActive]}>
-                                                    {opt.label}
-                                                </Text>
-                                            </Pressable>
-                                        );
-                                    })}
+                            <View style={sheetStyles.group}>
+                                <Text style={sheetStyles.groupLabel}>Stack graph · range</Text>
+                                <View style={sheetStyles.wrap}>
+                                    {GRAPH_FILTER_OPTIONS.map(opt => (
+                                        <SmallPill
+                                            key={String(opt.value)}
+                                            label={opt.label}
+                                            active={opt.value === stackGraphFilter}
+                                            onPress={() => {
+                                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                                onStackGraphFilter(opt.value);
+                                            }}
+                                        />
+                                    ))}
                                 </View>
-                            </>
+                            </View>
                         )}
                     </ScrollView>
                 </Pressable>
@@ -1306,6 +1245,10 @@ function ChipsStoryModal({snapshot, colorMap, elements, onCustomSticker, onToggl
 // ─────────────────────────────────────────────
 // GifModal
 // ─────────────────────────────────────────────
+// Heights of everything in the GIF sheet except the GIPHY grid, so the grid
+// can take the rest of a fixed-height sheet.
+const GIF_SHEET_FIXED = 10 + 5 + 18 + 14 + 12 + 42 + 16 + 48 + 12 + 34 + 12 + 12 + 14 + 24;
+
 function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
     onGiphySticker: (media: GiphyMedia) => void;
     onEmojiSelect: (emoji: string) => void;
@@ -1330,65 +1273,64 @@ function GifModal({onGiphySticker, onEmojiSelect, onClose}: {
         : GiphyContent.search({searchQuery: resolvedTag, mediaType: GiphyContentType.Sticker});
 
     const SHEET_HEIGHT = H * 0.85;
-    const FIXED_CONTENT_HEIGHT = 12 + 24 + 56 + 12 + 52 + 40 + 24;
-    const GIPHY_HEIGHT = SHEET_HEIGHT - FIXED_CONTENT_HEIGHT;
+    const GIPHY_HEIGHT = SHEET_HEIGHT - GIF_SHEET_FIXED;
 
     return (
-        <Pressable style={styles.stickerModalBackdrop} onPress={close}>
+        <Pressable style={sheetStyles.backdrop} onPress={close}>
             <Animated.View style={[
-                styles.stickerModalSheet,
+                sheetStyles.sheet,
                 {height: SHEET_HEIGHT, transform: [{translateY: slideAnim}, {translateY: keyboardHeight > 0 ? -keyboardHeight : 0}]},
             ]}>
                 <Pressable>
-                    <View style={styles.modalHandle}/>
+                    <SheetGrabber style={{marginBottom: 18}}/>
 
-                    <Text style={styles.stickerSectionLabel}>POKER EMOJIS</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 12}}
-                                contentContainerStyle={{paddingHorizontal: 12, gap: 4, flexDirection: 'row', flexWrap: 'nowrap'}}>
+                    <Text style={[sheetStyles.groupLabel, {marginBottom: 12}]}>Poker emojis</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                                style={{marginHorizontal: -20, marginBottom: 16, flexGrow: 0}}
+                                contentContainerStyle={{paddingHorizontal: 20, gap: 6}}>
                         {POKER_EMOJIS.map((emoji) => (
-                            <Pressable key={emoji} style={styles.emojiBtn} onPress={() => { onEmojiSelect(emoji); close(); }}>
-                                <Text style={styles.emojiBtnText}>{emoji}</Text>
+                            <Pressable key={emoji} style={sheetStyles.emojiBtn} onPress={() => { onEmojiSelect(emoji); close(); }}>
+                                <Text style={sheetStyles.emojiText}>{emoji}</Text>
                             </Pressable>
                         ))}
                     </ScrollView>
 
-                    <View style={styles.stickerSearchRow}>
-                        <IconSymbol name="magnifyingglass" size={16} color={TEXT_DIM}/>
+                    <View style={sheetStyles.search}>
+                        <Icon name="search" size={18} color={color.textTertiary}/>
                         <TextInput
-                            style={styles.stickerSearchInput}
-                            placeholder="Search stickers..."
-                            placeholderTextColor="#555"
+                            style={[type.bodyL, sheetStyles.searchInput]}
+                            placeholder="Search stickers…"
+                            placeholderTextColor={color.textTertiary}
                             value={searchQuery}
                             onChangeText={setSearchQuery}
-                            selectionColor={ACCENT}
-                            color={TEXT_PRIMARY}
+                            selectionColor={color.lime}
                             returnKeyType="search"
                         />
                         {searchQuery.length > 0 && (
-                            <Pressable onPress={() => setSearchQuery('')}>
-                                <IconSymbol name="xmark.circle.fill" size={16} color={TEXT_DIM}/>
+                            <Pressable onPress={() => setSearchQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+                                <Icon name="close" size={16} color={color.textTertiary}/>
                             </Pressable>
                         )}
                     </View>
 
                     {searchQuery.length === 0 && (
                         <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                                    style={{height: 32, marginBottom: 8}} contentContainerStyle={styles.tagRow}>
+                                    style={{marginHorizontal: -20, marginBottom: 12, flexGrow: 0}}
+                                    contentContainerStyle={{paddingHorizontal: 20, gap: 6}}>
                             {POKER_TAGS.map(t => (
-                                <Pressable key={t} style={[styles.tag, activeTag === t && styles.tagActive]} onPress={() => setActiveTag(t)}>
-                                    <Text style={[styles.tagText, activeTag === t && styles.tagTextActive]}>#{t}</Text>
-                                </Pressable>
+                                <SmallPill key={t} label={`#${t}`} active={activeTag === t} onPress={() => setActiveTag(t)}/>
                             ))}
                         </ScrollView>
                     )}
 
                     <GiphyGridView
                         content={giphyContent}
-                        cellPadding={3}
+                        cellPadding={6}
                         style={{height: GIPHY_HEIGHT}}
                         onMediaSelect={(e) => { onGiphySticker(e.nativeEvent.media); close(); }}
                         theme={GiphyThemePreset.Dark}
                     />
+                    <Text style={[sheetStyles.groupLabel, {marginTop: 12}]}>Powered by GIPHY</Text>
                 </Pressable>
             </Animated.View>
         </Pressable>
@@ -1407,12 +1349,36 @@ function useKeyboardHeight() {
 
 type ToolbarMode = 'none' | 'font' | 'color' | 'align';
 
+const ALIGN_ICONS: Record<'left' | 'center' | 'right', IconName> = {
+    left: 'align-left',
+    center: 'align-center',
+    right: 'align-right',
+};
+
+/** Round 44pt button in the text editor's toolbar: light fill when on. */
+function ToolButton({active, onPress, label, children}: {
+    active: boolean; onPress: () => void; label: string; children: React.ReactNode;
+}) {
+    return (
+        <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{selected: active}}
+            style={[teStyles.toolButton, active ? teStyles.toolButtonOn : teStyles.toolButtonOff]}
+        >
+            {children}
+        </Pressable>
+    );
+}
+
 function TextEditorOverlay({onDone, onCancel, initial}: {
     onDone: (el: TextElementData) => void;
     onCancel: () => void;
     initial?: TextElementData;
 }) {
     const inputRef = useRef<TextInput>(null);
+    const insets = useSafeAreaInsets();
     const [text, setText] = useState(initial?.text ?? '');
     const [colorIdx, setColorIdx] = useState(() => {
         const i = TEXT_COLORS.indexOf(initial?.color ?? '#FFFFFF');
@@ -1425,67 +1391,90 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
     const [activePanel, setActivePanel] = useState<ToolbarMode>('font');
 
     const keyboardHeight = useKeyboardHeight();
-    const color = TEXT_COLORS[colorIdx];
-    const bgColor = color + '33';
-    const font = FONTS[fontIdx];
-    const alignIcons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
-    const alignValues: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
+    const textColor = TEXT_COLORS[colorIdx];
+    const bgColor = textColor + '33';
+    const textFont = FONTS[fontIdx];
 
     function togglePanel(mode: ToolbarMode) {
         setActivePanel(prev => prev === mode ? 'none' : mode);
     }
 
     function handleDone() {
-        if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
+        if (text.trim()) onDone({text, color: textColor, fontIndex: fontIdx, align, hasBackground, italic});
     }
 
     function handleBackdropPress() {
-        if (text.trim()) onDone({text, color, fontIndex: fontIdx, align, hasBackground, italic});
+        if (text.trim()) onDone({text, color: textColor, fontIndex: fontIdx, align, hasBackground, italic});
         else onCancel();
     }
 
     const toolbarBottom = keyboardHeight + 12;
     const inputBottom = toolbarBottom + 160;
+    const fg = (on: boolean) => (on ? color.onAccent : color.text);
 
     return (
         <View style={teStyles.overlay}>
             <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropPress}/>
-            <Pressable style={teStyles.cancelBtn} onPress={onCancel}>
-                <Text style={teStyles.cancelText}>Cancel</Text>
-            </Pressable>
-            <Pressable style={teStyles.doneBtn} onPress={handleDone}>
-                <Text style={teStyles.doneText}>Done</Text>
-            </Pressable>
+            <View style={[teStyles.topRow, {top: insets.top + 4}]}>
+                <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button">
+                    <Text style={[type.titleM, {color: color.textSecondary}]}>Cancel</Text>
+                </Pressable>
+                <Pressable onPress={handleDone} style={teStyles.doneBtn} accessibilityRole="button">
+                    <Text style={[type.labelM, {color: color.onAccent}]}>Done</Text>
+                </Pressable>
+            </View>
 
             <View style={[teStyles.inputWrapper, {bottom: inputBottom}]} pointerEvents="box-none">
                 <TextInput
                     ref={inputRef} value={text} onChangeText={setText} multiline autoFocus textAlign={align}
-                    placeholder="Tap to type..." placeholderTextColor="rgba(255,255,255,0.3)" selectionColor={ACCENT}
+                    placeholder="Tap to type…" placeholderTextColor="rgba(242,241,234,0.3)" selectionColor={color.lime}
                     style={[
-                        teStyles.input, {color, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
-                        font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight},
+                        teStyles.input, {color: textColor, textAlign: align, fontStyle: italic ? 'italic' : 'normal'},
+                        textFont.family ? {fontFamily: textFont.family} : {}, {fontWeight: textFont.weight},
                         hasBackground && {backgroundColor: bgColor, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6},
                     ]}
                 />
             </View>
 
             <View style={[teStyles.toolbar, {bottom: toolbarBottom}]}>
+                <View style={teStyles.primaryRow}>
+                    <ToolButton label="Font" active={activePanel === 'font'} onPress={() => togglePanel('font')}>
+                        <Text style={[teStyles.toolGlyph, textFont.family ? {fontFamily: textFont.family} : {}, {fontWeight: textFont.weight, color: fg(activePanel === 'font')}]}>
+                            Aa
+                        </Text>
+                    </ToolButton>
+                    <ToolButton label="Colour" active={activePanel === 'color'} onPress={() => togglePanel('color')}>
+                        <View style={[teStyles.colorDot, {backgroundColor: textColor}]}/>
+                    </ToolButton>
+                    <ToolButton label="Italic" active={italic} onPress={() => setItalic(v => !v)}>
+                        <Text style={[teStyles.italicGlyph, {color: fg(italic)}]}>I</Text>
+                    </ToolButton>
+                    <ToolButton label="Alignment" active={activePanel === 'align'} onPress={() => togglePanel('align')}>
+                        <Icon name={ALIGN_ICONS[align]} size={18} color={fg(activePanel === 'align')}/>
+                    </ToolButton>
+                    <ToolButton label="Background" active={hasBackground} onPress={() => setHasBg(v => !v)}>
+                        <Text style={[teStyles.toolGlyph, {color: fg(hasBackground)}]}>A</Text>
+                    </ToolButton>
+                </View>
+
                 {activePanel === 'color' && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
-                                contentContainerStyle={teStyles.panelRow}>
-                        {TEXT_COLORS.map((c, i) => (
-                            <Pressable key={c} onPress={() => setColorIdx(i)}
-                                       style={[teStyles.colorSwatch, {backgroundColor: c}, i === colorIdx && teStyles.colorSwatchActive]}/>
-                        ))}
-                    </ScrollView>
+                    <View style={teStyles.colorPanel}>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
+                                    contentContainerStyle={teStyles.colorRow}>
+                            {TEXT_COLORS.map((c, i) => (
+                                <Pressable key={c} onPress={() => setColorIdx(i)} accessibilityLabel={`Colour ${c}`}
+                                           style={[teStyles.colorSwatch, {backgroundColor: c}, i === colorIdx && teStyles.colorSwatchActive]}/>
+                            ))}
+                        </ScrollView>
+                    </View>
                 )}
                 {activePanel === 'font' && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
                                 contentContainerStyle={teStyles.panelRow}>
                         {FONTS.map((f, i) => (
                             <Pressable key={f.id} onPress={() => setFontIdx(i)}
-                                       style={[teStyles.pill, i === fontIdx && teStyles.pillActive]}>
-                                <Text style={[teStyles.pillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight}, i === fontIdx && {color: BG}]}>
+                                       style={[teStyles.fontPill, i === fontIdx ? teStyles.toolButtonOn : teStyles.toolButtonOff]}>
+                                <Text style={[teStyles.fontPillText, f.family ? {fontFamily: f.family} : {}, {fontWeight: f.weight, color: fg(i === fontIdx)}]}>
                                     {f.label}
                                 </Text>
                             </Pressable>
@@ -1493,54 +1482,31 @@ function TextEditorOverlay({onDone, onCancel, initial}: {
                     </ScrollView>
                 )}
                 {activePanel === 'align' && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always"
-                                contentContainerStyle={teStyles.panelRow}>
-                        {(['left', 'center', 'right'] as const).map((a, i) => {
-                            const icons = ['text.alignleft', 'text.aligncenter', 'text.alignright'] as const;
-                            return (
-                                <Pressable key={a} onPress={() => setAlign(a)}
-                                           style={[teStyles.pill, align === a && teStyles.pillActive]}>
-                                    <IconSymbol name={icons[i]} size={16} color={align === a ? BG : '#fff'}/>
-                                </Pressable>
-                            );
-                        })}
-                    </ScrollView>
+                    <View style={teStyles.alignRow}>
+                        {(['left', 'center', 'right'] as const).map(a => (
+                            <ToolButton key={a} label={`Align ${a}`} active={align === a} onPress={() => setAlign(a)}>
+                                <Icon name={ALIGN_ICONS[a]} size={18} color={fg(align === a)}/>
+                            </ToolButton>
+                        ))}
+                    </View>
                 )}
-                <View style={teStyles.primaryRow}>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'font' && teStyles.toolbarPillActive]}
-                               onPress={() => togglePanel('font')}>
-                        <Text style={[teStyles.toolbarPillText, font.family ? {fontFamily: font.family} : {}, {fontWeight: font.weight}, activePanel === 'font' && {color: BG}]}>
-                            Aa
-                        </Text>
-                    </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'color' && teStyles.toolbarPillActive]}
-                               onPress={() => togglePanel('color')}>
-                        <View style={[teStyles.colorDot, {backgroundColor: color}]}/>
-                    </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, italic && teStyles.toolbarPillActive]}
-                               onPress={() => setItalic(v => !v)}>
-                        <Text style={[teStyles.toolbarPillText, {fontStyle: 'italic'}, italic && {color: BG}]}>I</Text>
-                    </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, activePanel === 'align' && teStyles.toolbarPillActive]}
-                               onPress={() => togglePanel('align')}>
-                        <IconSymbol name={alignIcons[alignValues.indexOf(align)]} size={16} color={activePanel === 'align' ? BG : '#fff'}/>
-                    </Pressable>
-                    <Pressable style={[teStyles.toolbarPill, hasBackground && teStyles.toolbarPillActive]}
-                               onPress={() => setHasBg(v => !v)}>
-                        <Text style={[teStyles.toolbarPillText, hasBackground && {color: BG}]}>A</Text>
-                    </Pressable>
-                </View>
             </View>
         </View>
     );
 }
 
-function SharingOverlay({message}: { message: string }) {
+function SharingOverlay({message, progress, detail}: { message: string; progress: number | null; detail?: string }) {
     return (
         <View style={styles.sharingOverlay}>
             <View style={styles.sharingCard}>
-                <ActivityIndicator color={ACCENT} size="large"/>
-                <Text style={styles.sharingMessage}>{message}</Text>
+                <ActivityIndicator color={color.lime} size="large" style={{height: 56}}/>
+                <Text style={[type.titleM, {textAlign: 'center'}]}>{message}</Text>
+                {progress != null && (
+                    <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, {width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`}]}/>
+                    </View>
+                )}
+                {detail ? <Text style={[type.bodyS, {color: color.textTertiary, textAlign: 'center'}]}>{detail}</Text> : null}
             </View>
         </View>
     );
@@ -1550,7 +1516,7 @@ function SharingOverlay({message}: { message: string }) {
 // Main Screen
 // ─────────────────────────────────────────────
 export default function SnapshotDetailScreen() {
-    const {snapshotId, snapshotIds} = useLocalSearchParams<{ snapshotId: string; snapshotIds?: string }>();
+    const {snapshotId, snapshotIds, sheet} = useLocalSearchParams<{ snapshotId: string; snapshotIds?: string; sheet?: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
@@ -1564,10 +1530,12 @@ export default function SnapshotDetailScreen() {
     const [error, setError] = useState<string | null>(null);
     const [sharing, setSharing] = useState(false);
     const [sharingMessage, setSharingMessage] = useState('');
+    const [shareProgress, setShareProgress] = useState<number | null>(null);
     const [currentIndex, setCurrentIndex] = useState(initialIndex);
     const [showShareModal, setShowShareModal] = useState(false);
     const [elements, setElements] = useState<AnyElement[]>([]);
     const [showTextEditor, setShowTextEditor] = useState(false);
+    const [textEditorSeed, setTextEditorSeed] = useState<TextElementData | undefined>(undefined);
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
     const [showChipsModal, setShowChipsModal] = useState(false);
     const [showGifModal, setShowGifModal] = useState(false);
@@ -1586,6 +1554,7 @@ export default function SnapshotDetailScreen() {
         transforms: typeof elementTransforms.current,
         eventId: string,
     ) => {
+        if (SCREENSHOT_MODE) return;
         if (saveTimer.current) clearTimeout(saveTimer.current);
         saveTimer.current = setTimeout(async () => {
             try {
@@ -1603,6 +1572,7 @@ export default function SnapshotDetailScreen() {
         prevValue: number | null,
         history: MiniSnapshot[],
     ): Promise<AnyElement[] | null> => {
+        if (SCREENSHOT_MODE) return null;
         try {
             const raw = await AsyncStorage.getItem(storageKey(snap.event.id));
             if (!raw) return null;
@@ -1661,7 +1631,8 @@ export default function SnapshotDetailScreen() {
                         id: `${now}_strip`,
                         type: 'custom', stickerType: 'statsstrip',
                         themeIndex: 0, snapshot: snap, colorMap,
-                        statsItems: ['stack', 'bigblind'],
+                        // Screenshot builds show the full strip, as in the store screenshots.
+                        statsItems: SCREENSHOT_MODE ? ['stack', 'bigblind', 'players', 'avgstack'] : ['stack', 'bigblind'],
                         prevValue: prev,
                         centerHorizontally: true,
                         defaultX: 0, defaultY: H - 198,
@@ -1799,15 +1770,44 @@ export default function SnapshotDetailScreen() {
             });
             setShowTextEditor(false);
         }
+        setTextEditorSeed(undefined);
     }
 
     function handleTextEditorCancel() {
         setEditingTextId(null);
         setShowTextEditor(false);
+        setTextEditorSeed(undefined);
+    }
+
+    /** Screenshot builds: `&sheet=` opens one of the editor's sheets or overlays. */
+    function openScreenshotSheet(which: string | undefined) {
+        if (which === 'stickers') setShowChipsModal(true);
+        else if (which === 'gifs') setShowGifModal(true);
+        else if (which === 'share') openShareModal();
+        else if (which === 'text') {
+            setTextEditorSeed({text: 'Final table,\nbaby 🔥', color: '#D4E815', fontIndex: 0, align: 'center', hasBackground: false, italic: false});
+            setShowTextEditor(true);
+        } else if (which === 'export') {
+            setSharing(true);
+            setSharingMessage('Stacking your chips… 🪙');
+            setShareProgress(0.6);
+        }
     }
 
     useEffect(() => {
         async function load() {
+            if (SCREENSHOT_MODE) {
+                const ordered = ids.map(id => demoSnapshotDetail(demoSnapshot(id)));
+                setSnapshots(ordered);
+                setFullEventHistory(DEMO_SNAPSHOTS.map(s => ({total_value: s.total_value, created_at: s.created_at})));
+                setPrevValues(Object.fromEntries(ordered.map(s => {
+                    const i = DEMO_SNAPSHOTS.findIndex(d => d.id === s.id);
+                    return [s.id, i > 0 ? DEMO_SNAPSHOTS[i - 1].total_value : null];
+                })));
+                setLoading(false);
+                openScreenshotSheet(sheet);
+                return;
+            }
             try {
                 const {data, error} = await supabase
                     .from('stack_snapshots')
@@ -1820,7 +1820,7 @@ export default function SnapshotDetailScreen() {
                 if (error) throw error;
 
                 const ordered = ids
-                    .map(id => (data as SnapshotDetail[]).find(s => s.id === id))
+                    .map(id => (data as unknown as SnapshotDetail[]).find(s => s.id === id))
                     .filter(Boolean) as SnapshotDetail[];
                 setSnapshots(ordered);
 
@@ -1854,6 +1854,10 @@ export default function SnapshotDetailScreen() {
     }, []);
 
     async function handleShareTo(target: typeof SHARE_TARGETS[0]) {
+        if (SCREENSHOT_MODE) {
+            setShowShareModal(false);
+            return;
+        }
         try {
             setSharing(true);
             setShowShareModal(false);
@@ -1865,9 +1869,11 @@ export default function SnapshotDetailScreen() {
 
             if (needsVideo) {
                 setSharingMessage('Dealing your cards… 🃏');
-                const videoPath = await captureCanvasAsVideo(compositeRef.current);
+                setShareProgress(0);
+                const videoPath = await captureCanvasAsVideo(compositeRef.current, p => setShareProgress(p * 0.85));
 
                 setSharingMessage('Stacking your chips… 🪙');
+                setShareProgress(0.92);
                 const {status} = await MediaLibrary.requestPermissionsAsync();
                 if (status === 'granted') {
                     const saveUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
@@ -1876,6 +1882,7 @@ export default function SnapshotDetailScreen() {
 
                 analytics.track('snapshot_shared', {type: 'video', target: target.name});
                 setSharingMessage('Going all in… 🚀');
+                setShareProgress(1);
 
                 if (Platform.OS === 'android') {
                     const shareUri = videoPath.startsWith('file://') ? videoPath : `file://${videoPath}`;
@@ -1918,6 +1925,7 @@ export default function SnapshotDetailScreen() {
         } finally {
             setSharing(false);
             setSharingMessage('');
+            setShareProgress(null);
         }
     }
 
@@ -1988,23 +1996,30 @@ export default function SnapshotDetailScreen() {
         Animated.timing(shareModalAnim, {toValue: 0, duration: 220, useNativeDriver: true}).start(() => setShowShareModal(false));
     }
 
+    const closeButton = (
+        <View style={[styles.topLeft, {top: insets.top + 4}]}>
+            <ChromeButton icon="close" label="Close" onPress={() => router.back()}/>
+        </View>
+    );
+
     if (loading) return (
-        <View style={[styles.container, {paddingTop: insets.top}]}>
-            <View style={styles.centered}><ActivityIndicator color={ACCENT}/></View>
+        <View style={[styles.container, styles.centered]}>
+            <ActivityIndicator color={color.lime}/>
+            {closeButton}
         </View>
     );
     if (error || snapshots.length === 0) return (
-        <View style={[styles.container, {paddingTop: insets.top}]}>
-            <View style={styles.centered}>
-                <Text style={styles.errorText}>{error ?? 'Snapshot not found.'}</Text>
-            </View>
+        <View style={[styles.container, styles.centered]}>
+            <StatePanel kind="error" title="Something went wrong" body={error ?? 'Snapshot not found.'}/>
+            {closeButton}
         </View>
     );
 
     const currentSnapshot = snapshots[currentIndex];
     const colorMap = Object.fromEntries((currentSnapshot.event.event_chips ?? []).map(c => [c.id, c.color]));
-    const bottomY = insets.bottom + 24;
+    const bottomY = Math.max(insets.bottom, 18) + 2;
     const isEditorOpen = showTextEditor || editingTextId !== null || showChipsModal || showGifModal;
+    const animated = hasAnimatedContent(elements);
 
     return (
         <GestureHandlerRootView style={styles.container}>
@@ -2024,7 +2039,7 @@ export default function SnapshotDetailScreen() {
                     />
                     <View style={styles.watermarkFixed} pointerEvents="none">
                         <View style={styles.watermark}>
-                            <Text style={styles.watermarkText}>Chips Story</Text>
+                            <Text style={[type.labelS, {color: color.lime}]}>Chips Story</Text>
                         </View>
                     </View>
                 </Pressable>
@@ -2036,7 +2051,7 @@ export default function SnapshotDetailScreen() {
                     const iRotation = el.savedRotation ?? 0;
 
                     if (el.type === 'text') {
-                        const font = FONTS[el.fontIndex];
+                        const elFont = FONTS[el.fontIndex];
                         const bgColor = el.color + '33';
                         return (
                             <DraggableElement
@@ -2050,8 +2065,8 @@ export default function SnapshotDetailScreen() {
                             >
                                 <Text style={[
                                     {color: el.color, fontSize: 26, textAlign: el.align},
-                                    font.family ? {fontFamily: font.family} : {},
-                                    {fontWeight: font.weight},
+                                    elFont.family ? {fontFamily: elFont.family} : {},
+                                    {fontWeight: elFont.weight},
                                     el.italic && {fontStyle: 'italic'},
                                     el.hasBackground && {backgroundColor: bgColor, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6},
                                 ]}>
@@ -2095,20 +2110,23 @@ export default function SnapshotDetailScreen() {
             </View>
 
             {/* ── UI chrome (NOT captured) ── */}
-            <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
-                <IconBtn name="xmark" onPress={() => router.back()}/>
+            <Animated.View style={[styles.topLeft, {top: insets.top + 4, opacity: barOpacity}]}>
+                <ChromeButton icon="close" label="Close" onPress={() => router.back()}/>
             </Animated.View>
 
             {!isEditorOpen && (
-                <Animated.View style={[styles.editorToolbar, {bottom: H / 2 - 80, opacity: barOpacity}]}>
-                    <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}>
-                        <Text style={styles.toolbarAa}>Aa</Text>
+                <Animated.View style={[styles.editorToolbar, {top: H / 2 - 126, opacity: barOpacity}]}>
+                    <Pressable style={styles.toolbarBtn} onPress={() => setShowTextEditor(true)}
+                               accessibilityRole="button" accessibilityLabel="Add text">
+                        <Text style={type.labelL}>Aa</Text>
                     </Pressable>
-                    <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}>
-                        <Text style={styles.toolbarEmoji}>♠️</Text>
+                    <Pressable style={styles.toolbarBtn} onPress={() => setShowChipsModal(true)}
+                               accessibilityRole="button" accessibilityLabel="Chips Story stickers">
+                        <BrandChip size={26}/>
                     </Pressable>
-                    <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}>
-                        <Text style={styles.toolbarEmoji}>😄</Text>
+                    <Pressable style={styles.toolbarBtn} onPress={() => setShowGifModal(true)}
+                               accessibilityRole="button" accessibilityLabel="GIFs and emoji">
+                        <Text style={type.labelS}>GIF</Text>
                     </Pressable>
                 </Animated.View>
             )}
@@ -2118,13 +2136,13 @@ export default function SnapshotDetailScreen() {
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
                 <View style={[styles.zone, styles.zoneLeft]}/>
                 <View style={[styles.zone, styles.zoneCenter]}>
-                    <IconBtn name="square.and.arrow.up" onPress={openShareModal} accent loading={sharing}/>
+                    <ChromeButton icon="share" label="Share" onPress={openShareModal} lime loading={sharing}/>
                 </View>
                 <View style={[styles.zone, styles.zoneRight]}>
                     {ids.length > 1 && (
                         <>
-                            <IconBtn name="chevron.left" onPress={() => setCurrentIndex(i => i - 1)} disabled={currentIndex === 0}/>
-                            <IconBtn name="chevron.right" onPress={() => setCurrentIndex(i => i + 1)} disabled={currentIndex === ids.length - 1}/>
+                            <ChromeButton icon="chevron-left" label="Previous snapshot" onPress={() => setCurrentIndex(i => i - 1)} disabled={currentIndex === 0}/>
+                            <ChromeButton icon="chevron-right" label="Next snapshot" onPress={() => setCurrentIndex(i => i + 1)} disabled={currentIndex === ids.length - 1}/>
                         </>
                     )}
                 </View>
@@ -2132,7 +2150,7 @@ export default function SnapshotDetailScreen() {
 
             {(showTextEditor || editingTextId !== null) && (
                 <TextEditorOverlay
-                    initial={getEditingTextData()}
+                    initial={getEditingTextData() ?? textEditorSeed}
                     onDone={handleTextEditorDone}
                     onCancel={handleTextEditorCancel}
                 />
@@ -2197,34 +2215,51 @@ export default function SnapshotDetailScreen() {
             )}
 
             {showShareModal && (
-                <Pressable style={styles.modalBackdrop} onPress={closeShareModal}>
-                    <Animated.View style={[styles.modalSheet, {paddingBottom: insets.bottom + 24}, {
+                <Pressable style={sheetStyles.backdrop} onPress={closeShareModal}>
+                    <Animated.View style={[sheetStyles.sheet, {paddingBottom: insets.bottom + 24}, {
                         transform: [{translateY: shareModalAnim.interpolate({inputRange: [0, 1], outputRange: [400, 0]})}],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
-                        <View style={styles.modalHandle}/>
-                        <Text style={styles.modalTitle}>Share to</Text>
-                        <View style={styles.shareAppRow}>
-                            {SHARE_TARGETS.filter(target => {
-                                if (Platform.OS === 'android') return !target.isStories;
-                                return true;
-                            }).map(target => (
-                                <Pressable key={target.name} style={styles.shareAppBtn} onPress={() => handleShareTo(target)}>
-                                    <ExpoImage source={target.logo} style={styles.shareAppLogo} contentFit="contain" cachePolicy="memory"/>
-                                    <Text style={styles.shareAppName}>{target.name}</Text>
-                                    {target.isStories && hasAnimatedContent(elements) && (
-                                        <View style={styles.videoBadge}>
-                                            <Text style={styles.videoBadgeText}>VIDEO</Text>
-                                        </View>
-                                    )}
-                                </Pressable>
-                            ))}
+                        <View style={{gap: 18}}>
+                            <SheetGrabber/>
+                            <Text style={type.titleL}>Share to</Text>
+                            <View style={sheetStyles.shareRow}>
+                                {SHARE_TARGETS.filter(target => {
+                                    if (Platform.OS === 'android') return !target.isStories;
+                                    return true;
+                                }).map(target => (
+                                    <Pressable key={target.name} style={sheetStyles.shareTarget} onPress={() => handleShareTo(target)}
+                                               accessibilityRole="button" accessibilityLabel={`Share to ${target.name}`}>
+                                        <ExpoLinearGradient
+                                            colors={target.gradient}
+                                            start={{x: 0, y: 0}}
+                                            end={{x: 1, y: 1}}
+                                            style={sheetStyles.shareTile}
+                                        >
+                                            <Icon name={target.icon} size={28} color="#FFFFFF"/>
+                                        </ExpoLinearGradient>
+                                        <Text style={type.labelS}>{target.label}</Text>
+                                        {target.isStories && animated
+                                            ? <Badge label="Video" tone="solid"/>
+                                            : <View style={{height: 22}}/>}
+                                    </Pressable>
+                                ))}
+                            </View>
+                            <Text style={[type.bodyS, {color: color.textTertiary}]}>
+                                Your story is also saved to your photo library. Stickers with GIFs export as a {VIDEO_DURATION_MS / 1000}-second video.
+                            </Text>
                         </View>
                     </Animated.View>
                 </Pressable>
             )}
 
-            {sharing && sharingMessage.length > 0 && <SharingOverlay message={sharingMessage}/>}
+            {sharing && sharingMessage.length > 0 && (
+                <SharingOverlay
+                    message={sharingMessage}
+                    progress={shareProgress}
+                    detail={shareProgress != null ? `Rendering a ${VIDEO_DURATION_MS / 1000}s video` : undefined}
+                />
+            )}
 
         </GestureHandlerRootView>
     );
@@ -2233,140 +2268,142 @@ export default function SnapshotDetailScreen() {
 // ─────────────────────────────────────────────
 // Styles
 // ─────────────────────────────────────────────
-const teStyles = StyleSheet.create({
-    overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.80)'},
-    cancelBtn: {position: 'absolute', top: 52, left: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
-    cancelText: {color: '#aaa', fontSize: 16, fontWeight: '500'},
-    doneBtn: {position: 'absolute', top: 52, right: 20, zIndex: 10, paddingHorizontal: 16, paddingVertical: 8},
-    doneText: {color: '#fff', fontSize: 16, fontWeight: '700'},
-    inputWrapper: {position: 'absolute', top: 100, left: 24, right: 24, alignItems: 'center', justifyContent: 'center'},
-    input: {fontSize: 32, fontWeight: '800', textAlign: 'center', minWidth: 80, maxWidth: '100%'},
-    toolbar: {position: 'absolute', left: 16, right: 16, gap: 8},
-    panelRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10},
-    primaryRow: {
-        flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8,
-        backgroundColor: '#1a1a1a', borderRadius: 20, borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.08)', justifyContent: 'space-between',
+const stickerStyles = StyleSheet.create({
+    eventCard: {
+        alignItems: 'center', gap: 4, maxWidth: W - 48,
+        paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18, borderWidth: 1,
     },
-    toolbarPill: {
-        flex: 1, paddingVertical: 8, borderRadius: 14,
-        backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center',
+    strip: {
+        flexDirection: 'row', alignItems: 'center', gap: 16,
+        paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18, borderWidth: 1,
     },
-    toolbarPillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
-    toolbarPillText: {color: '#fff', fontSize: 14, fontWeight: '700'},
-    colorDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)'},
-    colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent'},
-    colorSwatchActive: {borderColor: '#fff'},
-    pill: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)'},
-    pillActive: {backgroundColor: ACCENT, borderColor: ACCENT},
-    pillText: {color: '#fff', fontSize: 14},
+    stripDivider: {width: 1, height: 40},
+    card: {
+        alignItems: 'flex-start', minWidth: 120, maxWidth: 240,
+        padding: 14, borderRadius: 18, borderWidth: 1,
+    },
+    chipRow: {flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4},
+    graph: {borderRadius: 18, borderWidth: 1, overflow: 'hidden'},
 });
 
-const styles = StyleSheet.create({
-    customStickerPillActive: {backgroundColor: ACCENT, borderWidth: 1, borderColor: ACCENT},
-    container: {flex: 1, backgroundColor: BG},
-    centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
-    errorText: {color: '#7a837a', fontSize: 14},
-    canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H},
-    draggable: {position: 'absolute'},
-    topLeft: {position: 'absolute', left: 16},
-    snapLineV: {position: 'absolute', left: W / 2, top: 0, width: 1, height: H, backgroundColor: ACCENT, opacity: 0.6},
-    snapLineH: {position: 'absolute', top: H / 2, left: 0, width: W, height: 1, backgroundColor: ACCENT, opacity: 0.6},
-
-    editorToolbar: {position: 'absolute', right: 16, gap: 12, alignItems: 'center'},
-    toolbarBtn: {
-        width: 48, height: 48, borderRadius: 22,
-        backgroundColor: 'rgba(14,16,15,0.65)', borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center',
-    },
-    toolbarAa: {color: '#fff', fontSize: 16, fontWeight: '700'},
-    toolbarEmoji: {fontSize: 20},
-
-    trashZone: {
-        position: 'absolute', bottom: 0, left: 0, right: 0,
-        height: TRASH_ZONE_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 6,
-    },
-    trashCircle: {
-        width: 56, height: 56, borderRadius: 28,
-        backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: '#ef4444',
-        alignItems: 'center', justifyContent: 'center',
-    },
-    trashCircleActive: {backgroundColor: 'rgba(239,68,68,0.5)'},
-    trashIcon: {fontSize: 24},
-    trashLabel: {color: '#ef4444', fontSize: 12, fontWeight: '600'},
-
-    stickerModalBackdrop: {
+const sheetStyles = StyleSheet.create({
+    backdrop: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
         backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end',
     },
-    stickerModalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12},
-    stickerSectionLabel: {
-        color: TEXT_DIM, fontSize: 11, fontWeight: '700', letterSpacing: 1,
-        marginHorizontal: 16, marginTop: 4, marginBottom: 10, textTransform: 'uppercase',
+    sheet: {
+        backgroundColor: color.surface,
+        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+        borderWidth: 1, borderBottomWidth: 0, borderColor: color.borderSubtle,
+        paddingTop: 10, paddingHorizontal: 20,
     },
-    customStickerGrid: {flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, gap: 10, marginBottom: 16},
-    customStickerPill: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        backgroundColor: '#ffffff', borderRadius: 50,
-        paddingHorizontal: 16, paddingVertical: 7,
-        width: (W - 44) / 2,
+    group: {gap: 10},
+    groupLabel: {...type.overline, color: color.textTertiary},
+    wrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+    toggle: {
+        flexDirection: 'row', alignItems: 'center', gap: 6,
+        paddingLeft: 12, paddingRight: 14, paddingVertical: 8, borderRadius: radius.full,
     },
-    customStickerPillIcon: {fontSize: 20},
-    customStickerPillLabel: {color: '#000000', fontSize: 14, fontWeight: '600'},
-    stickerSearchRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 10,
-        marginHorizontal: 16, marginBottom: 12,
-        backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 12,
-        paddingHorizontal: 14, paddingVertical: 10,
+    toggleOn: {backgroundColor: color.lime},
+    toggleOff: {backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderStrong},
+    pill: {height: 34, paddingHorizontal: 14, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center'},
+    pillOn: {backgroundColor: color.text},
+    pillOff: {backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle},
+    emojiBtn: {width: 42, height: 42, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center'},
+    emojiText: {fontSize: 22},
+    search: {
+        flexDirection: 'row', alignItems: 'center', gap: 10, height: 48, marginBottom: 12,
+        paddingHorizontal: 14, borderRadius: radius.md,
+        backgroundColor: color.sunken, borderWidth: 1, borderColor: color.borderStrong,
     },
-    stickerSearchInput: {flex: 1, fontSize: 15, padding: 0},
-    tagRow: {paddingHorizontal: 16, gap: 8, marginBottom: 4},
-    tag: {
-        paddingHorizontal: 12, paddingVertical: 2, borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
-    },
-    tagText: {color: '#aaa', fontSize: 12, fontWeight: '600'},
-    tagActive: {backgroundColor: ACCENT, borderColor: ACCENT},
-    tagTextActive: {color: BG},
+    searchInput: {flex: 1, padding: 0},
+    shareRow: {flexDirection: 'row', justifyContent: 'space-between'},
+    shareTarget: {alignItems: 'center', gap: 8},
+    shareTile: {width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center'},
+});
 
-    bottomBar: {position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24},
-    zone: {width: (W - 48) / 3, alignItems: 'center', flexDirection: 'row'},
+const teStyles = StyleSheet.create({
+    overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.80)'},
+    topRow: {
+        position: 'absolute', left: 0, right: 0, height: 44, zIndex: 10,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20,
+    },
+    doneBtn: {backgroundColor: color.lime, borderRadius: radius.full, paddingHorizontal: 16, paddingVertical: 8},
+    inputWrapper: {position: 'absolute', top: 100, left: 24, right: 24, alignItems: 'center', justifyContent: 'center'},
+    input: {fontSize: 32, fontWeight: '800', textAlign: 'center', minWidth: 80, maxWidth: '100%'},
+    toolbar: {position: 'absolute', left: 16, right: 16, gap: 12, alignItems: 'center'},
+    primaryRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+    toolButton: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
+    toolButtonOn: {backgroundColor: color.text, borderWidth: 1, borderColor: color.text},
+    toolButtonOff: {backgroundColor: color.overlay, borderWidth: 1, borderColor: color.borderStrong},
+    toolGlyph: {fontFamily: font.sansSemiBold, fontSize: 17, lineHeight: 22},
+    italicGlyph: {fontFamily: font.serifItalic, fontSize: 22, lineHeight: 26},
+    colorDot: {width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: 'rgba(242,241,234,0.5)'},
+    colorPanel: {
+        height: 50, borderRadius: radius.full, justifyContent: 'center',
+        backgroundColor: color.overlay, borderWidth: 1, borderColor: color.borderStrong,
+    },
+    colorRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 8},
+    colorSwatch: {width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'rgba(242,241,234,0.18)'},
+    colorSwatchActive: {borderColor: color.text, transform: [{scale: 1.12}]},
+    panelRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, gap: 8},
+    fontPill: {height: 36, paddingHorizontal: 14, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center'},
+    fontPillText: {fontSize: 15},
+    alignRow: {flexDirection: 'row', gap: 10},
+});
+
+const styles = StyleSheet.create({
+    container: {flex: 1, backgroundColor: color.canvas},
+    centered: {alignItems: 'center', justifyContent: 'center'},
+    canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H},
+    draggable: {position: 'absolute'},
+    topLeft: {position: 'absolute', left: 16},
+    snapLineV: {position: 'absolute', left: W / 2, top: 0, width: 1, height: H, backgroundColor: color.lime, opacity: 0.85},
+    snapLineH: {position: 'absolute', top: H / 2, left: 0, width: W, height: 1, backgroundColor: color.lime, opacity: 0.85},
+
+    editorToolbar: {position: 'absolute', right: 16, gap: 12, alignItems: 'center'},
+    toolbarBtn: {
+        width: 48, height: 48, borderRadius: 24,
+        backgroundColor: color.overlay, borderWidth: 1,
+        borderColor: color.borderStrong, alignItems: 'center', justifyContent: 'center',
+    },
+
+    trashZone: {
+        position: 'absolute', bottom: 0, left: 0, right: 0,
+        height: TRASH_ZONE_HEIGHT, alignItems: 'center', justifyContent: 'center',
+    },
+    trashGlow: {position: 'absolute', left: 0, right: 0, bottom: 0, height: TRASH_ZONE_HEIGHT + 90},
+    trashCircle: {
+        width: 56, height: 56, borderRadius: 28,
+        backgroundColor: 'rgba(255,107,94,0.55)', borderWidth: 1, borderColor: color.negative,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    trashCircleActive: {backgroundColor: color.negative, transform: [{scale: 1.12}]},
+
+    bottomBar: {position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16},
+    zone: {width: (W - 32) / 3, alignItems: 'center', flexDirection: 'row'},
     zoneLeft: {justifyContent: 'flex-start'},
     zoneCenter: {justifyContent: 'center', gap: 10},
     zoneRight: {justifyContent: 'flex-end', gap: 8},
 
-    iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 999, backgroundColor: ACCENT_DEPTH},
-    iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
-    iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
-    iconBtnAccent: {backgroundColor: ACCENT},
+    chromeBtn: {borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
+    chromeBtnGlass: {backgroundColor: color.overlay, borderWidth: 1, borderColor: color.borderStrong},
+    chromeBtnLime: {
+        backgroundColor: color.lime,
+        shadowColor: color.lime, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: {width: 0, height: 8},
+    },
 
     watermarkFixed: {position: 'absolute', right: 16, bottom: 96},
     watermark: {
-        backgroundColor: GLASS, borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 10, paddingVertical: 5,
+        backgroundColor: color.overlay, borderRadius: radius.full, borderWidth: 1, borderColor: color.borderStrong,
+        paddingHorizontal: 10, paddingVertical: 4,
     },
-    watermarkText: {color: ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5},
 
-    modalBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end'},
-    modalSheet: {backgroundColor: '#171a17', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 12},
-    modalHandle: {width: 36, height: 4, borderRadius: 2, backgroundColor: '#2a2e2a', alignSelf: 'center', marginBottom: 20},
-    modalTitle: {color: TEXT_PRIMARY, fontSize: 16, fontWeight: '700', marginBottom: 16, marginHorizontal: 16},
-    shareAppRow: {flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 8},
-    shareAppBtn: {alignItems: 'center', gap: 8, flex: 1},
-    shareAppLogo: {width: 56, height: 56, borderRadius: 28, overflow: 'hidden'},
-    shareAppName: {color: TEXT_DIM, fontSize: 11, fontWeight: '500', textAlign: 'center'},
-    videoBadge: {backgroundColor: ACCENT, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: -4},
-    videoBadgeText: {color: BG, fontSize: 9, fontWeight: '800', letterSpacing: 0.5},
-
-    emojiBtn: {width: 44, height: 44, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)', alignItems: 'center', justifyContent: 'center'},
-    emojiBtnText: {fontSize: 24},
-
-    sharingOverlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center'},
+    sharingOverlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center'},
     sharingCard: {
-        backgroundColor: '#171a17', borderRadius: 20, borderWidth: 1, borderColor: GLASS_BORDER,
-        paddingHorizontal: 32, paddingVertical: 28, alignItems: 'center', gap: 16, minWidth: 200,
+        width: 278, backgroundColor: color.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: color.borderSubtle,
+        paddingHorizontal: 28, paddingTop: 28, paddingBottom: 26, alignItems: 'center', gap: 14,
     },
-    sharingMessage: {color: TEXT_PRIMARY, fontSize: 14, fontWeight: '600', textAlign: 'center'},
+    progressTrack: {width: 220, height: 6, borderRadius: 3, backgroundColor: color.borderStrong, overflow: 'hidden'},
+    progressFill: {height: 6, borderRadius: 3, backgroundColor: color.lime},
 });

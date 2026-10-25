@@ -1,32 +1,44 @@
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import React, {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Animated, Dimensions, Pressable, StyleSheet, Text, View,} from 'react-native';
+import {ActivityIndicator, Animated, Pressable, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
 import {Camera, CameraView} from 'expo-camera';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
+import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
+import {LinearGradient} from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import {Accelerometer} from 'expo-sensors';
 import {Image} from 'expo-image';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {isImageBlurry} from '@/lib/blur-detection';
-
-const {width: SCREEN_WIDTH} = Dimensions.get('window');
+import {color, radius, type} from '@/constants/design';
+import {Icon} from '@/components/cs/icon';
+import {Badge, Button, IconButton} from '@/components/cs/controls';
+import {FrameBrackets, Glow} from '@/components/cs/art';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {DEMO_PHOTO_URI} from '@/services/screenshot-fixtures';
 
 const REQUIRED_TILT_FROM_UPRIGHT = 45;
+const SHUTTER = 80;
+// Space between the shutter and the bottom safe area, and between the toast and the shutter.
+const SHUTTER_GAP = 38;
 
 function getTiltAngle(x: number, y: number, z: number): number {
     const angleFromVertical = Math.atan2(Math.sqrt(x * x + y * y), Math.abs(z)) * (180 / Math.PI);
     return 90 - angleFromVertical;
 }
 
+type DemoState = 'good' | 'badAngle' | 'tip' | 'permission';
+
 export default function ChipstackModal() {
     // Event is always chosen before the camera opens, so eventId is required.
     // retakeReason arrives when the processing screen bounces a bad-framing shot back.
-    const {eventId, retakeReason: incomingRetakeReason} =
-        useLocalSearchParams<{ eventId: string; retakeReason?: string }>();
+    const {eventId, retakeReason: incomingRetakeReason, state} =
+        useLocalSearchParams<{ eventId: string; retakeReason?: string; state?: DemoState }>();
+    // Screenshot builds show the demo photo in a fixed state instead of the live camera.
+    const demo: DemoState | null = SCREENSHOT_MODE ? (state ?? 'good') : null;
 
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const {width: screenWidth} = useWindowDimensions();
     const [facing, setFacing] = useState<'front' | 'back'>('back');
     const [captured, setCaptured] = useState(false);
     const [permission, setPermission] = useState<{ granted: boolean } | null>(null);
@@ -43,8 +55,17 @@ export default function ChipstackModal() {
     const isAngleOk = tiltAngle <= REQUIRED_TILT_FROM_UPRIGHT && tiltAngle >= 15;
 
     useEffect(() => {
+        if (!demo) return;
+        setPermission({granted: demo !== 'permission'});
+        setTiltAngle(demo === 'badAngle' ? 62 : 28);
+        setShowTip(demo === 'tip');
+        if (demo === 'badAngle') setRetakeReason('Line your stacks up in one row, side by side, then retake.');
+    }, [demo]);
+
+    useEffect(() => {
+        if (demo) return;
         Camera.getCameraPermissionsAsync().then(setPermission);
-    }, []);
+    }, [demo]);
 
     // Surface a retake reason handed back from the processing screen (frame invalid).
     useEffect(() => {
@@ -57,18 +78,20 @@ export default function ChipstackModal() {
     }, [incomingRetakeReason]);
 
     useEffect(() => {
+        if (demo) return;
         AsyncStorage.getItem('camera_tip_seen').then(val => {
             if (!val) setShowTip(true);
         });
-    }, []);
+    }, [demo]);
 
     useEffect(() => {
+        if (demo) return;
         Accelerometer.setUpdateInterval(100);
         const sub = Accelerometer.addListener(({x, y, z}) => {
             setTiltAngle(Math.round(getTiltAngle(x, y, z)));
         });
         return () => sub.remove();
-    }, []);
+    }, [demo]);
 
     useEffect(() => {
         if (!isAngleOk) {
@@ -82,7 +105,7 @@ export default function ChipstackModal() {
             angleIndicatorAnim.stopAnimation();
             angleIndicatorAnim.setValue(1);
         }
-    }, [isAngleOk]);
+    }, [isAngleOk, angleIndicatorAnim]);
 
     const dismissTip = async () => {
         setShowTip(false);
@@ -143,7 +166,7 @@ export default function ChipstackModal() {
                 pathname: '/chip-processing',
                 params: {uri: photo.uri, eventId},
             });
-        } catch (e) {
+        } catch {
             setCaptured(false);
         }
     };
@@ -154,36 +177,63 @@ export default function ChipstackModal() {
     };
 
     if (!permission) {
-        return <View style={styles.centered}><ActivityIndicator color="#D4E815"/></View>;
+        return <View style={[styles.container, styles.centered]}><ActivityIndicator color={color.lime}/></View>;
     }
 
     if (!permission.granted) {
         return (
-            <View style={[styles.centered, styles.permissionContainer]}>
-                <IconSymbol name="camera.fill" size={48} color="#D4E815"/>
-                <Text style={styles.permissionTitle}>Camera Access</Text>
-                <Text style={styles.permissionBody}>
-                    Allow camera access to photograph your chip stacks.
-                </Text>
-                <Pressable style={styles.permissionBtn} onPress={requestPermission}>
-                    <Text style={styles.permissionBtnText}>Continue</Text>
-                </Pressable>
-            </View>
+            <SafeAreaView edges={['top']} style={styles.container}>
+                <View style={styles.permissionTop}>
+                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel="Close"/>
+                </View>
+                <View style={styles.permissionBody}>
+                    <Glow width={220} height={200} tint={color.lime} opacity={0.18} style={styles.permissionGlow}/>
+                    <View style={styles.permissionTile}>
+                        <Icon name="camera" size={40} color={color.lime}/>
+                    </View>
+                    <Text style={[type.displayM, styles.textCenter]}>Camera access</Text>
+                    <Text style={[type.bodyM, styles.textCenter, styles.permissionCopy]}>
+                        Allow camera access to photograph your chip stacks.
+                    </Text>
+                </View>
+                <View style={[styles.permissionActions, {paddingBottom: insets.bottom + 4}]}>
+                    <Button label="Continue" onPress={requestPermission}/>
+                </View>
+            </SafeAreaView>
         );
     }
 
-    const angleColor = isAngleOk ? '#D4E815' : '#ff6b6b';
+    const angleTint = isAngleOk ? color.lime : color.negative;
     const anglePulseOpacity = angleIndicatorAnim.interpolate({
         inputRange: [0, 1],
         outputRange: [0.4, 1],
     });
+    const slotWidth = screenWidth * 0.9;
+    const slotHeight = slotWidth * 0.565;
+    const shutterBottom = insets.bottom + SHUTTER_GAP;
 
     return (
         <View style={styles.container}>
-            <CameraView
-                ref={cameraRef}
-                style={StyleSheet.absoluteFill}
-                facing={facing}
+            {demo ? (
+                <Image source={{uri: DEMO_PHOTO_URI}} style={StyleSheet.absoluteFill} contentFit="cover"/>
+            ) : (
+                <CameraView
+                    ref={cameraRef}
+                    style={StyleSheet.absoluteFill}
+                    facing={facing}
+                />
+            )}
+
+            {/* Scrims keep the controls readable over a bright table */}
+            <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(0,0,0,0.6)', 'rgba(0,0,0,0)']}
+                style={styles.topScrim}
+            />
+            <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']}
+                style={styles.bottomScrim}
             />
 
             {/* Flash overlay */}
@@ -193,192 +243,141 @@ export default function ChipstackModal() {
             />
 
             {/* Top bar */}
-            <View style={[styles.topBar, {paddingTop: insets.top + 8}]}>
-                <Pressable style={styles.iconBtn} onPress={() => router.back()}>
-                    <IconSymbol name="xmark" size={20} color="#fff"/>
-                </Pressable>
-                <Text style={styles.topTitle}>Chip Stacks</Text>
-                <Pressable style={styles.iconBtn} onPress={handleFlip}>
-                    <IconSymbol name="arrow.triangle.2.circlepath.camera" size={22} color="#fff"/>
-                </Pressable>
-            </View>
-
-            {/* Wide, short alignment slot: a framing guide (no longer a crop boundary). */}
-            <View style={styles.viewfinderWrapper} pointerEvents="none">
-                <View style={[styles.viewfinder, {borderColor: angleColor}]}>
-                    {(['tl', 'tr', 'bl', 'br'] as const).map(corner => (
-                        <View key={corner} style={[styles.corner, styles[corner], {borderColor: angleColor}]}/>
-                    ))}
+            <SafeAreaView edges={['top']} style={styles.topBarWrap} pointerEvents="box-none">
+                <View style={styles.topBar}>
+                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel="Close"/>
+                    <Text style={type.titleM}>Chip stacks</Text>
+                    <IconButton icon="rotate" variant="glass" onPress={handleFlip} accessibilityLabel="Flip camera"/>
                 </View>
+            </SafeAreaView>
 
-                {/* Angle pill */}
-                <Animated.View
-                    style={[styles.anglePill, {backgroundColor: angleColor + '22', opacity: anglePulseOpacity}]}>
-                    <View style={[styles.angleDot, {backgroundColor: angleColor}]}/>
-                    <Text style={[styles.angleText, {color: angleColor}]}>
-                        {isAngleOk
-                            ? `${tiltAngle}\u00b0 \u2014 good angle`
-                            : `${tiltAngle}\u00b0 \u2014 point down more`}
-                    </Text>
-                </Animated.View>
+            {/* Wide alignment slot: a framing guide (no longer a crop boundary). */}
+            <View style={styles.viewfinderWrapper} pointerEvents="none">
+                <FrameBrackets width={slotWidth} height={slotHeight} tint={angleTint} arm={36} stroke={4}/>
 
-                <Text style={styles.instructionText}>
-                    Lay your stacks in one row, side by side
-                </Text>
+                <View style={styles.guidance}>
+                    <Animated.View style={{opacity: anglePulseOpacity}}>
+                        <Badge
+                            dot
+                            tone={isAngleOk ? 'lime' : 'negative'}
+                            label={isAngleOk
+                                ? `${tiltAngle}° — good angle`
+                                : `${tiltAngle}° — point down more`}
+                        />
+                    </Animated.View>
+                    <Text style={type.bodyM}>Lay your stacks in one row, side by side</Text>
+                </View>
             </View>
 
             {/* Retake toast (blur reject, or a reason handed back from processing) */}
             {retakeReason && (
-                <View style={styles.blurToast}>
-                    <IconSymbol name="exclamationmark.triangle.fill" size={16} color="#ff6b6b"/>
-                    <Text style={styles.blurToastText}>{retakeReason}</Text>
+                <View style={[styles.retakeToast, {bottom: shutterBottom + SHUTTER + SHUTTER_GAP}]}>
+                    <Icon name="alert" size={18} color={color.negative}/>
+                    <Text style={[type.bodyS, styles.retakeText]}>{retakeReason}</Text>
                 </View>
             )}
 
-            {/* Bottom controls */}
-            <View style={[styles.bottomBar, {paddingBottom: insets.bottom + 16}]}>
-                <View style={styles.sideSlot}/>
-
-                <Animated.View style={{transform: [{scale: shutterScale}]}}>
-                    <Pressable
-                        style={[
-                            styles.shutter,
-                            !isAngleOk && styles.shutterDisabled,
-                            captured && styles.shutterDisabled,
-                        ]}
-                        onPress={handleShutter}
-                        disabled={captured}
-                    >
-                        <View style={[styles.shutterInner, {backgroundColor: isAngleOk ? '#D4E815' : '#555'}]}/>
-                    </Pressable>
-                </Animated.View>
-
-                <View style={styles.sideSlot}/>
-            </View>
+            {/* Shutter */}
+            <Animated.View style={[styles.shutterWrap, {bottom: shutterBottom, transform: [{scale: shutterScale}]}]}>
+                <Pressable
+                    style={[styles.shutter, (!isAngleOk || captured) && styles.shutterDisabled]}
+                    onPress={handleShutter}
+                    disabled={captured}
+                    accessibilityRole="button"
+                    accessibilityLabel="Take photo"
+                >
+                    <View style={[styles.shutterInner, {backgroundColor: isAngleOk ? color.lime : color.textTertiary}]}/>
+                </Pressable>
+            </Animated.View>
 
             {/* First-time tip overlay */}
             {showTip && (
                 <Pressable style={styles.tipOverlay} onPress={dismissTip}>
                     <View style={styles.tipCard}>
-                        <IconSymbol name="lightbulb.fill" size={28} color="#D4E815"/>
-                        <Text style={styles.tipTitle}>Quick tip</Text>
-                        <Text style={styles.tipBody}>
-                            Lay your stacks in a single row, side by side, one color per stack \u2014 keep
-                            them roughly inside the frame. We'll check the shot and ask for a retake if it's off.
+                        <View style={styles.tipTile}>
+                            <Icon name="zap" size={24} color={color.lime}/>
+                        </View>
+                        <Text style={type.displayM}>Quick tip</Text>
+                        <Text style={[type.bodyL, {color: color.textSecondary}]}>
+                            Lay your stacks in a single row, side by side, one colour per stack {'—'} keep
+                            them roughly inside the frame. We{'’'}ll check the shot and ask for a retake if
+                            it{'’'}s off.
                         </Text>
-                        <Text style={styles.tipDismiss}>Tap anywhere to continue</Text>
                     </View>
+                    <Text style={[type.labelM, styles.tipDismiss]}>Tap anywhere to continue</Text>
                 </Pressable>
             )}
         </View>
     );
 }
 
-const SLOT_WIDTH = SCREEN_WIDTH * 0.9;
-const SLOT_HEIGHT = SLOT_WIDTH * 0.34; // wide + short: a single horizontal row
-const CORNER_SIZE = 26;
-const CORNER_THICKNESS = 3;
-
 const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: '#000'},
-    centered: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#111'},
-    permissionContainer: {gap: 12, paddingHorizontal: 40},
-    permissionTitle: {color: '#fff', fontSize: 22, fontWeight: '700', marginTop: 16},
-    permissionBody: {color: '#aaa', fontSize: 15, textAlign: 'center', lineHeight: 22},
-    permissionBtn: {
-        marginTop: 12,
-        backgroundColor: '#D4E815',
-        borderRadius: 14,
-        paddingVertical: 14,
-        paddingHorizontal: 36,
+    container: {flex: 1, backgroundColor: color.sunken},
+    centered: {justifyContent: 'center', alignItems: 'center'},
+    textCenter: {textAlign: 'center'},
+
+    permissionTop: {paddingLeft: 16, paddingTop: 4},
+    permissionBody: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 40},
+    permissionGlow: {alignSelf: 'center', top: '50%', marginTop: -150},
+    permissionTile: {
+        width: 88, height: 88, borderRadius: radius.xl,
+        backgroundColor: color.limeSoft, borderWidth: 1, borderColor: color.lime,
+        alignItems: 'center', justifyContent: 'center',
     },
-    permissionBtnText: {color: '#000', fontWeight: '700', fontSize: 16},
+    permissionCopy: {color: color.textSecondary, maxWidth: 280},
+    permissionActions: {paddingHorizontal: 24},
+
+    topScrim: {position: 'absolute', top: 0, left: 0, right: 0, height: 120},
+    bottomScrim: {position: 'absolute', bottom: 0, left: 0, right: 0, height: 300},
     flashOverlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 20},
+    topBarWrap: {position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10},
     topBar: {
-        position: 'absolute', top: 0, left: 0, right: 0,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingHorizontal: 20, paddingBottom: 12, zIndex: 10,
-        backgroundColor: 'rgba(0,0,0,0.35)',
+        paddingHorizontal: 16, paddingTop: 4,
     },
-    iconBtn: {
-        width: 40, height: 40, borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        justifyContent: 'center', alignItems: 'center',
+
+    viewfinderWrapper: {...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', gap: 28},
+    guidance: {alignItems: 'center', gap: 10},
+
+    retakeToast: {
+        position: 'absolute', left: 24, right: 24,
+        flexDirection: 'row', alignItems: 'center', gap: 10,
+        paddingLeft: 14, paddingRight: 16, paddingVertical: 12,
+        borderRadius: 16, borderWidth: 1, borderColor: color.negative,
+        backgroundColor: color.overlay,
     },
-    topTitle: {color: '#fff', fontSize: 16, fontWeight: '600', letterSpacing: 0.4},
-    viewfinderWrapper: {flex: 1, justifyContent: 'center', alignItems: 'center', gap: 18},
-    viewfinder: {width: SLOT_WIDTH, height: SLOT_HEIGHT, position: 'relative'},
-    corner: {position: 'absolute', width: CORNER_SIZE, height: CORNER_SIZE, borderRadius: 3},
-    tl: {top: 0, left: 0, borderTopWidth: CORNER_THICKNESS, borderLeftWidth: CORNER_THICKNESS},
-    tr: {top: 0, right: 0, borderTopWidth: CORNER_THICKNESS, borderRightWidth: CORNER_THICKNESS},
-    bl: {bottom: 0, left: 0, borderBottomWidth: CORNER_THICKNESS, borderLeftWidth: CORNER_THICKNESS},
-    br: {bottom: 0, right: 0, borderBottomWidth: CORNER_THICKNESS, borderRightWidth: CORNER_THICKNESS},
-    anglePill: {
-        flexDirection: 'row', alignItems: 'center', gap: 6,
-        paddingHorizontal: 14, paddingVertical: 7,
-        borderRadius: 20,
-    },
-    angleDot: {width: 7, height: 7, borderRadius: 4},
-    angleText: {fontSize: 13, fontWeight: '600', letterSpacing: 0.2},
-    instructionText: {
-        color: 'rgba(255,255,255,0.6)',
-        fontSize: 13,
-        fontWeight: '500',
-        letterSpacing: 0.3,
-    },
-    blurToast: {
-        position: 'absolute',
-        bottom: 160,
-        alignSelf: 'center',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        backgroundColor: 'rgba(0,0,0,0.85)',
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        borderRadius: 24,
-        borderWidth: 1,
-        borderColor: '#ff6b6b33',
-        maxWidth: SCREEN_WIDTH * 0.85,
-    },
-    blurToastText: {
-        color: '#ff6b6b',
-        fontSize: 13,
-        fontWeight: '600',
-        flexShrink: 1,
-    },
-    bottomBar: {
-        position: 'absolute', bottom: 0, left: 0, right: 0,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingHorizontal: 40, paddingTop: 24,
-        backgroundColor: 'rgba(0,0,0,0.45)',
-    },
-    sideSlot: {width: 48},
+    retakeText: {flex: 1},
+
+    shutterWrap: {position: 'absolute', alignSelf: 'center'},
     shutter: {
-        width: 72, height: 72, borderRadius: 36,
-        borderWidth: 4, borderColor: '#fff',
+        width: SHUTTER, height: SHUTTER, borderRadius: SHUTTER / 2,
+        borderWidth: 4, borderColor: '#FFFFFF',
         justifyContent: 'center', alignItems: 'center',
     },
-    shutterDisabled: {opacity: 0.4},
-    shutterInner: {width: 56, height: 56, borderRadius: 28},
+    shutterDisabled: {opacity: 0.5},
+    shutterInner: {width: 62, height: 62, borderRadius: 31},
+
     tipOverlay: {
         ...StyleSheet.absoluteFillObject,
         backgroundColor: 'rgba(0,0,0,0.85)',
         justifyContent: 'center',
         alignItems: 'center',
         zIndex: 30,
-        padding: 40,
+        paddingHorizontal: 28,
     },
     tipCard: {
-        backgroundColor: '#1a1a1a',
-        borderRadius: 20,
-        padding: 32,
-        alignItems: 'center',
-        gap: 12,
+        alignSelf: 'stretch',
+        backgroundColor: color.surface,
+        borderRadius: radius.xl,
         borderWidth: 1,
-        borderColor: '#D4E81520',
+        borderColor: color.lime,
+        paddingHorizontal: 22,
+        paddingVertical: 24,
+        gap: 14,
     },
-    tipTitle: {color: '#fff', fontSize: 20, fontWeight: '700'},
-    tipBody: {color: '#aaa', fontSize: 15, textAlign: 'center', lineHeight: 22},
-    tipDismiss: {color: '#666', fontSize: 12, marginTop: 8},
+    tipTile: {
+        width: 48, height: 48, borderRadius: 14, backgroundColor: color.limeSoft,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    tipDismiss: {color: color.textTertiary, marginTop: 20},
 });

@@ -1,13 +1,17 @@
 // app/event-chart-share.tsx
+//
+// The shareable stack-chart poster: a felt table with the event's chart card,
+// which can be dragged and pinched, captured as an image and sent to a share
+// target. Matches "Share — event chart poster" on the Figma App screens page;
+// the share sheet follows "Story editor — share to".
 import React, {useEffect, useRef, useState} from 'react';
 import {
     ActivityIndicator, Alert, Animated, Dimensions,
     PanResponder, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
-import {Image as ExpoImage} from 'expo-image';
+import {LinearGradient as ExpoLinearGradient} from 'expo-linear-gradient';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {IconSymbol} from '@/components/ui/icon-symbol';
 import {supabase} from '@/services/supabase';
 import {captureRef} from 'react-native-view-shot';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -18,32 +22,36 @@ import * as MediaLibrary from 'expo-media-library';
 import * as ExpoSharing from 'expo-sharing';
 import Svg, {
     Circle, Defs, Ellipse, G, Line, LinearGradient,
-    Path, Pattern, Rect, Stop, Text as SvgText,
+    Path, Pattern, Rect, Stop,
 } from 'react-native-svg';
+import {chipColor, color, radius, type} from '@/constants/design';
+import {IconButton} from '@/components/cs/controls';
+import {Icon, type IconName} from '@/components/cs/icon';
+import {PokerChip} from '@/components/cs/art';
+import {Pill, SheetGrabber, abbreviate, formatNumber} from '@/components/cs/layout';
+import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {demoEvent, demoSnapshotsFor} from '@/services/screenshot-fixtures';
 
 
 const {width: W, height: H} = Dimensions.get('window');
 
-const ACCENT = '#D4E815';
-const ACCENT_DEPTH = '#8aac00';
-const BG = '#0e100f';
-const TEXT_PRIMARY = '#f0f2f0';
-const TEXT_DIM = '#ffffffaa';
-const DANGER = '#ef4444';
-const SUCCESS = '#4ade80';
-const GLASS = 'rgba(14,16,15,0.55)';
-const GLASS_BORDER = 'rgba(255,255,255,0.10)';
-const DEPTH_OFFSET = 4;
 const FACEBOOK_APP_ID = '934211069229145';
 
-const FELT_BG = '#0a1f0e';
-const FELT_ACCENT = '#4ade80';
-const FELT_CARD_BG = 'rgba(5,18,8,0.88)';
-const FELT_BORDER = 'rgba(74,222,128,0.18)';
-const FELT_TEXT = '#e8f5ed';
-const FELT_DIM = 'rgba(232,245,237,0.5)';
-const FELT_GRID = 'rgba(74,222,128,0.07)';
-const FELT_GOLD = '#e2c97e';
+// The felt poster has its own green palette: it is an image people post, not app chrome.
+const FELT = {
+    top: '#0f2e14',
+    mid: '#071408',
+    bottom: '#030a04',
+    accent: '#7ad98f',
+    accentSoft: 'rgba(74,222,128,0.14)',
+    card: 'rgba(5,18,8,0.88)',
+    border: 'rgba(74,222,128,0.18)',
+    divider: 'rgba(74,222,128,0.15)',
+    dim: 'rgba(232,245,237,0.5)',
+    faint: 'rgba(232,245,237,0.4)',
+    label: 'rgba(232,245,237,0.45)',
+    gold: 'rgba(227,201,125,0.8)',
+};
 
 interface PokerEvent {
     id: string;
@@ -74,12 +82,6 @@ function formatTime(iso: string) {
     return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
 }
 
-function abbreviate(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
-    return n.toString();
-}
-
 function smoothPath(pts: { x: number; y: number }[]): string {
     if (pts.length === 0) return '';
     if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
@@ -106,161 +108,110 @@ const FILTER_OPTIONS: { label: string; value: 3 | 5 | 10 | null }[] = [
     {label: 'All', value: null},
 ];
 
-const SHARE_TARGETS = [
+const INSTAGRAM = ['#FCB045', '#DB2980', '#8233B5'];
+
+const SHARE_TARGETS: {
+    name: string;
+    icon: IconName;
+    colors: string[];
+    social: typeof Share.Social[keyof typeof Share.Social] | null;
+    isStories: boolean;
+    isNative: boolean;
+}[] = [
     {
         name: 'Stories',
-        logo: require('@/assets/images/instagram-stories.png'),
+        icon: 'camera',
+        colors: INSTAGRAM,
         social: Share.Social.INSTAGRAM_STORIES,
         isStories: true,
         isNative: false,
     },
     {
         name: 'WhatsApp',
-        logo: require('@/assets/images/whatsapp.jpg'),
+        icon: 'message',
+        colors: ['#26D466', '#128C54'],
         social: Share.Social.WHATSAPP,
         isStories: false,
         isNative: false,
     },
     {
         name: 'Telegram',
-        logo: require('@/assets/images/telegram.jpg'),
+        icon: 'share',
+        colors: ['#29A8EB', '#2180C9'],
         social: Share.Social.TELEGRAM,
         isStories: false,
         isNative: false,
     },
     {
         name: 'Discord',
-        logo: require('@/assets/images/discord.png'),
+        icon: 'users',
+        colors: ['#5966F2', '#454DCC'],
         social: null,
         isStories: false,
         isNative: true,
     },
 ];
 
-function IconBtn({name, onPress, accent = false, disabled = false, loading = false}: {
-    name: string; onPress: () => void; accent?: boolean; disabled?: boolean; loading?: boolean;
-}) {
-    const pressAnim = useRef(new Animated.Value(0)).current;
-    const handlePressIn = () => {
-        if (disabled) return;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Animated.spring(pressAnim, {toValue: 1, useNativeDriver: true, speed: 40, bounciness: 0}).start();
-    };
-    const handlePressOut = () => {
-        Animated.spring(pressAnim, {toValue: 0, useNativeDriver: true, speed: 30, bounciness: 4}).start();
-    };
-    const translateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [0, DEPTH_OFFSET]});
-    const depthTranslateY = pressAnim.interpolate({inputRange: [0, 1], outputRange: [DEPTH_OFFSET, 0]});
-    const depthOpacity = pressAnim.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
+/* ── Felt table background (captured with the card) ── */
+
+// Chips scattered around the rail, as [x, y, size, colour, rotation] on the 393×852 design frame.
+const SCATTERED_CHIPS: [number, number, number, string, number][] = [
+    [-18, 72, 90, chipColor.yellow, -20],
+    [320, 158, 70, chipColor.red, 15],
+    [326, 632, 80, chipColor.blue, -10],
+    [-36, 700, 64, chipColor.green, 25],
+    [42, 37, 56, chipColor.black, -5],
+];
+
+function FeltBackground() {
+    const sx = W / 393;
+    const sy = H / 852;
     return (
-        <View style={[styles.iconBtnWrapper, disabled && {opacity: 0.35}]}>
-            {accent && (
-                <Animated.View pointerEvents="none"
-                               style={[styles.iconBtnDepth, {
-                                   transform: [{translateY: depthTranslateY}],
-                                   opacity: depthOpacity,
-                               }]}/>
-            )}
-            <Animated.View style={{transform: [{translateY}]}}>
-                <Pressable
-                    style={[styles.iconBtnBase, accent ? styles.iconBtnAccent : styles.iconBtnGlass]}
-                    onPress={onPress} onPressIn={handlePressIn} onPressOut={handlePressOut} disabled={disabled}
-                >
-                    {loading
-                        ? <ActivityIndicator size="small" color={accent ? BG : TEXT_PRIMARY}/>
-                        : <IconSymbol name={name} size={18} color={accent ? BG : TEXT_PRIMARY}/>
-                    }
-                </Pressable>
-            </Animated.View>
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Svg width={W} height={H} style={StyleSheet.absoluteFill}>
+                <Defs>
+                    <Pattern id="felt" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
+                        <Rect x="0" y="0" width="1" height="1" fill="rgba(255,255,255,0.015)"/>
+                        <Rect x="2" y="2" width="1" height="1" fill="rgba(255,255,255,0.01)"/>
+                        <Rect x="1" y="3" width="1" height="1" fill="rgba(0,0,0,0.04)"/>
+                    </Pattern>
+                    <LinearGradient id="feltShade" x1="0.5" y1="0" x2="0.5" y2="1">
+                        <Stop offset="0%" stopColor={FELT.top} stopOpacity="1"/>
+                        <Stop offset="55%" stopColor={FELT.mid} stopOpacity="1"/>
+                        <Stop offset="100%" stopColor={FELT.bottom} stopOpacity="1"/>
+                    </LinearGradient>
+                </Defs>
+
+                <Rect width={W} height={H} fill="url(#feltShade)"/>
+                <Rect width={W} height={H} fill="url(#felt)"/>
+
+                {/* Table rail */}
+                <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.79} ry={H * 0.575}
+                         fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth={34}/>
+                <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.79 - 17} ry={H * 0.575 - 17}
+                         fill="none" stroke="rgba(122,217,143,0.10)" strokeWidth={1.5}/>
+                <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.712} ry={H * 0.54}
+                         fill="none" stroke="rgba(122,217,143,0.07)" strokeWidth={1}/>
+            </Svg>
+            {SCATTERED_CHIPS.map(([x, y, size, base, rot], i) => (
+                <PokerChip
+                    key={i}
+                    base={base}
+                    size={size * sx}
+                    style={{
+                        position: 'absolute', left: x * sx, top: y * sy,
+                        opacity: 0.35, transform: [{rotate: `${rot}deg`}],
+                    }}
+                />
+            ))}
         </View>
     );
 }
 
-function FeltBackground() {
-    return (
-        <Svg width={W} height={H} style={StyleSheet.absoluteFill}>
-            <Defs>
-                <Pattern id="felt" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
-                    <Rect width="4" height="4" fill={FELT_BG}/>
-                    <Rect x="0" y="0" width="1" height="1" fill="rgba(255,255,255,0.015)"/>
-                    <Rect x="2" y="2" width="1" height="1" fill="rgba(255,255,255,0.01)"/>
-                    <Rect x="1" y="3" width="1" height="1" fill="rgba(0,0,0,0.04)"/>
-                </Pattern>
-                <LinearGradient id="radial" x1="0.5" y1="0" x2="0.5" y2="1">
-                    <Stop offset="0%" stopColor="#0f2e14" stopOpacity="1"/>
-                    <Stop offset="60%" stopColor="#071408" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#030a04" stopOpacity="1"/>
-                </LinearGradient>
-                <LinearGradient id="chipGold" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#e2c97e" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#b8971f" stopOpacity="1"/>
-                </LinearGradient>
-                <LinearGradient id="chipRed" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#ef4444" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#991b1b" stopOpacity="1"/>
-                </LinearGradient>
-                <LinearGradient id="chipBlue" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#60a5fa" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#1d4ed8" stopOpacity="1"/>
-                </LinearGradient>
-                <LinearGradient id="chipGreen" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#4ade80" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#15803d" stopOpacity="1"/>
-                </LinearGradient>
-                <LinearGradient id="chipBlack" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#374151" stopOpacity="1"/>
-                    <Stop offset="100%" stopColor="#111827" stopOpacity="1"/>
-                </LinearGradient>
-            </Defs>
-
-            <Rect width={W} height={H} fill="url(#radial)"/>
-            <Rect width={W} height={H} fill="url(#felt)" opacity={0.6}/>
-
-            <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
-                     fill="none" stroke="rgba(74,222,128,0.04)" strokeWidth={60}/>
-            <Ellipse cx={W / 2} cy={H / 2} rx={W * 0.85} ry={H * 0.42}
-                     fill="none" stroke="rgba(74,222,128,0.06)" strokeWidth={2}/>
-
-            <PokerChip cx={-8} cy={80} r={28} gradient="chipGold" opacity={0.35}/>
-            <PokerChip cx={32} cy={48} r={22} gradient="chipRed" opacity={0.28}/>
-            <PokerChip cx={18} cy={108} r={18} gradient="chipBlue" opacity={0.22}/>
-            <PokerChip cx={W + 8} cy={70} r={26} gradient="chipBlack" opacity={0.4}/>
-            <PokerChip cx={W - 28} cy={40} r={20} gradient="chipGreen" opacity={0.3}/>
-            <PokerChip cx={W - 10} cy={100} r={16} gradient="chipGold" opacity={0.2}/>
-            <PokerChip cx={-12} cy={H - 80} r={30} gradient="chipBlue" opacity={0.3}/>
-            <PokerChip cx={28} cy={H - 48} r={20} gradient="chipGold" opacity={0.25}/>
-            <PokerChip cx={10} cy={H - 110} r={16} gradient="chipRed" opacity={0.2}/>
-            <PokerChip cx={W + 6} cy={H - 90} r={28} gradient="chipGreen" opacity={0.3}/>
-            <PokerChip cx={W - 30} cy={H - 55} r={22} gradient="chipRed" opacity={0.28}/>
-            <PokerChip cx={W - 8} cy={H - 120} r={18} gradient="chipBlack" opacity={0.35}/>
-        </Svg>
-    );
-}
-
-function PokerChip({cx, cy, r, gradient, opacity}: {
-    cx: number; cy: number; r: number; gradient: string; opacity: number;
-}) {
-    const notchR = r * 0.15;
-    const notches = Array.from({length: 8}, (_, i) => {
-        const angle = (i / 8) * Math.PI * 2;
-        return {x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r};
-    });
-    return (
-        <G opacity={opacity}>
-            <Circle cx={cx + 2} cy={cy + 3} r={r} fill="rgba(0,0,0,0.5)"/>
-            <Circle cx={cx} cy={cy} r={r} fill={`url(#${gradient})`}/>
-            <Circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth={1.5}/>
-            <Circle cx={cx} cy={cy} r={r * 0.72} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth={1}/>
-            <Circle cx={cx} cy={cy} r={r * 0.18} fill="rgba(255,255,255,0.25)"/>
-            {notches.map((n, i) => <Circle key={i} cx={n.x} cy={n.y} r={notchR} fill="rgba(0,0,0,0.3)"/>)}
-        </G>
-    );
-}
-
 const CARD_W = W - 40;
-const CHART_W = CARD_W - 32;
-const CHART_H = 200;
-const PAD = {top: 20, right: 16, bottom: 32, left: 48};
+const CHART_W = CARD_W - 40 - 2;
+const CHART_H = 170;
+const PAD = {top: 16, right: 10, bottom: 12, left: 10};
 
 function FeltChart({snapshots, startingStack}: {
     snapshots: Snapshot[];
@@ -285,7 +236,7 @@ function FeltChart({snapshots, startingStack}: {
         PAD.top + plotH - ((v - minVal) / range) * plotH;
 
     const points = snapshots.map((s, i) => ({
-        x: toX(i), y: toY(s.total_value), value: s.total_value, time: formatTime(s.created_at),
+        x: toX(i), y: toY(s.total_value), value: s.total_value,
     }));
 
     const linePath = smoothPath(points);
@@ -297,75 +248,38 @@ function FeltChart({snapshots, startingStack}: {
     const peakPt = points[peakIdx];
     const troughPt = points[troughIdx];
     const startLineY = startingStack != null ? toY(startingStack) : null;
-    const yTicks = [rawMin, rawMin + (rawMax - rawMin) / 2, rawMax].map(v => Math.round(v));
 
     return (
         <Svg width={CHART_W} height={CHART_H}>
             <Defs>
                 <LinearGradient id="feltArea" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0%" stopColor={FELT_ACCENT} stopOpacity="0.28"/>
-                    <Stop offset="100%" stopColor={FELT_ACCENT} stopOpacity="0.02"/>
+                    <Stop offset="0%" stopColor={FELT.accent} stopOpacity="0.28"/>
+                    <Stop offset="100%" stopColor={FELT.accent} stopOpacity="0"/>
                 </LinearGradient>
             </Defs>
 
-            {yTicks.map((tick, i) => {
-                const y = toY(tick);
-                if (y < PAD.top || y > PAD.top + plotH) return null;
-                return (
-                    <G key={i}>
-                        <Line x1={PAD.left} y1={y} x2={PAD.left + plotW} y2={y} stroke={FELT_GRID} strokeWidth={1}/>
-                        <SvgText x={PAD.left - 4} y={y + 4} fill={FELT_DIM} fontSize={9} textAnchor="end">
-                            {abbreviate(tick)}
-                        </SvgText>
-                    </G>
-                );
-            })}
-
             {startLineY != null && (
-                <Line x1={PAD.left} y1={startLineY} x2={PAD.left + plotW} y2={startLineY}
-                      stroke={FELT_GOLD} strokeWidth={1} strokeDasharray="5,3" opacity={0.45}/>
+                <Line x1={0} y1={startLineY} x2={CHART_W} y2={startLineY}
+                      stroke={FELT.gold} strokeWidth={1.2} strokeDasharray="5,4"/>
             )}
 
             <Path d={areaPath} fill="url(#feltArea)"/>
-            <Path d={linePath} fill="none" stroke={FELT_ACCENT} strokeWidth={2.5}
+            <Path d={linePath} fill="none" stroke={FELT.accent} strokeWidth={2.5}
                   strokeLinecap="round" strokeLinejoin="round"/>
 
             {troughIdx !== peakIdx && troughIdx !== 0 && troughIdx !== snapshots.length - 1 && (
-                <G>
-                    <Circle cx={troughPt.x} cy={troughPt.y} r={4} fill={FELT_CARD_BG} stroke={DANGER}
-                            strokeWidth={1.5}/>
-                    <SvgText x={troughPt.x} y={troughPt.y + 13} fill={DANGER} fontSize={8} textAnchor="middle">
-                        {abbreviate(troughPt.value)}
-                    </SvgText>
-                </G>
+                <Circle cx={troughPt.x} cy={troughPt.y} r={4.5} fill={FELT.card} stroke={color.negative} strokeWidth={1.8}/>
             )}
 
             {peakIdx !== snapshots.length - 1 && (
-                <G>
-                    <Circle cx={peakPt.x} cy={peakPt.y} r={4} fill={FELT_CARD_BG} stroke={FELT_ACCENT}
-                            strokeWidth={1.5}/>
-                    <SvgText x={peakPt.x} y={peakPt.y - 7} fill={FELT_ACCENT} fontSize={8} textAnchor="middle"
-                             fontWeight="700">
-                        ▲ {abbreviate(peakPt.value)}
-                    </SvgText>
-                </G>
+                <Circle cx={peakPt.x} cy={peakPt.y} r={4.5} fill={FELT.card} stroke={FELT.accent} strokeWidth={1.8}/>
             )}
 
-            <Circle cx={lastPt.x} cy={lastPt.y} r={7} fill={FELT_ACCENT} opacity={0.15}/>
-            <Circle cx={lastPt.x} cy={lastPt.y} r={4} fill={FELT_CARD_BG} stroke={FELT_ACCENT} strokeWidth={2}/>
-            <Circle cx={lastPt.x} cy={lastPt.y} r={2} fill={FELT_ACCENT}/>
-            <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={FELT_CARD_BG} stroke={FELT_DIM} strokeWidth={1.5}/>
-
-            {points.length > 1 && (
-                <>
-                    <SvgText x={firstPt.x} y={CHART_H - 4} fill={FELT_DIM} fontSize={9} textAnchor="start">
-                        {firstPt.time}
-                    </SvgText>
-                    <SvgText x={lastPt.x} y={CHART_H - 4} fill={FELT_DIM} fontSize={9} textAnchor="end">
-                        {lastPt.time}
-                    </SvgText>
-                </>
-            )}
+            <G>
+                <Circle cx={lastPt.x} cy={lastPt.y} r={9} fill={FELT.accent} opacity={0.2}/>
+                <Circle cx={lastPt.x} cy={lastPt.y} r={4.5} fill={FELT.accent}/>
+            </G>
+            <Circle cx={firstPt.x} cy={firstPt.y} r={3} fill={FELT.card} stroke={FELT.dim} strokeWidth={1.5}/>
         </Svg>
     );
 }
@@ -467,13 +381,21 @@ function DraggableElement({
     );
 }
 
+function PosterStat({label, value, accent = false}: { label: string; value: string; accent?: boolean }) {
+    return (
+        <View style={styles.stat}>
+            <Text style={[type.overline, {color: FELT.label}]} numberOfLines={1}>{label}</Text>
+            <Text style={[type.numM, accent && {color: FELT.accent}]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        </View>
+    );
+}
+
 function ShareCanvas({
-                         canvasRef, event, snapshots, topBarH, onDragStart, onDragEnd,
+                         canvasRef, event, snapshots, onDragStart, onDragEnd,
                      }: {
-    canvasRef: React.RefObject<View>;
+    canvasRef: React.RefObject<View | null>;
     event: PokerEvent;
     snapshots: Snapshot[];
-    topBarH: number;
     onDragStart: () => void;
     onDragEnd: () => void;
 }) {
@@ -483,81 +405,71 @@ function ShareCanvas({
     const isUp = delta != null && delta >= 0;
     const roi = delta != null && prevStack != null && prevStack > 0 ? (delta / prevStack) * 100 : null;
     const peak = snapshots.length > 0 ? Math.max(...snapshots.map(s => s.total_value)) : null;
+    const deltaColor = isUp ? FELT.accent : color.negative;
 
     return (
         <View ref={canvasRef} style={styles.canvas} collapsable={false}>
             <FeltBackground/>
 
             <View style={styles.watermark} pointerEvents="none">
-                <Text style={styles.watermarkText}>Chips Story</Text>
+                <Text style={[type.labelM, styles.watermarkText]}>Chips Story</Text>
             </View>
 
             <DraggableElement
                 initialX={0}
-                initialY={H / 2 - 200}
+                initialY={Math.round(H * 0.176)}
                 centerHorizontally
                 onDragStart={onDragStart}
                 onDragEnd={onDragEnd}
             >
                 <View style={styles.card}>
-                    <View style={styles.cardHeader}>
-                        <View style={{flex: 1, gap: 2}}>
-                            <Text style={styles.cardEventName} numberOfLines={1}>{event.name}</Text>
-                            <Text style={styles.cardEventMeta}>
-                                {formatDate(event.date)}{event.location ? ` · ${event.location}` : ''}
-                            </Text>
-                        </View>
+                    <View style={{gap: 3}}>
+                        <Text style={type.displayM} numberOfLines={2}>{event.name}</Text>
+                        <Text style={[type.bodyS, {color: FELT.dim}]} numberOfLines={1}>
+                            {formatDate(event.date)}{event.location ? ` · ${event.location}` : ''}
+                        </Text>
                     </View>
 
                     <View style={styles.heroRow}>
-                        <View style={{gap: 1}}>
-                            <Text style={styles.heroLabel}>CURRENT STACK</Text>
-                            <Text style={styles.heroValue}>
-                                {latestStack != null ? latestStack.toLocaleString() : '—'}
+                        <View style={{gap: 4, flexShrink: 1}}>
+                            <Text style={[type.overline, {color: FELT.dim}]}>Current stack</Text>
+                            <Text style={type.numXL} numberOfLines={1} adjustsFontSizeToFit>
+                                {latestStack != null ? formatNumber(latestStack) : '—'}
                             </Text>
                         </View>
                         {delta != null && (
-                            <View style={[styles.deltaChip, {
-                                backgroundColor: isUp ? 'rgba(74,222,128,0.12)' : 'rgba(239,68,68,0.12)',
-                                borderColor: isUp ? 'rgba(74,222,128,0.25)' : 'rgba(239,68,68,0.25)',
-                            }]}>
-                                <Text style={[styles.deltaValue, {color: isUp ? SUCCESS : DANGER}]}>
-                                    {isUp ? '▲' : '▼'} {Math.abs(delta).toLocaleString()}
+                            <View style={[styles.deltaChip, {backgroundColor: isUp ? FELT.accentSoft : color.negativeSoft}]}>
+                                <Text style={[type.numM, {color: deltaColor}]}>
+                                    {isUp ? '▲' : '▼'} {formatNumber(Math.abs(delta))}
                                 </Text>
-                                <Text style={[styles.roiValue, {color: isUp ? SUCCESS : DANGER}]}>
-                                    {roi != null ? `${isUp ? '+' : ''}${roi.toFixed(0)}%` : 'vs prev'}
+                                <Text style={[type.numS, {color: deltaColor}]}>
+                                    {roi != null ? `${isUp ? '+' : '−'}${Math.abs(roi).toFixed(1)}%` : 'vs prev'}
                                 </Text>
                             </View>
                         )}
                     </View>
 
-                    <View style={styles.cardDivider}/>
                     <FeltChart snapshots={snapshots} startingStack={event.starting_stack}/>
-                    <View style={styles.cardDivider}/>
+
+                    {snapshots.length > 0 && (
+                        <View style={styles.axisRow}>
+                            <Text style={[type.numS, {color: FELT.faint}]}>
+                                {snapshots.length > 1 ? formatTime(snapshots[0].created_at) : ''}
+                            </Text>
+                            {event.starting_stack != null && (
+                                <Text style={[type.numS, {color: FELT.gold}]}>— start {abbreviate(event.starting_stack)}</Text>
+                            )}
+                            <Text style={[type.numS, {color: FELT.faint}]}>
+                                {formatTime(snapshots[snapshots.length - 1].created_at)}
+                            </Text>
+                        </View>
+                    )}
 
                     <View style={styles.statsRow}>
-                        {event.buy_in != null && (
-                            <View style={styles.stat}>
-                                <Text style={styles.statVal}>${abbreviate(event.buy_in)}</Text>
-                                <Text style={styles.statLabel}>BUY-IN</Text>
-                            </View>
-                        )}
-                        {event.starting_stack != null && (
-                            <View style={styles.stat}>
-                                <Text style={styles.statVal}>{abbreviate(event.starting_stack)}</Text>
-                                <Text style={styles.statLabel}>START</Text>
-                            </View>
-                        )}
-                        {peak != null && (
-                            <View style={styles.stat}>
-                                <Text style={[styles.statVal, {color: FELT_ACCENT}]}>{abbreviate(peak)}</Text>
-                                <Text style={styles.statLabel}>PEAK</Text>
-                            </View>
-                        )}
-                        <View style={styles.stat}>
-                            <Text style={styles.statVal}>{snapshots.length}</Text>
-                            <Text style={styles.statLabel}>UPDATES</Text>
-                        </View>
+                        {event.buy_in != null && <PosterStat label="Buy-in" value={`$${formatNumber(event.buy_in)}`}/>}
+                        {event.starting_stack != null && <PosterStat label="Start" value={formatNumber(event.starting_stack)}/>}
+                        {peak != null && <PosterStat label="Peak" value={formatNumber(peak)} accent/>}
+                        <PosterStat label="Updates" value={String(snapshots.length)}/>
                     </View>
                 </View>
             </DraggableElement>
@@ -582,7 +494,6 @@ export default function EventChartShareScreen() {
     const barOpacity = useRef(new Animated.Value(1)).current;
     const shareModalAnim = useRef(new Animated.Value(0)).current;
 
-    const TOP_BAR_H = insets.top + 56;
     const bottomY = insets.bottom + 24;
 
     // Filtered snapshots passed into the canvas — filter bar stays outside
@@ -609,6 +520,13 @@ export default function EventChartShareScreen() {
 
     useEffect(() => {
         async function load() {
+            if (SCREENSHOT_MODE) {
+                const demo = demoEvent(id);
+                setEvent(demo);
+                setSnapshots(demoSnapshotsFor(demo.id));
+                setLoading(false);
+                return;
+            }
             try {
                 const [eventRes, snapshotsRes] = await Promise.all([
                     supabase.from('events').select('id, name, date, buy_in, starting_stack, location').eq('id', id).single(),
@@ -660,68 +578,80 @@ export default function EventChartShareScreen() {
 
     if (loading) {
         return (
-            <View style={[styles.container, {backgroundColor: FELT_BG}]}>
-                <View style={styles.centered}><ActivityIndicator color={FELT_ACCENT}/></View>
+            <View style={[styles.container, {backgroundColor: FELT.mid}]}>
+                <View style={styles.centered}><ActivityIndicator color={FELT.accent}/></View>
             </View>
         );
     }
 
     if (error || !event) {
         return (
-            <View style={[styles.container, {paddingTop: insets.top, backgroundColor: FELT_BG}]}>
+            <View style={[styles.container, {paddingTop: insets.top, backgroundColor: FELT.mid}]}>
                 <View style={styles.centered}>
-                    <Text style={{color: FELT_DIM, fontSize: 14}}>{error ?? 'Event not found.'}</Text>
+                    <Text style={[type.bodyM, {color: FELT.dim}]}>{error ?? 'Event not found.'}</Text>
                 </View>
             </View>
         );
     }
 
     return (
-        <GestureHandlerRootView style={[styles.container, {backgroundColor: FELT_BG}]}>
+        <GestureHandlerRootView style={[styles.container, {backgroundColor: FELT.mid}]}>
 
             {/* Canvas — captured for sharing, no filter UI inside */}
             <ShareCanvas
                 canvasRef={canvasRef}
                 event={event}
                 snapshots={filteredSnapshots}
-                topBarH={TOP_BAR_H}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
             />
 
             {/* Close button */}
-            <Animated.View style={[styles.topLeft, {top: insets.top + 12, opacity: barOpacity}]}>
-                <IconBtn name="xmark" onPress={() => router.back()}/>
+            <Animated.View style={[styles.topLeft, {top: insets.top + 4, opacity: barOpacity}]}>
+                <IconButton
+                    icon="close"
+                    variant="glass"
+                    onPress={() => {
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        router.back();
+                    }}
+                    accessibilityLabel="Close"
+                />
             </Animated.View>
 
             {/* Filter bar — outside canvas, never captured */}
-            <Animated.View style={[styles.filterBar, {bottom: bottomY + 72, opacity: barOpacity}]}>
+            <Animated.View style={[styles.filterBar, {bottom: bottomY + 80, opacity: barOpacity}]}>
                 {FILTER_OPTIONS.map(opt => {
                     const active = opt.value === snapshotFilter;
                     return (
-                        <Pressable
+                        <Pill
                             key={String(opt.value)}
-                            onPress={() => {
-                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                                setSnapshotFilter(opt.value);
-                            }}
-                            style={[styles.filterPill, active && styles.filterPillActive]}
-                        >
-                            <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
-                                {opt.label}
-                            </Text>
-                        </Pressable>
+                            label={opt.label}
+                            selected={active}
+                            onPress={() => setSnapshotFilter(opt.value)}
+                            style={[styles.filterPill, !active && styles.filterPillGlass]}
+                        />
                     );
                 })}
             </Animated.View>
 
             {/* Share button */}
             <Animated.View style={[styles.bottomBar, {bottom: bottomY, opacity: barOpacity}]}>
-                <View style={[styles.zone, styles.zoneLeft]}/>
-                <View style={[styles.zone, styles.zoneCenter]}>
-                    <IconBtn name="square.and.arrow.up" onPress={openShareModal} accent loading={sharing}/>
-                </View>
-                <View style={[styles.zone, styles.zoneRight]}/>
+                {sharing ? (
+                    <View style={styles.shareBusy}><ActivityIndicator color={color.onAccent}/></View>
+                ) : (
+                    <IconButton
+                        icon="share"
+                        variant="lime"
+                        size={56}
+                        accessibilityLabel="Share"
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            openShareModal();
+                        }}
+                        style={styles.shareGlow}
+                    />
+                )}
             </Animated.View>
 
             {/* Share modal */}
@@ -736,25 +666,33 @@ export default function EventChartShareScreen() {
                         }],
                         opacity: shareModalAnim.interpolate({inputRange: [0, 0.5, 1], outputRange: [0, 1, 1]}),
                     }]}>
-                        <View style={styles.modalHandle}/>
-                        <Text style={styles.modalTitle}>Share to</Text>
+                        <SheetGrabber/>
+                        <Text style={type.titleL}>Share to</Text>
                         <View style={styles.shareAppRow}>
                             {SHARE_TARGETS.filter(target => {
                                 if (Platform.OS === 'android') return !target.isStories;
                                 return true;
                             }).map(target => (
-                                <Pressable key={target.name} style={styles.shareAppBtn}
-                                           onPress={() => handleShareTo(target)}>
-                                    <ExpoImage
-                                        source={target.logo}
-                                        style={styles.shareAppLogo}
-                                        contentFit="contain"
-                                        cachePolicy="memory"
-                                    />
-                                    <Text style={styles.shareAppName}>{target.name}</Text>
+                                <Pressable
+                                    key={target.name}
+                                    style={({pressed}) => [styles.shareAppBtn, pressed && {opacity: 0.7}]}
+                                    onPress={() => handleShareTo(target)}
+                                >
+                                    <ExpoLinearGradient
+                                        colors={target.colors as [string, string, ...string[]]}
+                                        start={{x: 0, y: 0}}
+                                        end={{x: 1, y: 1}}
+                                        style={styles.shareAppTile}
+                                    >
+                                        <Icon name={target.icon} size={28} color="#FFFFFF"/>
+                                    </ExpoLinearGradient>
+                                    <Text style={type.labelS}>{target.name}</Text>
                                 </Pressable>
                             ))}
                         </View>
+                        <Text style={[type.bodyS, {color: color.textTertiary}]}>
+                            Your chart is also saved to your photo library.
+                        </Text>
                     </Animated.View>
                 </Pressable>
             )}
@@ -765,98 +703,70 @@ export default function EventChartShareScreen() {
 const styles = StyleSheet.create({
     container: {flex: 1},
     centered: {flex: 1, alignItems: 'center', justifyContent: 'center'},
-    canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H},
+    canvas: {position: 'absolute', top: 0, left: 0, width: W, height: H, overflow: 'hidden'},
     draggable: {position: 'absolute'},
     snapLineV: {
         position: 'absolute', left: W / 2, top: 0,
-        width: 1, height: H, backgroundColor: FELT_ACCENT, opacity: 0.5,
+        width: 1, height: H, backgroundColor: FELT.accent, opacity: 0.5,
     },
     snapLineH: {
         position: 'absolute', top: H / 2, left: 0,
-        width: W, height: 1, backgroundColor: FELT_ACCENT, opacity: 0.5,
+        width: W, height: 1, backgroundColor: FELT.accent, opacity: 0.5,
     },
     topLeft: {position: 'absolute', left: 16},
     filterBar: {
         position: 'absolute', left: 0, right: 0,
-        flexDirection: 'row', justifyContent: 'center', gap: 8,
+        flexDirection: 'row', justifyContent: 'center', gap: 6,
         paddingHorizontal: 24,
     },
-    filterPill: {
-        paddingHorizontal: 16, paddingVertical: 8,
-        borderRadius: 20,
-        backgroundColor: GLASS,
-        borderWidth: 1, borderColor: GLASS_BORDER,
-    },
-    filterPillActive: {
-        backgroundColor: ACCENT,
-        borderColor: ACCENT,
-    },
-    filterPillText: {
-        color: TEXT_DIM, fontSize: 13, fontWeight: '600',
-    },
-    filterPillTextActive: {
-        color: BG, fontWeight: '800',
-    },
+    filterPill: {height: 34},
+    filterPillGlass: {backgroundColor: color.overlay, borderColor: color.borderStrong},
     bottomBar: {
         position: 'absolute', left: 0, right: 0,
-        flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     },
-    zone: {width: (W - 48) / 3, alignItems: 'center', flexDirection: 'row'},
-    zoneLeft: {justifyContent: 'flex-start'},
-    zoneCenter: {justifyContent: 'center', gap: 10},
-    zoneRight: {justifyContent: 'flex-end', gap: 8},
-    iconBtnWrapper: {position: 'relative'},
-    iconBtnDepth: {
-        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-        borderRadius: 999, backgroundColor: ACCENT_DEPTH,
+    shareGlow: {
+        shadowColor: color.lime, shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: {width: 0, height: 8},
     },
-    iconBtnBase: {width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
-    iconBtnGlass: {backgroundColor: GLASS, borderWidth: 1, borderColor: GLASS_BORDER},
-    iconBtnAccent: {backgroundColor: ACCENT},
-    watermark: {position: 'absolute', right: 16, bottom: 96},
-    watermarkText: {color: FELT_ACCENT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5, opacity: 0.7},
+    shareBusy: {
+        width: 56, height: 56, borderRadius: 28, backgroundColor: color.lime,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    watermark: {position: 'absolute', right: 16, top: 70},
+    watermarkText: {color: FELT.accent, opacity: 0.7},
     card: {
         width: CARD_W,
-        backgroundColor: FELT_CARD_BG,
-        borderRadius: 20, borderWidth: 1, borderColor: FELT_BORDER,
-        padding: 16, gap: 12, overflow: 'hidden',
-        shadowColor: '#000', shadowOffset: {width: 0, height: 4},
-        shadowOpacity: 0.5, shadowRadius: 12, elevation: 8,
+        backgroundColor: FELT.card,
+        borderRadius: 22, borderWidth: 1, borderColor: FELT.border,
+        padding: 20, gap: 14, overflow: 'hidden',
+        shadowColor: '#000', shadowOffset: {width: 0, height: 20},
+        shadowOpacity: 0.6, shadowRadius: 40, elevation: 8,
     },
-    cardHeader: {flexDirection: 'row', alignItems: 'flex-start', gap: 10},
-    cardEventName: {color: FELT_TEXT, fontSize: 17, fontWeight: '800', letterSpacing: -0.3},
-    cardEventMeta: {color: FELT_DIM, fontSize: 12},
-    heroRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-    heroLabel: {color: FELT_DIM, fontSize: 10, fontWeight: '700', letterSpacing: 0.8},
-    heroValue: {color: FELT_TEXT, fontSize: 32, fontWeight: '800', letterSpacing: -1},
+    heroRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12},
     deltaChip: {
-        borderRadius: 10, borderWidth: 1,
-        paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', gap: 2,
+        borderRadius: radius.md - 2,
+        paddingHorizontal: 10, paddingVertical: 6, alignItems: 'flex-end', gap: 2,
     },
-    deltaValue: {fontSize: 14, fontWeight: '800'},
-    roiValue: {fontSize: 12, fontWeight: '600'},
-    cardDivider: {height: 1, backgroundColor: FELT_BORDER},
-    statsRow: {flexDirection: 'row', justifyContent: 'space-around'},
-    stat: {alignItems: 'center', gap: 3},
-    statVal: {color: FELT_TEXT, fontSize: 14, fontWeight: '700'},
-    statLabel: {color: FELT_DIM, fontSize: 9, fontWeight: '600', letterSpacing: 0.6},
+    axisRow: {flexDirection: 'row', justifyContent: 'space-between', marginTop: -4},
+    statsRow: {
+        flexDirection: 'row', gap: 10,
+        borderTopWidth: 1, borderTopColor: FELT.divider, paddingTop: 14,
+    },
+    stat: {flex: 1, gap: 3},
     modalBackdrop: {
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end',
+        backgroundColor: color.overlay, justifyContent: 'flex-end',
     },
     modalSheet: {
-        backgroundColor: '#0d1a0f',
-        borderTopLeftRadius: 24, borderTopRightRadius: 24,
-        borderTopWidth: 1, borderColor: FELT_BORDER,
-        paddingHorizontal: 20, paddingTop: 12,
+        backgroundColor: color.surface,
+        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+        borderWidth: 1, borderBottomWidth: 0, borderColor: color.borderSubtle,
+        paddingHorizontal: 20, paddingTop: 10, gap: 18,
     },
-    modalHandle: {
-        width: 36, height: 4, borderRadius: 2,
-        backgroundColor: FELT_BORDER, alignSelf: 'center', marginBottom: 20,
+    shareAppRow: {flexDirection: 'row', justifyContent: 'space-between'},
+    shareAppBtn: {alignItems: 'center', gap: 8},
+    shareAppTile: {
+        width: 64, height: 64, borderRadius: 20, overflow: 'hidden',
+        alignItems: 'center', justifyContent: 'center',
     },
-    modalTitle: {color: FELT_TEXT, fontSize: 16, fontWeight: '700', marginBottom: 20},
-    shareAppRow: {flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 8},
-    shareAppBtn: {alignItems: 'center', gap: 8, flex: 1},
-    shareAppLogo: {width: 56, height: 56, borderRadius: 28, overflow: 'hidden'},
-    shareAppName: {color: FELT_DIM, fontSize: 11, fontWeight: '500', textAlign: 'center'},
 });
