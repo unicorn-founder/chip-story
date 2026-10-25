@@ -1,7 +1,7 @@
 // services/onboarding.ts
 //
 // What the onboarding learns about a player, and the little bit of state that
-// carries a new user from onboarding through sign-up and the paywall.
+// carries a new user from onboarding through the paywall and sign-up.
 //
 // Answers are asked before there is an account, so they live on the device
 // first. Once the user signs in they are sent to analytics (once per user), and

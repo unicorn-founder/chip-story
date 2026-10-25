@@ -1,12 +1,13 @@
 // app/onboarding.tsx
 //
 // First run for a signed-out user. The root layout routes here whenever there
-// is no session; this screen hands over to /login itself, either to create an
-// account (end of the flow) or to sign in (returning players, from Welcome).
+// is no session and no subscription; this screen hands over itself, to the
+// paywall at the end of the flow or to sign-in (returning players, from Welcome).
 //
-// The flow follows the problem → questions → solution → account order:
+// The flow follows the problem → questions → solution → plan order:
 //   welcome · 2 problem steps · 3 questions (+ an insight on the 2nd answer)
-//   · 3 solution steps · a summary of their setup · then sign-up.
+//   · 3 solution steps · a summary of their setup · then the paywall, and
+//   sign-up once they have subscribed.
 // Only questions whose answers the app uses are asked: what they play (event
 // wording), how they track today (the insight copy) and their currency
 // (pre-fills Add event).
@@ -33,6 +34,7 @@ import {
     type GameType, type OnboardingAnswers, type TrackingHabit,
 } from '@/services/onboarding';
 import { analytics } from '@/services/mixpanel';
+import { purchasesAvailable } from '@/services/purchases';
 
 const STEPS = [
     'welcome', 'problem-count', 'problem-story',
@@ -96,7 +98,8 @@ export default function OnboardingScreen() {
         void saveOnboardingAnswers(answers);
         void analytics.track('onboarding_completed', { games: answers.games, tracking: answers.tracking, currency: answers.currency });
         markFreshFromOnboarding();
-        router.push({ pathname: '/login', params: { mode: 'signup' } });
+        // Without a RevenueCat key (development) there is no paywall to show.
+        router.push(purchasesAvailable ? '/paywall' : { pathname: '/login', params: { mode: 'signup' } });
     }
 
     function toggleGame(g: GameType) {
@@ -241,9 +244,9 @@ export default function OnboardingScreen() {
 
         case 'setup':
             content = (
-                <StepShell {...shell} cta="Create account" onNext={finish}>
+                <StepShell {...shell} cta="Continue" onNext={finish}>
                     <View style={[styles.stage, { paddingTop: 6 }]}><SetupVisual width={stageW} answers={answers} /></View>
-                    <StepCopy overline="All set" title={'Your setup is ready.\nLet’s save it.'} italic="save it." body="Create an account so your events, snapshots and stories sync across devices." />
+                    <StepCopy overline="All set" title={'Your setup is ready.\nLet’s get started.'} italic="get started." body="Pick your plan, then create your account so your events, snapshots and stories sync across devices." />
                 </StepShell>
             );
             break;

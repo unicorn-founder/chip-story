@@ -1,9 +1,12 @@
 // app/login.tsx
 //
-// Sign in or create an account (email + password, Apple on iOS, Google). Opened
-// from onboarding: "Create account" lands here in sign-up mode, "I already have
-// an account" in sign-in mode. There is no navigation after success — the root
-// layout sees the new session and routes to the paywall or home.
+// Sign in or create an account (email + password, Apple on iOS, Google).
+// "I already have an account" (Welcome) and "Sign in" (paywall) open it in
+// sign-in mode. After subscribing without an account, the root layout sends
+// people here in sign-up mode with `after=purchase`: their stacks need an
+// account to be saved, and there is no way back to the paywall. There is no
+// navigation after success — the root layout sees the new session and routes
+// to the paywall or home.
 
 import React, { useRef, useState } from 'react';
 import {
@@ -18,7 +21,7 @@ import * as AuthSession from 'expo-auth-session';
 import { supabase } from '@/services/supabase';
 import { TERMS_URL, PRIVACY_URL } from '@/services/config';
 import { color, font, type } from '@/constants/design';
-import { Button, IconButton } from '@/components/cs/controls';
+import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { BrandChip, Glow } from '@/components/cs/art';
 import { Icon } from '@/components/cs/icon';
 import { TextField } from '@/components/cs/text-field';
@@ -29,7 +32,8 @@ WebBrowser.maybeCompleteAuthSession();
 export default function LoginScreen() {
     const insets = useSafeAreaInsets();
     const router = useRouter();
-    const params = useLocalSearchParams<{ mode?: string }>();
+    const params = useLocalSearchParams<{ mode?: string; after?: string }>();
+    const afterPurchase = params.after === 'purchase';
     const passwordRef = useRef<TextInput>(null);
 
     const [email, setEmail] = useState('');
@@ -137,11 +141,15 @@ export default function LoginScreen() {
                 showsVerticalScrollIndicator={false}
             >
                 <View style={styles.nav}>
-                    <IconButton
-                        icon="chevron-left"
-                        accessibilityLabel="Back"
-                        onPress={() => (router.canGoBack() ? router.back() : router.replace('/onboarding'))}
-                    />
+                    {afterPurchase ? (
+                        <View style={{ width: 44 }} />
+                    ) : (
+                        <IconButton
+                            icon="chevron-left"
+                            accessibilityLabel="Back"
+                            onPress={() => (router.canGoBack() ? router.back() : router.replace('/onboarding'))}
+                        />
+                    )}
                     <View style={styles.logo}>
                         <BrandChip size={22} />
                         <Text style={type.labelM}>Chips Story</Text>
@@ -150,8 +158,19 @@ export default function LoginScreen() {
                 </View>
 
                 <View style={styles.header}>
-                    <Headline text={signup ? 'Create your\naccount.' : 'Welcome\nback.'} italic={signup ? 'account.' : 'back.'} />
-                    <Text style={[type.bodyL, { color: color.textSecondary }]}>Track your chips. Tell your story.</Text>
+                    {afterPurchase && <Badge label="Pro unlocked" tone="solid" dot />}
+                    {afterPurchase && signup ? (
+                        <Headline text={'One last step:\nsave your stacks.'} italic="save your stacks." />
+                    ) : (
+                        <Headline text={signup ? 'Create your\naccount.' : 'Welcome\nback.'} italic={signup ? 'account.' : 'back.'} />
+                    )}
+                    <Text style={[type.bodyL, { color: color.textSecondary }]}>
+                        {afterPurchase
+                            ? signup
+                                ? 'Your subscription is active. Create an account so your events and stacks are saved and on every device.'
+                                : 'Sign in and your subscription moves to your account.'
+                            : 'Track your chips. Tell your story.'}
+                    </Text>
                 </View>
 
                 <View style={styles.form}>

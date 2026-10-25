@@ -39,7 +39,7 @@ export const unstable_settings = {
 export default function RootLayout() {
     const colorScheme = useColorScheme();
     const { user, isLoading } = useAuth();
-    const subscription = useSubscription(user?.id ?? null);
+    const subscription = useSubscription(user?.id ?? null, !isLoading);
     const router = useRouter();
     const segments = useSegments();
     const [fontsLoaded, fontError] = useFonts({
@@ -57,11 +57,16 @@ export default function RootLayout() {
 
     GiphySDK.configure({ apiKey: process.env.EXPO_PUBLIC_GIPHY_API_KEY! });
 
+    // Where each kind of user may be, in the order a new user meets them:
+    //   signed out, not subscribed  → onboarding → paywall (sign-in from Welcome)
+    //   signed out, subscribed      → sign-up, to save their stacks to an account
+    //   signed in, not subscribed   → paywall
+    //   signed in, subscribed       → the app (via "You're in" once, after onboarding)
     useEffect(() => {
         if (isLoading || !fontsReady) return;
-        // Signed in but the entitlement is not known yet: hold where we are
-        // rather than flash the paywall at someone who has already paid.
-        if (user && subscription === 'loading') return;
+        // Hold where we are until the entitlement is known, rather than flash
+        // the paywall at someone who has already paid.
+        if (subscription === 'loading') return;
 
         const screen = segments[0];
         const subscribed = subscription === 'active';
@@ -72,8 +77,10 @@ export default function RootLayout() {
             return;
         }
 
-        // Signed out: onboarding, which hands over to login itself.
-        if (!user && screen !== 'onboarding' && screen !== 'login') {
+        if (!user && subscribed) {
+            if (screen !== 'login') router.replace({ pathname: '/login', params: { mode: 'signup', after: 'purchase' } });
+            else SplashScreen.hide();
+        } else if (!user && screen !== 'onboarding' && screen !== 'paywall' && screen !== 'login') {
             router.replace('/onboarding');
         } else if (user && !subscribed && screen !== 'paywall') {
             router.replace('/paywall');

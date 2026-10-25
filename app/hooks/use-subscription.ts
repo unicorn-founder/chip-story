@@ -1,31 +1,40 @@
 import { useEffect, useState } from 'react';
 import Purchases, { type CustomerInfo } from 'react-native-purchases';
-import { hasActiveSubscription, identifyPurchaser, purchasesAvailable } from '@/services/purchases';
+import {
+    hasActiveSubscription, identifyAnonymousPurchaser, identifyPurchaser, purchasesAvailable,
+} from '@/services/purchases';
 
 export type SubscriptionStatus = 'loading' | 'active' | 'inactive';
 
+const SIGNED_OUT = 'signed-out';
+
 /**
- * Whether the signed-in user has an active subscription. Stays current while
- * the app runs: a purchase, restore, renewal or expiry updates it through
- * RevenueCat's listener.
+ * Whether the current user has an active subscription — the signed-in account
+ * or, when signed out, the anonymous store user, who can subscribe before
+ * creating an account. Stays current while the app runs: a purchase, restore,
+ * renewal or expiry updates it through RevenueCat's listener.
+ *
+ * `authReady` stays false until the session has loaded, so a signed-in user is
+ * never briefly looked up as signed out.
  */
-export function useSubscription(userId: string | null): SubscriptionStatus {
-    // Keyed by user so a status never leaks across a sign-out / sign-in.
-    const [state, setState] = useState<{ userId: string; status: SubscriptionStatus } | null>(null);
+export function useSubscription(userId: string | null, authReady: boolean): SubscriptionStatus {
+    // Keyed by who was asked about, so a status never leaks across a sign-out / sign-in.
+    const key = userId ?? SIGNED_OUT;
+    const [state, setState] = useState<{ key: string; status: SubscriptionStatus } | null>(null);
 
     useEffect(() => {
-        if (!userId || !purchasesAvailable) return;
+        if (!authReady || !purchasesAvailable) return;
 
         let cancelled = false;
         const apply = (info: CustomerInfo) => {
-            if (!cancelled) setState({ userId, status: hasActiveSubscription(info) ? 'active' : 'inactive' });
+            if (!cancelled) setState({ key, status: hasActiveSubscription(info) ? 'active' : 'inactive' });
         };
 
-        identifyPurchaser(userId)
+        (userId ? identifyPurchaser(userId) : identifyAnonymousPurchaser())
             .then(apply)
             .catch((e) => {
                 console.warn('[purchases] Could not load subscription status:', e);
-                if (!cancelled) setState({ userId, status: 'inactive' });
+                if (!cancelled) setState({ key, status: 'inactive' });
             })
             // Listen even after a failed load: the paywall's purchase and
             // restore report back through this listener, nowhere else.
@@ -37,9 +46,11 @@ export function useSubscription(userId: string | null): SubscriptionStatus {
             cancelled = true;
             Purchases.removeCustomerInfoUpdateListener(apply);
         };
-    }, [userId]);
+    }, [userId, authReady, key]);
 
-    if (!userId) return 'loading';
-    if (!purchasesAvailable) return __DEV__ ? 'active' : 'inactive';
-    return state?.userId === userId ? state.status : 'loading';
+    if (!authReady) return 'loading';
+    // No RevenueCat key: development skips the paywall once signed in, but a
+    // signed-out user still goes through onboarding.
+    if (!purchasesAvailable) return userId && __DEV__ ? 'active' : 'inactive';
+    return state?.key === key ? state.status : 'loading';
 }

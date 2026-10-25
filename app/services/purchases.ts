@@ -12,6 +12,9 @@
 //
 // The RevenueCat app user id is the Supabase user id, so a subscription follows
 // the account across devices and platforms rather than the store account.
+// New users subscribe before they have an account (onboarding → paywall →
+// sign-up): that purchase is made by an anonymous RevenueCat user and moves to
+// the account when they sign up (identifyPurchaser).
 
 import { Linking, Platform } from 'react-native';
 import Purchases, { type CustomerInfo } from 'react-native-purchases';
@@ -48,14 +51,35 @@ export async function identifyPurchaser(userId: string): Promise<CustomerInfo> {
         return Purchases.getCustomerInfo();
     }
 
+    // Subscribed before signing up? A brand-new account takes the anonymous
+    // purchase over in logIn. An account that already existed does not, so post
+    // the store receipt for it, which moves the subscription to the account.
+    const paidAnonymously = (await Purchases.isAnonymous()) && hasActiveSubscription(await Purchases.getCustomerInfo());
     const { customerInfo } = await Purchases.logIn(userId);
+    if (paidAnonymously && !hasActiveSubscription(customerInfo)) {
+        return (await Purchases.syncPurchasesForResult()).customerInfo;
+    }
     return customerInfo;
 }
 
 /**
- * Screenshot builds open the paywall without a signed-in user, so RevenueCat
- * is configured anonymously there. Never used in store builds.
+ * Signed out: RevenueCat as an anonymous user, so someone without an account
+ * can subscribe. After a sign-out this drops the previous account's entitlements.
  */
+export async function identifyAnonymousPurchaser(): Promise<CustomerInfo> {
+    if (!API_KEY) throw new Error('RevenueCat is not configured for this platform');
+
+    if (!configured) {
+        // Configured without a user id, the SDK reuses the last one it cached,
+        // which can be the account of someone who has since signed out.
+        Purchases.configure({ apiKey: API_KEY });
+        configured = true;
+    }
+    if (!(await Purchases.isAnonymous())) return Purchases.logOut();
+    return Purchases.getCustomerInfo();
+}
+
+/** Makes sure RevenueCat is configured before the paywall loads its offering. */
 export function configureAnonymousPurchaser(): void {
     if (!API_KEY || configured) return;
     Purchases.configure({ apiKey: API_KEY });

@@ -10,6 +10,7 @@
 //   chipstory://onboarding?step=count        any onboarding step (see STEPS)
 //   chipstory://onboarding?step=insight&tracking=notes
 //   chipstory://login?mode=signup
+//   chipstory://login?mode=signup&after=purchase   sign-up after subscribing without an account
 //   chipstory://paywall?stage=intro           trial explainer (needs a store trial)
 //   chipstory://paywall?account=1             paywall with the account sheet open
 //   chipstory://trial-started

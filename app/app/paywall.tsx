@@ -1,9 +1,10 @@
 // app/paywall.tsx
 //
-// Shown to every signed-in user without an active subscription — the root
-// layout routes here and away again; this screen never navigates itself. A
-// purchase or restore lands in RevenueCat's customer-info listener
-// (hooks/use-subscription.ts), and the root layout reacts to that.
+// Shown at the end of onboarding, before there is an account, and to every
+// signed-in user without an active subscription. A purchase or restore lands in
+// RevenueCat's customer-info listener (hooks/use-subscription.ts) and the root
+// layout routes on from there: to sign-up when signed out, into the app when
+// signed in. This screen only navigates for "Sign in".
 //
 // The paywall itself is the RevenueCat paywall attached to the current offering
 // (built in the RevenueCat dashboard, rendered by RevenueCatUI.Paywall). Around
@@ -11,13 +12,14 @@
 //   - the free-trial explainer, for users who just came through onboarding and
 //     only when the store actually offers a free trial they are eligible for;
 //   - an account button, because App Review requires a signed-in user who has
-//     not subscribed to be able to sign out and delete their account;
+//     not subscribed to be able to sign out and delete their account — or, when
+//     signed out, a way in for players who already have an account;
 //   - a retry state when the offering cannot be loaded.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Purchases, { PURCHASES_ERROR_CODE, type PurchasesOffering } from 'react-native-purchases';
 import RevenueCatUI from 'react-native-purchases-ui';
@@ -44,15 +46,22 @@ type Stage =
 
 export default function PaywallScreen() {
     const insets = useSafeAreaInsets();
+    const router = useRouter();
     const params = useLocalSearchParams<{ stage?: string; account?: string }>();
     const linkedIntro = SCREENSHOT_MODE && params.stage === 'intro';
     const [stage, setStage] = useState<Stage>({ kind: 'loading' });
     const [accountOpen, setAccountOpen] = useState(SCREENSHOT_MODE && params.account === '1');
+    // Signing in or out moves the user off this screen, so reading it once is enough.
+    const [signedIn, setSignedIn] = useState(SCREENSHOT_MODE && params.account === '1');
+
+    useEffect(() => {
+        supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
+    }, []);
 
     const load = useCallback(async () => {
         setStage({ kind: 'loading' });
         try {
-            if (SCREENSHOT_MODE) configureAnonymousPurchaser();
+            configureAnonymousPurchaser();
             const offering = (await Purchases.getOfferings()).current;
             if (!offering) throw new Error('There is no current offering');
             const trial = await trialOffer(offering.annual);
@@ -126,7 +135,7 @@ export default function PaywallScreen() {
                 />
             )}
 
-            {stage.kind !== 'trial-intro' && (
+            {stage.kind !== 'trial-intro' && (signedIn ? (
                 <IconButton
                     icon="user"
                     variant="glass"
@@ -134,7 +143,16 @@ export default function PaywallScreen() {
                     onPress={() => setAccountOpen(true)}
                     style={{ position: 'absolute', left: 16, top: insets.top + 8 }}
                 />
-            )}
+            ) : (
+                <Pressable
+                    onPress={() => router.push({ pathname: '/login', params: { mode: 'signin' } })}
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    style={({ pressed }) => [styles.signIn, { top: insets.top + 8 }, pressed && { opacity: 0.7 }]}
+                >
+                    <Text style={type.labelM}>Sign in</Text>
+                </Pressable>
+            ))}
 
             <AccountSheet visible={accountOpen} onClose={() => setAccountOpen(false)} />
         </View>
@@ -288,6 +306,10 @@ const styles = StyleSheet.create({
     errorCard: {
         alignSelf: 'stretch', alignItems: 'center', gap: 12, paddingVertical: 22, paddingHorizontal: 20,
         borderRadius: 18, backgroundColor: color.surface, borderWidth: 1, borderColor: color.borderStrong,
+    },
+    signIn: {
+        position: 'absolute', left: 16, height: 44, paddingHorizontal: 16, justifyContent: 'center',
+        borderRadius: radius.full, backgroundColor: color.glass, borderWidth: 1, borderColor: color.borderStrong,
     },
     scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: color.overlay },
     sheet: {
