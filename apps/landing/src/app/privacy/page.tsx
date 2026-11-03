@@ -27,9 +27,9 @@ const COLORS = {
   greyDark: "var(--text-3)",
 };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
-      <div style={{ marginBottom: 48 }}>
+      <div id={id} style={{ marginBottom: 48, scrollMarginTop: 88 }}>
         <h2 style={{
           fontSize: "1.3rem", fontWeight: 700, color: COLORS.white,
           marginBottom: 16, letterSpacing: -0.3,
@@ -154,6 +154,21 @@ export default function Page() {
                 system version, and app version, used for diagnostics and compatibility.
               </>,
             ]} />
+          </Section>
+
+          {/* ── Waitlist ── */}
+          <Section title="Waitlist" id="waitlist">
+            <P>
+              If you join the waitlist on this website, we store your <strong style={{ color: COLORS.white }}>email
+              address</strong>, the time you joined, and which form you used. We use it only to tell you when the
+              app launches. We don&apos;t use it for anything else, and we don&apos;t share or sell it.
+            </P>
+            <P>
+              The legal basis is your consent (Art. 6(1)(a) GDPR), which you give by submitting the form. You can
+              withdraw it at any time by emailing us at the address below, and we will delete your email. The list
+              is stored in Supabase (see Section 6). We keep it until you ask us to remove you or we close the
+              waitlist after launch, whichever comes first.
+            </P>
           </Section>
 
           {/* ── 3. Why We Collect Your Data ── */}
@@ -297,6 +312,7 @@ export default function Page() {
           {/* ── 10. Data Retention ── */}
           <Section title="10. Data Retention">
             <P>
+              Waitlist emails are kept until you ask us to remove them or we close the waitlist after launch.
               We retain your personal data for as long as your account is active. Upon account deletion,
               all personal data and chip stack photos are permanently deleted within 30 days. Aggregated,
               anonymised data derived from your data (e.g., trained model weights) may be retained

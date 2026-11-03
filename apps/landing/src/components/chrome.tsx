@@ -41,7 +41,7 @@ export function SiteNav() {
                 </nav>
                 <div className={styles.navEnd}>
                     <ThemeToggle />
-                    <a href={PORTAL} className={styles.navCta}>Get an API key</a>
+                    <Link href="/#waitlist" className={styles.navCta}>Join the waitlist</Link>
                 </div>
             </div>
         </header>

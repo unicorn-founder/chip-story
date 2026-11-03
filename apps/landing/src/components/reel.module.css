@@ -1,5 +1,6 @@
 .reel {
     position: relative;
+    container-type: inline-size;
     aspect-ratio: 9 / 16;
     overflow: hidden;
     background: var(--sunken);
@@ -43,4 +44,180 @@
     height: 10px;
     border-left: 3px solid var(--text);
     border-right: 3px solid var(--text);
+}
+
+/* ── Feed chrome ─────────────────────────────────────────────────────
+ * Sized in container units so it scales with the reel. The reel's own hand
+ * panel ends at about 83% of the width and 85% of the height, so the rail sits
+ * in the strip to its right and the caption below it. */
+
+.feed {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    color: #fff;
+    font-family: var(--sans);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.feed svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.feedTop {
+    position: absolute;
+    top: 4cqw;
+    left: 5cqw;
+    right: 5cqw;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 7.5cqw;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.feedTop svg {
+    width: 9cqw;
+    height: 9cqw;
+}
+
+.rail {
+    position: absolute;
+    right: 2.5cqw;
+    bottom: 13cqw;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4.5cqw;
+}
+
+.rail li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.8cqw;
+    font-size: 4cqw;
+    font-weight: 600;
+}
+
+.rail svg {
+    width: 9cqw;
+    height: 9cqw;
+}
+
+.rail circle {
+    fill: currentColor;
+}
+
+.audioThumb {
+    display: block;
+    width: 8cqw;
+    height: 8cqw;
+    border-radius: 2cqw;
+    border: 0.6cqw solid #fff;
+    background: linear-gradient(135deg, var(--lime), #6b7a00);
+}
+
+.meta {
+    position: absolute;
+    left: 4.5cqw;
+    right: 15cqw;
+    bottom: 3.5cqw;
+    display: grid;
+    gap: 1.2cqw;
+}
+
+.who {
+    display: flex;
+    align-items: center;
+    gap: 2cqw;
+    font-size: 4.6cqw;
+}
+
+.who strong {
+    font-weight: 700;
+}
+
+.avatar {
+    display: block;
+    flex: none;
+    width: 7cqw;
+    height: 7cqw;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 50% 50%, #0a0a0a 30%, transparent 31%),
+        radial-gradient(circle at 50% 50%, var(--lime) 55%, transparent 56%),
+        #0a0a0a;
+    box-shadow: 0 0 0 0.5cqw #fff;
+}
+
+.follow {
+    padding: 0.4cqw 2.2cqw;
+    border: 0.4cqw solid rgba(255, 255, 255, 0.85);
+    border-radius: 1.6cqw;
+    font-size: 4cqw;
+    font-weight: 600;
+}
+
+.caption,
+.audio {
+    margin: 0;
+    font-size: 4.2cqw;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.audio {
+    font-size: 3.8cqw;
+    opacity: 0.9;
+}
+
+/* Tap anywhere to pause, as in the apps; a big play icon while paused. */
+.tap {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.bigPlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 18cqw;
+    height: 18cqw;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.45);
+    display: grid;
+    place-items: center;
+}
+
+.bigPlay .play {
+    border-left-width: 5.5cqw;
+    border-top-width: 3.4cqw;
+    border-bottom-width: 3.4cqw;
+    margin-left: 1cqw;
+}
+
+/* Too small to read: keep the rail and the handle, drop the text lines. */
+@container (max-width: 190px) {
+    .caption,
+    .audio,
+    .follow {
+        display: none;
+    }
 }

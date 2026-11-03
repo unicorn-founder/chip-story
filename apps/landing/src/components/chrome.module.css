@@ -53,14 +53,14 @@
 
 .navCta {
     font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--text);
+    font-weight: 600;
+    color: var(--on-accent);
     text-decoration: none;
-    padding: 8px 16px;
-    border: 1px solid var(--border-strong);
+    padding: 9px 16px;
     border-radius: 10px;
+    background: var(--lime);
     white-space: nowrap;
-    transition: border-color 0.2s, background 0.2s;
+    transition: background 0.2s;
 }
 
 .navEnd {
@@ -103,8 +103,7 @@
 }
 
 .navCta:hover {
-    border-color: var(--border-hover);
-    background: var(--hover);
+    background: var(--lime-hover);
 }
 
 @media (max-width: 820px) {
@@ -119,11 +118,12 @@
     }
 }
 
-/* The API key link sits in the page and the footer too;
- * on the narrowest phones the wordmark and the theme toggle get the room. */
+/* On the narrowest phones the button gets shorter rather than disappearing:
+ * the waitlist is the one thing the page asks for. */
 @media (max-width: 420px) {
     .navCta {
-        display: none;
+        padding: 8px 12px;
+        font-size: 0.8125rem;
     }
 }
 

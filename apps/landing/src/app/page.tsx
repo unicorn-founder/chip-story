@@ -18,6 +18,7 @@
 import Image from 'next/image';
 import { PORTAL, SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
+import { WaitlistForm } from './waitlist/WaitlistForm';
 import styles from './home.module.css';
 
 const PRO_MONTHLY = '$9.99';
@@ -52,7 +53,14 @@ function Editor() {
                 <Reel
                     src="/reels/hand-reel.mp4"
                     poster="/reels/hand-reel.jpg"
-                    label="A generated hand reel: A♥K♠ calls an all-in against 6♥9♦, with the equity on every street"
+                    label="A generated hand reel, shown as a post in a vertical-video feed: A♥K♠ calls an all-in against 6♥9♦, with the equity on every street"
+                    feed={{
+                        handle: 'your.handle',
+                        caption: 'Bet. Bet. All-in. 82% on the turn, then the river 😮‍💨',
+                        likes: '2,481',
+                        comments: '186',
+                        shares: '312',
+                    }}
                     className={styles.preview}
                 />
 
@@ -99,9 +107,8 @@ function Hero() {
                         film the all-in, and Poker Creator turns it into a Reel with a hook, hand graphics and the
                         full runout. No editing skills, no crew. Anyone can be a poker creator.
                     </p>
-                    <div className={styles.actions}>
-                        <a href="#studio" className={styles.btnPrimary}>Explore the studio</a>
-                        <a href="#pricing" className={styles.btnGhost}>See pricing <span aria-hidden="true">→</span></a>
+                    <div className={styles.heroForm}>
+                        <WaitlistForm source="hero" />
                     </div>
                     <p className={styles.availability}>
                         <span className={styles.dot} aria-hidden="true" />
@@ -404,6 +411,10 @@ function Pricing() {
                         </ul>
                     </article>
                 </div>
+                <div className={`${styles.priceCta} ${styles.reveal}`}>
+                    <a href="#waitlist" className={styles.btnPrimary}>Join the waitlist</a>
+                    <span>Be first to try Pro when Poker Creator launches.</span>
+                </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
                     Pro is subscribed in the iPhone app. Prices in US dollars; the App Store shows your local price.
                 </p>
@@ -467,8 +478,7 @@ function Api() {
                 </div>
 
                 <div className={`${styles.apiCta} ${styles.reveal}`}>
-                    <a href={PORTAL} className={styles.btnPrimary}>Get an API key</a>
-                    <a href={`${PORTAL}/docs`} className={styles.btnGhost}>Read the docs</a>
+                    <a href={`${PORTAL}/docs`} className={styles.btnGhost}>Read the API docs</a>
                                     </div>
             </div>
         </section>
@@ -482,6 +492,7 @@ function Faq() {
         ['What does it cost?', `Poker Creator Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year in the US, with everything included. The App Store shows the price in your currency.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
+        ['When can I get it?', 'Poker Creator is launching on iPhone. Join the waitlist and we’ll email you the day it’s out, and nothing else.'],
         ['Do I need special chips?', 'No. Any chip set works. Photograph each denomination once and its colour and value are picked up for you.'],
     ];
     return (
@@ -509,13 +520,12 @@ function Faq() {
 
 function Closing() {
     return (
-        <section className={`${styles.closing} ${styles.sectionTint}`}>
+        <section id="waitlist" className={`${styles.closing} ${styles.sectionTint}`}>
             <div className={`${styles.wrap} ${styles.closingInner} ${styles.reveal}`}>
                 <h2 className={styles.display}>Your next deep run, <em>ready to post.</em></h2>
-                <p className={styles.lede}>Anyone with a phone can be a poker creator now. The editing is done for you.</p>
-                <div className={styles.actions}>
-                    <a href="#studio" className={styles.btnPrimary}>Explore the studio</a>
-                    <a href="#pricing" className={styles.btnGhost}>See pricing</a>
+                <p className={styles.lede}>Anyone with a phone can be a poker creator now. Join the waitlist and be first in when it launches.</p>
+                <div className={styles.closingForm}>
+                    <WaitlistForm source="closing" align="center" />
                 </div>
             </div>
         </section>
