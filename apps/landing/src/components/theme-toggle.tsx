@@ -1,16 +1,13 @@
 'use client';
 
-// Switches between light and dark. Without a choice the site follows the
-// system setting; a click stores the opposite of what is showing now. The root
-// layout applies a stored choice before first paint, and the icon is swapped in
-// CSS (chrome.module.css), so nothing here renders differently on the server.
+// Switches between light (the default) and dark. The choice is stored, and the
+// root layout applies it before first paint; the icon is swapped in CSS
+// (chrome.module.css), so nothing here renders differently on the server.
 
 import styles from './chrome.module.css';
 
 function current(): 'light' | 'dark' {
-    const set = document.documentElement.dataset.theme;
-    if (set === 'light' || set === 'dark') return set;
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 export function ThemeToggle() {

@@ -11,26 +11,38 @@ import './globals.css';
 const sans = Schibsted_Grotesk({ subsets: ['latin'], display: 'swap', variable: '--font-sans' });
 const mono = Geist_Mono({ subsets: ['latin'], display: 'swap', variable: '--font-mono' });
 
+// The share card (opengraph-image.jpg, twitter-image.jpg in this folder) is a
+// 1200×630 render of the light brand with a frame from the sample hand reel.
+// WhatsApp, iMessage and Slack need an absolute og:image URL, hence metadataBase.
 export const metadata: Metadata = {
+    metadataBase: new URL('https://chipsstory.com'),
     title: {
         default: 'Poker Creator — The creator studio for poker',
         template: '%s — Poker Creator',
     },
     description:
         'Capture an all-in on your phone and turn it into a Reel with a hook, hand graphics and the full runout. Count your stack from one photo and show the climb. The creator studio for poker players.',
+    openGraph: {
+        type: 'website',
+        siteName: 'Poker Creator',
+        title: 'Poker Creator — Every hand, ready to post',
+        description: 'The creator studio for every poker player. Film the all-in, post the Reel. No editing skills needed.',
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Poker Creator — Every hand, ready to post',
+        description: 'The creator studio for every poker player. Film the all-in, post the Reel. No editing skills needed.',
+    },
 };
 
 export const viewport: Viewport = {
-    themeColor: [
-        { media: '(prefers-color-scheme: light)', color: '#FAFAFA' },
-        { media: '(prefers-color-scheme: dark)', color: '#0A0A0A' },
-    ],
-    colorScheme: 'dark light',
+    themeColor: '#FAFAFA',
+    colorScheme: 'light',
 };
 
-// Applies a theme chosen with the nav toggle before first paint, so a visitor
-// who picked light on a dark system (or the reverse) never sees a flash.
-const THEME_SCRIPT = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}`;
+// Applies dark mode, if it was chosen with the nav toggle, before first paint,
+// so a returning visitor never sees a flash of the light default.
+const THEME_SCRIPT = `try{if(localStorage.getItem('theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
     return (

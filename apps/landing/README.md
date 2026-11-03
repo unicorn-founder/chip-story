@@ -32,9 +32,10 @@ root layout. Reference them as `var(--display)`, `var(--sans)` and
 `var(--mono)`: `next/font` generates hashed family names, so a literal family
 name would silently fall through to the next one in the stack.
 
-There is a light and a dark mode. By default the site follows the visitor's
-system setting; the toggle in the nav overrides it (stored in `localStorage`
-and applied before first paint by an inline `next/script` in the root layout).
+There is a light mode (the default, whatever the visitor's system setting) and
+a dark mode, chosen with the toggle in the nav. The choice is stored in
+`localStorage` and applied before first paint by an inline `next/script` in the
+root layout.
 Everything themes through the CSS variables, the legal pages included. Lime
 stays the fill colour in both modes, while lime used as text or a thin line goes
 through `--accent-ink`, which is olive on white. The product mockups (hand
@@ -51,11 +52,21 @@ The phone screens in `public/screens/` are the App Store screenshots
 `29-story.png` without its overlays. The hand editor and runout frames are
 drawn in HTML. Only AI hook and caption ideas are marked "Coming soon".
 
+## Share card
+
+`src/app/opengraph-image.jpg` and `twitter-image.jpg` (with `.alt.txt` files)
+are the 1200×630 preview WhatsApp, iMessage, Slack and X show for every page.
+It's the light brand with the turn from the sample hand reel; the reel's
+"Chips Story" overlay label is covered with "Poker Creator". `metadataBase` in
+the root layout makes the image URL absolute (`https://chipsstory.com/…`), which
+messaging apps require; in `next dev` it points at localhost instead. WhatsApp
+caches previews per URL, so a changed image can take a while to show.
+
 ## Structure
 
 | Route | Type | Notes |
 | --- | --- | --- |
-| `/` | Server | Landing page. Scroll reveals are CSS scroll-driven animations, no JS. |
+| `/` | Server | Landing page. Scroll reveals are CSS scroll-driven animations; the hand reel and the theme toggle are the only client components. |
 | `/privacy` | Server | Static prose. |
 | `/terms` | Server | Static prose. |
 | `/support` | Client | Holds form state, so its `metadata` lives in `support/layout.tsx`. |
