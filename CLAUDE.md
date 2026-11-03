@@ -5,27 +5,31 @@ Sold two ways: a consumer mobile app, and a key-authenticated HTTP API for
 business customers (casinos, tournament organisers, streamers).
 
 The hard part is the computer vision, and it lives in exactly one place —
-`backend/src/app/lib/count-pipeline.ts`. Read `backend/docs/pipeline.md` before
+`apps/backend/src/app/lib/count-pipeline.ts`. Read `docs/pipeline.md` before
 changing anything about counting or denominations; it records what has been
 measured and, more usefully, what has already been ruled out.
 
 ## Layout
 
-Five independent projects. No shared package, no monorepo tooling — each has its
+Four independent apps under `apps/`, plus shared docs, migrations, tools and
+marketing at the root. No shared package, no monorepo tooling — each app has its
 own `package.json` and deploys separately.
 
 | Dir | What | Deploy |
 | --- | --- | --- |
-| `backend/` | The pipeline, the public API, and internal tooling | `api.chipsstory.com` |
-| `portal/` | Developer dashboard: API keys, usage, docs, playground | `portal.chipsstory.com` |
-| `site/` | Marketing, privacy, terms, support | `chipsstory.com` |
-| `app/` | Expo/React Native mobile app | App Store / Play |
-| `roboflow/` | One-off upload scripts for training-set curation | not deployed |
+| `apps/backend/` | The pipeline, the public API, and internal tooling | `api.chipsstory.com` |
+| `apps/portal/` | Developer dashboard: API keys, usage, docs, playground | `portal.chipsstory.com` |
+| `apps/landing/` | Marketing, privacy, terms, support | `chipsstory.com` |
+| `apps/mobile/` | Expo/React Native mobile app | App Store / Play |
+| `docs/` | Pipeline, eval, value-error and API docs; `STATUS.md` | — |
+| `supabase/app/`, `supabase/portal/` | Migrations, one folder per Supabase project (below) | applied by hand |
+| `tools/` | `roboflow/` training-set upload scripts, the Apple OAuth key generator | not deployed |
+| `marketing/` | App Store screenshots and the on-device onboarding shots | — |
 
-`backend/` is the only one with heavy dependencies (sharp, Roboflow, the AI
-SDK). `site/` and `portal/` carry nothing beyond Next and Supabase — keep it that
-way; the split exists so the marketing site does not drag an image stack behind
-it.
+`apps/backend/` is the only one with heavy dependencies (sharp, Roboflow, the AI
+SDK). `apps/landing/` and `apps/portal/` carry nothing beyond Next and Supabase —
+keep it that way; the split exists so the marketing site does not drag an image
+stack behind it.
 
 ## Two Supabase projects — the thing that bites
 
@@ -42,18 +46,21 @@ import either into a client component.
 
 ## Where the docs are
 
-- `backend/docs/pipeline.md` — the counting pipeline, its tuned constants, the
+- `docs/pipeline.md` — the counting pipeline, its tuned constants, the
   current measured accuracy, and the hypotheses that have already been tested
   and killed. **Start here for any CV work.**
-- `backend/docs/eval.md` — the evaluation harness: how to label images, run
+- `docs/eval.md` — the evaluation harness: how to label images, run
   sweeps, and read the numbers without fooling yourself.
-- `backend/docs/api-portal.md` — the public API, key auth, metering, quotas.
-- `backend/AGENTS.md` — Next.js 16 warning. It is not the Next.js you know; read
+- `docs/api-portal.md` — the public API, key auth, metering, quotas.
+- `docs/value-errors.md` — why about one photo in eight comes back with a wildly
+  wrong total.
+- `docs/STATUS.md` — where things live and what's in flight.
+- `apps/backend/AGENTS.md` — Next.js 16 warning. It is not the Next.js you know; read
   `node_modules/next/dist/docs/` before writing route or page code.
 
 ## Commands
 
-All from `backend/`:
+All from `apps/backend/`:
 
 ```bash
 npm run dev            # the only server anything else talks to
@@ -70,7 +77,7 @@ Internal surfaces, both gated by a shared secret in the `x-eval-key` /
 
 ## Operational gotchas
 
-**`REVIEW_SECRET` in `backend/.env.local` has an unbalanced opening quote.** The
+**`REVIEW_SECRET` in `apps/backend/.env.local` has an unbalanced opening quote.** The
 `"` is part of the value. dotenv only strips a quote pair when the value both
 opens and closes with one, so the server reads it with the quote included and
 anything authenticating against it must too. `scripts/eval-run.mjs` replicates
@@ -98,7 +105,7 @@ other host.
 gitignored (`.gitignore:121`, `:124`). They are real credentials — do not commit
 them and do not paste their contents anywhere.
 
-Lint is not clean repo-wide. `src/app/lib/referenceColor.ts`,
+Lint is not clean repo-wide. In `apps/backend/src/app/`, `lib/referenceColor.ts`,
 `api/chips/analysis/*`, `api/chips/count/test/` and
 `api/chips/stacks/[snapshotId]/counts` carry pre-existing errors. New code
 should lint clean; do not treat existing noise as a regression you caused.

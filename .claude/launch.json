@@ -2,22 +2,22 @@
     "version": "0.0.1",
     "configurations": [
         {
-            "name": "site",
+            "name": "landing",
             "runtimeExecutable": "npm",
-            "runtimeArgs": ["run", "dev", "--prefix", "site"],
+            "runtimeArgs": ["run", "dev", "--prefix", "apps/landing"],
             "port": 3000,
             "autoPort": true
         },
         {
             "name": "portal",
             "runtimeExecutable": "npm",
-            "runtimeArgs": ["run", "dev", "--prefix", "portal"],
+            "runtimeArgs": ["run", "dev", "--prefix", "apps/portal"],
             "port": 3002
         },
         {
             "name": "backend",
             "runtimeExecutable": "npm",
-            "runtimeArgs": ["run", "dev", "--prefix", "backend"],
+            "runtimeArgs": ["run", "dev", "--prefix", "apps/backend"],
             "port": 3001,
             "autoPort": true
         }

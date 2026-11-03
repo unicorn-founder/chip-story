@@ -119,13 +119,13 @@ app.*.symbols
 !/dev/ci/**/Gemfile.lock
 /AuthKey_U2UZUNGBBV.p8
 /AuthKey_U2UZUNGBBV_OAuth_Key.p8
-/app/.env
+/apps/mobile/.env
 /.idea/
 /client_secret_774922056849-0mknku52b4bf4rubmumnfl0kv663oseo.apps.googleusercontent.com.json
-/roboflow/node_modules/
-/roboflow/stack-images/
-/roboflow/framing-stacks/
-/roboflow/chip-references/
+/tools/roboflow/node_modules/
+/tools/roboflow/stack-images/
+/tools/roboflow/framing-stacks/
+/tools/roboflow/chip-references/
 
 # Uncropped demo photo originals — contain identifiable people.
 # Kept locally for reference; must never be committed or served.
