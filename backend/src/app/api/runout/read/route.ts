@@ -1,0 +1,127 @@
+// app/api/runout/read/route.ts
+//
+// Reads an all-in runout for the runout reel: hole cards, board, the moment
+// each street turns face up, and exact equity per street. The app renders the
+// overlay and composites the video on-device; this route never sees the video,
+// only a frame mosaic the client built from it (see app/lib/runout/read-runout).
+//
+//   POST { mosaicUrl, fps, cols, frameCount }
+//
+// Streams NDJSON, like /api/chips/scan:
+//   { phase:"frames", frameCount }
+//   { phase:"overview", frames }                 after the first model call
+//   { phase:"result", near, far, board, sure, reveals, equity, flags, ... }
+//   { phase:"error", error }
+//
+// `equity` is null until all nine cards are known. When the user corrects a
+// card on the confirm screen the app recomputes equity itself — equity.ts has
+// no dependencies for exactly that reason — rather than calling back here.
+//
+// Auth: the app's Supabase session (Authorization: Bearer <access_token>), or
+// the eval secret in x-eval-key for scripts/runout-read.mjs.
+
+import { NextRequest } from 'next/server';
+import { getSupabaseAdmin } from '@/app/lib/supabase';
+import { evalAuthed } from '@/app/lib/eval-auth';
+import { readRunout } from '@/app/lib/runout/read-runout';
+import { runout, CardCode } from '@/app/lib/runout/equity';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+// Two sequential vision calls of up to 50s each (read-runout's CALL_TIMEOUT_MS),
+// unlike the scan route's concurrent per-stack reads. 60 would cut the second
+// call off whenever the gateway is slow.
+export const maxDuration = 120;
+
+const FETCH_TIMEOUT_MS = 15_000;
+/** A 6 fps, 480px-wide mosaic of a 30s clip is ~5MB at JPEG q80. */
+const MAX_MOSAIC_BYTES = 20 * 1024 * 1024;
+const MAX_FRAMES = 300;
+
+function assertAllowedUrl(rawUrl: string): URL {
+    let url: URL;
+    try { url = new URL(rawUrl); } catch { throw new Error('Invalid mosaicUrl.'); }
+    if (url.protocol !== 'https:') throw new Error('mosaicUrl must use https.');
+    const projectUrl = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const allowedHost = projectUrl ? new URL(projectUrl).host : null;
+    if (allowedHost) { if (url.host !== allowedHost) throw new Error('mosaicUrl host not allowed.'); }
+    else if (!url.host.endsWith('.supabase.co')) throw new Error('mosaicUrl host not allowed.');
+    if (!url.pathname.startsWith('/storage/v1/object/')) throw new Error('mosaicUrl must point to a Supabase Storage object.');
+    return url;
+}
+
+async function fetchMosaic(url: URL): Promise<Buffer> {
+    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`Failed to fetch mosaic (${res.status}).`);
+    if (!(res.headers.get('content-type') ?? '').startsWith('image/')) throw new Error('mosaicUrl did not return an image.');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > MAX_MOSAIC_BYTES) throw new Error('Mosaic exceeds maximum size.');
+    return buf;
+}
+
+async function authorized(req: NextRequest): Promise<boolean> {
+    if (evalAuthed(req)) return true;
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization')?.trim() ?? '');
+    if (!m) return false;
+    const { data, error } = await getSupabaseAdmin().auth.getUser(m[1]);
+    return !error && !!data.user;
+}
+
+export async function POST(req: NextRequest) {
+    if (!(await authorized(req))) {
+        return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const { mosaicUrl } = body;
+    const fps = Number(body.fps), cols = Number(body.cols), frameCount = Number(body.frameCount);
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+            const send = (o: unknown) => controller.enqueue(encoder.encode(JSON.stringify(o) + '\n'));
+            try {
+                if (!mosaicUrl) throw new Error('mosaicUrl is required.');
+                if (!(fps > 0 && fps <= 30)) throw new Error('fps must be between 0 and 30.');
+                if (!Number.isInteger(cols) || cols < 1) throw new Error('cols must be a positive integer.');
+                if (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > MAX_FRAMES) {
+                    throw new Error(`frameCount must be an integer between 2 and ${MAX_FRAMES}.`);
+                }
+
+                const mosaic = await fetchMosaic(assertAllowedUrl(mosaicUrl));
+                send({ phase: 'frames', frameCount });
+
+                const read = await readRunout(mosaic, { fps, cols, frameCount }, (phase, detail) => {
+                    if (phase === 'overview') send({ phase: 'overview', frames: detail?.frames });
+                });
+
+                const known = (cs: (CardCode | null)[]): cs is CardCode[] => cs.every((c) => c !== null);
+                const distinct = new Set([...read.near, ...read.far, ...read.board]).size === 9;
+                let equity = null;
+                if (known(read.near) && known(read.far) && known(read.board) && distinct) {
+                    // near = a, far = b. The app maps near to "me" by default.
+                    const r = runout(read.near, read.far, read.board);
+                    equity = {
+                        streets: r.streets.map((s) => ({
+                            street: s.street, near: s.display[0], far: s.display[1],
+                            exact: { near: s.equity.a, far: s.equity.b },
+                        })),
+                        winner: r.winner === 'a' ? 'near' : r.winner === 'b' ? 'far' : 'split',
+                        nearHand: r.handA,
+                        farHand: r.handB,
+                    };
+                }
+
+                send({ phase: 'result', ...read, equity });
+                controller.close();
+            } catch (e) {
+                console.error('[runout/read]', e);
+                send({ phase: 'error', error: e instanceof Error ? e.message : 'Unknown error' });
+                controller.close();
+            }
+        },
+    });
+
+    return new Response(stream, {
+        headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' },
+    });
+}
