@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import Link from "next/link";
+import { SiteFooter, SiteNav } from "../../components/chrome";
 
 export const metadata = {
     title: "Privacy Policy",
@@ -11,19 +11,20 @@ const COMPANY_ADDRESS_LINE1 = "Weilburger Straße 16";
 const COMPANY_ADDRESS_LINE2 = "60326 Frankfurt am Main";
 const PRIVACY_EMAIL = "privacy@chipsstory.com";
 
+// The site tokens (globals.css), so these pages follow light and dark mode.
 const COLORS = {
-  bg: "#0B0E0F",
-  bgCard: "#131819",
-  bgWarn: "rgba(201, 168, 76, 0.08)",
-  border: "#1f2729",
-  borderWarn: "rgba(201, 168, 76, 0.3)",
-  green: "#1B8C5A",
-  greenLight: "#22B573",
-  gold: "#C9A84C",
-  white: "#E8EAE9",
-  grey: "#7A8584",
-  greyLight: "#9EAAA8",
-  greyDark: "#3a4544",
+  bg: "var(--canvas)",
+  bgCard: "var(--surface)",
+  bgWarn: "var(--raised)",
+  border: "var(--border)",
+  borderWarn: "var(--border-strong)",
+  green: "var(--accent-ink)",
+  greenLight: "var(--accent-ink)",
+  gold: "var(--accent-ink)",
+  white: "var(--text)",
+  grey: "var(--text-2)",
+  greyLight: "var(--text-2)",
+  greyDark: "var(--text-3)",
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -56,8 +57,8 @@ function UL({ items }: { items: (string | ReactNode)[] }) {
 
 /** Callout box used for important consent / rights notices */
 function InfoBox({ children, variant = "neutral" }: { children: ReactNode; variant?: "neutral" | "warn" }) {
-  const bg = variant === "warn" ? COLORS.bgWarn : "rgba(27,140,90,0.08)";
-  const border = variant === "warn" ? COLORS.borderWarn : "rgba(27,140,90,0.25)";
+  const bg = variant === "warn" ? COLORS.bgWarn : "rgba(212,232,21,0.06)";
+  const border = variant === "warn" ? COLORS.borderWarn : "rgba(212,232,21,0.22)";
   return (
       <div style={{
         padding: "16px 20px", borderRadius: 12, background: bg,
@@ -73,27 +74,11 @@ export default function Page() {
   return (
       <div style={{
         background: COLORS.bg, color: COLORS.white, minHeight: "100vh",
-        fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif",
+        fontFamily: "var(--sans)",
         WebkitFontSmoothing: "antialiased",
       }}>
         {/* Nav */}
-        <nav style={{
-          padding: "16px 32px", display: "flex", justifyContent: "space-between",
-          alignItems: "center", borderBottom: `1px solid ${COLORS.border}`,
-        }}>
-          <Link href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
-            <div style={{
-              width: 36, height: 36, borderRadius: "50%",
-              background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 13, fontWeight: 800, color: "#fff",
-            }}>CS</div>
-            <span style={{ fontWeight: 700, fontSize: "1.2rem", color: COLORS.white }}>Chips Story</span>
-          </Link>
-          <Link href="/" style={{
-            color: COLORS.greyLight, textDecoration: "none", fontSize: "0.9rem", fontWeight: 500,
-          }}>← Back to home</Link>
-        </nav>
+        <SiteNav />
 
         {/* Content */}
         <main style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px 100px" }}>
@@ -104,8 +89,8 @@ export default function Page() {
           }}>Legal</p>
 
           <h1 style={{
-            fontSize: "clamp(2rem, 4vw, 2.8rem)", fontWeight: 800,
-            letterSpacing: -1, marginBottom: 12, color: COLORS.white,
+            fontSize: "clamp(2.6rem, 6vw, 3.75rem)", fontWeight: 800, fontFamily: "var(--display)",
+            letterSpacing: "-0.04em", marginBottom: 12, color: COLORS.white,
           }}>Privacy Policy</h1>
 
           <p style={{
@@ -377,21 +362,8 @@ export default function Page() {
               </a>.
             </P>
           </Section>
-
-          {/* Footer */}
-          <div style={{
-            marginTop: 48, paddingTop: 32,
-            borderTop: `1px solid ${COLORS.border}`,
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            fontSize: "0.8rem", color: COLORS.greyDark, flexWrap: "wrap", gap: 16,
-          }}>
-            <span>© 2026 Smaipa AI UG (haftungsbeschränkt)</span>
-            <div style={{ display: "flex", gap: 20 }}>
-              <Link href="/terms" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Terms</Link>
-              <Link href="/" style={{ color: COLORS.greyDark, textDecoration: "none" }}>Home</Link>
-            </div>
-          </div>
         </main>
+        <SiteFooter />
       </div>
   );
 }

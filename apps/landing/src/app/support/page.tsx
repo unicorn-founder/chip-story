@@ -1,22 +1,23 @@
 "use client"
 
 import { useState } from "react";
-import Link from "next/link";
+import { SiteFooter, SiteNav } from "../../components/chrome";
 
+// The site tokens (globals.css), so these pages follow light and dark mode.
 const COLORS = {
-  bg: "#0B0E0F",
-  bgCard: "#131819",
-  bgCardHover: "#1a1f21",
-  border: "#1f2729",
-  borderHover: "#2a3634",
-  green: "#1B8C5A",
-  greenLight: "#22B573",
-  greenGlow: "rgba(27, 140, 90, 0.15)",
-  gold: "#C9A84C",
-  white: "#E8EAE9",
-  grey: "#7A8584",
-  greyLight: "#9EAAA8",
-  greyDark: "#3a4544",
+  bg: "var(--canvas)",
+  bgCard: "var(--surface)",
+  bgCardHover: "var(--raised)",
+  border: "var(--border)",
+  borderHover: "var(--border-strong)",
+  green: "var(--accent-ink)",
+  greenLight: "var(--accent-ink)",
+  greenGlow: "var(--lime-soft)",
+  gold: "var(--accent-ink)",
+  white: "var(--text)",
+  grey: "var(--text-2)",
+  greyLight: "var(--text-2)",
+  greyDark: "var(--text-3)",
 };
 
 function FAQItem({ question, answer }: { question: string; answer: string }) {
@@ -148,67 +149,12 @@ export default function SupportPage() {
         background: COLORS.bg,
         color: COLORS.white,
         minHeight: "100vh",
-        fontFamily: "var(--font-outfit), 'Outfit', 'Sora', system-ui, sans-serif",
+        fontFamily: "var(--sans)",
         WebkitFontSmoothing: "antialiased",
       }}
     >
       {/* Nav */}
-      <nav
-        style={{
-          padding: "16px 32px",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          borderBottom: `1px solid ${COLORS.border}`,
-        }}
-      >
-        <Link
-          href="/"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            textDecoration: "none",
-          }}
-        >
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 13,
-              fontWeight: 800,
-              color: "#fff",
-            }}
-          >
-            CS
-          </div>
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: "1.2rem",
-              color: COLORS.white,
-            }}
-          >
-            Chips Story
-          </span>
-        </Link>
-        <Link
-          href="/"
-          style={{
-            color: COLORS.greyLight,
-            textDecoration: "none",
-            fontSize: "0.9rem",
-            fontWeight: 500,
-          }}
-        >
-          ← Back to home
-        </Link>
-      </nav>
+      <SiteNav />
 
       {/* Content */}
       <main style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px 100px" }}>
@@ -227,9 +173,9 @@ export default function SupportPage() {
 
         <h1
           style={{
-            fontSize: "clamp(2rem, 4vw, 2.8rem)",
-            fontWeight: 800,
-            letterSpacing: -1,
+            fontSize: "clamp(2.6rem, 6vw, 3.75rem)",
+            fontWeight: 800, fontFamily: "var(--display)",
+            letterSpacing: "-0.04em",
             marginBottom: 12,
             color: COLORS.white,
           }}
@@ -304,8 +250,8 @@ export default function SupportPage() {
               style={{
                 padding: "20px 24px",
                 borderRadius: 12,
-                background: "rgba(27,140,90,0.1)",
-                border: `1px solid rgba(27,140,90,0.2)`,
+                background: "rgba(212,232,21,0.08)",
+                border: `1px solid rgba(212,232,21,0.2)`,
                 color: COLORS.greenLight,
                 fontWeight: 600,
                 fontSize: "0.95rem",
@@ -370,8 +316,8 @@ export default function SupportPage() {
                   padding: "14px 32px",
                   borderRadius: 50,
                   border: "none",
-                  background: `linear-gradient(135deg, ${COLORS.green}, ${COLORS.greenLight})`,
-                  color: "#fff",
+                  background: "var(--lime)",
+                  color: "var(--on-accent)",
                   fontWeight: 600,
                   fontSize: "0.95rem",
                   cursor: "pointer",
@@ -463,45 +409,8 @@ export default function SupportPage() {
             </p>
           </div>
         </div>
-
-        {/* Footer */}
-        <div
-          style={{
-            marginTop: 64,
-            paddingTop: 32,
-            borderTop: `1px solid ${COLORS.border}`,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            fontSize: "0.8rem",
-            color: COLORS.greyDark,
-            flexWrap: "wrap",
-            gap: 16,
-          }}
-        >
-          <span>© 2026 Smaipa AI UG (haftungsbeschränkt)</span>
-          <div style={{ display: "flex", gap: 20 }}>
-            <Link
-              href="/privacy"
-              style={{ color: COLORS.greyDark, textDecoration: "none" }}
-            >
-              Privacy
-            </Link>
-            <Link
-              href="/terms"
-              style={{ color: COLORS.greyDark, textDecoration: "none" }}
-            >
-              Terms
-            </Link>
-            <Link
-              href="/"
-              style={{ color: COLORS.greyDark, textDecoration: "none" }}
-            >
-              Home
-            </Link>
-          </div>
-        </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

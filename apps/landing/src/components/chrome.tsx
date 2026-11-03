@@ -1,0 +1,87 @@
+// The nav and footer shared by every page. Section links are absolute
+// (`/#players`), so they work from the legal pages as well as the landing page.
+
+import Link from 'next/link';
+import styles from './chrome.module.css';
+import { ThemeToggle } from './theme-toggle';
+
+export const PORTAL = 'https://portal.chipsstory.com';
+
+export function Mark({ size = 22 }: { size?: number }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10.25" stroke="var(--accent-ink)" strokeWidth="1.5" />
+            <circle cx="12" cy="12" r="5.5" stroke="var(--accent-ink)" strokeWidth="1.5" />
+            {[0, 60, 120, 180, 240, 300].map(a => (
+                <rect key={a} x="11.1" y="1.8" width="1.8" height="3.4" rx="0.6" fill="var(--accent-ink)" transform={`rotate(${a} 12 12)`} />
+            ))}
+        </svg>
+    );
+}
+
+export function Wordmark() {
+    return (
+        <Link href="/" className={styles.wordmark} aria-label="Poker Creator home">
+            <Mark />
+            <span>Poker Creator</span>
+        </Link>
+    );
+}
+
+export function SiteNav() {
+    return (
+        <header className={styles.nav}>
+            <div className={styles.navInner}>
+                <Wordmark />
+                <nav className={styles.navLinks} aria-label="Main">
+                    <Link href="/#studio">Studio</Link>
+                    <Link href="/#stacks">Stack tracking</Link>
+                    <Link href="/#pricing">Pricing</Link>
+                    <Link href="/#faq">FAQ</Link>
+                </nav>
+                <div className={styles.navEnd}>
+                    <ThemeToggle />
+                    <a href={PORTAL} className={styles.navCta}>Get an API key</a>
+                </div>
+            </div>
+        </header>
+    );
+}
+
+export function SiteFooter() {
+    return (
+        <footer className={styles.footer}>
+            <div className={styles.footerInner}>
+                <div className={styles.footerBrand}>
+                    <Wordmark />
+                    <p>The creator studio for poker.</p>
+                </div>
+                <div className={styles.footerCols}>
+                    <div>
+                        <h4>Product</h4>
+                        <Link href="/#studio">Studio</Link>
+                        <Link href="/#stacks">Stack tracking</Link>
+                        <Link href="/#how">How it works</Link>
+                        <Link href="/#pricing">Pricing</Link>
+                        <Link href="/#faq">FAQ</Link>
+                    </div>
+                    <div>
+                        <h4>Developers</h4>
+                        <a href={`${PORTAL}/docs`}>API docs</a>
+                        <a href={PORTAL}>Developer portal</a>
+                        </div>
+                    <div>
+                        <h4>Company</h4>
+                        <Link href="/support">Support</Link>
+                        <Link href="/privacy">Privacy</Link>
+                        <Link href="/terms">Terms</Link>
+                    </div>
+                </div>
+            </div>
+            <div className={styles.footerBase}>
+                <span>© {new Date().getFullYear()} Smaipa AI UG (haftungsbeschränkt)</span>
+                <span>Poker Creator is a content tool, not a gambling service. Play responsibly.</span>
+            </div>
+        </footer>
+    );
+}

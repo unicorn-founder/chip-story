@@ -30,3 +30,20 @@ The projects moved from the root into `apps/` (`backend/` → `apps/backend/`,
 `backend/docs/` into `docs/`, `backend/supabase/migrations/` split into
 `supabase/app/` and `supabase/portal/`, and `roboflow/` into `tools/`. Each
 Vercel project's Root Directory has to point at its new `apps/…` folder.
+
+## Open: bring the app in line with the site
+
+The landing page (`apps/landing`) was redesigned on 2026-11-03 for the rebrand to
+**Poker Creator**. The app hasn't followed yet. When it does, change:
+
+- **Palette:** drop the green-tinted "night felt" colours for the site's
+  neutral ones, with lime as the only accent. In
+  `apps/mobile/constants/design.ts`: canvas `#0A0A0A`, sunken `#050505`,
+  surface `#121212`, raised `#1A1A1A`, text `#F5F5F5`, secondary `#A3A3A3`,
+  tertiary `#6E6E6E`, lime `#D4E815` unchanged. Also drop the felt and lamp
+  gradients. Source of truth: `apps/landing/src/app/globals.css`.
+- **Type:** Schibsted Grotesk for headings and text instead of Instrument Serif
+  and Geist; Geist Mono stays for numbers.
+- **Name:** "Chips Story" → "Poker Creator" in the app, the store listing, and
+  the overlay of generated hand reels (the sample reel on the site still shows
+  "Chips Story").
