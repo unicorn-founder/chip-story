@@ -10,6 +10,7 @@
 // multiway pot follow.
 
 import { useSyncExternalStore } from 'react';
+import * as FileSystem from 'expo-file-system/legacy';
 import { normalizeStyle, preferredStyle, type ReelStyle } from '@/lib/hand/style';
 import type { CardCode } from '@/lib/hand/equity';
 import type { Action, Street } from '@/lib/hand/hand';
@@ -55,6 +56,8 @@ export interface RunoutResult {
 
 export interface ReadState {
     step: ReadStep;
+    /** When the read reached the server: from then on it finishes there even if the app is suspended. */
+    requestedAt?: number;
     frameCount?: number;
     error?: string;
     result?: RunoutResult;
@@ -77,8 +80,11 @@ export type StampKind = 'none' | 'win' | 'eliminated' | 'win-eliminated' | 'doub
 /** How the runout shows on the reel: the full card, a one-row strip, or nothing. */
 export type OverlayStyle = 'card' | 'strip' | 'none';
 
-/** Top-left corner as a fraction of the 360×640 reel canvas, and a scale from that corner. */
-export interface Placement { x: number; y: number; scale: number }
+/**
+ * Top-left corner as a fraction of the 360×640 reel canvas, a scale from that
+ * corner, and a rotation in degrees about the box's centre.
+ */
+export interface Placement { x: number; y: number; scale: number; rotation?: number }
 
 export interface ReelLayout {
     overlay: OverlayStyle;
@@ -94,6 +100,80 @@ export const DEFAULT_LAYOUT: ReelLayout = {
     strip: { x: 10 / 360, y: 0.77, scale: 1 },
     hook: { x: 24 / 360, y: 0.1, scale: 1 },
 };
+
+// ── Layers ────────────────────────────────────────────────────────────
+//
+// Everything placed on the reel is a layer with its own time span, as in
+// CapCut: any number of texts, runout overlays (card or strip), photos, GIFs
+// and extra sounds. Later layers draw on top. A runout overlay that should
+// leave and come back is two runout layers (Split does that).
+
+/** Seconds into the clip; `to` is exclusive. */
+interface Span { id: string; from: number; to: number }
+
+export type TextLook = ReelStyle['hook'];
+export type TextLayer = Span & { kind: 'text'; text: string; place: Placement; /** Own look; unset follows the reel style. */ look?: TextLook };
+export type RunoutLayer = Span & { kind: 'runout'; variant: 'card' | 'strip'; place: Placement };
+type Media = Span & { uri: string; /** Width ÷ height. */ aspect: number; place: Placement };
+export type ImageLayer = Media & { kind: 'image' };
+export type GifLayer = Media & { kind: 'gif' };
+export type AudioLayer = Span & {
+    kind: 'audio';
+    /** file:// URI of the extracted sound (m4a). */
+    uri: string;
+    name: string;
+    /** Where in the sound the span starts, seconds. */
+    offset: number;
+    /** The sound's full length, which bounds trimming. */
+    length: number;
+    volume: number;
+};
+export type ReelLayer = TextLayer | RunoutLayer | ImageLayer | GifLayer | AudioLayer;
+export type VisualLayer = Exclude<ReelLayer, AudioLayer>;
+
+/** Shortest span a layer can be trimmed to. */
+export const MIN_SPAN = 0.3;
+/** A span's end before the clip's length is known: "to the end". Spans are read clamped to the clip. */
+export const OPEN_END = 1e5;
+/** Width of a photo or GIF before scaling, on the 360-wide canvas. */
+export const MEDIA_W = 150;
+
+export function newLayerId(): string {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * The draft's layers. Drafts made before layers existed had one hook and one
+ * overlay style; they become a text and a runout layer over the whole clip.
+ */
+export function layersOf(d: HandDraft): ReelLayer[] {
+    if (d.layers) return d.layers;
+    const l = d.layout ?? DEFAULT_LAYOUT;
+    const end = d.clip.duration > 0 ? d.clip.duration : OPEN_END;
+    return [
+        ...(d.hook ? [{ id: 'hook', kind: 'text' as const, text: d.hook, place: l.hook, from: 0, to: end }] : []),
+        ...(l.overlay !== 'none' ? [{ id: 'runout', kind: 'runout' as const, variant: l.overlay, place: l[l.overlay], from: 0, to: end }] : []),
+    ];
+}
+
+export function isVisual(l: ReelLayer): l is VisualLayer {
+    return l.kind !== 'audio';
+}
+
+export const shownAt = (l: { from: number; to: number }, t: number) => t >= l.from - 0.001 && t < l.to;
+
+/** Picks the first hook suggestion once, as a text layer at the top. */
+export function withAutoHook(d: HandDraft, text: string): HandDraft {
+    if (d.hook !== null) return d;
+    if (!d.layers) return { ...d, hook: text };
+    const layer: TextLayer = { id: newLayerId(), kind: 'text', text, place: DEFAULT_LAYOUT.hook, from: 0, to: d.clip.duration > 0 ? d.clip.duration : OPEN_END };
+    return { ...d, hook: text, layers: [layer, ...d.layers] };
+}
+
+/** The stamp's span: from when the hand is decided (or `fallback`) to the end, unless moved. */
+export function stampSpanOf(d: HandDraft, fallback: number): { from: number; to: number } {
+    return d.stampSpan ?? { from: fallback, to: d.clip.duration || 1 };
+}
 
 /** The draft's style; drafts without one use the style picked last. */
 export function styleOf(d: HandDraft): ReelStyle {
@@ -124,9 +204,19 @@ export interface HandDraft {
     /** Pot already in the middle when the clip starts on the flop with no preflop action entered. */
     flopPot: number | null;
     actions: Action[];
+    /** False from the start of a read until its result has been looked at; the in-app banner shows until then. */
+    readSeen?: boolean;
+    /** The auto-picked hook; null until one is picked, so it is picked once. */
     hook: string | null;
     stamp: StampKind;
+    /** When the stamp shows; unset, from the moment the hand is decided to the end. */
+    stampSpan?: { from: number; to: number };
     watermark: boolean;
+    /** Unset on drafts made before layers; see layersOf. */
+    layers?: ReelLayer[];
+    /** The clip's own sound, 0..1 (0 mutes it). */
+    soundVolume?: number;
+    /** Placements before layers; read only to migrate. */
     layout?: ReelLayout;
     /** A copy of the style the reel was made with; edits never change a saved style. */
     style?: ReelStyle;
@@ -134,10 +224,34 @@ export interface HandDraft {
 }
 
 // Kept on the global object in development, so a code reload doesn't throw away
-// the hand being edited (and the read that produced it).
+// the hand being edited (and the read that produced it), and in a file, so it
+// survives the app being closed while a read finishes on the server.
 const g = globalThis as { __handDraft?: HandDraft | null };
 let draft: HandDraft | null = __DEV__ ? g.__handDraft ?? null : null;
 const listeners = new Set<() => void>();
+const DRAFT_FILE = `${FileSystem.documentDirectory}hand-draft.json`;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function save() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        const write = draft
+            ? FileSystem.writeAsStringAsync(DRAFT_FILE, JSON.stringify(draft))
+            : FileSystem.deleteAsync(DRAFT_FILE, { idempotent: true });
+        void write.catch(() => {});
+    }, 400);
+}
+
+/** The draft saved by the last run, loaded once at start-up; a draft already in memory wins. */
+export const draftRestored: Promise<void> = FileSystem.readAsStringAsync(DRAFT_FILE)
+    .then((s) => {
+        if (draft) return;
+        draft = JSON.parse(s) as HandDraft;
+        if (__DEV__) g.__handDraft = draft;
+        emit();
+    })
+    .catch(() => {});
 
 function emit() {
     listeners.forEach((l) => l());
@@ -150,6 +264,7 @@ export function getHandDraft(): HandDraft | null {
 export function setHandDraft(next: HandDraft | null) {
     draft = next;
     if (__DEV__) g.__handDraft = next;
+    save();
     emit();
 }
 
@@ -158,6 +273,7 @@ export function updateHandDraft(fn: (d: HandDraft) => HandDraft, id?: string) {
     if (!draft || (id && draft.id !== id)) return;
     draft = fn(draft);
     if (__DEV__) g.__handDraft = draft;
+    save();
     emit();
 }
 

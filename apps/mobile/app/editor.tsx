@@ -4,8 +4,11 @@
 // stage with the canvas, a playback row with undo/redo and fullscreen, a
 // multi-track timeline (the template as the main clip, one bar per layer) and a
 // white icon toolbar. Selecting a layer — on the canvas or its bar — swaps in the
-// clip toolbar: Edit, Style, Duplicate, Forward, Delete. Templates, Stats and
-// Format open as panels; Stickers, GIF and Media as sheets.
+// clip toolbar: Edit, Style, Duplicate, Forward, Reset, Delete. On the canvas a
+// layer has the same controls as on a hand reel (components/editor/layer-handle):
+// drag with centre snapping, the corner handle or a pinch to resize, a twist to
+// rotate, ✕ to delete. Templates, Stats and Format open as panels; Stickers,
+// GIF and Media as sheets.
 //
 // The canvas holds a template — the stack story, the stack chart poster or the
 // recap collage — with text, stickers and GIFs on top. Export renders an image
@@ -19,30 +22,29 @@
 // snapshot-detail, event-chart-share and busto-share redirect here.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import type { GiphyMedia } from '@giphy/react-native-sdk';
-import { radius } from '@/constants/design';
-import { DarkTheme, useTheme } from '@/hooks/use-theme';
-import { Icon } from '@/components/cs/icon';
+import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { StatePanel } from '@/components/cs/layout';
 import { analytics } from '@/services/mixpanel';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import type { EventResult } from '@/services/events';
 import {
-    ASPECT, BASE_W, CHART_THEMES, FORMATS, FORMAT_RATIO, OUTPUT, STICKER_THEMES, TEXT_COLORS, TEXT_FONTS, newId, sticker,
+    ASPECT, CHART_THEMES, FORMATS, FORMAT_RATIO, OUTPUT, STICKER_THEMES, newId, sticker,
     type Doc, type El, type Format, type StatKey, type StickerEl, type StickerTheme, type Template, type TextEl,
 } from '@/components/editor/model';
 import { bigBlinds, averageStack, loadEditorData, type EditorData, type EditorSnap } from '@/components/editor/data';
-import { EditorCanvas, type DragState } from '@/components/editor/canvas';
+import { EditorCanvas } from '@/components/editor/canvas';
+import { TextComposer } from '@/components/editor/text-composer';
 import { CHART_SWATCH } from '@/components/editor/templates';
-import { SKINS, TEXT_FAMILY } from '@/components/editor/stickers';
+import { SKINS } from '@/components/editor/stickers';
 import { GifSheet, MediaSheet, ReadySheet, RenderingOverlay, StickersSheet } from '@/components/editor/sheets';
-import { Panel, PlaybackRow, RatioTool, RoundTool, STAGE, Timeline, Toolbar, TopBar, type ToolItem } from '@/components/editor/chrome';
+import { Panel, PlaybackRow, RatioTool, RoundTool, Timeline, Toolbar, TopBar, type ToolItem, useEditorColors } from '@/components/editor/chrome';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
 import { VIDEO_SECONDS, cancelRender, renderImage, renderVideo, saveToPhotos, shareTo, type Rendered, type ShareTarget } from '@/components/editor/export';
 
@@ -75,11 +77,14 @@ const storageKey = (eventId: string, template: Template) => `editor_doc_v2_${eve
 
 export default function EditorScreen() {
     return (
-        <DarkTheme screen>
+        <AppThemeProvider>
             <Editor />
-        </DarkTheme>
+        </AppThemeProvider>
     );
 }
+
+/** The id the canvas gives a new text while it is being written. */
+const NEW_TEXT = 'new-text';
 
 type TextDraft = { id: string | null; text: string; font: TextEl['font']; color: string; bg: boolean; cx: number; cy: number; scale: number; rotation: number };
 
@@ -87,7 +92,8 @@ function Editor() {
     const params = useLocalSearchParams<{ snapshotId?: string; eventId?: string; template?: Template; sheet?: string }>();
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { c, t } = useTheme();
+    const { c } = useTheme();
+    const e = useEditorColors();
 
     const [data, setData] = useState<EditorData | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -98,9 +104,9 @@ function Editor() {
     const [sheet, setSheet] = useState<'stickers' | 'gif' | 'media' | null>(null);
     const [stickerTheme, setStickerTheme] = useState<StickerTheme>('ink');
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [drag, setDrag] = useState<DragState>({ dragging: false, overTrash: false, centered: false });
     const [draft, setDraft] = useState<TextDraft | null>(null);
     const [kb, setKb] = useState(0);
+    const [composerH, setComposerH] = useState(200);
     const [preview, setPreview] = useState(false);
     const [rendering, setRendering] = useState<number | null>(null);
     const [ready, setReady] = useState<{ file: Rendered; saved: boolean } | null>(null);
@@ -193,12 +199,16 @@ function Editor() {
     // ── Canvas size ────────────────────────────────────────────────────
     const aspect = ASPECT[doc?.format ?? 'story'];
     const bottomSafe = Math.max(insets.bottom, 8);
+    /** Where the text composer sits: on the keyboard, or on the screen's edge (it fills the safe area itself). */
+    const textBottom = kb;
     const stageH = preview
         ? SH - insets.top - bottomSafe
-        : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
+        : draft
+            // Writing: the canvas fits between the top bar and the composer, above the keyboard.
+            ? SH - insets.top - TOP_H - composerH - textBottom - 12
+            : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
     const canvasW = Math.min(SW, stageH / aspect);
     const canvasH = canvasW * aspect;
-    const bottomTop = SH - bottomSafe - BOTTOM_H;
 
     // ── Text tool ──────────────────────────────────────────────────────
     function startText(el?: TextEl) {
@@ -206,7 +216,8 @@ function Editor() {
         setPanel(null);
         setDraft(el
             ? { id: el.id, text: el.text, font: el.font, color: el.color, bg: el.bg, cx: el.cx, cy: el.cy, scale: el.scale, rotation: el.rotation }
-            : { id: null, text: '', font: 'grotesk', color: '#FFFFFF', bg: false, cx: 0.5, cy: 0.38, scale: 1, rotation: 0 });
+            // New texts step down the canvas, so one never lands on top of another.
+            : { id: null, text: '', font: 'grotesk', color: '#FFFFFF', bg: false, cx: 0.5, cy: Math.min(0.7, 0.3 + 0.08 * (doc?.elements.filter((e) => e.type === 'text').length ?? 0)), scale: 1, rotation: 0 });
     }
 
     function finishText() {
@@ -315,6 +326,9 @@ function Editor() {
         if (key === 'forward') {
             return setElements((els) => [...els.filter((e) => e.id !== selected.id), selected]);
         }
+        if (key === 'reset') {
+            return setElements((els) => els.map((e) => (e.id === selected.id ? { ...e, scale: 1, rotation: 0 } : e)));
+        }
         if (key === 'delete') {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setElements((els) => els.filter((e) => e.id !== selected.id));
@@ -396,17 +410,25 @@ function Editor() {
     // ── Render ─────────────────────────────────────────────────────────
     if (error) {
         return (
-            <View style={[styles.screen, { paddingTop: insets.top, justifyContent: 'center' }]}>
+            <View style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top, justifyContent: 'center' }]}>
                 <StatePanel kind="error" title="Something went wrong" body={error} actionLabel="Close" onAction={() => router.back()} />
             </View>
         );
     }
     if (!data || !doc) {
-        return <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={c.accentInk} /></View>;
+        return <View style={[styles.screen, { backgroundColor: e.stage, alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={c.accentInk} /></View>;
     }
 
     const textOpen = draft != null;
-    const k = canvasW / BASE_W;
+    // While writing, the canvas shows the text as the layer itself, live, where it sits.
+    const shownDoc: Doc = !draft ? doc : {
+        ...doc,
+        elements: draft.id
+            ? doc.elements.flatMap((el) => (el.id !== draft.id ? [el] : draft.text.trim() ? [{ ...el, text: draft.text, font: draft.font, color: draft.color, bg: draft.bg } as TextEl] : []))
+            : draft.text.trim()
+                ? [...doc.elements, { id: NEW_TEXT, type: 'text', text: draft.text, font: draft.font, color: draft.color, bg: draft.bg, cx: draft.cx, cy: draft.cy, scale: 1, rotation: 0 }]
+                : doc.elements,
+    };
     const isVideo = doc.elements.some((e) => e.type === 'gif');
     const out = OUTPUT[doc.format];
     const thumb = template === 'story' ? (doc.photoUri ?? snap?.photo_url ?? null) : null;
@@ -425,61 +447,39 @@ function Editor() {
         { key: 'edit', label: 'Edit', icon: 'type', disabled: selected.type !== 'text' },
         { key: 'style', label: 'Style', icon: 'palette', disabled: selected.type !== 'sticker' },
         { key: 'duplicate', label: 'Duplicate', icon: 'copy' },
-        { key: 'forward', label: 'Forward', icon: 'layers', disabled: doc.elements[doc.elements.length - 1]?.id === selected.id },
+        { key: 'forward', label: 'Forward', icon: 'bring-forward', disabled: doc.elements[doc.elements.length - 1]?.id === selected.id },
+        { key: 'reset', label: 'Reset', icon: 'rotate' },
         { key: 'delete', label: 'Delete', icon: 'trash', danger: true },
     ] : [];
 
     const canvas = (
-        <View style={{ width: canvasW, height: canvasH }} pointerEvents={preview ? 'none' : 'auto'}>
+        <View style={{ width: canvasW, height: canvasH }} pointerEvents={preview || textOpen ? 'none' : 'auto'}>
             <EditorCanvas
                 ref={canvasRef}
-                doc={doc}
+                doc={shownDoc}
                 data={data}
                 snap={snap}
                 width={canvasW}
                 height={canvasH}
-                selectedId={preview ? null : selectedId}
-                hiddenId={draft?.id ?? null}
-                isOverTrash={(y) => y > bottomTop}
-                onDrag={setDrag}
+                selectedId={preview || textOpen ? null : selectedId}
                 onChange={(id, patch) => setElements((els) => els.map((e) => e.id === id ? { ...e, ...patch } as El : e))}
                 onDelete={(id) => { setElements((els) => els.filter((e) => e.id !== id)); setSelectedId(null); }}
                 onTap={tapLayer}
                 onTapEmpty={() => setSelectedId(null)}
             />
-            {draft ? (
-                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]}>
-                    <View style={{ position: 'absolute', left: 0, right: 0, top: draft.cy * canvasH - 30 * k, alignItems: 'center' }}>
-                        <TextInput
-                            value={draft.text}
-                            onChangeText={(v) => setDraft({ ...draft, text: v })}
-                            autoFocus
-                            multiline
-                            placeholder="Type something"
-                            placeholderTextColor="rgba(255,255,255,0.45)"
-                            selectionColor="#7C5CFF"
-                            style={[
-                                { fontSize: 30 * k, lineHeight: 36 * k, color: draft.color, textAlign: 'center', minWidth: 120, maxWidth: canvasW - 24, padding: 6, borderWidth: 1, borderStyle: 'dashed', borderColor: '#7C5CFF', borderRadius: 8 },
-                                TEXT_FAMILY[draft.font],
-                                draft.bg && { backgroundColor: draft.color === '#11142A' ? 'rgba(255,255,255,0.86)' : 'rgba(12,12,22,0.72)' },
-                            ]}
-                        />
-                    </View>
-                </View>
-            ) : null}
         </View>
     );
 
     if (preview) {
         return (
-            <Pressable style={[styles.screen, { paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setPreview(false)} accessibilityLabel="Close preview">
+            <Pressable style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setPreview(false)} accessibilityLabel="Close preview">
                 {canvas}
             </Pressable>
         );
     }
 
     return (
-        <View style={[styles.screen, { paddingTop: insets.top }]}>
+        <View style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top }]}>
             <TopBar
                 format={doc.format}
                 textOpen={textOpen}
@@ -488,7 +488,8 @@ function Editor() {
                 onExport={textOpen ? finishText : exportNow}
             />
 
-            <Pressable style={styles.stage} onPress={() => { setSelectedId(null); }}>
+            {/* Writing: the stage ends where the composer starts, so the canvas stays in view. */}
+            <Pressable style={[styles.stage, { backgroundColor: e.stage }, textOpen && { marginBottom: composerH + textBottom }]} onPress={() => { setSelectedId(null); }}>
                 {canvas}
             </Pressable>
 
@@ -502,15 +503,9 @@ function Editor() {
                         onRedo={() => travel('redo')}
                         onFullscreen={() => { setSelectedId(null); setPreview(true); }}
                     />
-                    <View style={{ height: BOTTOM_H, marginBottom: bottomSafe }}>
-                        {drag.dragging ? (
-                            <View style={styles.trash}>
-                                <View style={[styles.trashCircle, { borderColor: c.negative, backgroundColor: drag.overTrash ? c.negative : c.negativeSoft }, drag.overTrash && { transform: [{ scale: 1.12 }] }]}>
-                                    <Icon name="trash" size={24} color={drag.overTrash ? '#FFFFFF' : c.negative} />
-                                </View>
-                                <Text style={[t.labelS, { color: c.textSecondary }]}>Drag here to remove</Text>
-                            </View>
-                        ) : panel ? (
+                    {/* The deck runs to the screen's edge: its colour fills the safe area below the toolbar. */}
+                    <View style={{ height: BOTTOM_H + bottomSafe, paddingBottom: bottomSafe, backgroundColor: e.deck }}>
+                        {panel ? (
                             <EditorPanel
                                 panel={panel}
                                 tab={panelTab}
@@ -547,28 +542,19 @@ function Editor() {
                 </>
             ) : null}
 
-            {/* Text tool options, above the keyboard */}
             {textOpen && draft ? (
-                <View style={[styles.textTools, { bottom: kb + 10 }]}>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.row}>
-                        {TEXT_FONTS.map((f) => (
-                            <Pressable key={f.key} onPress={() => setDraft({ ...draft, font: f.key })}
-                                style={[styles.fontPill, { backgroundColor: draft.font === f.key ? c.accent : c.raised }]}>
-                                <Text style={[{ fontSize: 14, color: '#FFFFFF' }, TEXT_FAMILY[f.key]]}>{f.label}</Text>
-                            </Pressable>
-                        ))}
-                    </ScrollView>
-                    <View style={[styles.row, { paddingHorizontal: 20 }]}>
-                        {TEXT_COLORS.map((col) => (
-                            <Pressable key={col} onPress={() => setDraft({ ...draft, color: col })} accessibilityLabel={`Colour ${col}`}
-                                style={[styles.colorDot, { backgroundColor: col, borderColor: draft.color === col ? c.accentInk : c.borderStrong, borderWidth: draft.color === col ? 3 : 1 }]} />
-                        ))}
-                        <View style={{ flex: 1 }} />
-                        <Pressable onPress={() => setDraft({ ...draft, bg: !draft.bg })} style={[styles.fontPill, { backgroundColor: draft.bg ? c.accent : c.raised }]}>
-                            <Text style={[t.labelS, { color: '#FFFFFF' }]}>Label</Text>
-                        </Pressable>
-                    </View>
-                </View>
+                <TextComposer
+                    value={draft.text}
+                    // Updates go through the current draft: a late autocorrect after ✓ must not reopen it.
+                    onChange={(v) => setDraft((d) => d && { ...d, text: v })}
+                    onDone={finishText}
+                    font={draft.font} onFont={(f) => setDraft((d) => d && { ...d, font: f })}
+                    color={draft.color} onColor={(col) => setDraft((d) => d && { ...d, color: col })}
+                    label={draft.bg} onLabel={() => setDraft((d) => d && { ...d, bg: !d.bg })}
+                    bottom={textBottom}
+                    inset={kb > 0 ? 0 : bottomSafe}
+                    onHeight={setComposerH}
+                />
             ) : null}
 
             {sheet === 'stickers' ? (
@@ -687,12 +673,6 @@ function defaultDoc(template: Template, data: EditorData): Doc {
 }
 
 const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: STAGE },
-    stage: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: STAGE },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
-    trash: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#0E0E12' },
-    trashCircle: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5 },
-    textTools: { position: 'absolute', left: 0, right: 0, gap: 10 },
-    fontPill: { height: 34, paddingHorizontal: 14, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
-    colorDot: { width: 28, height: 28, borderRadius: 14 },
+    screen: { flex: 1 },
+    stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

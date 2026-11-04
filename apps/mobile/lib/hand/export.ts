@@ -1,14 +1,14 @@
 // lib/hand/export.ts
 //
 // The last two steps of exporting a hand reel, after the editor has captured
-// one transparent PNG per overlay state: composite them onto the clip with
+// one transparent PNG per stretch of time in which nothing changes: composite them onto the clip with
 // ffmpeg, then save the result to Photos. Also the fallback when compositing
 // fails — a still of the final state saved as an image.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { workDir } from '@/lib/hand/read';
-import { composite, posterFrame, toUri, type OverlayLayer } from '@/lib/hand/video';
+import { composite, posterFrame, toUri, type CompositeExtras, type OverlayLayer } from '@/lib/hand/video';
 
 export interface ExportedReel {
     uri: string;
@@ -28,10 +28,10 @@ async function saveToPhotos(uri: string): Promise<void> {
     await MediaLibrary.saveToLibraryAsync(uri);
 }
 
-export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], dir: string, onPhase: (p: 'compose' | 'save') => void): Promise<ExportedReel> {
+export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], extras: CompositeExtras, dir: string, onPhase: (p: 'compose' | 'save') => void): Promise<ExportedReel> {
     onPhase('compose');
     const out = toUri(`${dir}reel-${Date.now()}.mp4`);
-    await composite(clipUri, layers, out);
+    await composite(clipUri, layers, out, extras);
     onPhase('save');
     await saveToPhotos(out);
     const poster = `${dir}poster.jpg`;

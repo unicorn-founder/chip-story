@@ -1,15 +1,16 @@
 // components/editor/chrome.tsx
 //
-// The editor's frame, laid out like CapCut: a black stage, a top bar with the
+// The editor's frame, laid out like CapCut: a stage, a top bar with the
 // format pill and Export, a playback row (fullscreen · size or time · undo/redo),
 // a multi-track timeline — the template as the main clip track with "+" at its
-// end, one bar per layer below it — and a white icon toolbar that swaps to a
+// end, one bar per layer below it — and an icon toolbar that swaps to a
 // clip toolbar ("«" Edit · Style · Duplicate · Forward · Delete) while a layer
 // is selected. Tools open as panels with underlined tabs and a ✓.
 //
-// Always dark, as video editors are; the screen wraps it in DarkTheme.
+// It follows the app's light/dark theme (useEditorColors); only what sits on
+// video or on a coloured track bar stays white.
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
@@ -18,10 +19,31 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { FORMAT_RATIO, type El, type Format, type StickerKind, type Template } from './model';
 
-export const STAGE = '#000000';
-const TRACK = '#1C1C24';
 const WHITE = '#FFFFFF';
-const MUTED = 'rgba(255,255,255,0.55)';
+
+/** The editor's surfaces in the current theme: a darker stage and deck in dark, the app's greys in light. */
+export function useEditorColors() {
+    const { c, scheme } = useTheme();
+    const dark = scheme === 'dark';
+    return useMemo(() => ({
+        stage: dark ? '#000000' : c.sunken,
+        deck: dark ? '#0E0E12' : c.surface,
+        panel: dark ? '#121218' : c.surface,
+        chip: dark ? '#24242E' : c.raised,
+        track: dark ? '#1C1C24' : c.raised,
+        fg: c.text,
+        muted: c.textSecondary,
+        faint: dark ? 'rgba(255,255,255,0.28)' : 'rgba(15,18,34,0.25)',
+        line: c.borderSubtle,
+        ring: c.borderStrong,
+    }), [c, dark]);
+}
+export type EditorColors = ReturnType<typeof useEditorColors>;
+
+function useS() {
+    const e = useEditorColors();
+    return useMemo(() => makeS(e), [e]);
+}
 
 // ── Top bar ───────────────────────────────────────────────────────────
 
@@ -31,16 +53,18 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
     onClose: () => void; onFormat?: () => void; onExport: () => void;
 }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     return (
         <View style={s.topBar}>
             <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close" style={s.topIcon}>
-                <Icon name="close" size={24} color={WHITE} />
+                <Icon name="close" size={24} color={e.fg} />
             </Pressable>
             <View style={{ flex: 1 }} />
             {format && onFormat && !textOpen ? (
                 <Pressable onPress={onFormat} style={s.formatPill} accessibilityLabel="Format">
                     <Text style={s.formatText}>{FORMAT_RATIO[format]}</Text>
-                    <Icon name="chevron-down" size={12} color={WHITE} />
+                    <Icon name="chevron-down" size={12} color={e.fg} />
                 </Pressable>
             ) : null}
             <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
@@ -58,25 +82,27 @@ export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscr
     /** A video editor: play/pause in the middle, the time beside fullscreen. */
     playing?: boolean; onPlay?: () => void;
 }) {
+    const e = useEditorColors();
+    const s = useS();
     return (
         <View style={s.playback}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
                 <Pressable onPress={onFullscreen} hitSlop={10} accessibilityLabel="Preview full screen">
-                    <Icon name="maximize" size={20} color={WHITE} />
+                    <Icon name="maximize" size={20} color={e.fg} />
                 </Pressable>
                 {onPlay ? <Text style={s.playbackLabel}>{label}</Text> : null}
             </View>
             {onPlay ? (
                 <Pressable onPress={onPlay} hitSlop={12} style={s.play} accessibilityLabel={playing ? 'Pause' : 'Play'}>
-                    <Icon name={playing ? 'pause' : 'play'} size={22} color={WHITE} />
+                    <Icon name={playing ? 'pause' : 'play'} size={22} color={e.fg} />
                 </Pressable>
             ) : <Text style={s.playbackLabel}>{label}</Text>}
             <View style={{ flexDirection: 'row', gap: 18 }}>
                 <Pressable onPress={onUndo} disabled={!canUndo} hitSlop={10} accessibilityLabel="Undo">
-                    <Icon name="undo" size={20} color={canUndo ? WHITE : 'rgba(255,255,255,0.28)'} />
+                    <Icon name="undo" size={20} color={canUndo ? e.fg : e.faint} />
                 </Pressable>
                 <Pressable onPress={onRedo} disabled={!canRedo} hitSlop={10} accessibilityLabel="Redo">
-                    <Icon name="redo" size={20} color={canRedo ? WHITE : 'rgba(255,255,255,0.28)'} />
+                    <Icon name="redo" size={20} color={canRedo ? e.fg : e.faint} />
                 </Pressable>
             </View>
         </View>
@@ -108,6 +134,8 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
     onSelect: (id: string) => void; onCover: () => void; onAdd: () => void;
 }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     const layers = [...elements].reverse();
     return (
         <View style={s.timeline}>
@@ -122,14 +150,14 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                 <Pressable onPress={onCover} style={s.cover} accessibilityLabel="Templates">
                     {thumb ? <ExpoImage source={{ uri: thumb }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     <View style={s.coverShade} />
-                    <Icon name={TEMPLATE_ICON[template]} size={14} color={WHITE} />
+                    <Icon name={TEMPLATE_ICON[template]} size={14} color="#FFFFFF" />
                     <Text style={s.coverText}>Cover</Text>
                 </Pressable>
                 <View style={s.strip}>
                     {Array.from({ length: 6 }, (_, i) => (
                         <View key={i} style={s.frame}>
                             {thumb ? <ExpoImage source={{ uri: thumb }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
-                                <View style={[StyleSheet.absoluteFill, { backgroundColor: '#2A2440', alignItems: 'center', justifyContent: 'center' }]}>
+                                <View style={[StyleSheet.absoluteFill, { backgroundColor: e.track, alignItems: 'center', justifyContent: 'center' }]}>
                                     <Icon name={TEMPLATE_ICON[template]} size={14} color={c.accentInk} />
                                 </View>
                             )}
@@ -137,13 +165,13 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                     ))}
                 </View>
                 <Pressable onPress={onAdd} style={s.add} accessibilityLabel="Add a sticker">
-                    <Icon name="plus" size={22} color="#000000" />
+                    <Icon name="plus" size={22} color={c.canvas} />
                 </Pressable>
             </View>
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 5, paddingBottom: 6 }} showsVerticalScrollIndicator={false}>
                 {layers.length === 0 ? (
                     <Pressable onPress={onAdd} style={s.addLayer}>
-                        <Icon name="plus" size={14} color={MUTED} />
+                        <Icon name="plus" size={14} color={e.muted} />
                         <Text style={s.addLayerText}>Add text, a sticker or a GIF</Text>
                     </Pressable>
                 ) : layers.map((el) => {
@@ -154,7 +182,7 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                             style={[s.bar, { backgroundColor: on ? tint : `${tint}B3` }, on && s.barOn]}>
                             {on ? <View style={[s.handle, { left: 0 }]} /> : null}
                             {el.type === 'gif' ? <ExpoImage source={{ uri: el.uri }} style={s.barThumb} contentFit="cover" /> : (
-                                <Icon name={el.type === 'text' ? 'type' : el.type === 'sticker' && el.kind === 'badge' ? 'trophy' : 'star'} size={12} color={WHITE} />
+                                <Icon name={el.type === 'text' ? 'type' : el.type === 'sticker' && el.kind === 'badge' ? 'trophy' : 'star'} size={12} color="#FFFFFF" />
                             )}
                             <Text style={s.barText} numberOfLines={1}>{layerLabel(el)}</Text>
                             {on ? <View style={[s.handle, { right: 0 }]} /> : null}
@@ -173,17 +201,19 @@ export type ToolItem = { key: string; label: string; icon: IconName; active?: bo
 /** The white icon row along the bottom. With `onBack` it is the clip toolbar, led by «. */
 export function Toolbar({ items, onPress, onBack }: { items: ToolItem[]; onPress: (key: string) => void; onBack?: () => void }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     return (
         <View style={s.toolbar}>
             {onBack ? (
                 <Pressable onPress={onBack} style={s.back} accessibilityLabel="Back to tools">
-                    <Icon name="chevron-left" size={18} color={WHITE} />
-                    <View style={{ marginLeft: -12 }}><Icon name="chevron-left" size={18} color={WHITE} /></View>
+                    <Icon name="chevron-left" size={18} color={e.fg} />
+                    <View style={{ marginLeft: -12 }}><Icon name="chevron-left" size={18} color={e.fg} /></View>
                 </Pressable>
             ) : null}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: onBack ? 4 : 8 }}>
                 {items.map((x) => {
-                    const tint = x.disabled ? 'rgba(255,255,255,0.28)' : x.danger ? c.negative : x.active ? c.accentInk : WHITE;
+                    const tint = x.disabled ? e.faint : x.danger ? c.negative : x.active ? c.accentInk : e.fg;
                     return (
                         <Pressable key={x.key} onPress={() => onPress(x.key)} disabled={x.disabled} style={s.tool} accessibilityRole="button" accessibilityLabel={x.label}>
                             <Icon name={x.icon} size={22} color={tint} />
@@ -203,19 +233,21 @@ export function Panel<T extends string>({ tabs, tab, onTab, onDone, children }: 
     tabs: { key: T; label: string }[]; tab: T; onTab: (t: T) => void; onDone: () => void; children: React.ReactNode;
 }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     return (
         <View style={s.panel}>
             <View style={s.panelHead}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 22 }}>
                     {tabs.map((x) => (
                         <Pressable key={x.key} onPress={() => onTab(x.key)} style={{ paddingVertical: 10 }}>
-                            <Text style={[s.tab, { color: tab === x.key ? WHITE : MUTED }]}>{x.label}</Text>
+                            <Text style={[s.tab, { color: tab === x.key ? e.fg : e.muted }]}>{x.label}</Text>
                             {tab === x.key ? <View style={[s.tabLine, { backgroundColor: c.accentInk }]} /> : null}
                         </Pressable>
                     ))}
                 </ScrollView>
                 <Pressable onPress={onDone} hitSlop={12} accessibilityLabel="Done">
-                    <Icon name="check" size={24} color={WHITE} />
+                    <Icon name="check" size={24} color={e.fg} />
                 </Pressable>
             </View>
             <View style={{ flex: 1 }}>{children}</View>
@@ -226,12 +258,14 @@ export function Panel<T extends string>({ tabs, tab, onTab, onDone, children }: 
 /** CapCut's round tool button: an icon in a circle, label underneath. */
 export function RoundTool({ icon, label, on, onPress, swatch, disabled = false }: { icon?: IconName; label: string; on: boolean; onPress: () => void; swatch?: string; disabled?: boolean }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     return (
         <Pressable onPress={onPress} disabled={disabled} style={[s.round, disabled && { opacity: 0.4 }]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={label}>
-            <View style={[s.roundCircle, { backgroundColor: swatch ?? (on ? c.accent : TRACK), borderColor: on ? c.accentInk : 'rgba(255,255,255,0.12)', borderWidth: on ? 2 : 1 }]}>
-                {icon ? <Icon name={icon} size={20} color={WHITE} /> : null}
+            <View style={[s.roundCircle, { backgroundColor: swatch ?? (on ? c.accent : e.track), borderColor: on ? c.accentInk : e.ring, borderWidth: on ? 2 : 1 }]}>
+                {icon ? <Icon name={icon} size={20} color={on && !swatch ? c.onAccent : e.fg} /> : null}
             </View>
-            <Text style={[s.roundText, { color: on ? WHITE : MUTED }]} numberOfLines={1}>{label}</Text>
+            <Text style={[s.roundText, { color: on ? e.fg : e.muted }]} numberOfLines={1}>{label}</Text>
         </Pressable>
     );
 }
@@ -239,15 +273,17 @@ export function RoundTool({ icon, label, on, onPress, swatch, disabled = false }
 /** An aspect-ratio choice drawn as its outline, as in CapCut's crop tool. */
 export function RatioTool({ ratio, label, on, onPress }: { ratio: number; label: string; on: boolean; onPress: () => void }) {
     const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
     const h = 30;
     const w = Math.round(h / ratio);
-    const tint = on ? c.accentInk : WHITE;
+    const tint = on ? c.accentInk : e.fg;
     return (
         <Pressable onPress={onPress} style={s.round} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={label}>
             <View style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{ width: w > 40 ? 40 : w, height: w > 40 ? 40 * ratio : h, borderWidth: 2, borderColor: tint, borderRadius: 4 }} />
             </View>
-            <Text style={[s.roundText, { color: on ? WHITE : MUTED }]}>{label}</Text>
+            <Text style={[s.roundText, { color: on ? e.fg : e.muted }]}>{label}</Text>
         </Pressable>
     );
 }
@@ -267,6 +303,7 @@ export function Slider({ value, min = 0, max = 1, step = 0.01, format, onChange,
     mark?: number;
 }) {
     const { c } = useTheme();
+    const s = useS();
     const [width, setWidth] = useState(0);
     const live = useRef({ width, min, max, step, onChange, onSlide, value });
     live.current = { width, min, max, step, onChange, onSlide, value };
@@ -310,46 +347,46 @@ export function Slider({ value, min = 0, max = 1, step = 0.01, format, onChange,
     );
 }
 
-const s = StyleSheet.create({
+const makeS = (e: EditorColors) => StyleSheet.create({
     sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
     sliderHit: { flex: 1, height: 32, justifyContent: 'center' },
-    sliderTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' },
+    sliderTrack: { height: 4, borderRadius: 2, backgroundColor: e.ring, overflow: 'hidden' },
     sliderFill: { height: 4 },
-    sliderMark: { position: 'absolute', top: 11, width: 2, height: 10, marginLeft: -1, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.45)' },
-    sliderKnob: { position: 'absolute', top: 5, width: 22, height: 22, borderRadius: 11, backgroundColor: WHITE, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-    sliderValue: { width: 46, textAlign: 'right', fontFamily: font.monoMedium, fontSize: 13, color: WHITE },
+    sliderMark: { position: 'absolute', top: 11, width: 2, height: 10, marginLeft: -1, borderRadius: 1, backgroundColor: e.muted },
+    sliderKnob: { position: 'absolute', top: 5, width: 22, height: 22, borderRadius: 11, backgroundColor: WHITE, borderWidth: StyleSheet.hairlineWidth, borderColor: e.ring, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
+    sliderValue: { width: 46, textAlign: 'right', fontFamily: font.monoMedium, fontSize: 13, color: e.fg },
     topBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 },
     topIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-    formatPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 10, borderRadius: 6, backgroundColor: '#2A2A2E' },
-    formatText: { fontFamily: font.sansSemiBold, fontSize: 12, color: WHITE },
+    formatPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 10, borderRadius: 6, backgroundColor: e.chip },
+    formatText: { fontFamily: font.sansSemiBold, fontSize: 12, color: e.fg },
     export: { height: 32, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     exportText: { fontFamily: font.sansSemiBold, fontSize: 14, color: WHITE },
     playback: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
-    playbackLabel: { fontFamily: font.mono, fontSize: 12, color: MUTED },
+    playbackLabel: { fontFamily: font.mono, fontSize: 12, color: e.muted },
     play: { position: 'absolute', left: '50%', marginLeft: -16, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-    timeline: { flex: 1, backgroundColor: '#0E0E12', paddingTop: 6 },
+    timeline: { flex: 1, backgroundColor: e.deck, paddingTop: 6 },
     ruler: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 82, paddingRight: 56, marginBottom: 4 },
-    rulerText: { fontFamily: font.mono, fontSize: 9, color: 'rgba(255,255,255,0.4)' },
+    rulerText: { fontFamily: font.mono, fontSize: 9, color: e.muted },
     mainRow: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 8, marginBottom: 6 },
-    cover: { width: 56, height: 50, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: TRACK },
+    cover: { width: 56, height: 50, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: e.track },
     coverShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
     coverText: { fontFamily: font.sansMedium, fontSize: 10, color: WHITE },
     strip: { flex: 1, height: 46, flexDirection: 'row', borderRadius: 6, overflow: 'hidden' },
-    frame: { flex: 1, borderRightWidth: 1, borderRightColor: '#0E0E12', overflow: 'hidden' },
-    add: { width: 34, height: 34, borderRadius: 6, backgroundColor: WHITE, alignItems: 'center', justifyContent: 'center' },
-    addLayer: { marginLeft: 76, marginRight: 54, height: 28, borderRadius: 6, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(255,255,255,0.18)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-    addLayerText: { fontFamily: font.sansMedium, fontSize: 11, color: MUTED },
+    frame: { flex: 1, borderRightWidth: 1, borderRightColor: e.deck, overflow: 'hidden' },
+    add: { width: 34, height: 34, borderRadius: 6, backgroundColor: e.fg, alignItems: 'center', justifyContent: 'center' },
+    addLayer: { marginLeft: 76, marginRight: 54, height: 28, borderRadius: 6, borderWidth: 1, borderStyle: 'dashed', borderColor: e.ring, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+    addLayerText: { fontFamily: font.sansMedium, fontSize: 11, color: e.muted },
     bar: { marginLeft: 76, marginRight: 54, height: 28, borderRadius: 6, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, overflow: 'hidden' },
-    barOn: { borderWidth: 2, borderColor: WHITE },
+    barOn: { borderWidth: 2, borderColor: e.fg },
     barThumb: { width: 18, height: 18, borderRadius: 3 },
     barText: { flex: 1, fontFamily: font.sansMedium, fontSize: 11, color: WHITE },
     handle: { position: 'absolute', top: 0, bottom: 0, width: 8, backgroundColor: WHITE },
-    toolbar: { height: 64, flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.08)' },
-    back: { width: 40, height: 44, marginLeft: 10, borderRadius: 8, backgroundColor: '#2A2A2E', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    toolbar: { height: 64, flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: e.line },
+    back: { width: 40, height: 44, marginLeft: 10, borderRadius: 8, backgroundColor: e.chip, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     tool: { width: 64, alignItems: 'center', gap: 5 },
     toolText: { fontFamily: font.sans, fontSize: 11 },
-    panel: { flex: 1, backgroundColor: '#121218', paddingHorizontal: 16 },
-    panelHead: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.08)' },
+    panel: { flex: 1, backgroundColor: e.panel, paddingHorizontal: 16 },
+    panelHead: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: e.line },
     tab: { fontFamily: font.sansMedium, fontSize: 14 },
     tabLine: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 2, borderRadius: 1 },
     round: { width: 68, alignItems: 'center', gap: 6 },

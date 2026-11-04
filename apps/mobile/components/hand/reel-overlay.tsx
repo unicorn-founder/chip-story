@@ -1,20 +1,23 @@
 // components/hand/reel-overlay.tsx
 //
 // What the exported reel shows over the video (Figma "Hand reel — as posted on
-// Instagram", 67:3038): the hook, and the runout — either the full card (one
-// row per player with hole cards, stack, the action chip and equity, then the
-// board, the street and the pot) or a one-row strip (board · both hands with
-// equity) like the reels players already post.
+// Instagram", 67:3038): the layers showing at one moment, bottom first — text,
+// photos and GIFs, and runout overlays, each either the full card (one row per
+// player with hole cards, stack, the action chip and equity, then the board,
+// the street and the pot) or a one-row strip (board · both hands with equity)
+// like the reels players already post.
 //
 // Every colour, font and visible part comes from the reel's style
 // (lib/hand/style.ts), so presets and a user's saved styles render the same
-// way; where the hook and overlay sit, and how big, comes from the layout.
+// way; a text layer can carry its own look. Where each layer sits, and how big,
+// is its placement.
 //
 // It is laid out on a fixed 360×640 canvas (9:16). The editor scales that
-// canvas down into its preview; the export captures it at 3× to 1080×1920 and
-// composites one PNG per overlay state.
+// canvas down into its preview; the export captures it at 3× to 1080×1920, one
+// PNG per stretch of time in which nothing changes.
 
 import React from 'react';
+import { Image } from 'expo-image';
 import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { font } from '@/constants/design';
 import { DarkTheme } from '@/hooks/use-theme';
@@ -23,7 +26,7 @@ import { PlayingCard } from '@/components/hand/playing-card';
 import { TEXT_FAMILY } from '@/components/editor/stickers';
 import { formatChips } from '@/lib/hand/hand';
 import type { OverlayRow, OverlayState } from '@/lib/hand/timeline';
-import { DEFAULT_LAYOUT, type Placement, type ReelLayout } from '@/lib/hand/store';
+import { MEDIA_W, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 
 export const CANVAS_W = 360;
@@ -31,7 +34,6 @@ export const CANVAS_H = 640;
 /** Box widths before scaling; the editor's handles use the same numbers. */
 export const PART_W = { hook: 312, card: 332, strip: 340 } as const;
 
-export type OverlayPart = 'hook' | 'overlay';
 /** A part's visible box inside its placed wrapper, before scaling. */
 export interface PartRect { x: number; y: number; w: number; h: number }
 
@@ -40,6 +42,9 @@ const placed = (p: Placement, width: number): ViewStyle => ({
     position: 'absolute', left: p.x * CANVAS_W, top: p.y * CANVAS_H, width,
     transform: [{ scale: p.scale }], transformOrigin: 'top left',
 });
+
+/** The rotation, about the box's own centre (inside the scaled wrapper, so the wrapper still measures upright). */
+const turned = (p: Placement): ViewStyle | null => (p.rotation ? { transform: [{ rotate: `${p.rotation}deg` }] } : null);
 
 const STREET_LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' } as const;
 const NEGATIVE = '#FF6B6B';
@@ -60,24 +65,26 @@ function tokens(st: ReelStyle) {
 }
 type Tokens = ReturnType<typeof tokens>;
 
-export function ReelOverlay({ state, hook, eventName, location, watermark, layout = DEFAULT_LAYOUT, reelStyle = DEFAULT_STYLE, onMeasure, style }: {
+export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, onMeasure, style }: {
     state: OverlayState | null;
-    hook: string | null;
+    /** The layers showing right now, bottom first. */
+    layers: VisualLayer[];
+    /** The stamp's text while it shows; it sits on the runout overlay. */
+    stamp: string | null;
     eventName: string | null;
     location: string | null;
     watermark: boolean;
-    layout?: ReelLayout;
     reelStyle?: ReelStyle;
     /** The editor's handles size themselves from this; the export leaves it out. */
-    onMeasure?: (part: OverlayPart, rect: PartRect) => void;
+    onMeasure?: (id: string, rect: PartRect) => void;
     style?: StyleProp<ViewStyle>;
 }) {
-    // The hook is measured inside its wrapper; the overlay is the wrapper itself, whose
-    // own position is the placement, so its box starts at the wrapper's corner.
-    const measure = (part: OverlayPart) => onMeasure
+    // Text is measured inside its wrapper (it centres in a fixed width); everything
+    // else is the wrapper itself, whose box starts at the placement.
+    const measure = (id: string, inner: boolean) => onMeasure
         ? (e: LayoutChangeEvent) => {
             const { x, y, width, height } = e.nativeEvent.layout;
-            onMeasure(part, part === 'hook' ? { x, y, w: width, h: height } : { x: 0, y: 0, w: width, h: height });
+            onMeasure(id, inner ? { x, y, w: width, h: height } : { x: 0, y: 0, w: width, h: height });
         }
         : undefined;
     const tk = tokens(reelStyle);
@@ -86,66 +93,89 @@ export function ReelOverlay({ state, hook, eventName, location, watermark, layou
     return (
         <DarkTheme>
             <View style={[styles.canvas, style]} pointerEvents="none" collapsable={false}>
-                {hook ? (
-                    <View style={[placed(layout.hook, PART_W.hook), { alignItems: 'center', opacity: reelStyle.hook.alpha }]}>
-                        <Text style={hookStyle(reelStyle)} numberOfLines={2} onLayout={measure('hook')}>
-                            {reelStyle.hook.caps ? hook.toUpperCase() : hook}
-                        </Text>
-                    </View>
-                ) : null}
-
-                {state && layout.overlay === 'strip' ? (
-                    <View style={[placed(layout.strip, PART_W.strip), { opacity: tk.o.alpha }]} onLayout={measure('overlay')}>
-                        <Strip state={state} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} />
-                    </View>
-                ) : null}
-
-                {state && layout.overlay === 'card' ? (
-                    <View style={[placed(layout.card, PART_W.card), { opacity: tk.o.alpha }]} onLayout={measure('overlay')}>
-                        {state.stamp ? <Stamp text={state.stamp} stamp={reelStyle.stamp} style={{ top: -26, right: 10 }} /> : null}
-                        <View style={[styles.card, { backgroundColor: tk.bg, borderColor: tk.border, borderRadius: tk.o.radius }]}>
-                            {watermark || ev ? (
-                                <View style={styles.head}>
-                                    {watermark ? <Brand tk={tk} size={12} /> : <View />}
-                                    {ev ? <Text style={[styles.event, { color: tk.o.muted }]} numberOfLines={1}>{ev}</Text> : null}
+                {layers.map((l) => {
+                    if (l.kind === 'text') {
+                        const look = l.look ?? reelStyle.hook;
+                        return (
+                            <View key={l.id} style={[placed(l.place, PART_W.hook), { opacity: look.alpha }]}>
+                                <View style={[{ alignItems: 'center' }, turned(l.place)]}>
+                                    <Text style={hookStyle(look)} numberOfLines={3} onLayout={measure(l.id, true)}>
+                                        {look.caps ? l.text.toUpperCase() : l.text}
+                                    </Text>
                                 </View>
-                            ) : null}
-
-                            {state.rows.map((r) => (
-                                <PlayerRow key={r.seat} row={r} tk={tk}
-                                    leader={r.equity !== null && r.equity === Math.max(...state.rows.map((x) => x.equity ?? -1)) && r.equity > 0} />
-                            ))}
-
-                            <View style={styles.boardRow}>
-                                <View style={{ gap: 5 }}>
-                                    <Text style={[styles.street, { color: tk.o.accent }]}>{STREET_LABEL[state.street]}</Text>
-                                    <View style={{ flexDirection: 'row', gap: 4 }}>
-                                        {state.board.map((code, i) => <Slot key={i} code={i < state.boardShown ? code : null} tk={tk} />)}
-                                    </View>
-                                </View>
-                                {state.pot && tk.o.pot ? (
-                                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                                        <Text style={[styles.potLabel, { color: tk.o.muted }]}>Pot</Text>
-                                        <Text style={[styles.pot, { color: tk.o.text }]}>{formatChips(state.pot)}</Text>
-                                    </View>
-                                ) : null}
                             </View>
-
-                            {loc ? (
-                                <View style={[styles.foot, { backgroundColor: tk.o.accent }]}>
-                                    <Text style={[styles.footText, { color: tk.onAccent }]} numberOfLines={1}>{loc}</Text>
+                        );
+                    }
+                    if (l.kind === 'image' || l.kind === 'gif') {
+                        return (
+                            <View key={l.id} style={placed(l.place, MEDIA_W)} onLayout={measure(l.id, false)}>
+                                <View style={turned(l.place)}>
+                                    <Image source={{ uri: l.uri }} style={{ width: MEDIA_W, height: MEDIA_W / l.aspect }} contentFit="contain" transition={0} />
                                 </View>
-                            ) : null}
+                            </View>
+                        );
+                    }
+                    if (!state) return null;
+                    return (
+                        <View key={l.id} style={[placed(l.place, PART_W[l.variant]), { opacity: tk.o.alpha }]} onLayout={measure(l.id, false)}>
+                            <View style={turned(l.place)}>
+                                {l.variant === 'strip'
+                                    ? <Strip state={state} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} />
+                                    : <Card state={state} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} />}
+                            </View>
                         </View>
-                    </View>
-                ) : null}
+                    );
+                })}
             </View>
         </DarkTheme>
     );
 }
 
-function hookStyle(st: ReelStyle): StyleProp<TextStyle> {
-    const h = st.hook;
+function Card({ state, stampText, eventName, location, watermark, tk, stamp }: {
+    state: OverlayState; stampText: string | null; eventName: string | null; location: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
+}) {
+    return (
+        <>
+            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -26, right: 10 }} /> : null}
+            <View style={[styles.card, { backgroundColor: tk.bg, borderColor: tk.border, borderRadius: tk.o.radius }]}>
+                {watermark || eventName ? (
+                    <View style={styles.head}>
+                        {watermark ? <Brand tk={tk} size={12} /> : <View />}
+                        {eventName ? <Text style={[styles.event, { color: tk.o.muted }]} numberOfLines={1}>{eventName}</Text> : null}
+                    </View>
+                ) : null}
+
+                {state.rows.map((r) => (
+                    <PlayerRow key={r.seat} row={r} tk={tk}
+                        leader={r.equity !== null && r.equity === Math.max(...state.rows.map((x) => x.equity ?? -1)) && r.equity > 0} />
+                ))}
+
+                <View style={styles.boardRow}>
+                    <View style={{ gap: 5 }}>
+                        <Text style={[styles.street, { color: tk.o.accent }]}>{STREET_LABEL[state.street]}</Text>
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                            {state.board.map((code, i) => <Slot key={i} code={i < state.boardShown ? code : null} tk={tk} />)}
+                        </View>
+                    </View>
+                    {state.pot && tk.o.pot ? (
+                        <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                            <Text style={[styles.potLabel, { color: tk.o.muted }]}>Pot</Text>
+                            <Text style={[styles.pot, { color: tk.o.text }]}>{formatChips(state.pot)}</Text>
+                        </View>
+                    ) : null}
+                </View>
+
+                {location ? (
+                    <View style={[styles.foot, { backgroundColor: withAlpha(tk.o.accent, tk.o.opacity) }]}>
+                        <Text style={[styles.footText, { color: tk.onAccent }]} numberOfLines={1}>{location}</Text>
+                    </View>
+                ) : null}
+            </View>
+        </>
+    );
+}
+
+function hookStyle(h: TextLook): StyleProp<TextStyle> {
     return [
         styles.hook,
         TEXT_FAMILY[h.font],
@@ -179,11 +209,11 @@ function Stamp({ text, stamp, style, small = false }: { text: string; stamp: Ree
  * equity on one row. A hand that is drawing dead fades out; the leader's
  * number takes the win colour.
  */
-function Strip({ state, eventName, watermark, tk, stamp }: { state: OverlayState; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'] }) {
+function Strip({ state, stampText, eventName, watermark, tk, stamp }: { state: OverlayState; stampText: string | null; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'] }) {
     const best = Math.max(...state.rows.map((r) => r.equity ?? -1));
     return (
         <View>
-            {state.stamp ? <Stamp text={state.stamp} stamp={stamp} style={{ top: -24, right: 8 }} small /> : null}
+            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -24, right: 8 }} small /> : null}
             <View style={[styles.strip, { backgroundColor: tk.bg, borderColor: tk.border, borderRadius: Math.min(tk.o.radius, 16) }]}>
                 {watermark || eventName ? (
                     <View style={styles.stripHead}>

@@ -1,73 +1,87 @@
 // app/hand/editor.tsx
 //
 // Hand reel — the editor, laid out like the story editor and CapCut
-// (components/editor/chrome.tsx): the reel preview on a black stage, a
-// playback row (fullscreen · time · play · undo/redo), the clip as a frame
-// strip with the street lines you drag to nudge, and a track per thing on the
-// reel — hook, streets, action, stamp, original sound. Tapping a bar selects
-// it and swaps in the clip toolbar; Cards, Hook, Stamp and Audio open as
-// panels. Export renders one transparent PNG per overlay state, composites
-// them onto the clip with ffmpeg-kit, saves the reel to Photos and opens
-// "Ready to post" (Figma 61:1083).
+// (components/editor/chrome.tsx): the reel preview on a stage, a playback row
+// (fullscreen · time · play · undo/redo), the clip as a frame strip with the
+// street lines you drag to nudge, and a track per layer. Any number of texts,
+// runout overlays (card or strip), photos, GIFs and sounds can go on the reel,
+// each with its own span: select a bar to trim either end or move it, Split it
+// at the playhead (an overlay that leaves and comes back is two), Duplicate,
+// bring it forward or delete it. On the preview a layer has the same controls
+// as in the story and recap editor (components/editor/layer-handle): drag with
+// centre snapping, the corner handle or a pinch to resize, a twist to rotate,
+// ✕ to delete; tapping a selected text edits it. Export renders one transparent PNG per stretch
+// in which nothing changes, composites them onto the clip with ffmpeg-kit —
+// GIFs on top, still moving, and added sounds mixed in — saves the reel to
+// Photos and opens "Ready to post" (Figma 61:1083).
 //
 // Opened while the read is still running, it shows the progress and fills in
 // as the result lands.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Keyboard, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useEventListener } from 'expo';
+import { useVideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { captureRef } from 'react-native-view-shot';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
+import type { GiphyMedia } from '@giphy/react-native-sdk';
 import { font, radius } from '@/constants/design';
-import { DarkTheme, useTheme } from '@/hooks/use-theme';
+import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { ReadySheet } from '@/components/hand/ready-sheet';
-import { CANVAS_H, CANVAS_W, ReelOverlay } from '@/components/hand/reel-overlay';
+import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
-import { ReelTracks, TRACK_INSET, type Track, type TrackKey } from '@/components/hand/reel-tracks';
-import { PartHandle } from '@/components/hand/reel-handles';
+import { ReelTracks, TRACK_INSET, type SpanEdge, type Track } from '@/components/hand/reel-tracks';
+import { CenterGuides, LayerHandle, type Guides, type LayerBox, type LayerChange } from '@/components/editor/layer-handle';
 import { StylePanel, type StyleTab } from '@/components/hand/style-panel';
+import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
+import { GifSheet } from '@/components/editor/sheets';
+import { TextComposer } from '@/components/editor/text-composer';
 import type { ReelStyle } from '@/lib/hand/style';
-import type { OverlayPart, PartRect } from '@/components/hand/reel-overlay';
-import { Panel, PlaybackRow, RoundTool, STAGE, Toolbar, TopBar, type ToolItem } from '@/components/editor/chrome';
+import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, useEditorColors } from '@/components/editor/chrome';
 import { HAND_ROUTES } from '@/lib/hand/routes';
-import { startRead } from '@/lib/hand/read';
+import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
 import {
-    actionSummary, buildStates, clock, hookSuggestions, madeHand, stateAt, STAMP_LABEL, type OverlayState,
+    actionSummary, buildStates, clock, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
-    DEFAULT_LAYOUT, getHandDraft, layoutOf, styleOf, problemSlots, setSlot, slotCard, slotTitle, updateHandDraft, useHandDraft, usedCards, withDefaultReveals,
-    type HandDraft, type OverlayStyle, type Placement, type ReelLayout, type Slot, type StampKind,
+    DEFAULT_LAYOUT, MEDIA_W, MIN_SPAN, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
+    stampSpanOf, styleOf, updateHandDraft, useHandDraft, usedCards, withAutoHook, withDefaultReveals,
+    type AudioLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
 } from '@/lib/hand/store';
 import type { ActionType } from '@/lib/hand/hand';
-import { REEL_H, REEL_W, type OverlayLayer } from '@/lib/hand/video';
+import { REEL_H, REEL_W, extractSound, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
 
 export default function HandEditorRoute() {
     return (
-        <DarkTheme screen>
+        <AppThemeProvider>
             <HandEditor />
-        </DarkTheme>
+        </AppThemeProvider>
     );
 }
 
-type PanelKey = 'cards' | 'overlay' | 'hook' | 'stamp' | 'audio' | 'style';
+/** The id the preview gives a new text while it is being written. */
+const NEW_TEXT = 'new-text';
+
+type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume';
 
 /** What the hidden export canvas is drawing right now. */
 interface ExportJob {
-    states: OverlayState[];
-    index: number;
-    hook: string | null;
+    state: OverlayState | null;
+    layers: VisualLayer[];
+    stamp: string | null;
     eventName: string | null;
     location: string | null;
     watermark: boolean;
-    layout: ReelLayout;
     style: ReelStyle;
     /** Set for the still fallback: the frame under the overlay. */
     background: string | null;
@@ -75,13 +89,14 @@ interface ExportJob {
 
 type ExportPhase = 'render' | 'compose' | 'save';
 const PHASE_LABEL: Record<ExportPhase, string> = {
-    render: 'Drawing the overlay',
+    render: 'Drawing the overlays',
     compose: 'Putting it on the video',
     save: 'Saving to Photos',
 };
 
 const STAMPS: StampKind[] = ['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'];
 const ACTION_SHORT: Record<ActionType, string> = { post: 'P', check: 'X', bet: 'B', call: 'C', raise: 'R', allin: 'AI', fold: 'F' };
+const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', image: '#2F80C9', gif: '#C2407A', audio: '#0E8A9C' };
 const HISTORY = 50;
 const TOP_H = 52;
 const PLAYBACK_H = 40;
@@ -94,52 +109,110 @@ const shotSize = () => (Platform.OS === 'ios'
     : { width: REEL_W, height: REEL_H });
 
 const nextPaint = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The visual layers showing at `t`, bottom first; GIFs left out for the export, which overlays them itself. */
+function visibleAt(layers: ReelLayer[], t: number, gifs = true): VisualLayer[] {
+    return layers.filter(isVisual).filter((l) => shownAt(l, t) && (gifs || l.kind !== 'gif'));
+}
+
+/** Where the stamp starts by default: when the hand is decided, or the last change. */
+function stampFrom(d: HandDraft, states: OverlayState[]): number {
+    return resultTime(d) ?? states[states.length - 1]?.t0 ?? (d.clip.duration || 1) * 0.8;
+}
+
+function layerLabel(l: ReelLayer): string {
+    if (l.kind === 'text') return l.text;
+    if (l.kind === 'runout') return l.variant === 'strip' ? 'Runout strip' : 'Runout card';
+    if (l.kind === 'image') return 'Photo';
+    if (l.kind === 'gif') return 'GIF';
+    return l.name;
+}
+
+const LAYER_ICON = { text: 'type', runout: 'layers', image: 'image', gif: 'sparkles', audio: 'music' } as const;
+
+/** A span trimmed at one end or moved, kept inside the clip and, for a sound, inside the sound. */
+function spanned(l: ReelLayer, from: number, to: number, edge: SpanEdge, dur: number): ReelLayer {
+    const curTo = Math.min(l.to, dur);
+    // A sound can't start before its file does or run past its end.
+    const soundStart = l.kind === 'audio' ? l.from - l.offset : -Infinity;
+    const soundEnd = l.kind === 'audio' ? soundStart + l.length : Infinity;
+    if (edge === 'start') {
+        const f = Math.max(0, soundStart, Math.min(curTo - MIN_SPAN, from));
+        return l.kind === 'audio' ? { ...l, from: f, offset: l.offset + (f - l.from) } : { ...l, from: f, to: curTo };
+    }
+    if (edge === 'end') return { ...l, to: Math.min(dur, soundEnd, Math.max(l.from + MIN_SPAN, to)) };
+    const len = curTo - l.from;
+    const f = Math.max(0, Math.min(dur - len, from));
+    return { ...l, from: f, to: f + len };
+}
 
 function HandEditor() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { width: SW, height: SH } = useWindowDimensions();
     const { c, t } = useTheme();
+    const e = useEditorColors();
     const d = useHandDraft();
     const [time, setTime] = useState(0);
     const [playing, setPlaying] = useState(false);
-    const [selected, setSelected] = useState<TrackKey | null>(null);
+    /** A layer id, or 'streets' | 'action' | 'stamp' | 'sound'. */
+    const [selected, setSelected] = useState<string | null>(null);
     const [panel, setPanel] = useState<PanelKey | null>(null);
+    /** A text being written in the composer: a layer's id, or null for a new one. */
+    const [writing, setWriting] = useState<{ id: string | null; text: string; look: TextLook } | null>(null);
+    const [composerH, setComposerH] = useState(200);
+    const [gifOpen, setGifOpen] = useState(false);
     const [styleTab, setStyleTab] = useState<StyleTab>('presets');
     const [preview, setPreview] = useState(false);
     const [slot, setSlotOpen] = useState<Slot | null>(null);
-    const [customHook, setCustomHook] = useState('');
     const [kb, setKb] = useState(0);
     const [phase, setPhase] = useState<{ step: ExportPhase; progress: number } | null>(null);
     const [job, setJob] = useState<ExportJob | null>(null);
     const [exported, setExported] = useState<ExportedReel | null>(null);
     const [ready, setReady] = useState(false);
-    // Where the hook and overlay boxes measure, and a placement being dragged right now.
-    const [rects, setRects] = useState<Partial<Record<OverlayPart, PartRect>>>({});
-    const [dragging, setDragging] = useState<{ part: OverlayPart; place: Placement } | null>(null);
+    // Where each layer's box measures, the placement being dragged right now, and the centre lines it sits on.
+    const [rects, setRects] = useState<Record<string, PartRect>>({});
+    const [dragging, setDragging] = useState<{ id: string; place: Placement } | null>(null);
+    const [guides, setGuides] = useState<Guides | null>(null);
     // Undo/redo over the draft. Drags record one step when they end.
     const past = useRef<HandDraft[]>([]);
     const future = useRef<HandDraft[]>([]);
     const dragStart = useRef<HandDraft | null>(null);
     const [, setTick] = useState(0);
     const canvas = useRef<View>(null);
-    const fps = d?.frames?.fps ?? 6;
     const duration = d?.clip.duration ?? 0;
     const readDone = d?.read.step === 'done';
     const reading0 = d ? d.read.step !== 'done' && d.read.step !== 'error' : true;
     const id = d?.id;
 
-    // Preview playback: step through the sampled frames at their own rate; it
-    // stops by itself at the end of the clip.
-    const running = playing && time < duration;
+    // Preview playback: the clip itself, with its sound, in a native player. The
+    // playhead follows the player while it plays; scrubbing and jumps seek it.
+    const player = useVideoPlayer(d?.clip.uri ?? null, (p) => {
+        p.loop = false;
+        p.timeUpdateEventInterval = 1 / 15;
+    });
+    useEventListener(player, 'timeUpdate', ({ currentTime }) => { if (player.playing) setTime(Math.min(duration, currentTime)); });
+    useEventListener(player, 'playingChange', ({ isPlaying }) => setPlaying(isPlaying));
+    useEventListener(player, 'playToEnd', () => { setPlaying(false); setTime(duration); });
+    const running = playing;
     useEffect(() => {
-        if (!running) return;
-        const timer = setInterval(() => setTime((x) => Math.min(duration, x + 1 / fps)), 1000 / fps);
-        return () => clearInterval(timer);
-    }, [running, fps, duration]);
+        if (playing && !player.playing) player.play();
+        if (!playing && player.playing) player.pause();
+    }, [playing, player]);
+    const clipVolume = d?.soundVolume ?? 1;
+    useEffect(() => {
+        player.volume = clipVolume;
+        player.muted = clipVolume === 0;
+    }, [player, clipVolume]);
+    /** Moves the playhead and the player with it: a scrub, a jump to a layer, a nudge. */
+    const seek = (at: number) => {
+        setTime(at);
+        player.currentTime = at;
+    };
 
     useEffect(() => {
-        const a = Keyboard.addListener('keyboardWillShow', (e) => setKb(e.endCoordinates.height));
+        const a = Keyboard.addListener('keyboardWillShow', (ev) => setKb(ev.endCoordinates.height));
         const b = Keyboard.addListener('keyboardWillHide', () => setKb(0));
         return () => { a.remove(); b.remove(); };
     }, []);
@@ -150,8 +223,13 @@ function HandEditor() {
     // Pick the first hook suggestion once the cards are in, until the user chooses.
     const firstHook = suggestions[0] ?? null;
     useEffect(() => {
-        if (id && readDone && firstHook) updateHandDraft((x) => (x.hook === null ? { ...x, hook: firstHook } : x), id);
+        if (id && readDone && firstHook) updateHandDraft((x) => withAutoHook(x, firstHook), id);
     }, [id, readDone, firstHook]);
+
+    // Opening the editor on a finished read counts as having looked at it: the in-app banner stops.
+    useEffect(() => {
+        if (id && readDone) updateHandDraft((x) => (x.readSeen ? x : { ...x, readSeen: true }), id);
+    }, [id, readDone]);
 
     // Known board cards with no reveal time get one, so they show and can be dragged.
     const boardKey = d?.board.join() ?? '';
@@ -161,17 +239,25 @@ function HandEditor() {
 
     if (!d) {
         return (
-            <View style={[styles.screen, { justifyContent: 'center' }]}>
+            <View style={[styles.screen, { backgroundColor: e.stage, justifyContent: 'center' }]}>
                 <StatePanel title="No hand in progress" body="Pick a clip to make a hand reel." actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
 
     const draft = d;
-    const state = stateAt(states, time);
-    const hook = draft.hook || null;
+    const end = duration || 1;
+    // The playhead at the very end (the clip finished playing) still shows the last moment:
+    // spans end exclusively, so look a hair before it.
+    const viewT = Math.min(time, end - 0.01);
+    const state = stateAt(states, viewT);
     const unsure = problemSlots(draft).length;
     const reading = draft.read.step !== 'done' && draft.read.step !== 'error';
+    const reelStyle = styleOf(draft);
+    const layers = layersOf(draft);
+    const sel = layers.find((l) => l.id === selected) ?? null;
+    const stampSpan = stampSpanOf(draft, stampFrom(draft, states));
+    const stampNow = draft.stamp !== 'none' && shownAt(stampSpan, viewT) ? STAMP_LABEL[draft.stamp] : null;
 
     /** A user edit: one undo step. */
     function edit(fn: (x: HandDraft) => HandDraft) {
@@ -195,6 +281,26 @@ function HandEditor() {
         setTick((n) => n + 1);
     }
 
+    /** `live`: mid-drag, no undo step of its own (recordDrag makes the drag one). */
+    function setLayers(fn: (ls: ReelLayer[]) => ReelLayer[], live = false) {
+        const apply = (x: HandDraft) => ({ ...x, layers: fn(layersOf(x)) });
+        if (live) updateHandDraft(apply, draft.id);
+        else edit(apply);
+    }
+    function patchLayer(lid: string, patch: Partial<ReelLayer>, live = false) {
+        setLayers((ls) => ls.map((l) => (l.id === lid ? { ...l, ...patch } as ReelLayer : l)), live);
+    }
+    /** Adds a layer on top (or, for a sound, at the end) and selects it. */
+    function addLayer(l: ReelLayer) {
+        void Haptics.selectionAsync();
+        setLayers((ls) => [...ls, l]);
+        setPanel(null);
+        setSelected(l.id);
+        if (!shownAt(l, time)) seek(l.from);
+    }
+    /** New layers start at the playhead and run to the end; near the end, over the whole clip. */
+    const newSpan = () => ({ from: time > end - 1 ? 0 : Math.round(time * 100) / 100, to: end });
+
     const markers: TimelineMarker[] = [
         ...(!draft.clipStartsOnFlop ? [{ id: 'pre', t: 0, kind: 'street' as const, label: 'PRE', fixed: true }] : []),
         ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ id: st, t: draft.reveals[st]!, kind: 'street' as const, label: st.toUpperCase() }] : [])),
@@ -217,12 +323,12 @@ function HandEditor() {
             r[key] = Math.max(lo + 0.1, Math.min(hi - 0.1, at));
             return { ...x, reveals: r };
         }, draft.id);
-        setTime(at);
+        seek(at);
     }
 
-    /** Brackets a drag (timeline nudge, style slider): whatever changed becomes one undo step. */
+    /** Brackets a drag (timeline nudge, trim, style slider): whatever changed becomes one undo step. */
     function recordDrag(on: boolean) {
-        if (on) { dragStart.current = getHandDraft(); return; }
+        if (on) { dragStart.current = getHandDraft(); setPlaying(false); return; }
         // A scrub changes nothing; a nudge becomes one undo step.
         const before = dragStart.current;
         dragStart.current = null;
@@ -233,10 +339,128 @@ function HandEditor() {
         }
     }
 
+    function onSpan(key: string, from: number, to: number, edge: SpanEdge) {
+        if (key === 'stamp') {
+            updateHandDraft((x) => {
+                const cur = stampSpanOf(x, stampFrom(x, buildStates(x)));
+                const next = spanned({ id: 'stamp', kind: 'runout', variant: 'card', place: DEFAULT_LAYOUT.card, ...cur }, from, to, edge, end);
+                return { ...x, stampSpan: { from: next.from, to: next.to } };
+            }, draft.id);
+            return;
+        }
+        setLayers((ls) => ls.map((l) => (l.id === key ? spanned(l, from, to, edge, end) : l)), true);
+    }
+
     function togglePlay() {
         if (running) { setPlaying(false); return; }
-        if (time >= duration - 0.05) setTime(0);
+        if (time >= duration - 0.05) seek(0);
         setPlaying(true);
+    }
+
+    // ── Layer tools ────────────────────────────────────────────────────
+    const canSplit = !!sel && time > sel.from + MIN_SPAN && time < Math.min(sel.to, end) - MIN_SPAN;
+
+    /** Cuts the selected layer at the playhead into two, and selects the second. */
+    function split() {
+        if (!sel || !canSplit) return;
+        const at = Math.round(time * 100) / 100;
+        const second = { ...sel, id: newLayerId(), from: at, to: Math.min(sel.to, end), ...(sel.kind === 'audio' ? { offset: sel.offset + (at - sel.from) } : {}) } as ReelLayer;
+        setLayers((ls) => ls.flatMap((l) => (l.id === sel.id ? [{ ...l, to: at }, second] : [l])));
+        setSelected(second.id);
+    }
+
+    /** A copy right after the original when there's room, else over it, nudged so it shows. */
+    function duplicate() {
+        if (!sel) return;
+        const to = Math.min(sel.to, end);
+        const len = to - sel.from;
+        const after = to < end - MIN_SPAN;
+        const span = after ? { from: to, to: Math.min(end, to + len) } : { from: sel.from, to };
+        const copy = { ...sel, id: newLayerId(), ...span } as ReelLayer;
+        if (!after && 'place' in copy) copy.place = { ...copy.place, x: copy.place.x + 0.04, y: copy.place.y + 0.03 };
+        if (after && copy.kind === 'audio' && copy.offset + (copy.to - copy.from) > copy.length) copy.to = copy.from + copy.length - copy.offset;
+        setLayers((ls) => ls.flatMap((l) => (l.id === sel.id ? [l, copy] : [l])));
+        setSelected(copy.id);
+        if (!shownAt(copy, time)) seek(copy.from);
+    }
+
+    function forward() {
+        if (!sel) return;
+        setLayers((ls) => [...ls.filter((l) => l.id !== sel.id), sel]);
+    }
+
+    function remove(lid: string) {
+        setLayers((ls) => ls.filter((l) => l.id !== lid));
+        if (selected === lid) setSelected(null);
+    }
+
+    function resetPlace(l: VisualLayer) {
+        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant] : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
+        patchLayer(l.id, { place });
+    }
+
+    /** Where a new text goes: the first where the hook goes, more down the upper half. */
+    function newTextPlace(): Placement {
+        const texts = layers.filter((l) => l.kind === 'text').length;
+        return texts ? { ...DEFAULT_LAYOUT.hook, y: Math.min(0.4, 0.1 + 0.08 * texts) } : DEFAULT_LAYOUT.hook;
+    }
+
+    /** Opens the composer on a text layer, or on a new text. */
+    function startWriting(l?: TextLayer) {
+        setPlaying(false);
+        setPanel(null);
+        setWriting(l ? { id: l.id, text: l.text, look: l.look ?? reelStyle.hook } : { id: null, text: '', look: reelStyle.hook });
+        if (l) setSelected(l.id);
+    }
+
+    /** Keeps what was written: one undo step. An emptied text is deleted. */
+    function finishWriting() {
+        if (!writing) return;
+        Keyboard.dismiss();
+        const text = writing.text.trim();
+        // A look the same as the reel's stays unset, so it keeps following the reel's style.
+        const look = JSON.stringify(writing.look) === JSON.stringify(reelStyle.hook) ? undefined : writing.look;
+        if (writing.id) {
+            if (text) patchLayer(writing.id, { text, look } as Partial<TextLayer>);
+            else remove(writing.id);
+        } else if (text) {
+            addLayer({ id: newLayerId(), kind: 'text', text, look, place: newTextPlace(), ...newSpan() });
+        }
+        setWriting(null);
+    }
+
+    function addRunout(variant: 'card' | 'strip') {
+        addLayer({ id: newLayerId(), kind: 'runout', variant, place: DEFAULT_LAYOUT[variant], ...newSpan() });
+    }
+
+    function addImage(kind: 'image' | 'gif', uri: string, aspect: number) {
+        const w = MEDIA_W / CANVAS_W;
+        addLayer({ id: newLayerId(), kind, uri, aspect: aspect > 0 ? aspect : 1, place: { x: (1 - w) / 2, y: 0.32, scale: 1 }, ...newSpan() } as ReelLayer);
+    }
+
+    async function addGif(media: GiphyMedia) {
+        try {
+            const local = `${FileSystem.cacheDirectory}giphy_${media.id}.gif`;
+            const info = await FileSystem.getInfoAsync(local);
+            if (!info.exists) await FileSystem.downloadAsync(media.data.images.fixed_width.url, local);
+            addImage('gif', local, media.aspectRatio);
+        } catch {
+            Alert.alert('Could not add that GIF', 'Check your connection and try again.');
+        }
+    }
+
+    async function addSound(a: PickedAsset) {
+        try {
+            const sid = newLayerId();
+            const dir = `${workDir(draft.id)}sounds/`;
+            await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+            const uri = `${dir}${sid}.m4a`;
+            const length = await extractSound(a.uri, uri);
+            const from = newSpan().from;
+            addLayer({ id: sid, kind: 'audio', uri, name: a.filename.replace(/\.[^.]+$/, ''), offset: 0, length, volume: 1, from, to: Math.min(end, from + length) });
+        } catch (err) {
+            Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another video.');
+        }
     }
 
     async function runExport(still = false) {
@@ -246,24 +470,27 @@ function HandEditor() {
         setSelected(null);
         setPanel(null);
         const all = buildStates(cur);
-        const base: Omit<ExportJob, 'index' | 'states'> = {
-            hook: cur.hook || null,
+        const ls = layersOf(cur);
+        const dur = cur.clip.duration;
+        const sSpan = stampSpanOf(cur, stampFrom(cur, all));
+        const stampAt = (at: number) => (cur.stamp !== 'none' && shownAt(sSpan, at) ? STAMP_LABEL[cur.stamp] : null);
+        const base = {
             eventName: cur.event?.name ?? null,
             location: cur.event?.location ?? null,
             watermark: cur.watermark,
-            layout: layoutOf(cur),
             style: styleOf(cur),
             background: null,
         };
+        const frameFor = (at: number): ExportJob => ({ ...base, state: stateAt(all, at), layers: visibleAt(ls, at, still), stamp: stampAt(at) });
         try {
             setPhase({ step: 'render', progress: 0 });
             const dir = await exportDir(cur.id);
             if (still) {
-                const last = all[all.length - 1];
-                setJob({ ...base, states: [last], index: 0, background: frameAt(cur.frames, last.t0 + 0.2) ?? cur.clip.thumbUri ?? null });
+                const at = Math.max(0, dur - 0.05);
+                setJob({ ...frameFor(at), background: frameAt(cur.frames, at) ?? cur.clip.thumbUri ?? null });
                 await nextPaint();
                 // Give the background frame time to decode before the capture.
-                await new Promise((r) => setTimeout(r, 400));
+                await wait(400);
                 const uri = await captureRef(canvas, { format: 'jpg', quality: 0.92, ...shotSize(), result: 'tmpfile' });
                 setPhase({ step: 'save', progress: 1 });
                 await saveStill(uri);
@@ -271,21 +498,50 @@ function HandEditor() {
                 setReady(true);
                 return;
             }
-            const layers: OverlayLayer[] = [];
-            for (let i = 0; i < all.length; i++) {
-                setJob({ ...base, states: all, index: i });
-                await nextPaint();
-                const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
-                layers.push({ uri, from: all[i].t0, to: all[i].t1 });
-                setPhase({ step: 'render', progress: (i + 1) / all.length });
+            // Every moment something appears, leaves or changes; one capture per stretch between them.
+            const cuts = [
+                0, dur,
+                ...all.map((s) => s.t0),
+                ...ls.filter((l) => isVisual(l) && l.kind !== 'gif').flatMap((l) => [l.from, l.to]),
+                ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : []),
+            ].filter((x) => x >= 0 && x <= dur).map((x) => Math.round(x * 100) / 100);
+            const times = [...new Set(cuts)].sort((a, b) => a - b);
+            const pngs: OverlayLayer[] = [];
+            for (let i = 0; i + 1 < times.length; i++) {
+                const a = times[i], b = times[i + 1];
+                if (b - a < 0.02) continue;
+                const frame = frameFor((a + b) / 2);
+                if (frame.layers.length) {
+                    setJob(frame);
+                    await nextPaint();
+                    // Photos decode asynchronously; give them a moment before the capture.
+                    if (frame.layers.some((l) => l.kind === 'image')) await wait(250);
+                    const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                    pngs.push({ uri, from: a, to: b >= dur ? dur + 1 : b });
+                }
+                setPhase({ step: 'render', progress: (i + 1) / (times.length - 1) });
             }
             setJob(null);
-            const out = await compositeAndSave(cur.clip.uri, layers, dir, (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }));
+            const px = REEL_W / CANVAS_W;
+            const gifs: GifOverlay[] = ls.flatMap((l) => (l.kind === 'gif'
+                ? [{
+                    uri: l.uri,
+                    cx: (l.place.x * CANVAS_W + (MEDIA_W / 2) * l.place.scale) * px,
+                    cy: (l.place.y * CANVAS_H + (MEDIA_W / l.aspect / 2) * l.place.scale) * px,
+                    w: MEDIA_W * l.place.scale * px, h: (MEDIA_W / l.aspect) * l.place.scale * px,
+                    rotation: l.place.rotation ?? 0, from: l.from, to: Math.min(l.to, dur + 1),
+                }]
+                : []));
+            const sounds: SoundMix[] = ls.flatMap((l) => (l.kind === 'audio'
+                ? [{ uri: l.uri, at: l.from, offset: l.offset, length: Math.min(l.to, dur) - l.from, volume: l.volume }]
+                : []));
+            const out = await compositeAndSave(cur.clip.uri, pngs, { duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1 }, dir,
+                (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }));
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setExported(out);
             setReady(true);
-        } catch (e) {
-            const message = e instanceof Error ? e.message : 'Something went wrong.';
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Something went wrong.';
             Alert.alert(still ? 'Could not save' : 'Could not make the video', still ? message : `${message.slice(0, 240)}\n\nYou can save a still of the final moment instead.`,
                 still ? [{ text: 'OK' }] : [{ text: 'Cancel', style: 'cancel' }, { text: 'Save a still', onPress: () => setTimeout(() => void runExport(true), 300) }]);
         } finally {
@@ -295,54 +551,50 @@ function HandEditor() {
     }
 
     // ── Tracks ─────────────────────────────────────────────────────────
-    const end = duration || 1;
     const streetPoints = [
         ...(!draft.clipStartsOnFlop ? [{ label: 'PRE', t: 0 }] : []),
         ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ label: st.toUpperCase(), t: draft.reveals[st]! }] : [])),
     ].sort((a, b) => a.t - b.t);
     if (streetPoints.length) streetPoints[0] = { ...streetPoints[0], t: 0 };
-    const stampFrom = states.length ? states[states.length - 1].t0 : end * 0.8;
-    const saved = layoutOf(draft);
-    const reelStyle = styleOf(draft);
-    const overlayKey = saved.overlay === 'strip' ? 'strip' : 'card';
-    // The layout on screen: the saved one, with the part under the finger where it is now.
-    const layout: ReelLayout = dragging
-        ? dragging.part === 'hook' ? { ...saved, hook: dragging.place } : { ...saved, [overlayKey]: dragging.place }
-        : saved;
 
-    /** `live`: mid-drag, no undo step of its own (recordDrag makes the drag one). */
-    function setLayout(fn: (l: ReelLayout) => ReelLayout, live = false) {
-        if (live) updateHandDraft((x) => ({ ...x, layout: fn(layoutOf(x)) }), draft.id);
-        else edit((x) => ({ ...x, layout: fn(layoutOf(x)) }));
-    }
-    function place(part: OverlayPart, p: Placement, live = false) {
-        setLayout((l) => (part === 'hook' ? { ...l, hook: p } : { ...l, [l.overlay === 'strip' ? 'strip' : 'card']: p }), live);
-    }
-    function setOverlay(style: OverlayStyle) {
-        void Haptics.selectionAsync();
-        setLayout((l) => ({ ...l, overlay: style }));
-        if (style === 'none' && selected === 'overlay') setSelected(null);
-    }
-
+    const layerTrack = (l: ReelLayer): Track => {
+        const to = Math.min(l.to, end);
+        return { key: l.id, icon: LAYER_ICON[l.kind], color: LAYER_COLOR[l.kind], parts: [{ t0: l.from, t1: to, label: layerLabel(l) }], span: { from: l.from, to } };
+    };
+    const soundVolume = draft.soundVolume ?? 1;
     const tracks: Track[] = [
-        ...(hook ? [{ key: 'hook' as const, icon: 'type' as const, color: '#7C5CFF', parts: [{ t0: 0, t1: end, label: hook }] }] : []),
-        ...(saved.overlay !== 'none' ? [{ key: 'overlay' as const, icon: 'layers' as const, color: '#5D3BE7', parts: [{ t0: 0, t1: end, label: saved.overlay === 'strip' ? 'Runout strip' : 'Runout card' }] }] : []),
+        // Top layer first, as in CapCut.
+        ...layers.filter(isVisual).reverse().map(layerTrack),
         ...(streetPoints.length ? [{
-            key: 'streets' as const, icon: 'spade' as const, color: '#3A4DB8',
+            key: 'streets', icon: 'spade' as const, color: '#3A4DB8',
             parts: streetPoints.map((p, i) => ({ t0: p.t, t1: streetPoints[i + 1]?.t ?? end, label: p.label })),
         }] : []),
         ...(draft.actions.length ? [{
-            key: 'action' as const, icon: 'zap' as const, color: '#F5A524',
+            key: 'action', icon: 'zap' as const, color: '#F5A524',
             parts: draft.actions.map((a) => ({ t0: a.t ?? 0, label: ACTION_SHORT[a.type] })),
         }] : []),
-        ...(draft.stamp !== 'none' ? [{ key: 'stamp' as const, icon: 'trophy' as const, color: '#E5484D', parts: [{ t0: stampFrom, t1: end, label: STAMP_LABEL[draft.stamp] }] }] : []),
-        { key: 'audio', icon: 'volume', color: '#14A3B8', parts: [{ t0: 0, t1: end, label: 'Original sound' }] },
+        ...(draft.stamp !== 'none' ? [{
+            key: 'stamp', icon: 'trophy' as const, color: '#E5484D',
+            parts: [{ t0: stampSpan.from, t1: Math.min(stampSpan.to, end), label: STAMP_LABEL[draft.stamp] }], span: { from: stampSpan.from, to: Math.min(stampSpan.to, end) },
+        }] : []),
+        { key: 'sound', icon: 'volume', color: '#14A3B8', parts: [{ t0: 0, t1: end, label: soundVolume === 0 ? 'Original sound · muted' : soundVolume === 1 ? 'Original sound' : `Original sound · ${Math.round(soundVolume * 100)}%` }] },
+        ...layers.filter((l) => l.kind === 'audio').map(layerTrack),
     ];
 
-    function select(key: TrackKey) {
+    function select(key: string) {
         void Haptics.selectionAsync();
+        const l = layers.find((x) => x.id === key);
+        // Bring the playhead into the layer, so it shows on the preview with its handles.
+        if (l && !shownAt(l, time)) { setPlaying(false); seek(l.from); }
+        if (key === 'stamp' && !shownAt(stampSpan, time)) { setPlaying(false); seek(stampSpan.from); }
+        // With Style open, tapping an element keeps the panel and shows that element's tab.
+        if (panel === 'style' && (l?.kind === 'text' || l?.kind === 'runout' || key === 'stamp')) {
+            setSelected(key);
+            setStyleTab(l?.kind === 'text' ? 'hook' : l?.kind === 'runout' ? 'overlay' : 'stamp');
+            return;
+        }
         setPanel(null);
-        setSelected((cur) => (cur === key ? null : key));
+        setSelected((cur) => (cur === key && !l ? null : key));
     }
 
     function openPanel(key: PanelKey) {
@@ -350,9 +602,10 @@ function HandEditor() {
         setPanel(key);
     }
 
-    function openStyle(t: StyleTab) {
-        setStyleTab(t);
-        openPanel('style');
+    /** Unlike the other panels, Style keeps the selection: it styles the selected element. */
+    function openStyle(tab: StyleTab) {
+        setStyleTab(tab);
+        setPanel('style');
     }
 
     function goToAction() {
@@ -361,94 +614,172 @@ function HandEditor() {
 
     const tools: ToolItem[] = [
         { key: 'cards', label: unsure ? `Cards · ${unsure}` : 'Cards', icon: 'spade', active: panel === 'cards', disabled: reading },
-        { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
+        { key: 'text', label: 'Text', icon: 'type' },
         { key: 'overlay', label: 'Overlay', icon: 'layers', active: panel === 'overlay' },
-        { key: 'action', label: 'Action', icon: 'zap', disabled: reading },
-        { key: 'hook', label: 'Hook', icon: 'type', active: panel === 'hook' },
+        { key: 'photo', label: 'Photo', icon: 'image', active: panel === 'photo' },
+        { key: 'gif', label: 'GIF', icon: 'sparkles' },
+        { key: 'audio', label: 'Audio', icon: 'music', active: panel === 'audio' || panel === 'video' },
         { key: 'stamp', label: 'Stamp', icon: 'trophy', active: panel === 'stamp' },
-        { key: 'audio', label: 'Audio', icon: 'volume', active: panel === 'audio' },
+        { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
+        { key: 'action', label: 'Action', icon: 'zap', disabled: reading },
     ];
-    const clipTools: Record<TrackKey, ToolItem[]> = {
-        hook: [
-            { key: 'edit-hook', label: 'Edit', icon: 'pencil' },
-            { key: 'style-hook', label: 'Style', icon: 'palette' },
-            { key: 'reset-hook', label: 'Reset', icon: 'rotate' },
-            { key: 'delete-hook', label: 'Delete', icon: 'trash', danger: true },
-        ],
-        overlay: [
-            { key: 'style-overlay-look', label: 'Style', icon: 'palette' },
-            { key: 'style-overlay', label: saved.overlay === 'strip' ? 'Card' : 'Strip', icon: 'layers' },
-            { key: 'reset-overlay', label: 'Reset', icon: 'rotate' },
-            { key: 'delete-overlay', label: 'Delete', icon: 'trash', danger: true },
-        ],
+    const spanTools: ToolItem[] = [
+        { key: 'split', label: 'Split', icon: 'scissors', disabled: !canSplit },
+        { key: 'duplicate', label: 'Duplicate', icon: 'copy' },
+    ];
+    const layerTools = (l: ReelLayer): ToolItem[] => {
+        const del: ToolItem = { key: 'delete', label: 'Delete', icon: 'trash', danger: true };
+        const fwd: ToolItem = { key: 'forward', label: 'Forward', icon: 'bring-forward' };
+        if (l.kind === 'text') return [{ key: 'edit-text', label: 'Edit', icon: 'pencil' }, { key: 'style-text', label: 'Style', icon: 'palette' }, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        if (l.kind === 'runout') return [{ key: 'style-overlay', label: 'Style', icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? 'Card' : 'Strip', icon: 'layers' }, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        if (l.kind === 'audio') return [{ key: 'volume', label: 'Volume', icon: 'volume' }, ...spanTools, del];
+        return [...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+    };
+    const fixedTools: Record<string, ToolItem[]> = {
         streets: [{ key: 'cards', label: 'Cards', icon: 'spade' }],
         action: [{ key: 'action', label: 'Edit', icon: 'pencil' }],
         stamp: [{ key: 'stamp', label: 'Change', icon: 'trophy' }, { key: 'style-stamp', label: 'Style', icon: 'palette' }, { key: 'delete-stamp', label: 'Delete', icon: 'trash', danger: true }],
-        audio: [{ key: 'audio', label: 'Voice', icon: 'volume' }],
+        sound: [{ key: 'volume', label: 'Volume', icon: 'volume' }, { key: 'mute', label: soundVolume === 0 ? 'Unmute' : 'Mute', icon: 'volume' }],
     };
+    const selectedTools = sel ? layerTools(sel) : selected ? fixedTools[selected] ?? null : null;
 
     function onTool(key: string) {
         void Haptics.selectionAsync();
         if (key === 'action') return goToAction();
-        if (key === 'style') return openStyle(selected === 'hook' ? 'hook' : selected === 'stamp' ? 'stamp' : selected === 'overlay' ? 'overlay' : 'presets');
-        if (key === 'style-hook') return openStyle('hook');
-        if (key === 'style-overlay-look') return openStyle('overlay');
+        if (key === 'style') return openStyle(sel?.kind === 'text' ? 'hook' : sel?.kind === 'runout' ? 'overlay' : selected === 'stamp' ? 'stamp' : 'presets');
+        if (key === 'style-text') return openStyle('hook');
+        if (key === 'style-overlay') return openStyle('overlay');
         if (key === 'style-stamp') return openStyle('stamp');
-        if (key === 'edit-hook') return openPanel('hook');
-        if (key === 'delete-hook') { edit((x) => ({ ...x, hook: '' })); setSelected(null); return; }
+        if (key === 'gif') return setGifOpen(true);
+        if (key === 'text') { setSelected(null); return startWriting(); }
+        if (key === 'edit-text' && sel?.kind === 'text') return startWriting(sel);
+        if (key === 'volume') return setPanel('volume');
+        if (key === 'mute') return edit((x) => ({ ...x, soundVolume: (x.soundVolume ?? 1) === 0 ? 1 : 0 }));
+        if (key === 'split') return split();
+        if (key === 'duplicate') return duplicate();
+        if (key === 'forward') return forward();
+        if (key === 'delete' && sel) return remove(sel.id);
+        if (key === 'reset' && sel && isVisual(sel)) return resetPlace(sel);
+        if (key === 'variant' && sel?.kind === 'runout') return patchLayer(sel.id, { variant: sel.variant === 'strip' ? 'card' : 'strip', place: DEFAULT_LAYOUT[sel.variant === 'strip' ? 'card' : 'strip'] } as Partial<RunoutLayer>);
         if (key === 'delete-stamp') { edit((x) => ({ ...x, stamp: 'none' })); setSelected(null); return; }
-        if (key === 'reset-hook') return place('hook', DEFAULT_LAYOUT.hook);
-        if (key === 'reset-overlay') return place('overlay', DEFAULT_LAYOUT[overlayKey]);
-        if (key === 'style-overlay') return setOverlay(saved.overlay === 'strip' ? 'card' : 'strip');
-        if (key === 'delete-overlay') return setOverlay('none');
-        if (key === 'cards' || key === 'overlay' || key === 'hook' || key === 'stamp' || key === 'audio') openPanel(key);
+        if (key === 'cards' || key === 'overlay' || key === 'stamp' || key === 'audio' || key === 'photo') openPanel(key);
+    }
+
+    // ── Style ──────────────────────────────────────────────────────────
+    const selText = sel?.kind === 'text' ? sel : null;
+    const selRunout = sel?.kind === 'runout' ? sel : null;
+    const panelStyle: ReelStyle = selText?.look ? { ...reelStyle, hook: selText.look } : reelStyle;
+
+    /**
+     * A style change. With a text selected, text changes go to that text alone; a
+     * preset or saved style restyles everything, own looks included.
+     */
+    function onStyle(fn: (s: ReelStyle) => ReelStyle, live?: boolean) {
+        const textId = selText?.id ?? null;
+        const apply = (x: HandDraft): HandDraft => {
+            const base = styleOf(x);
+            const ls = layersOf(x);
+            const tl = ls.find((l): l is TextLayer => l.id === textId && l.kind === 'text');
+            const eff = tl?.look ? { ...base, hook: tl.look } : base;
+            const next = fn(eff);
+            if (next.id !== eff.id) {
+                return { ...x, style: next, layers: ls.map((l) => (l.kind === 'text' && l.look ? { ...l, look: undefined } : l)) };
+            }
+            if (!tl) return { ...x, style: next };
+            return {
+                ...x,
+                style: { ...next, hook: base.hook },
+                layers: next.hook === eff.hook ? ls : ls.map((l) => (l.id === tl.id ? { ...tl, look: next.hook } : l)),
+            };
+        };
+        if (live) updateHandDraft(apply, draft.id);
+        else edit(apply);
     }
 
     // ── Layout ─────────────────────────────────────────────────────────
     const bottomSafe = Math.max(insets.bottom, 8);
-    const stageH = preview ? SH - insets.top - bottomSafe : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
+    /** Where the text composer sits: on the keyboard, or on the screen's edge (it fills the safe area itself). */
+    const textBottom = kb;
+    const stageH = preview ? SH - insets.top - bottomSafe
+        // Writing: the preview fits between the top bar and the composer, above the keyboard.
+        : writing ? SH - insets.top - TOP_H - composerH - textBottom - 12
+            : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
     const previewW = Math.min(SW, Math.floor((stageH * 9) / 16));
+    const previewH = Math.round((previewW * 16) / 9);
+
+    const k = previewW / CANVAS_W;
+    /** A layer's box in preview pixels, from where it measured on the canvas. */
+    const boxOf = (l: VisualLayer): LayerBox | null => {
+        const r = rects[l.id];
+        if (!r) return null;
+        const s = l.place.scale;
+        return {
+            cx: (l.place.x * CANVAS_W + (r.x + r.w / 2) * s) * k,
+            cy: (l.place.y * CANVAS_H + (r.y + r.h / 2) * s) * k,
+            w: r.w * s * k, h: r.h * s * k, rotation: l.place.rotation ?? 0, scale: s,
+        };
+    };
+    /** The placement that puts the layer's centre where the gesture took it. */
+    const placeOf = (l: VisualLayer, ch: LayerChange): Placement => {
+        const r = rects[l.id] ?? { x: 0, y: 0, w: 0, h: 0 };
+        return {
+            x: (ch.cx / k - (r.x + r.w / 2) * ch.scale) / CANVAS_W,
+            y: (ch.cy / k - (r.y + r.h / 2) * ch.scale) / CANVAS_H,
+            scale: ch.scale,
+            rotation: ch.rotation,
+        };
+    };
+
+    // The layers on screen: as saved, with the one under the finger where it is now.
+    // While writing, the text shows as the layer itself, live, where it sits.
+    const live: ReelLayer[] = !writing ? layers
+        : writing.id
+            ? layers.flatMap((l) => (l.id !== writing.id ? [l] : writing.text.trim() ? [{ ...l, text: writing.text, look: writing.look } as TextLayer] : []))
+            : writing.text.trim()
+                ? [...layers, { id: NEW_TEXT, kind: 'text', text: writing.text, look: writing.look, place: newTextPlace(), from: 0, to: end }]
+                : layers;
+    const onScreen = visibleAt(dragging ? live.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : live, viewT);
 
     const reel = (
         <ReelPreview
             width={previewW}
             frames={draft.frames}
+            player={player}
             fallbackUri={draft.clip.thumbUri}
             t={time}
             state={state}
-            hook={hook}
+            layers={onScreen}
+            stamp={stampNow}
             eventName={draft.event?.name ?? null}
             location={draft.event?.location ?? null}
             watermark={draft.watermark}
             playing={running}
             onTogglePlay={preview ? () => setPreview(false) : () => { if (selected) setSelected(null); else togglePlay(); }}
             bare
-            layout={layout}
             reelStyle={reelStyle}
-            onMeasure={(part, r) => setRects((x) => (sameRect(x[part], r) ? x : { ...x, [part]: r }))}
+            onMeasure={(lid, r) => setRects((x) => (sameRect(x[lid], r) ? x : { ...x, [lid]: r }))}
         >
             {preview ? null : (
                 <>
-                    {hook ? (
-                        <PartHandle
-                            place={layout.hook} rect={rects.hook ?? null} k={previewW / CANVAS_W} label="hook"
-                            selected={selected === 'hook'}
-                            onSelect={() => select('hook')}
-                            onMove={(p) => { setPlaying(false); setDragging({ part: 'hook', place: p }); }}
-                            onEnd={(p) => { setDragging(null); place('hook', p); setSelected('hook'); }}
-                            onRemove={() => { edit((x) => ({ ...x, hook: '' })); setSelected(null); }}
+                    <CenterGuides guides={guides} area={{ w: previewW, h: previewH }} />
+                    {onScreen.map((l) => (l.kind === 'runout' && !state ? null : (
+                        <LayerHandle
+                            key={l.id}
+                            box={boxOf(l)}
+                            area={{ w: previewW, h: previewH }}
+                            selected={!writing && selected === l.id}
+                            label={layerLabel(l)}
+                            onSelect={() => {
+                                // Tapping a selected text edits it, as in the story editor.
+                                if (l.kind === 'text' && selected === l.id) return startWriting(l);
+                                select(l.id);
+                            }}
+                            onChange={(ch) => { setPlaying(false); setDragging({ id: l.id, place: placeOf(l, ch) }); }}
+                            onEnd={(ch) => { setDragging(null); patchLayer(l.id, { place: placeOf(l, ch) }); setSelected(l.id); }}
+                            onRemove={() => remove(l.id)}
+                            onGuides={setGuides}
                         />
-                    ) : null}
-                    {state && saved.overlay !== 'none' ? (
-                        <PartHandle
-                            place={layout[overlayKey]} rect={rects.overlay ?? null} k={previewW / CANVAS_W} label="runout overlay"
-                            selected={selected === 'overlay'}
-                            onSelect={() => select('overlay')}
-                            onMove={(p) => { setPlaying(false); setDragging({ part: 'overlay', place: p }); }}
-                            onEnd={(p) => { setDragging(null); place('overlay', p); setSelected('overlay'); }}
-                            onRemove={() => setOverlay('none')}
-                        />
-                    ) : null}
+                    )))}
                 </>
             )}
         </ReelPreview>
@@ -469,23 +800,29 @@ function HandEditor() {
         );
     };
 
+    const done = () => { Keyboard.dismiss(); setPanel(null); };
+    const volumeOf = sel?.kind === 'audio' ? sel.volume : soundVolume;
+
     return (
-        <View style={[styles.screen, { paddingTop: insets.top }]}>
+        <View style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top }]}>
             {/* The export canvas: on-screen (view-shot needs a laid-out view) but under everything else. */}
             {job ? (
                 <View ref={canvas} collapsable={false} style={styles.canvas}>
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
-                    <ReelOverlay state={job.states[job.index]} hook={job.hook} eventName={job.eventName} location={job.location} watermark={job.watermark} layout={job.layout} reelStyle={job.style} />
+                    <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} />
                 </View>
             ) : null}
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: e.stage }]} />
 
             {preview ? (
                 <View style={styles.stage}>{reel}</View>
             ) : (
                 <>
-                    <TopBar onClose={() => router.dismissAll()} onExport={() => void runExport()} exportDisabled={reading || !!phase} />
-                    <View style={styles.stage}>{reel}</View>
+                    <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} exportDisabled={!writing && (reading || !!phase)} />
+                    {/* Writing: the stage ends where the composer starts, so the reel stays in view. */}
+                    <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>{reel}</View>
+                    {writing ? null : (
+                    <>
                     <PlaybackRow
                         label={`${clock(time)} / ${clock(duration)}`}
                         playing={running}
@@ -497,47 +834,58 @@ function HandEditor() {
                         onFullscreen={() => { setPlaying(false); setPreview(true); }}
                     />
 
-                    <View style={{ height: BOTTOM_H, marginBottom: bottomSafe, transform: [{ translateY: kb ? -(kb - bottomSafe) : 0 }] }}>
+                    {/* The deck runs to the screen's edge: its colour fills the safe area below the toolbar. */}
+                    <View style={{ height: BOTTOM_H + bottomSafe, paddingBottom: bottomSafe, backgroundColor: e.deck, transform: [{ translateY: kb ? -(kb - bottomSafe) : 0 }] }}>
                         {panel === 'style' ? (
                             <StylePanel
                                 tab={styleTab}
                                 onTab={setStyleTab}
-                                onDone={() => { Keyboard.dismiss(); setPanel(null); }}
-                                style={reelStyle}
-                                onStyle={(fn, live) => (live
-                                    ? updateHandDraft((x) => ({ ...x, style: fn(styleOf(x)) }), draft.id)
-                                    : edit((x) => ({ ...x, style: fn(styleOf(x)) })))}
-                                overlay={saved.overlay}
-                                onOverlay={setOverlay}
-                                hookSize={saved.hook.scale}
-                                overlaySize={saved[overlayKey].scale}
-                                onSize={(part, z, live) => place(part, { ...(part === 'hook' ? saved.hook : saved[overlayKey]), scale: z }, live)}
+                                onDone={done}
+                                style={panelStyle}
+                                onStyle={onStyle}
+                                overlay={selRunout?.variant ?? null}
+                                onOverlay={(v) => { if (selRunout) patchLayer(selRunout.id, { variant: v } as Partial<RunoutLayer>); }}
+                                hookSize={selText?.place.scale ?? null}
+                                overlaySize={selRunout?.place.scale ?? null}
+                                onSize={(part, z, live) => {
+                                    const l = part === 'hook' ? selText : selRunout;
+                                    if (l) patchLayer(l.id, { place: { ...l.place, scale: z } }, live);
+                                }}
                                 onSlide={recordDrag}
+                                textScope={selText ? 'one' : 'all'}
                             />
+                        ) : panel === 'photo' ? (
+                            <LibraryPanel kind="photo" title="Photo" hint="Tap a photo to put it on the reel." onDone={done}
+                                onPick={(a) => addImage('image', a.uri, a.width / a.height)} />
+                        ) : panel === 'video' ? (
+                            <LibraryPanel kind="video" title="Sound from a video" hint="Tap a video to add its sound. It plays in the export." onDone={done}
+                                onPick={addSound} />
                         ) : panel ? (
                             <HandPanel
                                 panel={panel}
-                                onDone={() => { Keyboard.dismiss(); setPanel(null); }}
+                                onDone={done}
                                 draft={draft}
                                 reading={reading}
                                 unsure={unsure}
                                 slotView={slotView}
                                 onUnknown={(seat) => setSlotOpen({ kind: 'player', seat, index: 0 })}
-                                overlay={saved.overlay}
-                                onOverlay={setOverlay}
-                                hook={hook}
-                                suggestions={suggestions}
-                                onHook={(h) => edit((x) => ({ ...x, hook: h }))}
-                                customHook={customHook}
-                                setCustomHook={setCustomHook}
+                                onRunout={addRunout}
                                 onStamp={(k) => edit((x) => ({ ...x, stamp: k }))}
+                                soundVolume={soundVolume}
+                                volume={volumeOf}
+                                volumeLabel={sel?.kind === 'audio' ? sel.name : 'Original sound'}
+                                onVolume={(v, live) => (sel?.kind === 'audio'
+                                    ? patchLayer(sel.id, { volume: v } as Partial<AudioLayer>, live)
+                                    : live ? updateHandDraft((x) => ({ ...x, soundVolume: v }), draft.id) : edit((x) => ({ ...x, soundVolume: v })))}
+                                onSlide={recordDrag}
+                                onAddSound={() => setPanel('video')}
                             />
                         ) : (
-                            <View style={{ flex: 1, backgroundColor: '#0E0E12' }}>
+                            <View style={{ flex: 1, backgroundColor: e.deck }}>
                                 {reading || draft.read.step === 'error' ? (
                                     <View style={styles.banner}>
                                         <Icon name={draft.read.step === 'error' ? 'alert' : 'clock'} size={14} color={draft.read.step === 'error' ? c.negative : c.accentInk} />
-                                        <Text style={styles.bannerText} numberOfLines={1}>
+                                        <Text style={[styles.bannerText, { color: c.textSecondary }]} numberOfLines={1}>
                                             {draft.read.step === 'error' ? `The read failed: ${draft.read.error}` : 'Still reading the cards — they fill in when it’s done'}
                                         </Text>
                                         {draft.read.step === 'error' ? (
@@ -547,24 +895,26 @@ function HandEditor() {
                                 ) : null}
                                 <View style={{ paddingHorizontal: TRACK_INSET, paddingTop: 4 }}>
                                     <TimelineStrip
-                                        duration={duration || 1}
+                                        duration={end}
                                         t={time}
                                         frames={draft.frames}
                                         markers={markers}
-                                        onScrub={(x) => { setPlaying(false); setTime(x); }}
+                                        onScrub={(x) => { setPlaying(false); seek(x); }}
                                         onMove={nudge}
                                         onDragging={recordDrag}
                                     />
                                 </View>
                                 <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-                                    <ReelTracks tracks={tracks} duration={end} t={time} selected={selected} onSelect={select} />
+                                    <ReelTracks tracks={tracks} duration={end} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag} />
                                 </ScrollView>
-                                {selected
-                                    ? <Toolbar items={clipTools[selected]} onPress={onTool} onBack={() => setSelected(null)} />
+                                {selectedTools
+                                    ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
                                     : <Toolbar items={tools} onPress={onTool} />}
                             </View>
                         )}
                     </View>
+                    </>
+                    )}
                 </>
             )}
 
@@ -589,6 +939,25 @@ function HandEditor() {
                     </Pressable>
                 ) : null}
             />
+
+            {writing ? (
+                <TextComposer
+                    value={writing.text}
+                    // Updates go through the current text: a late autocorrect after ✓ must not reopen it.
+                    onChange={(v) => setWriting((w) => w && { ...w, text: v })}
+                    onDone={finishWriting}
+                    font={writing.look.font} onFont={(f) => setWriting((w) => w && { ...w, look: { ...w.look, font: f } })}
+                    color={writing.look.color} onColor={(col) => setWriting((w) => w && { ...w, look: { ...w.look, color: col } })}
+                    label={!!writing.look.bg}
+                    onLabel={() => setWriting((w) => w && { ...w, look: { ...w.look, bg: w.look.bg ? null : reelStyle.hook.bg ?? '#7C5CFF' } })}
+                    ideas={suggestions}
+                    bottom={textBottom}
+                    inset={kb > 0 ? 0 : bottomSafe}
+                    onHeight={setComposerH}
+                />
+            ) : null}
+
+            {gifOpen ? <GifSheet onPick={(m) => { setGifOpen(false); void addGif(m); }} onClose={() => setGifOpen(false)} /> : null}
 
             <Modal visible={!!phase} transparent animationType="fade">
                 <View style={[styles.busy, { backgroundColor: c.overlay }]}>
@@ -617,20 +986,23 @@ function HandEditor() {
     );
 }
 
-/** Cards, Hook, Stamp and Audio as CapCut-style drawers in the bottom area. */
-function HandPanel({ panel, onDone, draft, reading, unsure, slotView, onUnknown, overlay, onOverlay, hook, suggestions, onHook, customHook, setCustomHook, onStamp }: {
+/** Cards, Text, Overlay, Stamp, Audio and Volume as CapCut-style drawers in the bottom area. */
+function HandPanel({
+    panel, onDone, draft, reading, unsure, slotView, onUnknown, onRunout,
+    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound,
+}: {
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
     slotView: (s: Slot) => React.ReactNode; onUnknown: (seat: number) => void;
-    overlay: OverlayStyle; onOverlay: (s: OverlayStyle) => void;
-    hook: string | null; suggestions: string[]; onHook: (h: string) => void;
-    customHook: string; setCustomHook: (s: string) => void;
+    onRunout: (variant: 'card' | 'strip') => void;
     onStamp: (k: StampKind) => void;
+    soundVolume: number;
+    volume: number; volumeLabel: string; onVolume: (v: number, live: boolean) => void; onSlide: (on: boolean) => void;
+    onAddSound: () => void;
 }) {
     const { c } = useTheme();
-    const tab = { cards: 'Cards', overlay: 'Overlay', hook: 'Hook', stamp: 'Stamp', audio: 'Audio', style: 'Style' }[panel];
-    const hookOptions = [...suggestions, ...(hook && !suggestions.includes(hook) ? [hook] : [])];
-    const useCustom = () => { if (customHook.trim()) { onHook(customHook.trim()); setCustomHook(''); Keyboard.dismiss(); } };
+    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume' }[panel];
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
 
     return (
         <Panel tabs={[{ key: panel, label: tab }]} tab={panel} onTab={() => {}} onDone={onDone}>
@@ -638,11 +1010,11 @@ function HandPanel({ panel, onDone, draft, reading, unsure, slotView, onUnknown,
                 <ScrollView contentContainerStyle={{ paddingTop: 14, gap: 12 }} showsVerticalScrollIndicator={false}>
                     {unsure ? (
                         <View style={styles.flag}><Icon name="alert" size={13} color={c.amber} /><Text style={[styles.hint, { color: c.amber }]}>{`${unsure} card${unsure === 1 ? '' : 's'} to check — tap to fix`}</Text></View>
-                    ) : <Text style={styles.hint}>{reading ? 'Still reading the cards' : 'Tap a card to fix it. Equity updates by itself.'}</Text>}
+                    ) : <Text style={[styles.hint, { color: c.textSecondary }]}>{reading ? 'Still reading the cards' : 'Tap a card to fix it. Equity updates by itself.'}</Text>}
                     <View style={styles.cardGroups}>
                         {draft.players.map((p, seat) => (
                             <View key={seat} style={{ gap: 6 }}>
-                                <Text style={styles.cardLabel} numberOfLines={1}>{p.me ? 'Me' : seat === 1 && p.name === 'Opponent' ? 'Opponent' : p.name}</Text>
+                                <Text style={[styles.cardLabel, { color: c.textSecondary }]} numberOfLines={1}>{p.me ? 'Me' : seat === 1 && p.name === 'Opponent' ? 'Opponent' : p.name}</Text>
                                 <CardRow gap={4}>
                                     {p.unknown ? (
                                         <Pressable onPress={() => onUnknown(seat)} style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel="Unknown hand, tap to pick">
@@ -653,52 +1025,22 @@ function HandPanel({ panel, onDone, draft, reading, unsure, slotView, onUnknown,
                             </View>
                         ))}
                         <View style={{ gap: 6 }}>
-                            <Text style={styles.cardLabel}>Board</Text>
+                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>Board</Text>
                             <CardRow gap={4}>{[0, 1, 2, 3, 4].map((index) => slotView({ kind: 'board', index }))}</CardRow>
                         </View>
                     </View>
-                    {draft.actions.length ? <Text style={styles.hint} numberOfLines={2}>{actionSummary(draft)}</Text> : null}
-                </ScrollView>
-            ) : null}
-
-            {panel === 'hook' ? (
-                <ScrollView contentContainerStyle={{ paddingTop: 12, gap: 8 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                        {[...hookOptions, 'None'].map((h) => {
-                            const on = h === 'None' ? !hook : h === hook;
-                            return (
-                                <Pressable key={h} onPress={() => { void Haptics.selectionAsync(); onHook(h === 'None' ? '' : h); }}
-                                    style={[styles.chip, { backgroundColor: on ? c.accent : '#24242E' }]}>
-                                    <Text style={styles.chipText} numberOfLines={1}>{h}</Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-                    <View style={styles.customRow}>
-                        <TextInput
-                            value={customHook}
-                            onChangeText={setCustomHook}
-                            placeholder="Write your own"
-                            placeholderTextColor="rgba(255,255,255,0.4)"
-                            maxLength={48}
-                            selectionColor={c.accentInk}
-                            style={styles.customInput}
-                            returnKeyType="done"
-                            onSubmitEditing={useCustom}
-                        />
-                        <Pressable onPress={useCustom} hitSlop={8} disabled={!customHook.trim()}>
-                            <Text style={[styles.chipText, { color: customHook.trim() ? c.accentInk : 'rgba(255,255,255,0.3)' }]}>Use</Text>
-                        </Pressable>
-                    </View>
+                    {draft.actions.length ? <Text style={[styles.hint, { color: c.textSecondary }]} numberOfLines={2}>{actionSummary(draft)}</Text> : null}
                 </ScrollView>
             ) : null}
 
             {panel === 'overlay' ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
-                    <RoundTool icon="layers" label="Card" on={overlay === 'card'} onPress={() => onOverlay('card')} />
-                    <RoundTool icon="minus" label="Strip" on={overlay === 'strip'} onPress={() => onOverlay('strip')} />
-                    <RoundTool icon="close" label="None" on={overlay === 'none'} onPress={() => onOverlay('none')} />
-                </ScrollView>
+                <View style={{ gap: 4 }}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
+                        <RoundTool icon="layers" label="Card" on={false} onPress={() => onRunout('card')} />
+                        <RoundTool icon="minus" label="Strip" on={false} onPress={() => onRunout('strip')} />
+                    </ScrollView>
+                    <Text style={[styles.hint, { color: c.textSecondary }]}>Adds a runout overlay from the playhead to the end. Add more, or Split one, to show it more than once.</Text>
+                </View>
             ) : null}
 
             {panel === 'stamp' ? (
@@ -712,10 +1054,22 @@ function HandPanel({ panel, onDone, draft, reading, unsure, slotView, onUnknown,
             ) : null}
 
             {panel === 'audio' ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
-                    <RoundTool icon="volume" label="Original" on onPress={() => {}} />
-                    <RoundTool icon="sparkles" label="AI voice · soon" on={false} onPress={() => {}} disabled />
-                </ScrollView>
+                <View style={{ gap: 6 }}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
+                        <RoundTool icon="film" label="From a video" on={false} onPress={onAddSound} />
+                        <RoundTool icon="volume" label={soundVolume === 0 ? 'Unmute clip' : 'Mute clip'} on={soundVolume === 0}
+                            onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
+                        <RoundTool icon="sparkles" label="AI voice · soon" on={false} onPress={() => {}} disabled />
+                    </ScrollView>
+                    <Text style={[styles.hint, { color: c.textSecondary }]}>Add as many sounds as you like; each gets its own track to trim and move. Sounds play in the export.</Text>
+                </View>
+            ) : null}
+
+            {panel === 'volume' ? (
+                <View style={{ paddingTop: 16, gap: 6 }}>
+                    <Text style={[styles.cardLabel, { color: c.textSecondary }]} numberOfLines={1}>{volumeLabel}</Text>
+                    <Slider value={volume} min={0} max={1} mark={1} format={pct} onChange={(v) => onVolume(v, true)} onSlide={onSlide} />
+                </View>
             ) : null}
         </Panel>
     );
@@ -726,19 +1080,15 @@ function sameRect(a: PartRect | undefined, b: PartRect): boolean {
 }
 
 const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: STAGE },
+    screen: { flex: 1 },
     canvas: { position: 'absolute', left: 0, top: 0, width: CANVAS_W, height: CANVAS_H, backgroundColor: 'transparent' },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: TRACK_INSET, paddingTop: 8 },
-    bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12, color: 'rgba(255,255,255,0.7)' },
+    bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12 },
     flag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    hint: { fontFamily: font.sans, fontSize: 12, color: 'rgba(255,255,255,0.55)' },
+    hint: { fontFamily: font.sans, fontSize: 12 },
     cardGroups: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 12 },
-    cardLabel: { fontFamily: font.sansMedium, fontSize: 12, color: 'rgba(255,255,255,0.7)' },
-    chip: { height: 34, paddingHorizontal: 14, borderRadius: radius.full, justifyContent: 'center', maxWidth: '100%' },
-    chipText: { fontFamily: font.sansMedium, fontSize: 13, color: '#FFFFFF' },
-    customRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 44, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: '#1C1C24' },
-    customInput: { flex: 1, padding: 0, fontFamily: font.sans, fontSize: 14, color: '#FFFFFF' },
+    cardLabel: { fontFamily: font.sansMedium, fontSize: 12 },
     roundRow: { flexDirection: 'row', gap: 4, paddingTop: 18, paddingRight: 8 },
     busy: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
     busyCard: { alignSelf: 'stretch', gap: 12, padding: 20, borderRadius: radius.lg },

@@ -7,7 +7,7 @@
 // read is done this screen moves on: to the card fix-up if anything is
 // missing, else to the players (a bet hand) or straight to the editor.
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,7 +19,7 @@ import { Icon } from '@/components/cs/icon';
 import { Card, StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
-import { startRead } from '@/lib/hand/read';
+import { askToNotify, startRead } from '@/lib/hand/read';
 import { problemSlots, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
 import { clock } from '@/lib/hand/timeline';
 import { frameUri } from '@/lib/hand/video';
@@ -64,6 +64,12 @@ function HandReading() {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const d = useHandDraft();
+    // Seeing the outcome here counts as having looked at it: the in-app banner stops.
+    const id = d?.id;
+    const finished = d?.read.step === 'done' || d?.read.step === 'error';
+    useEffect(() => {
+        if (id && finished) updateHandDraft((x) => (x.readSeen ? x : { ...x, readSeen: true }), id);
+    }, [id, finished]);
 
     if (!d) {
         return (
@@ -137,7 +143,7 @@ function HandReading() {
                         <Button label="Enter the cards myself" variant="ghost" onPress={manual} />
                     </>
                 ) : (
-                    <Button label="Leave it running" variant="ghost" onPress={() => router.back()} />
+                    <Button label="Leave it running" variant="ghost" onPress={() => { void askToNotify(); router.back(); }} />
                 )}
             </View>
         </View>

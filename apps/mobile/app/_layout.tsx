@@ -19,6 +19,9 @@ import {initAnalytics} from "@/services/mixpanel";
 import { consumePostPurchaseWelcome, syncOnboardingAnswers } from '@/services/onboarding';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { GiphySDK } from '@giphy/react-native-sdk';
+import * as Notifications from 'expo-notifications';
+import { HandReadBanner } from '@/components/hand/read-banner';
+import { resumeReads } from '@/lib/hand/read';
 
 // Hold the native splash until auth has resolved and we are on the screen we
 // will stay on. Left to auto-hide, it dropped on the first JS frame — which
@@ -94,7 +97,20 @@ export default function RootLayout() {
 
     useEffect(() => {
         initAnalytics();
+        // A hand read cut off when the app was last suspended or closed.
+        void resumeReads();
     }, []);
+
+    // A tapped "Your hand reel is ready" notification opens the reel, also from a cold start.
+    useEffect(() => {
+        const open = (r: Notifications.NotificationResponse | null) => {
+            const url = r?.notification.request.content.data?.url;
+            if (typeof url === 'string' && url.startsWith('/hand/')) router.push(url as never);
+        };
+        void Notifications.getLastNotificationResponseAsync().then(open);
+        const sub = Notifications.addNotificationResponseReceivedListener(open);
+        return () => sub.remove();
+    }, [router]);
 
     const userId = user?.id;
     useEffect(() => {
@@ -191,6 +207,7 @@ export default function RootLayout() {
                 <Stack.Screen name="hand/betting" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/editor" options={{ presentation: 'card', headerShown: false, gestureEnabled: false }} />
             </Stack>
+            {user ? <HandReadBanner /> : null}
         </ThemeProvider>
     );
 }

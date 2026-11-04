@@ -1,0 +1,77 @@
+// components/hand/read-banner.tsx
+//
+// The hand read, everywhere else in the app: after "Leave it running" a pill
+// floats at the top of every screen outside the hand flow while the cards are
+// read, then says the reel is ready (or that the read failed) until the result
+// has been opened. Tapping it goes back into the flow.
+
+import React from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { usePathname, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { font, radius } from '@/constants/design';
+import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/components/cs/icon';
+import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
+import { updateHandDraft, useHandDraft } from '@/lib/hand/store';
+
+const STEP_LABEL = { sampling: 'Sampling the clip', uploading: 'Uploading', overview: 'Finding both hands', board: 'Reading the board' } as const;
+
+export function HandReadBanner() {
+    return (
+        <AppThemeProvider>
+            <Banner />
+        </AppThemeProvider>
+    );
+}
+
+function Banner() {
+    const d = useHandDraft();
+    const pathname = usePathname();
+    const router = useRouter();
+    const insets = useSafeAreaInsets();
+    const { c } = useTheme();
+    if (!d || pathname.startsWith('/hand/')) return null;
+    const step = d.read.step;
+    const busy = step !== 'done' && step !== 'error';
+    // A finished read shows until it has been looked at; drafts from before this field never do.
+    if (!busy && d.readSeen !== false) return null;
+
+    const open = () => {
+        void Haptics.selectionAsync();
+        if (!busy) updateHandDraft((x) => ({ ...x, readSeen: true }), d.id);
+        router.push(busy || step === 'error' ? HAND_ROUTES.reading : nextAfterCards(d));
+    };
+    const title = busy ? 'Reading your hand' : step === 'error' ? 'Couldn’t read the clip' : 'Your hand reel is ready';
+    const detail = busy ? STEP_LABEL[step] : step === 'error' ? 'Tap to try again' : 'Tap to check the cards';
+
+    return (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { top: insets.top + 6, bottom: undefined }]}>
+            <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${title}. ${detail}`}
+                style={[s.pill, { backgroundColor: c.surface, borderColor: c.borderSubtle, shadowColor: '#0F1222' }]}>
+                <View style={[s.badge, { backgroundColor: step === 'error' ? c.negativeSoft : c.accentSoft }]}>
+                    {busy
+                        ? <ActivityIndicator size="small" color={c.accentInk} />
+                        : <Icon name={step === 'error' ? 'alert' : 'check'} size={16} color={step === 'error' ? c.negative : c.accentInk} />}
+                </View>
+                <View style={{ flex: 1, gap: 1 }}>
+                    <Text style={[s.title, { color: c.text }]} numberOfLines={1}>{title}</Text>
+                    <Text style={[s.detail, { color: c.textSecondary }]} numberOfLines={1}>{detail}</Text>
+                </View>
+                <Icon name="chevron-right" size={18} color={c.textTertiary} />
+            </Pressable>
+        </View>
+    );
+}
+
+const s = StyleSheet.create({
+    pill: {
+        alignSelf: 'center', width: '92%', maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 12,
+        paddingVertical: 10, paddingLeft: 10, paddingRight: 14, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth,
+        shadowOpacity: 0.14, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6,
+    },
+    badge: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+    title: { fontFamily: font.sansSemiBold, fontSize: 15 },
+    detail: { fontFamily: font.sans, fontSize: 13 },
+});

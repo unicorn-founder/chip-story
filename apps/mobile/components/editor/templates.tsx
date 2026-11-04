@@ -63,12 +63,12 @@ export function ChartPoster({ data, theme, height }: { data: EditorData; theme: 
             <View style={{ flex: 1, justifyContent: 'center' }}>
                 <Graph values={values.length > 1 ? values : [0, 0]} color={s.line} width={BASE_W} height={chartH} strokeWidth={3} fillOpacity={theme === 'violet' ? 0.2 : 0.3} />
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingBottom: 22, gap: 18 }}>
+            {/* 260pt of row: three stats and the brand only fit with 12pt gaps. */}
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingBottom: 22, gap: 12 }}>
                 <PosterStat label="Buy-in" value={ev.buy_in != null ? money(ev.buy_in, ev.currency ?? 'USD') : '—'} skin={s} />
                 <PosterStat label="Peak" value={peak ? abbreviate(peak) : '—'} skin={s} />
                 <PosterStat label="Updates" value={String(data.snapshots.length)} skin={s} />
-                <View style={{ flex: 1 }} />
-                <Text style={{ fontFamily: font.sansSemiBold, fontSize: 11, color: accent }}>Poker Creator</Text>
+                <Text style={{ marginLeft: 'auto', fontFamily: font.sansSemiBold, fontSize: 11, color: accent }} numberOfLines={1}>Poker Creator</Text>
             </View>
         </View>
     );

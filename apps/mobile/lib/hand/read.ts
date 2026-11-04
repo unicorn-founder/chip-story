@@ -5,13 +5,21 @@
 // and stream /api/runout/read. It runs detached from any screen and reports
 // into the draft store, so "Leave it running" can close the reading screen and
 // the editor picks the result up later.
+//
+// iOS suspends the app a few seconds after it leaves the foreground, which
+// drops the stream. The server finishes the read anyway and keeps the outcome
+// (table runout_reads, keyed by the draft id); the app collects it when it
+// comes back (resumeReads), and a read that finishes while the app is still
+// alive in the background posts a local notification.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetch as expoFetch } from 'expo/fetch';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import * as Crypto from 'expo-crypto';
-import { applyResult, getHandDraft, newDraft, setHandDraft, updateHandDraft, type Clip, type RunoutResult } from '@/lib/hand/store';
+import * as Notifications from 'expo-notifications';
+import { AppState } from 'react-native';
+import { applyResult, draftRestored, getHandDraft, newDraft, setHandDraft, updateHandDraft, type Clip, type RunoutResult } from '@/lib/hand/store';
 import { prefillFromLive } from '@/lib/hand/live';
 import { COLS, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
 
@@ -41,7 +49,7 @@ async function runRead(id: string) {
     try {
         const d = getHandDraft();
         if (!d || d.id !== id) return;
-        set((x) => ({ ...x, read: { step: 'sampling' } }));
+        set((x) => ({ ...x, readSeen: false, read: { step: 'sampling' } }));
 
         let frames = d.frames;
         if (!frames) {
@@ -60,19 +68,94 @@ async function runRead(id: string) {
 
         const { data: { session } } = await supabase.auth.getSession();
         // A holder, not a `let`: TS does not see assignments made inside the callback.
-        const got: { result: RunoutResult | null } = { result: null };
-        await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count }, session?.access_token, (ev) => {
-            if (ev.phase === 'frames') set((x) => ({ ...x, read: { ...x.read, step: 'overview' } }));
-            else if (ev.phase === 'overview' || ev.phase === 'zoom') set((x) => ({ ...x, read: { ...x.read, step: 'board' } }));
-            else if (ev.phase === 'result') got.result = ev as unknown as RunoutResult;
-            else if (ev.phase === 'error') throw new Error(String(ev.error ?? 'The read failed.'));
-        });
+        const got: { result: RunoutResult | null; failed: string | null } = { result: null, failed: null };
+        set((x) => ({ ...x, read: { ...x.read, requestedAt: Date.now() } }));
+        try {
+            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id }, session?.access_token, (ev) => {
+                if (ev.phase === 'frames') set((x) => ({ ...x, read: { ...x.read, step: 'overview' } }));
+                else if (ev.phase === 'overview' || ev.phase === 'zoom') set((x) => ({ ...x, read: { ...x.read, step: 'board' } }));
+                else if (ev.phase === 'result') got.result = ev as unknown as RunoutResult;
+                else if (ev.phase === 'error') got.failed = String(ev.error ?? 'The read failed.');
+            });
+        } catch (e) {
+            // The stream dropped (the app was suspended, the network blinked): the
+            // server carries on and keeps the outcome. Collect it instead.
+            if (e instanceof Error && /^(Sign in again|The reader answered)/.test(e.message)) throw e;
+            await collect(id);
+            return;
+        }
+        if (got.failed) throw new Error(got.failed);
         const r = got.result;
-        if (!r) throw new Error('The read ended without a result.');
-        set((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: frames.count, result: r } }));
+        if (!r) { await collect(id); return; }
+        finish(id, r);
     } catch (e) {
-        const message = e instanceof Error ? e.message : 'Something went wrong.';
-        set((x) => ({ ...x, read: { ...x.read, step: 'error', error: message } }));
+        fail(id, e instanceof Error ? e.message : 'Something went wrong.');
+    }
+}
+
+function finish(id: string, r: RunoutResult) {
+    updateHandDraft((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: x.frames?.count, result: r } }), id);
+    void notifyIfAway('Your hand reel is ready', 'The cards are read. Check them and post it.');
+}
+
+function fail(id: string, message: string) {
+    updateHandDraft((x) => ({ ...x, read: { ...x.read, step: 'error', error: message } }), id);
+    void notifyIfAway('We couldn’t read that clip', 'Open Poker Creator to try again or fill in the cards.');
+}
+
+/** How long a read the server is still working on may take before we give up waiting. */
+const COLLECT_FOR_MS = 6 * 60 * 1000;
+
+/** Waits for the outcome the server kept for this read (table runout_reads). */
+async function collect(id: string) {
+    const startedAt = getHandDraft()?.read.requestedAt ?? Date.now();
+    while (Date.now() - startedAt < COLLECT_FOR_MS) {
+        const d = getHandDraft();
+        if (!d || d.id !== id) return;
+        const { data } = await supabase.from('runout_reads').select('result, error').eq('job_id', id).maybeSingle();
+        if (data?.result) { finish(id, data.result as RunoutResult); return; }
+        if (data?.error) { fail(id, data.error); return; }
+        await new Promise((r) => setTimeout(r, 4000));
+    }
+    fail(id, 'The read was interrupted. Try again.');
+}
+
+/**
+ * Picks up a read that was cut off: the app was suspended or closed mid-read.
+ * One the server had already started is collected; one that never reached it
+ * starts again. Runs at start-up and whenever the app comes back to the front.
+ */
+export async function resumeReads() {
+    await draftRestored;
+    const d = getHandDraft();
+    if (!d || running.has(d.id) || d.read.step === 'done' || d.read.step === 'error') return;
+    running.add(d.id);
+    const job = d.read.requestedAt ? collect(d.id).catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')) : runRead(d.id);
+    void job.finally(() => running.delete(d.id));
+}
+
+AppState.addEventListener('change', (s) => { if (s === 'active') void resumeReads(); });
+
+/** A local notification, but only when the app isn't in front (it shows its own banner then). */
+async function notifyIfAway(title: string, body: string) {
+    if (AppState.currentState === 'active') return;
+    try {
+        const { granted } = await Notifications.getPermissionsAsync();
+        if (!granted) return;
+        await Notifications.scheduleNotificationAsync({ content: { title, body, data: { url: '/hand/editor' } }, trigger: null });
+    } catch {
+        // A missed notification is not worth failing the read over.
+    }
+}
+
+/** Asked when the user leaves a read running: so we can say when it's done. */
+export async function askToNotify(): Promise<void> {
+    try {
+        const current = await Notifications.getPermissionsAsync();
+        if (current.granted || !current.canAskAgain) return;
+        await Notifications.requestPermissionsAsync();
+    } catch {
+        // Not asking is fine; the in-app banner still shows the read.
     }
 }
 

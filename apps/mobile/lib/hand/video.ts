@@ -8,8 +8,11 @@
 //                 mosaic and, kept on disk, the editor's preview and timeline
 //   buildMosaic — those frames tiled row by row, COLS per row, into one JPEG
 //   composite   — the exported reel: the clip cropped to 1080×1920 with one
-//                 transparent overlay PNG per overlay state, each switched on
-//                 with enable='between(t,a,b)', original sound kept
+//                 transparent overlay PNG per stretch of time in which nothing
+//                 changes, each switched on with enable='between(t,a,b)'; GIFs
+//                 on top, still moving; the clip's sound at its volume, mixed
+//                 with any added sounds
+//   extractSound — the sound of a video from Photos, as an m4a to add as a layer
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
 // with a space cannot split.
@@ -115,22 +118,91 @@ export interface OverlayLayer {
     to: number;
 }
 
+/** A GIF placed in output pixels: its centre, size and rotation in degrees. */
+export interface GifOverlay { uri: string; cx: number; cy: number; w: number; h: number; rotation: number; from: number; to: number }
+
+/** An added sound: `offset` seconds into the file play from `at` seconds into the reel for `length`. */
+export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number }
+
+export interface CompositeExtras {
+    /** The clip's length; the reel is cut to it, whatever the sounds run to. */
+    duration: number;
+    gifs: GifOverlay[];
+    sounds: SoundMix[];
+    /** The clip's own sound, 0..1. */
+    soundVolume: number;
+}
+
+async function hasSound(uri: string): Promise<boolean> {
+    const session = await FFprobeKit.getMediaInformation(toPath(uri));
+    const streams = session.getMediaInformation()?.getStreams() ?? [];
+    return streams.some((s) => s.getType() === 'audio');
+}
+
+/** The sound of a video as AAC in an m4a; its length in seconds. */
+export async function extractSound(videoUri: string, out: string): Promise<number> {
+    if (!(await hasSound(videoUri))) throw new Error('That video has no sound.');
+    await run(['-y', '-i', toPath(videoUri), '-vn', '-c:a', 'aac', '-b:a', '192k', toPath(out)]);
+    return probeDuration(out);
+}
+
 /**
  * Composite the reel. Hardware H.264 first; ffmpeg-kit "min" has no libx264,
  * so where VideoToolbox is missing (Android, simulator quirks) fall back to the
  * MPEG-4 encoder snapshot-detail already ships with.
  */
-export async function composite(clipUri: string, layers: OverlayLayer[], out: string): Promise<void> {
-    const inputs = layers.flatMap((l) => ['-i', toPath(l.uri)]);
+export async function composite(clipUri: string, layers: OverlayLayer[], out: string, extras: CompositeExtras): Promise<void> {
+    const { gifs, sounds, soundVolume, duration } = extras;
+    const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${to.toFixed(3)})'`;
+    const inputs = [
+        ...layers.flatMap((l) => ['-i', toPath(l.uri)]),
+        // GIFs loop for as long as they show.
+        ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
+        ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
+    ];
     const chain = [`[0:v]scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1[v0]`];
+    let v = 0;
     layers.forEach((l, i) => {
-        const a = Math.max(0, l.from).toFixed(3), b = l.to.toFixed(3);
         // Scaled in case the capture came out at another size (device pixel ratio).
         chain.push(`[${i + 1}:v]scale=${REEL_W}:${REEL_H}[o${i + 1}]`);
-        chain.push(`[v${i}][o${i + 1}]overlay=0:0:enable='between(t,${a},${b})'[v${i + 1}]`);
+        chain.push(`[v${v}][o${i + 1}]overlay=0:0:${between(l.from, l.to)}[v${v + 1}]`);
+        v++;
     });
-    chain.push(`[v${layers.length}]format=yuv420p[out]`);
-    const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', '-map', '0:a?'];
+    gifs.forEach((g, j) => {
+        const input = 1 + layers.length + j;
+        const a = (g.rotation * Math.PI) / 180;
+        // Rotated, the GIF grows to its bounding box; it is placed by that box's corner.
+        const bw = Math.abs(g.w * Math.cos(a)) + Math.abs(g.h * Math.sin(a));
+        const bh = Math.abs(g.w * Math.sin(a)) + Math.abs(g.h * Math.cos(a));
+        const turn = a ? `,rotate=${a.toFixed(4)}:c=none:ow=rotw(${a.toFixed(4)}):oh=roth(${a.toFixed(4)})` : '';
+        chain.push(`[${input}:v]scale=${Math.round(g.w)}:${Math.round(g.h)},format=rgba${turn}[g${j}]`);
+        chain.push(`[v${v}][g${j}]overlay=${Math.round(g.cx - bw / 2)}:${Math.round(g.cy - bh / 2)}:${between(g.from, g.to)}[v${v + 1}]`);
+        v++;
+    });
+    chain.push(`[v${v}]format=yuv420p[out]`);
+
+    // Sound: the clip's own as it is, unless its volume changed or sounds were added.
+    let audioMap = ['-map', '0:a?'];
+    if (sounds.length || soundVolume !== 1) {
+        const parts: string[] = [];
+        if (soundVolume > 0 && await hasSound(clipUri)) {
+            chain.push(`[0:a]volume=${soundVolume.toFixed(2)}[a0]`);
+            parts.push('[a0]');
+        }
+        sounds.forEach((s, j) => {
+            const input = 1 + layers.length + gifs.length + j;
+            const ms = Math.round(Math.max(0, s.at) * 1000);
+            chain.push(`[${input}:a]atrim=start=${s.offset.toFixed(3)}:end=${(s.offset + s.length).toFixed(3)},asetpts=PTS-STARTPTS,volume=${s.volume.toFixed(2)},adelay=delays=${ms}:all=1[s${j}]`);
+            parts.push(`[s${j}]`);
+        });
+        if (parts.length > 1) {
+            chain.push(`${parts.join('')}amix=inputs=${parts.length}:duration=longest:dropout_transition=0:normalize=0[aout]`);
+            audioMap = ['-map', '[aout]'];
+        } else {
+            audioMap = parts.length ? ['-map', parts[0]] : ['-an'];
+        }
+    }
+    const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', duration.toFixed(3)];
     const tail = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', toPath(out)];
     try {
         await run([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);

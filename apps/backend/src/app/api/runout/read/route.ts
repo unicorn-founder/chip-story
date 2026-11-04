@@ -62,27 +62,51 @@ async function fetchMosaic(url: URL): Promise<Buffer> {
     return buf;
 }
 
-async function authorized(req: NextRequest): Promise<boolean> {
-    if (evalAuthed(req)) return true;
+/** The signed-in user's id, or null when the bearer token is missing or invalid. */
+async function signedInUser(req: NextRequest): Promise<string | null> {
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization')?.trim() ?? '');
-    if (!m) return false;
+    if (!m) return null;
     const { data, error } = await getSupabaseAdmin().auth.getUser(m[1]);
-    return !error && !!data.user;
+    return !error && data.user ? data.user.id : null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Keeps a read's outcome for the app to collect (table runout_reads): iOS
+ * suspends the app soon after it leaves the foreground, which drops the stream
+ * while the read carries on here. A failure to store is logged, never thrown.
+ */
+async function keep(jobId: string | null, userId: string | null, outcome: { result?: unknown; error?: string }) {
+    if (!jobId || !userId) return;
+    const { error } = await getSupabaseAdmin().from('runout_reads').upsert({
+        job_id: jobId, user_id: userId, result: outcome.result ?? null, error: outcome.error ?? null,
+    });
+    if (error) console.error('[runout/read] could not keep the read', error.message);
 }
 
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    if (!evalCaller && !(await authorized(req))) {
+    const userId = evalCaller ? null : await signedInUser(req);
+    if (!evalCaller && !userId) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const body = await req.json().catch(() => ({}));
     const { mosaicUrl } = body;
+    const jobId = typeof body.jobId === 'string' && UUID.test(body.jobId) ? body.jobId : null;
     const fps = Number(body.fps), cols = Number(body.cols), frameCount = Number(body.frameCount);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
-            const send = (o: unknown) => controller.enqueue(encoder.encode(JSON.stringify(o) + '\n'));
+            // The app may be gone (suspended in the background): the read still
+            // finishes and is kept, it just stops streaming.
+            let open = true;
+            const send = (o: unknown) => {
+                if (!open) return;
+                try { controller.enqueue(encoder.encode(JSON.stringify(o) + '\n')); } catch { open = false; }
+            };
+            const close = () => { if (open) { open = false; try { controller.close(); } catch { /* already closed */ } } };
             try {
                 if (!mosaicUrl) throw new Error('mosaicUrl is required.');
                 if (!(fps > 0 && fps <= 30)) throw new Error('fps must be between 0 and 30.');
@@ -124,14 +148,20 @@ export async function POST(req: NextRequest) {
                     };
                 }
 
-                send({ phase: 'result', ...read, equity });
-                controller.close();
+                const result = { phase: 'result', ...read, equity };
+                await keep(jobId, userId, { result });
+                send(result);
+                close();
             } catch (e) {
                 console.error('[runout/read]', e);
-                send({ phase: 'error', error: e instanceof Error ? e.message : 'Unknown error' });
-                controller.close();
+                const message = e instanceof Error ? e.message : 'Unknown error';
+                await keep(jobId, userId, { error: message });
+                send({ phase: 'error', error: message });
+                close();
             }
         },
+        // The app went away mid-read: stop streaming, keep reading.
+        cancel() { /* start() carries on and keeps the outcome */ },
     });
 
     return new Response(stream, {
