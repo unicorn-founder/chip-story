@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { SvgXml } from 'react-native-svg';
-import { color as palette } from '@/constants/design';
+import { useTheme } from '@/hooks/use-theme';
 
 const STROKED = {
     'chevron-left': '<path d="m15 18-6-6 6-6"/>',
@@ -79,7 +79,9 @@ const FILLED = {
 
 export type IconName = keyof typeof STROKED | keyof typeof FILLED;
 
-export function Icon({ name, size = 24, color = palette.text }: { name: IconName; size?: number; color?: string }) {
+export function Icon({ name, size = 24, color }: { name: IconName; size?: number; color?: string }) {
+    const themeText = useTheme().c.text;
+    color = color ?? themeText;
     const filled = name in FILLED;
     const body = filled ? FILLED[name as keyof typeof FILLED] : STROKED[name as keyof typeof STROKED];
     const xml = filled

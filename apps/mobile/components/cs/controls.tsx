@@ -10,18 +10,19 @@ import {
     type StyleProp, type ViewStyle,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { color, radius, type } from '@/constants/design';
+import { radius, type Palette } from '@/constants/design';
+import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'light' | 'destructive';
 
-const BUTTON_TONES: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
-    primary: { bg: color.lime, fg: color.onAccent },
-    secondary: { bg: color.raised, fg: color.text, border: color.borderStrong },
-    ghost: { bg: 'transparent', fg: color.text },
-    light: { bg: color.text, fg: color.onAccent },
-    destructive: { bg: color.negativeSoft, fg: color.negative },
-};
+const buttonTones = (c: Palette): Record<ButtonVariant, { bg: string; fg: string; border?: string }> => ({
+    primary: { bg: c.lime, fg: c.onAccent },
+    secondary: { bg: c.raised, fg: c.text, border: c.borderStrong },
+    ghost: { bg: 'transparent', fg: c.text },
+    light: { bg: c.text, fg: c.canvas },
+    destructive: { bg: c.negativeSoft, fg: c.negative },
+});
 
 function usePressScale() {
     const scale = useRef(new Animated.Value(1)).current;
@@ -42,7 +43,8 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
     disabled?: boolean;
     style?: StyleProp<ViewStyle>;
 }) {
-    const tone = BUTTON_TONES[variant];
+    const { c: color, t: type } = useTheme();
+    const tone = buttonTones(color)[variant];
     const press = usePressScale();
     const lg = size === 'lg';
     const inactive = disabled || loading;
@@ -65,7 +67,7 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
                     lg ? styles.buttonLg : styles.buttonSm,
                     { backgroundColor: tone.bg, opacity: disabled ? 0.35 : 1 },
                     tone.border && { borderWidth: 1, borderColor: tone.border },
-                    variant === 'primary' && styles.primaryGlow,
+                    variant === 'primary' && [styles.primaryGlow, { shadowColor: color.lime }],
                 ]}
             >
                 {loading ? (
@@ -91,6 +93,7 @@ export function IconButton({ icon, onPress, variant = 'raised', size = 44, iconC
     accessibilityLabel: string;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color } = useTheme();
     const bg = { glass: color.glass, raised: color.raised, lime: color.lime, plain: 'transparent' }[variant];
     const border = variant === 'glass' ? color.borderStrong : variant === 'raised' ? color.borderSubtle : undefined;
     const fg = iconColor ?? (variant === 'lime' ? color.onAccent : color.text);
@@ -118,8 +121,9 @@ export function Badge({ label, tone = 'lime', dot = false, style }: {
     dot?: boolean;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     const [bg, fg] = {
-        lime: [color.limeSoft, color.lime],
+        lime: [color.limeSoft, color.accentInk],
         amber: [color.amberSoft, color.amber],
         negative: [color.negativeSoft, color.negative],
         neutral: [color.raised, color.textSecondary],
@@ -142,6 +146,7 @@ export function OptionCard({ title, subtitle, icon, selected, onPress, kind = 'c
     onPress: () => void;
     kind?: 'check' | 'radio';
 }) {
+    const { c: color, t: type } = useTheme();
     return (
         <Pressable
             onPress={() => {
@@ -150,16 +155,20 @@ export function OptionCard({ title, subtitle, icon, selected, onPress, kind = 'c
             }}
             accessibilityRole={kind === 'check' ? 'checkbox' : 'radio'}
             accessibilityState={{ checked: selected }}
-            style={({ pressed }) => [styles.option, selected && styles.optionSelected, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [
+                styles.option, { backgroundColor: color.surface, borderColor: color.borderSubtle },
+                selected && { backgroundColor: color.raised, borderColor: color.lime, borderWidth: 1.5 },
+                pressed && { opacity: 0.85 },
+            ]}
         >
             <View style={[styles.optionTile, { backgroundColor: selected ? color.limeSoft : color.raised }]}>
-                <Icon name={icon} size={22} color={selected ? color.lime : color.textSecondary} />
+                <Icon name={icon} size={22} color={selected ? color.accentInk : color.textSecondary} />
             </View>
             <View style={{ flex: 1, gap: 3 }}>
                 <Text style={type.labelL}>{title}</Text>
                 {subtitle ? <Text style={[type.bodyS, { color: color.textSecondary }]}>{subtitle}</Text> : null}
             </View>
-            <View style={[kind === 'check' ? styles.checkbox : styles.radio, selected ? styles.markOn : styles.markOff]}>
+            <View style={[kind === 'check' ? styles.checkbox : styles.radio, selected ? { backgroundColor: color.lime } : { borderWidth: 1.5, borderColor: color.borderStrong }]}>
                 {selected && <Icon name="check" size={16} color={color.onAccent} />}
             </View>
         </Pressable>
@@ -174,7 +183,7 @@ const styles = StyleSheet.create({
     buttonLg: { height: 56, paddingHorizontal: 24 },
     buttonSm: { height: 40, paddingHorizontal: 16, alignSelf: 'flex-start' },
     primaryGlow: {
-        shadowColor: color.lime, shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 8 },
         borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.45)',
     },
     badge: {
@@ -185,13 +194,9 @@ const styles = StyleSheet.create({
     option: {
         flexDirection: 'row', alignItems: 'center', gap: 14,
         paddingLeft: 14, paddingRight: 16, paddingVertical: 14,
-        borderRadius: radius.lg, backgroundColor: color.surface,
-        borderWidth: 1, borderColor: color.borderSubtle,
+        borderRadius: radius.lg, borderWidth: 1,
     },
-    optionSelected: { backgroundColor: color.raised, borderColor: color.lime, borderWidth: 1.5 },
     optionTile: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
     checkbox: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
     radio: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    markOn: { backgroundColor: color.lime },
-    markOff: { borderWidth: 1.5, borderColor: color.borderStrong },
 });

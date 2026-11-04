@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { useURL } from 'expo-linking';
+import { useLinkingURL } from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/services/supabase';
 
 export default function AuthCallback() {
-    const url = useURL();
+    // useLinkingURL starts from the link that opened this screen; useURL only saw the cold-start URL and later ones.
+    const url = useLinkingURL();
     const router = useRouter();
 
     useEffect(() => {

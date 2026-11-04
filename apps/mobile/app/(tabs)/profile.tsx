@@ -1,10 +1,10 @@
 // app/(tabs)/profile.tsx
 //
-// Account, subscription and legal links (Figma "Profile"). Only reachable with
-// an active subscription — the root layout routes everyone else to the paywall —
-// so the account card always shows the Pro badge.
+// You (Figma "v2 · You"): lifetime numbers, appearance, subscription, legal
+// and account. Only reachable with an active subscription — the root layout
+// routes everyone else to the paywall — so the account card always shows Pro.
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -16,18 +16,34 @@ import { TERMS_URL, PRIVACY_URL } from '@/services/config';
 import { analytics } from '@/services/mixpanel';
 import { openSubscriptionManagement } from '@/services/purchases';
 import { confirmDeleteAccount } from '@/services/account';
-import { color, radius, type } from '@/constants/design';
+import { radius, type Palette } from '@/constants/design';
+import { useStyles, useTheme, type ThemePreference } from '@/hooks/use-theme';
+import { useFocusEffect } from '@react-navigation/native';
+import { fetchEventsWithSnapshots, lifetimeStats, money, type LifetimeStats } from '@/services/events';
 import { Badge } from '@/components/cs/controls';
-import { Glow } from '@/components/cs/art';
-import { Card, Divider, LargeTitle, ListRow, SectionLabel } from '@/components/cs/layout';
+import { Card, Divider, LargeTitle, ListRow, Pill, SectionLabel, abbreviate } from '@/components/cs/layout';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { DEMO_USER_EMAIL } from '@/services/screenshot-fixtures';
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 
+const APPEARANCE: { key: ThemePreference; label: string }[] = [
+    { key: 'system', label: 'System' },
+    { key: 'light', label: 'Light' },
+    { key: 'dark', label: 'Dark' },
+];
+
 export default function ProfileScreen() {
     const insets = useSafeAreaInsets();
+    const { c: color, t: type, preference, setPreference } = useTheme();
+    const styles = useStyles(makeStyles);
+    const [stats, setStats] = useState<LifetimeStats | null>(null);
+
+    useFocusEffect(useCallback(() => {
+        if (SCREENSHOT_MODE) return;
+        fetchEventsWithSnapshots().then((e) => setStats(lifetimeStats(e))).catch(() => {});
+    }, []));
 
     const [email, setEmail] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -71,11 +87,11 @@ export default function ProfileScreen() {
 
     return (
         <View style={[styles.container, { paddingTop: insets.top }]}>
-            <LargeTitle title="Profile" />
+            <LargeTitle title="You" />
 
             {loading ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator color={color.lime} />
+                    <ActivityIndicator color={color.accentInk} />
                 </View>
             ) : (
                 <ScrollView
@@ -83,15 +99,39 @@ export default function ProfileScreen() {
                     showsVerticalScrollIndicator={false}
                 >
                     <Card style={styles.account}>
-                        <Glow width={260} height={150} tint={color.lime} opacity={0.12} style={{ right: -60, top: -40 }} />
                         <View style={styles.avatar}>
-                            <Text style={[type.titleM, { color: color.lime }]}>{initials}</Text>
+                            <Text style={[type.titleM, { color: color.accentInk }]}>{initials}</Text>
                         </View>
                         <View style={{ flex: 1, gap: 8 }}>
                             {email ? <Text style={type.labelL} numberOfLines={1}>{email}</Text> : null}
                             <Badge label="Pro member" tone="solid" />
                         </View>
                     </Card>
+
+                    {stats ? (
+                        <Card style={styles.lifetime}>
+                            <Text style={[type.overline, { color: color.textTertiary }]}>Lifetime</Text>
+                            <View style={styles.grid}>
+                                <Stat value={stats.finished ? money(stats.net, stats.currency, true) : '—'} label="Net" valueColor={stats.finished ? (stats.net >= 0 ? color.accentInk : color.negative) : undefined} />
+                                <Stat value={stats.roi == null ? '—' : `${Math.round(stats.roi)}%`} label="ROI" />
+                                <Stat value={String(stats.events)} label="Events" />
+                            </View>
+                            <View style={styles.grid}>
+                                <Stat value={String(stats.cashes)} label="Cashes" />
+                                <Stat value={stats.finished ? String(stats.finished) : '0'} label="Finished" />
+                                <Stat value={stats.bestStack ? abbreviate(stats.bestStack) : '—'} label="Best stack" />
+                            </View>
+                        </Card>
+                    ) : null}
+
+                    <View style={styles.section}>
+                        <SectionLabel label="Appearance" style={styles.sectionLabel} />
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                            {APPEARANCE.map((a) => (
+                                <Pill key={a.key} label={a.label} selected={preference === a.key} onPress={() => setPreference(a.key)} />
+                            ))}
+                        </View>
+                    </View>
 
                     <View style={styles.section}>
                         <SectionLabel label="Subscription" style={styles.sectionLabel} />
@@ -129,7 +169,7 @@ export default function ProfileScreen() {
                     </View>
 
                     <Text style={[type.numS, styles.version]}>
-                        Chips Story {Constants.expoConfig?.version ?? ''}
+                        Poker Creator {Constants.expoConfig?.version ?? ''}
                     </Text>
                 </ScrollView>
             )}
@@ -142,7 +182,7 @@ export default function ProfileScreen() {
                     <View style={styles.feedbackHeader}>
                         <View style={{ gap: 2 }}>
                             <Text style={type.titleM}>Share feedback</Text>
-                            <Text style={[type.bodyS, { color: color.textSecondary }]}>Help us improve Chips Story</Text>
+                            <Text style={[type.bodyS, { color: color.textSecondary }]}>Help us improve Poker Creator</Text>
                         </View>
                         <Pressable onPress={() => setShowFeedback(false)} style={styles.feedbackClose}>
                             <Text style={[type.labelM, { color: color.textSecondary }]}>Close</Text>
@@ -163,8 +203,20 @@ export default function ProfileScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+function Stat({ value, label, valueColor }: { value: string; label: string; valueColor?: string }) {
+    const { c, t } = useTheme();
+    return (
+        <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[t.numM, valueColor ? { color: valueColor } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+            <Text style={[t.overline, { color: c.textTertiary }]}>{label}</Text>
+        </View>
+    );
+}
+
+const makeStyles = (color: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: color.canvas },
+    lifetime: { padding: 18, gap: 14 },
+    grid: { flexDirection: 'row', gap: 12 },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     content: { paddingHorizontal: 24, paddingTop: 10, gap: 26 },
     account: {

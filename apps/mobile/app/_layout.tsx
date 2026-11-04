@@ -6,11 +6,13 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { useFonts } from 'expo-font';
-import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
-import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold } from '@expo-google-fonts/geist';
+import {
+    SchibstedGrotesk_400Regular, SchibstedGrotesk_500Medium, SchibstedGrotesk_600SemiBold, SchibstedGrotesk_700Bold,
+} from '@expo-google-fonts/schibsted-grotesk';
 import { GeistMono_400Regular, GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { palettes } from '@/constants/design';
 import { useAuth } from '@/hooks/use-auth';
 import { useSubscription } from '@/hooks/use-subscription';
 import {initAnalytics} from "@/services/mixpanel";
@@ -24,12 +26,11 @@ import { GiphySDK } from '@giphy/react-native-sdk';
 void SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({ fade: true, duration: 250 });
 
-// Every screen paints its own dark background, but the navigator paints the
-// theme's background underneath first, and in light mode that is white.
-const BG = '#0a0c0a';
-const withAppBackground = (theme: Theme): Theme => ({
+// Every screen paints its own background, but the navigator paints the
+// theme's background underneath first; match it to the active palette.
+const withAppBackground = (theme: Theme, scheme: 'light' | 'dark'): Theme => ({
     ...theme,
-    colors: { ...theme.colors, background: BG },
+    colors: { ...theme.colors, background: palettes[scheme].canvas },
 });
 
 export const unstable_settings = {
@@ -43,11 +44,10 @@ export default function RootLayout() {
     const router = useRouter();
     const segments = useSegments();
     const [fontsLoaded, fontError] = useFonts({
-        InstrumentSerif_400Regular,
-        InstrumentSerif_400Regular_Italic,
-        Geist_400Regular,
-        Geist_500Medium,
-        Geist_600SemiBold,
+        SchibstedGrotesk_400Regular,
+        SchibstedGrotesk_500Medium,
+        SchibstedGrotesk_600SemiBold,
+        SchibstedGrotesk_700Bold,
         GeistMono_400Regular,
         GeistMono_500Medium,
     });
@@ -80,7 +80,8 @@ export default function RootLayout() {
         if (!user && subscribed) {
             if (screen !== 'login') router.replace({ pathname: '/login', params: { mode: 'signup', after: 'purchase' } });
             else SplashScreen.hide();
-        } else if (!user && screen !== 'onboarding' && screen !== 'paywall' && screen !== 'login') {
+        // auth/callback is let through so a sign-in link can set the session before this redirects.
+        } else if (!user && screen !== 'onboarding' && screen !== 'paywall' && screen !== 'login' && screen !== 'auth') {
             router.replace('/onboarding');
         } else if (user && !subscribed && screen !== 'paywall') {
             router.replace('/paywall');
@@ -103,7 +104,7 @@ export default function RootLayout() {
     if (isLoading || !fontsReady) return null;
 
     return (
-        <ThemeProvider value={withAppBackground(colorScheme === 'dark' ? DarkTheme : DefaultTheme)}>
+        <ThemeProvider value={withAppBackground(colorScheme === 'light' ? DefaultTheme : DarkTheme, colorScheme === 'light' ? 'light' : 'dark')}>
             <Stack>
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen
@@ -169,9 +170,16 @@ export default function RootLayout() {
                     }}
                 />
                 <Stack.Screen name="event-chart-share" options={{presentation: 'fullScreenModal', headerShown: false}}/>
+                <Stack.Screen
+                    name="capture"
+                    options={{ presentation: 'transparentModal', headerShown: false, animation: 'fade' }}
+                />
+                <Stack.Screen name="type-stack" options={{ presentation: 'modal', headerShown: false }} />
+                <Stack.Screen name="finish-event" options={{ presentation: 'card', headerShown: false }} />
             </Stack>
-            {/* Screenshot builds hide it; the listing compositor draws a clean 9:41 bar. */}
-            <StatusBar style="auto" hidden={SCREENSHOT_MODE} />
+            {/* Light text for the screens that are always dark; themed screens set their own
+                (AppThemeProvider). Screenshot builds hide it; the listing compositor draws a clean 9:41 bar. */}
+            <StatusBar style="light" hidden={SCREENSHOT_MODE} />
         </ThemeProvider>
     );
 }

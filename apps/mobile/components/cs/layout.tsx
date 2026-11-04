@@ -12,7 +12,8 @@ import {
     type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { chipColor, color, radius, type } from '@/constants/design';
+import { chipColor, radius } from '@/constants/design';
+import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Button, IconButton } from '@/components/cs/controls';
 import { Glow, PokerChip } from '@/components/cs/art';
@@ -29,6 +30,7 @@ export function NavBar({ title, subtitle, onBack, backIcon = 'chevron-left', rig
     right?: React.ReactNode;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     return (
         <View style={[styles.nav, style]}>
             <View style={styles.navSide}>
@@ -43,8 +45,9 @@ export function NavBar({ title, subtitle, onBack, backIcon = 'chevron-left', rig
     );
 }
 
-/** Tab-root header: serif page title with an optional action on the right. */
+/** Tab-root header: bold page title with an optional action on the right. */
 export function LargeTitle({ title, action, style }: { title: string; action?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+    const { t: type } = useTheme();
     return (
         <View style={[styles.largeTitle, style]}>
             <Text style={type.displayL}>{title}</Text>
@@ -63,6 +66,7 @@ export function SectionLabel({ label, count, hint, action, onAction, style }: {
     onAction?: () => void;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     return (
         <View style={[styles.sectionLabel, style]}>
             <Text style={[type.overline, { color: color.textTertiary, flexShrink: 1 }]}>
@@ -72,7 +76,7 @@ export function SectionLabel({ label, count, hint, action, onAction, style }: {
             </Text>
             {action && onAction ? (
                 <Pressable onPress={onAction} hitSlop={10}>
-                    <Text style={[type.labelM, { color: color.lime }]}>{action}</Text>
+                    <Text style={[type.labelM, { color: color.accentInk }]}>{action}</Text>
                 </Pressable>
             ) : null}
         </View>
@@ -81,18 +85,21 @@ export function SectionLabel({ label, count, hint, action, onAction, style }: {
 
 /** Surface card: 20pt corners, hairline border. */
 export function Card({ children, style, onPress }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
+    const { c: color } = useTheme();
+    const surface = { backgroundColor: color.surface, borderColor: color.borderSubtle };
     if (onPress) {
         return (
-            <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }, style]}>
+            <Pressable onPress={onPress} style={({ pressed }) => [styles.card, surface, pressed && { opacity: 0.85 }, style]}>
                 {children}
             </Pressable>
         );
     }
-    return <View style={[styles.card, style]}>{children}</View>;
+    return <View style={[styles.card, surface, style]}>{children}</View>;
 }
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
-    return <View style={[styles.divider, style]} />;
+    const { c: color } = useTheme();
+    return <View style={[styles.divider, { backgroundColor: color.borderStrong }, style]} />;
 }
 
 /** Overline label over a mono value — the BUY-IN / STACK / PEAK cells. */
@@ -104,6 +111,7 @@ export function StatCell({ label, value, valueColor, align = 'left', size = 'm',
     size?: 's' | 'm' | 'l';
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     const valueStyle: TextStyle = size === 'l' ? type.numL : size === 's' ? type.numS : type.numM;
     return (
         <View style={[{ gap: 6, alignItems: align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center' }, style]}>
@@ -128,16 +136,17 @@ export function Pill({ label, selected = false, onPress, icon, style }: {
     icon?: IconName;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     return (
         <Pressable
             onPress={onPress ? () => { void Haptics.selectionAsync(); onPress(); } : undefined}
             disabled={!onPress}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.pill, selected ? styles.pillOn : styles.pillOff, pressed && { opacity: 0.8 }, style]}
+            style={({ pressed }) => [styles.pill, selected ? { backgroundColor: color.text } : { backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle }, pressed && { opacity: 0.8 }, style]}
         >
-            {icon && <Icon name={icon} size={16} color={selected ? color.onAccent : color.textSecondary} />}
-            <Text style={[type.labelM, { color: selected ? color.onAccent : color.text }]}>{label}</Text>
+            {icon && <Icon name={icon} size={16} color={selected ? color.canvas : color.textSecondary} />}
+            <Text style={[type.labelM, { color: selected ? color.canvas : color.text }]}>{label}</Text>
         </Pressable>
     );
 }
@@ -152,10 +161,11 @@ export function ListRow({ icon, label, detail, onPress, destructive = false, che
     chevron?: boolean;
     loading?: boolean;
 }) {
+    const { c: color, t: type } = useTheme();
     const fg = destructive ? color.negative : color.text;
     return (
         <Pressable onPress={onPress} disabled={loading} style={({ pressed }) => [styles.listRow, pressed && { backgroundColor: color.raised }]}>
-            <View style={[styles.listTile, destructive && { backgroundColor: color.negativeSoft }]}>
+            <View style={[styles.listTile, { backgroundColor: destructive ? color.negativeSoft : color.raised }]}>
                 <Icon name={icon} size={18} color={destructive ? color.negative : color.textSecondary} />
             </View>
             <Text style={[type.bodyL, { color: fg, flex: 1 }]} numberOfLines={1}>{label}</Text>
@@ -167,11 +177,13 @@ export function ListRow({ icon, label, detail, onPress, destructive = false, che
 
 /** The 36×5 handle at the top of a bottom sheet. */
 export function SheetGrabber({ style }: { style?: StyleProp<ViewStyle> }) {
-    return <View style={[styles.grabber, style]} />;
+    const { c: color } = useTheme();
+    return <View style={[styles.grabber, { backgroundColor: color.borderStrong }, style]} />;
 }
 
 /** Three overlapping chips — the empty-state illustration. */
 export function ChipCluster({ size = 64 }: { size?: number }) {
+    const { c: color } = useTheme();
     return (
         <View style={{ width: size * 1.9, height: size * 1.55, alignItems: 'center', justifyContent: 'center' }}>
             <Glow width={size * 2.6} height={size * 2.2} opacity={0.22} style={{ left: -size * 0.35, top: -size * 0.3 }} />
@@ -193,10 +205,11 @@ export function StatePanel({ kind = 'empty', title, body, actionLabel, actionIco
     illustration?: React.ReactNode;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c: color, t: type } = useTheme();
     return (
         <View style={[styles.statePanel, style]}>
             {illustration ?? (kind === 'error' ? (
-                <View style={styles.errorTile}><Icon name="alert" size={24} color={color.negative} /></View>
+                <View style={[styles.errorTile, { backgroundColor: color.negativeSoft }]}><Icon name="alert" size={24} color={color.negative} /></View>
             ) : (
                 <ChipCluster />
             ))}
@@ -233,8 +246,9 @@ export function DeltaPill({ delta, from, style, inline = false }: {
     /** Text only, no capsule. */
     inline?: boolean;
 }) {
+    const { c: color, t: type } = useTheme();
     const up = delta >= 0;
-    const fg = delta === 0 ? color.textSecondary : up ? color.lime : color.negative;
+    const fg = delta === 0 ? color.textSecondary : up ? color.accentInk : color.negative;
     const pct = from ? (delta / from) * 100 : null;
     const label = `${up ? '▲' : '▼'} ${formatNumber(Math.abs(delta))}${pct !== null ? ` · ${up ? '+' : '−'}${Math.abs(pct).toFixed(1)}%` : ''}`;
     if (inline) return <Text style={[type.numS, { color: fg }]}>{label}</Text>;
@@ -247,17 +261,19 @@ export function DeltaPill({ delta, from, style, inline = false }: {
 
 /** Small round chip swatch in an event's chip colour, with the white edge spots. */
 export function ChipSwatch({ hex, size = 20, style }: { hex?: string | null; size?: number; style?: StyleProp<ViewStyle> }) {
+    const { c: color } = useTheme();
     return <PokerChip base={hex || color.textTertiary} size={size} style={style} />;
 }
 
 /** Overlapping row of chip swatches, as on the event cards. */
 export function ChipStackRow({ colors, size = 20, max = 6 }: { colors: (string | null | undefined)[]; size?: number; max?: number }) {
+    const { c: color, t: type } = useTheme();
     const shown = colors.slice(0, max);
     if (shown.length === 0) return <Text style={[type.numM, { color: color.textTertiary }]}>—</Text>;
     return (
         <View style={{ flexDirection: 'row' }}>
             {shown.map((c, i) => (
-                <View key={i} style={[styles.swatchRing, { marginLeft: i === 0 ? 0 : -size * 0.32, borderRadius: size }]}>
+                <View key={i} style={[styles.swatchRing, { borderColor: color.surface, marginLeft: i === 0 ? 0 : -size * 0.32, borderRadius: size }]}>
                     <ChipSwatch hex={c} size={size} />
                 </View>
             ))}
@@ -274,28 +290,23 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6, minHeight: 70,
     },
     sectionLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-    card: {
-        backgroundColor: color.surface, borderRadius: radius.lg,
-        borderWidth: 1, borderColor: color.borderSubtle, overflow: 'hidden',
-    },
-    divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.borderStrong },
+    card: { borderRadius: radius.lg, borderWidth: 1, overflow: 'hidden' },
+    divider: { height: StyleSheet.hairlineWidth },
     pill: {
         flexDirection: 'row', alignItems: 'center', gap: 6,
         height: 36, paddingHorizontal: 14, borderRadius: radius.full,
     },
-    pillOn: { backgroundColor: color.text },
-    pillOff: { backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle },
     listRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, minHeight: 58 },
     listTile: {
-        width: 32, height: 32, borderRadius: 9, backgroundColor: color.raised,
+        width: 32, height: 32, borderRadius: 9,
         alignItems: 'center', justifyContent: 'center',
     },
-    grabber: { width: 36, height: 5, borderRadius: 3, backgroundColor: color.borderStrong, alignSelf: 'center' },
+    grabber: { width: 36, height: 5, borderRadius: 3, alignSelf: 'center' },
     statePanel: { alignItems: 'center', gap: 12, paddingHorizontal: 40 },
     errorTile: {
-        width: 64, height: 64, borderRadius: 32, backgroundColor: color.negativeSoft,
+        width: 64, height: 64, borderRadius: 32,
         alignItems: 'center', justifyContent: 'center', marginBottom: 4,
     },
     delta: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.xs },
-    swatchRing: { borderWidth: 1.5, borderColor: color.surface },
+    swatchRing: { borderWidth: 1.5 },
 });

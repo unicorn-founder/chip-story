@@ -1,46 +1,46 @@
 // components/ui/custom-tab-bar.tsx
 //
-// Floating capsule tab bar (Figma "Tab bar"): Events and Profile either side
-// of the lime Scan button, which opens select-event like the old FAB did. The
-// bar sits over a fade to the canvas so list content scrolls out under it.
+// The v2 tab bar (Figma "v2/Tab bar"): Live and Events on the left, Studio
+// and You on the right, and the lime Capture button in the middle, which opens
+// the Capture sheet — scan, type a stack, make a hand reel, add a moment or
+// start an event.
 
 import React, { useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { color, radius, type } from '@/constants/design';
 import { Icon, type IconName } from '@/components/cs/icon';
+import { useTheme } from '@/hooks/use-theme';
 
-const CAPSULE_TOP = 26;
-const CAPSULE_HEIGHT = 64;
-const SCAN_SIZE = 68;
+const BAR_HEIGHT = 64;
+const CAPTURE_SIZE = 56;
 
-const TAB_CONFIG: { name: string; label: string; icon: IconName }[] = [
-    { name: 'index', label: 'Events', icon: 'layers' },
-    { name: 'profile', label: 'Profile', icon: 'user' },
-];
+const TAB_CONFIG: Record<string, { label: string; icon: IconName }> = {
+    index: { label: 'Live', icon: 'chart-line' },
+    events: { label: 'Events', icon: 'layers' },
+    studio: { label: 'Studio', icon: 'sparkles' },
+    profile: { label: 'You', icon: 'user' },
+};
 
 /** Space a tab screen should leave below its scroll content so the last row clears the bar. */
-export const TAB_BAR_CLEARANCE = CAPSULE_TOP + CAPSULE_HEIGHT + 40;
+export const TAB_BAR_CLEARANCE = BAR_HEIGHT + 32;
 
 export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const bottomGap = Math.max(insets.bottom - 6, 12);
+    const { c, t, scheme } = useTheme();
     const scale = useRef(new Animated.Value(1)).current;
-
     const pressTo = (value: number) =>
         Animated.spring(scale, { toValue: value, useNativeDriver: true, speed: 40, bounciness: value === 1 ? 6 : 0 }).start();
 
     function renderTab(name: string) {
-        const config = TAB_CONFIG.find((t) => t.name === name)!;
+        const config = TAB_CONFIG[name];
         const route = state.routes.find((r) => r.name === name);
-        if (!route) return <View style={styles.tab} />;
+        if (!route || !config) return <View style={styles.tab} />;
         const focused = state.routes[state.index]?.name === name;
-        const tint = focused ? color.text : color.textTertiary;
+        const tint = focused ? c.text : c.textTertiary;
         return (
             <Pressable
                 key={route.key}
@@ -53,64 +53,57 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                     if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
                 }}
             >
-                <Icon name={config.icon} size={22} color={tint} />
-                <Text style={[type.labelS, { color: tint }]}>{config.label}</Text>
-                <View style={[styles.dot, focused && { backgroundColor: color.lime }]} />
+                <Icon name={config.icon} size={22} color={focused ? c.accentInk : c.textTertiary} />
+                <Text style={[t.labelS, { color: tint }]}>{config.label}</Text>
             </Pressable>
         );
     }
 
     return (
-        <View style={[styles.container, { height: CAPSULE_TOP + CAPSULE_HEIGHT + bottomGap }]} pointerEvents="box-none">
-            <LinearGradient
-                pointerEvents="none"
-                colors={['rgba(11,14,12,0)', 'rgba(11,14,12,0.92)', color.canvas]}
-                locations={[0, 0.45, 1]}
-                style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.capsule}>
-                {renderTab('index')}
-                <View style={{ width: SCAN_SIZE + 4 }} />
-                {renderTab('profile')}
-            </View>
-            <Animated.View style={[styles.scanWrap, { transform: [{ scale }] }]}>
+        <View
+            style={[
+                styles.bar,
+                {
+                    height: BAR_HEIGHT + insets.bottom,
+                    paddingBottom: insets.bottom,
+                    backgroundColor: scheme === 'light' ? 'rgba(250,250,250,0.96)' : 'rgba(5,5,5,0.96)',
+                    borderTopColor: c.borderSubtle,
+                },
+            ]}
+        >
+            {renderTab('index')}
+            {renderTab('events')}
+            <Animated.View style={[styles.captureWrap, { transform: [{ scale }], shadowColor: c.lime }]}>
                 <Pressable
-                    style={styles.scan}
+                    style={[styles.capture, { backgroundColor: c.lime }]}
                     accessibilityRole="button"
-                    accessibilityLabel="Scan chip stacks"
+                    accessibilityLabel="Capture"
                     onPressIn={() => {
                         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                         pressTo(0.92);
                     }}
                     onPressOut={() => pressTo(1)}
-                    onPress={() => router.push('/select-event')}
+                    onPress={() => router.push('/capture')}
                 >
-                    <Icon name="scan" size={28} color={color.onAccent} />
+                    <Icon name="plus" size={26} color={c.onAccent} />
                 </Pressable>
             </Animated.View>
+            {renderTab('studio')}
+            {renderTab('profile')}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-    capsule: {
-        position: 'absolute', top: CAPSULE_TOP, left: 32, right: 32, height: CAPSULE_HEIGHT,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 28,
-        borderRadius: radius.full, backgroundColor: color.raised,
-        borderWidth: 1, borderColor: color.borderSubtle,
-        shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 16, shadowOffset: { width: 0, height: 12 },
+    bar: {
+        position: 'absolute', left: 0, right: 0, bottom: 0,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around',
+        paddingHorizontal: 12, borderTopWidth: StyleSheet.hairlineWidth,
     },
-    tab: { alignItems: 'center', gap: 4, minWidth: 56, paddingTop: 6 },
-    dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'transparent' },
-    scanWrap: {
-        position: 'absolute', top: 6, alignSelf: 'center',
-        width: SCAN_SIZE, height: SCAN_SIZE, borderRadius: SCAN_SIZE / 2,
-        shadowColor: color.lime, shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 10 },
+    tab: { alignItems: 'center', gap: 4, minWidth: 56, paddingTop: 4 },
+    captureWrap: {
+        width: CAPTURE_SIZE, height: CAPTURE_SIZE, borderRadius: CAPTURE_SIZE / 2, marginTop: -6,
+        shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 6 },
     },
-    scan: {
-        flex: 1, borderRadius: SCAN_SIZE / 2, backgroundColor: color.lime,
-        borderWidth: 5, borderColor: color.canvas,
-        alignItems: 'center', justifyContent: 'center',
-    },
+    capture: { flex: 1, borderRadius: CAPTURE_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
 });

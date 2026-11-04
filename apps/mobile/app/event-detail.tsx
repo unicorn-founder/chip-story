@@ -28,6 +28,7 @@ import {
     abbreviate, formatNumber,
 } from '@/components/cs/layout';
 import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
+import {money, ordinal} from '@/services/events';
 import {demoEvent, demoSnapshotsFor} from '@/services/screenshot-fixtures';
 
 const W = Dimensions.get('window').width;
@@ -46,6 +47,10 @@ interface PokerEvent {
     starting_stack: number | null;
     currency: string | null;
     location: string | null;
+    result?: 'busted' | 'cashed' | 'won' | null;
+    finish_place?: number | null;
+    payout?: number | null;
+    field_size?: number | null;
 }
 
 interface Snapshot {
@@ -609,7 +614,7 @@ export default function EventDetailScreen() {
             const [eventRes, snapshotsRes, chipsRes] = await Promise.all([
                 supabase
                     .from('events')
-                    .select('id, name, date, buy_in, starting_stack, location, currency')
+                    .select('id, name, date, buy_in, starting_stack, location, currency, result, finish_place, payout, field_size')
                     .is('archived_at', null)
                     .eq('id', id)
                     .single(),
@@ -709,52 +714,6 @@ export default function EventDetailScreen() {
         );
     }
 
-    function handleBust() {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-        Alert.alert(
-            'Did you bust?',
-            'This will record your stack as 0 and close the event.',
-            [
-                {text: 'Cancel', style: 'cancel'},
-                {
-                    text: 'Bust',
-                    style: 'destructive',
-                    onPress: async () => {
-                        if (SCREENSHOT_MODE || !event) return;
-                        try {
-                            const {data: {user}} = await supabase.auth.getUser();
-                            if (!user) return;
-
-                            await supabase.from('stack_snapshots').insert({
-                                event_id: event.id,
-                                user_id: user.id,
-                                total_value: 0,
-                                chip_counts: [],
-                                notes: 'Busted out',
-                            });
-
-                            await supabase
-                                .from('events')
-                                .update({busted_at: new Date().toISOString()})
-                                .eq('id', event.id);
-
-                            analytics.track('event_busted', {event_id: event.id});
-                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                            router.back();
-                        } catch (e: any) {
-                            Alert.alert('Failed', e.message ?? 'Something went wrong.');
-                        }
-                    },
-                },
-            ]
-        );
-    }
-
-    useFocusEffect(useCallback(() => {
-        if (initialLoad) setLoading(true);
-        fetchData();
-    }, [id]));
-
     useFocusEffect(useCallback(() => {
         setLoading(true);
         fetchData();
@@ -852,7 +811,31 @@ export default function EventDetailScreen() {
                                 </View>
                             )}
                         </View>
-                        <Button label="Bust" icon="skull" variant="destructive" onPress={handleBust}/>
+                        {event.result ? (
+                            <Pressable
+                                onPress={() => router.push({pathname: '/finish-event', params: {eventId: event.id}})}
+                                style={[s.resultBanner, {borderColor: event.result === 'busted' ? color.negative : color.lime}]}
+                            >
+                                <Text style={[type.overline, {color: event.result === 'busted' ? color.negative : color.lime}]}>
+                                    {event.result === 'busted' ? 'Busted' : event.result === 'won' ? 'Won' : 'Cashed'}
+                                </Text>
+                                <Text style={[type.labelM, {flex: 1}]} numberOfLines={1}>
+                                    {event.finish_place ? `${ordinal(event.finish_place)}${event.field_size ? ` of ${formatNumber(event.field_size)}` : ''}` : 'Result recorded'}
+                                </Text>
+                                {event.buy_in != null && event.payout != null ? (
+                                    <Text style={[type.numM, {color: event.payout - event.buy_in >= 0 ? color.lime : color.negative}]}>
+                                        {money(event.payout - event.buy_in, event.currency ?? 'USD', true)}
+                                    </Text>
+                                ) : null}
+                            </Pressable>
+                        ) : (
+                            <Button
+                                label="Finish event"
+                                icon="trophy"
+                                variant="secondary"
+                                onPress={() => router.push({pathname: '/finish-event', params: {eventId: event.id}})}
+                            />
+                        )}
                     </View>
                 )}
 
@@ -1041,6 +1024,7 @@ const s = StyleSheet.create({
         paddingVertical: 12, paddingHorizontal: 16,
     },
     infoItem: {flex: 1, gap: 4},
+    resultBanner: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1.5},
     hero: {gap: 10},
     heroRow: {flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap'},
     section: {gap: 12},

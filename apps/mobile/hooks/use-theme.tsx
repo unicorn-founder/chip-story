@@ -1,0 +1,89 @@
+// hooks/use-theme.tsx
+//
+// The active palette and text styles. AppThemeProvider wraps the redesigned
+// screens and follows the phone's light/dark setting unless the user picked
+// one in You. Anything rendered outside it — the scan flow and editor, which
+// stay dark — gets the dark palette, the context's default.
+
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useIsFocused } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { palettes, typeFor, type Palette, type TypeScale } from '@/constants/design';
+
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+type Theme = {
+    scheme: 'light' | 'dark';
+    c: Palette;
+    t: TypeScale;
+    preference: ThemePreference;
+    setPreference: (p: ThemePreference) => void;
+};
+
+const PREF_KEY = 'theme_preference_v1';
+
+const DARK: Theme = { scheme: 'dark', c: palettes.dark, t: typeFor(palettes.dark), preference: 'dark', setPreference: () => {} };
+const LIGHT_T = typeFor(palettes.light);
+
+const ThemeContext = createContext<Theme>(DARK);
+
+// One preference for every provider instance (tabs and modals each mount one).
+let storedPreference: ThemePreference = 'system';
+const listeners = new Set<(p: ThemePreference) => void>();
+void AsyncStorage.getItem(PREF_KEY)
+    .then((v) => {
+        if (v === 'light' || v === 'dark' || v === 'system') {
+            storedPreference = v;
+            listeners.forEach((l) => l(v));
+        }
+    })
+    .catch(() => {});
+
+function setStoredPreference(p: ThemePreference) {
+    storedPreference = p;
+    listeners.forEach((l) => l(p));
+    void AsyncStorage.setItem(PREF_KEY, p).catch(() => {});
+}
+
+export function AppThemeProvider({ children }: { children: React.ReactNode }) {
+    const system = useColorScheme();
+    const focused = useIsFocused();
+    const [preference, setPreference] = useState<ThemePreference>(storedPreference);
+    useEffect(() => {
+        listeners.add(setPreference);
+        return () => { listeners.delete(setPreference); };
+    }, []);
+    const scheme = preference === 'system' ? (system === 'light' ? 'light' : 'dark') : preference;
+    const value = useMemo<Theme>(() => ({
+        scheme,
+        c: palettes[scheme],
+        t: scheme === 'light' ? LIGHT_T : DARK.t,
+        preference,
+        setPreference: setStoredPreference,
+    }), [scheme, preference]);
+    return (
+        <ThemeContext.Provider value={value}>
+            {children}
+            {/* Only while focused, so a dark legacy screen pushed on top gets the root's light bar back. */}
+            {focused ? <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /> : null}
+        </ThemeContext.Provider>
+    );
+}
+
+/** Forces dark for a subtree inside a themed screen, e.g. a camera view. */
+export function DarkTheme({ children }: { children: React.ReactNode }) {
+    return <ThemeContext.Provider value={DARK}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme(): Theme {
+    return useContext(ThemeContext);
+}
+
+/** StyleSheet factory that rebuilds when the palette changes. */
+export function useStyles<T>(factory: (c: Palette, t: TypeScale) => T): T {
+    const { c, t } = useTheme();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return useMemo(() => factory(c, t), [c, t]);
+}

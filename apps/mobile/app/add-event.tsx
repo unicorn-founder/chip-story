@@ -25,6 +25,7 @@ import {color, font, radius, type} from '@/constants/design';
 import {Button} from '@/components/cs/controls';
 import {Icon, type IconName} from '@/components/cs/icon';
 import {NavBar, Pill, SIDE, formatNumber} from '@/components/cs/layout';
+import {GAME_LABEL, type GameType} from '@/services/events';
 import {PokerChip} from '@/components/cs/art';
 import {TextField} from '@/components/cs/text-field';
 import {
@@ -93,6 +94,8 @@ export default function AddEventScreen() {
     const shutterScale = useRef(new Animated.Value(1)).current;
 
     const [currency, setCurrency] = useState<string>('USD');
+    const [gameType, setGameType] = useState<GameType>('tournament');
+    const [fieldSize, setFieldSize] = useState('');
 
     // Pre-fill the currency the player picked during onboarding.
     useEffect(() => {
@@ -361,6 +364,8 @@ export default function AddEventScreen() {
                     currency,
                     buy_in: buyIn ? parseInt(buyIn, 10) : null,
                     starting_stack: startingStack ? parseInt(startingStack, 10) : null,
+                    game_type: gameType,
+                    field_size: gameType === 'tournament' && fieldSize ? parseInt(fieldSize, 10) : null,
                 })
                 .select('id')
                 .single();
@@ -454,9 +459,18 @@ export default function AddEventScreen() {
                         keyboardShouldPersistTaps="handled"
                         showsVerticalScrollIndicator={false}
                     >
+                        <View style={styles.fieldGroup}>
+                            <Text style={[type.overline, {color: color.textTertiary}]}>What are you playing?</Text>
+                            <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+                                {(Object.keys(GAME_LABEL) as GameType[]).map(g => (
+                                    <Pill key={g} label={GAME_LABEL[g]} selected={gameType === g} onPress={() => setGameType(g)}/>
+                                ))}
+                            </View>
+                        </View>
+
                         <TextField
                             label="Event name"
-                            placeholder="e.g. WSOP Main Event 2026"
+                            placeholder={gameType === 'cash' ? 'e.g. Kings 2/5' : gameType === 'home' ? 'e.g. Friday Home Game' : 'e.g. WSOP Main Event 2026'}
                             value={eventName}
                             onChangeText={setEventName}
                             autoFocus={!demo}
@@ -516,7 +530,7 @@ export default function AddEventScreen() {
                             </View>
                             <View style={{flex: 1}}>
                                 <TextField
-                                    label="Starting stack"
+                                    label={gameType === 'cash' ? 'Chips bought' : 'Starting stack'}
                                     placeholder="50,000"
                                     value={editingNumber === 'stack' ? startingStack : grouped(startingStack)}
                                     onChangeText={setStartingStack}
@@ -527,6 +541,16 @@ export default function AddEventScreen() {
                                 />
                             </View>
                         </View>
+                        {gameType === 'tournament' ? (
+                            <TextField
+                                label="Field size (optional)"
+                                placeholder="1,850"
+                                value={fieldSize}
+                                onChangeText={(v: string) => setFieldSize(v.replace(/\D/g, ''))}
+                                keyboardType="numeric"
+                                mono
+                            />
+                        ) : null}
                     </ScrollView>
                 )}
 
@@ -572,6 +596,7 @@ export default function AddEventScreen() {
                     >
                         <View style={styles.summary}>
                             <ReviewRow label="Event" value={eventName} first/>
+                            <ReviewRow label="Game" value={GAME_LABEL[gameType]}/>
                             {location ? <ReviewRow label="Location" value={location}/> : null}
                             <ReviewRow label="Date" value={formatEventDate(date)} mono/>
                             <ReviewRow label="Currency" value={currency}/>
