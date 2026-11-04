@@ -12,6 +12,10 @@
 //   --fps 6          sampling rate (default 6; lowered automatically past 300 frames)
 //   --width 720      max frame width in the mosaic (default 720; never upscales)
 //   --base URL       server (default http://localhost:3001, the "backend" launch config)
+//   --model ID       gateway model for this run (default: the server's RUNOUT_MODEL)
+//   --overview-model ID / --zoom-model ID   a different model for just that pass
+//   --no-zoom        skip the board-zoom pass, to A/B it
+//   --effort LEVEL   low | medium | high for every call (default: the model's own)
 //   --labels FILE    JSON { "<file name>": { "near": "Ah 5c", "far": "As 9c",
 //                    "board": "2s 7c 5d Ts 8d", "times": [8.0, 11.27, 14.33] } }
 //                    to score each read against what is really in the video.
@@ -56,20 +60,25 @@ function flag(name, fallback = null) {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback;
 }
-const VALUE_FLAGS = new Set(['fps', 'width', 'base', 'labels']);
+const VALUE_FLAGS = new Set(['fps', 'width', 'base', 'labels', 'model', 'overview-model', 'zoom-model', 'effort']);
 const inputs = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_FLAGS.has(argv[i - 1].replace(/^--/, ''))));
 
 const FPS = Number(flag('fps', '6'));
 const WIDTH = Number(flag('width', '720'));
 const BASE = flag('base', 'http://localhost:3001').replace(/\/$/, '');
+const MODEL = flag('model');
+const OVERVIEW_MODEL = flag('overview-model');
+const ZOOM_MODEL = flag('zoom-model');
+const EFFORT = flag('effort');
+const ZOOM = !argv.includes('--no-zoom');
 const COLS = 10;
 const MAX_FRAMES = 300;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const EVAL_KEY = process.env.EVAL_SECRET ?? process.env.REVIEW_SECRET;
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm']);
-// Sonnet 5.5 list price per million tokens; only for the printed estimate.
-const PRICE = { in: 2, out: 10 };
+// List price per million tokens, by model; only for the printed estimate.
+const PRICES = { 'anthropic/claude-sonnet-5.5': { in: 2, out: 10 }, 'anthropic/claude-opus-5.5': { in: 4, out: 20 }, 'anthropic/claude-haiku-5.5': { in: 0.1, out: 0.5 } };
 
 if (!inputs.length) {
     console.error('Usage: npm run runout:read -- <video or folder> [...] [--labels labels.json] [--fps 6] [--base URL]');
@@ -110,13 +119,18 @@ async function buildMosaic(video) {
 }
 
 async function upload(path, buf) {
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/chip-photos/${path}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
-        body: buf,
-    });
-    if (!res.ok) throw new Error(`Upload failed (${res.status}): ${await res.text()}`);
-    return `${SUPABASE_URL}/storage/v1/object/public/chip-photos/${path}`;
+    // Storage answers 429 "too many connections" in bursts; a few seconds later it takes the upload.
+    for (let attempt = 1; ; attempt++) {
+        const res = await fetch(`${SUPABASE_URL}/storage/v1/object/chip-photos/${path}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+            body: buf,
+        });
+        if (res.ok) return `${SUPABASE_URL}/storage/v1/object/public/chip-photos/${path}`;
+        const text = await res.text();
+        if (attempt >= 4 || !(res.status === 429 || res.status >= 500)) throw new Error(`Upload failed (${res.status}): ${text}`);
+        await new Promise((r) => setTimeout(r, 5000 * attempt));
+    }
 }
 
 async function callRoute(body) {
@@ -138,7 +152,7 @@ async function callRoute(body) {
             const msg = JSON.parse(line);
             if (msg.phase === 'error') throw new Error(msg.error);
             if (msg.phase === 'result') result = msg;
-            else console.log(`  · ${msg.phase}${msg.frames ? ` (${msg.frames} frames)` : msg.frameCount ? ` (${msg.frameCount} frames)` : ''}`);
+            else console.log(`  · ${msg.phase}${msg.frames ? ` (${msg.frames} frames)` : msg.frameCount ? ` (${msg.frameCount} frames)` : msg.crops ? ` (${msg.crops} crops)` : ''}`);
         }
     }
     if (!result) throw new Error('Stream ended without a result.');
@@ -179,14 +193,18 @@ for (const video of videos) {
         console.log(`  · mosaic: ${m.frameCount} frames at ${m.fps} fps, ${m.tile} each, ${(m.mosaic.byteLength / 1e6).toFixed(1)} MB`);
         const slug = name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 60);
         const url = await upload(`dev/runouts/${runId}/${slug}.jpg`, m.mosaic);
-        const r = await callRoute({ mosaicUrl: url, fps: m.fps, cols: COLS, frameCount: m.frameCount });
+        const r = await callRoute({ mosaicUrl: url, fps: m.fps, cols: COLS, frameCount: m.frameCount, model: MODEL ?? undefined, overviewModel: OVERVIEW_MODEL ?? undefined, zoomModel: ZOOM_MODEL ?? undefined, zoom: ZOOM, effort: EFFORT ?? undefined });
         const secs = ((Date.now() - t0) / 1000).toFixed(1);
-        const cost = (r.usage.inputTokens * PRICE.in + r.usage.outputTokens * PRICE.out) / 1e6;
+        const cost = Object.entries(r.usage.byModel).reduce((sum, [m, u]) => {
+            const price = PRICES[m] ?? PRICES['anthropic/claude-sonnet-5.5'];
+            return sum + (u.inputTokens * price.in + u.outputTokens * price.out) / 1e6;
+        }, 0);
 
         console.log(`  near  ${show(r.near, r.sure.near)}`);
         console.log(`  far   ${show(r.far, r.sure.far)}`);
         console.log(`  board ${show(r.board, r.sure.board)}      (? = flagged for the user)`);
-        console.log(`  reveals  flop ${r.reveals.flop?.t ?? '—'}s · turn ${r.reveals.turn?.t ?? '—'}s · river ${r.reveals.river?.t ?? '—'}s`);
+        console.log(`  reveals  flop ${r.reveals.flop?.t ?? '—'}s · turn ${r.reveals.turn?.t ?? '—'}s · river ${r.reveals.river?.t ?? '—'}s · clip starts ${r.startStreet}`);
+        console.log(`  hands face up  near ${r.shown.near ? r.shown.near.t + 's' : 'never'} · far ${r.shown.far ? r.shown.far.t + 's' : 'never'}`);
         if (r.equity) {
             console.log(`  equity (near / far)  ${r.equity.streets.map((s) => `${s.street} ${s.near}/${s.far}`).join(' · ')}`);
             console.log(`  winner ${r.equity.winner}: ${r.equity.nearHand} vs ${r.equity.farHand}`);

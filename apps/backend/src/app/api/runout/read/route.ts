@@ -6,6 +6,8 @@
 // only a frame mosaic the client built from it (see app/lib/runout/read-runout).
 //
 //   POST { mosaicUrl, fps, cols, frameCount }
+//   With the eval key, also { model, overviewModel, zoomModel, zoom, effort } to
+//   A/B the reader without a restart.
 //
 // Streams NDJSON, like /api/chips/scan:
 //   { phase:"frames", frameCount }
@@ -28,10 +30,11 @@ import { runout, CardCode } from '@/app/lib/runout/equity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Two sequential vision calls of up to 50s each (read-runout's CALL_TIMEOUT_MS),
-// unlike the scan route's concurrent per-stack reads. 60 would cut the second
-// call off whenever the gateway is slow.
-export const maxDuration = 120;
+// Three sequential vision calls of up to 90s each (read-runout's CALL_TIMEOUT_MS),
+// unlike the scan route's concurrent per-stack reads. 300 is the most Vercel
+// allows on every plan with fluid compute; a read that needs longer has failed
+// anyway.
+export const maxDuration = 300;
 
 const FETCH_TIMEOUT_MS = 15_000;
 /** A 6 fps, 480px-wide mosaic of a 30s clip is ~5MB at JPEG q80. */
@@ -68,7 +71,8 @@ async function authorized(req: NextRequest): Promise<boolean> {
 }
 
 export async function POST(req: NextRequest) {
-    if (!(await authorized(req))) {
+    const evalCaller = evalAuthed(req);
+    if (!evalCaller && !(await authorized(req))) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const body = await req.json().catch(() => ({}));
@@ -90,9 +94,18 @@ export async function POST(req: NextRequest) {
                 const mosaic = await fetchMosaic(assertAllowedUrl(mosaicUrl));
                 send({ phase: 'frames', frameCount });
 
+                // Model and zoom overrides are for the eval scripts only; app users get the defaults.
+                const opts = evalCaller ? {
+                    model: typeof body.model === 'string' ? body.model : undefined,
+                    overviewModel: typeof body.overviewModel === 'string' ? body.overviewModel : undefined,
+                    zoomModel: typeof body.zoomModel === 'string' ? body.zoomModel : undefined,
+                    zoom: typeof body.zoom === 'boolean' ? body.zoom : undefined,
+                    effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : undefined,
+                } : {};
                 const read = await readRunout(mosaic, { fps, cols, frameCount }, (phase, detail) => {
                     if (phase === 'overview') send({ phase: 'overview', frames: detail?.frames });
-                });
+                    if (phase === 'zoom') send({ phase: 'zoom', crops: detail?.crops });
+                }, opts);
 
                 const known = (cs: (CardCode | null)[]): cs is CardCode[] => cs.every((c) => c !== null);
                 const distinct = new Set([...read.near, ...read.far, ...read.board]).size === 9;
