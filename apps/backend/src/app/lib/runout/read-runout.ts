@@ -494,6 +494,18 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
     if (reveals.flop && reveals.turn && reveals.turn.frame <= reveals.flop.frame) flags.push('Turn appears before the flop.');
     if (reveals.turn && reveals.river && reveals.river.frame <= reveals.turn.frame) flags.push('River appears before the turn.');
 
+    // Deal order comes from seeing each street land. A board card whose street
+    // was never timed has no basis for its slot, however legible the card: on
+    // an in-app read of a clean clip, no street was timed and the board came
+    // back reversed with four of five cards marked sure.
+    const streetOf: Street[] = ['flop', 'flop', 'flop', 'turn', 'river'];
+    board.sure.forEach((s, i) => {
+        if (s && !reveals[streetOf[i]]) {
+            board.sure[i] = false;
+            flags.push(`Board card ${i + 1} (${board.cards[i]}): the ${streetOf[i]} was not timed, so its place in the deal is unchecked.`);
+        }
+    });
+
     // Frame 0 means "already on the table when the clip starts".
     const startStreet: StartStreet = reveals.river?.frame === 0 ? 'river' : reveals.turn?.frame === 0 ? 'turn' : reveals.flop?.frame === 0 ? 'flop' : 'preflop';
     const at = (f: number | null) => (f === null ? null : { frame: f, t: Math.round((f / spec.fps) * 100) / 100 });
