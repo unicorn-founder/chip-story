@@ -58,7 +58,7 @@
     text-decoration: none;
     padding: 9px 16px;
     border-radius: 10px;
-    background: var(--lime);
+    background: var(--accent);
     white-space: nowrap;
     transition: background 0.2s;
 }
@@ -103,7 +103,7 @@
 }
 
 .navCta:hover {
-    background: var(--lime-hover);
+    background: var(--accent-hover);
 }
 
 @media (max-width: 820px) {

@@ -1,22 +1,23 @@
 // The landing page. Poker Creator as the creator studio for every poker player:
 // the pain first (editing is what kept players from posting), then what you can
-// make, the hand editor (hook, hand overlay, runout, export), stack tracking,
-// pricing, and the chip-counting engine as an API.
+// make, the hand editor (hook, hand overlay, runout, export), stack tracking
+// and pricing.
 // Server-rendered and static apart from the hand reel (components/reel.tsx);
 // the rest of the motion is CSS, scroll-driven where the browser supports it.
 //
-// The phone screens in /public/screens are the App Store screenshots
-// (marketing/app-store/screenshots-2026-10-25/raw-iphone13pro), resized;
-// stacks.jpg is the chip stacks cropped out of 29-story.png, without its overlays.
+// The phone screens in /public/screens are the app in screenshot mode
+// (services/screenshot-mode.ts: chip-detail and event-chart-share for demo-wsop)
+// on an iPhone 17 Pro simulator, resized to 554×1200; stacks.jpg is the chip
+// stacks cropped out of the story editor's demo photo, without its overlays.
 // The hand reel in /public/reels is a real generated reel
-// (chips-story-hand-reel-sample.mp4), re-encoded to 720p without audio. AI hook
+// exported from the app's reel editor, re-encoded to 720p without audio. AI hook
 // and caption ideas are the one thing marked "Coming soon".
 //
 // Prices are the Pro offering in RevenueCat (project "Chips Story", offering
 // "default"), in USD. Change them here when they change there.
 
 import Image from 'next/image';
-import { PORTAL, SiteFooter, SiteNav } from '../components/chrome';
+import { SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
 import { WaitlistForm } from './waitlist/WaitlistForm';
 import styles from './home.module.css';
@@ -53,10 +54,10 @@ function Editor() {
                 <Reel
                     src="/reels/hand-reel.mp4"
                     poster="/reels/hand-reel.jpg"
-                    label="A generated hand reel, shown as a post in a vertical-video feed: A♥K♠ calls an all-in against 6♥9♦, with the equity on every street"
+                    label="A generated hand reel, shown as a post in a vertical-video feed: A♥5♣ against A♠9♣, with the equity on every street"
                     feed={{
                         handle: 'your.handle',
-                        caption: 'Bet. Bet. All-in. 82% on the turn, then the river 😮‍💨',
+                        caption: '32% preflop. Then the flop came 😮‍💨',
                         likes: '2,481',
                         comments: '186',
                         shares: '312',
@@ -67,12 +68,12 @@ function Editor() {
                 <ol className={styles.tracks}>
                     <li>
                         <span className={styles.trackNum}>01 / Hook</span>
-                        <strong>Bet. Bet. All‑in.</strong>
+                        <strong>32% … and then the river</strong>
                         <span className={styles.trackMeta}>Opening line · 0:00–0:02</span>
                     </li>
                     <li>
                         <span className={styles.trackNum}>02 / Hand overlay</span>
-                        <strong>A♥K♠ vs 6♥9♦</strong>
+                        <strong>A♥5♣ vs A♠9♣</strong>
                         <span className={styles.trackMeta}>Read from your clip · check it</span>
                     </li>
                     <li>
@@ -157,7 +158,7 @@ function Studio() {
                             <Reel
                                 src="/reels/hand-reel.mp4"
                                 poster="/reels/hand-reel.jpg"
-                                label="A generated runout reel: the turn gives A♥K♠ 82% against 6♥9♦, then the river"
+                                label="A generated runout reel: A♥5♣ goes from 32% to 93% on the turn against A♠9♣, then the river"
                                 className={styles.reelLarge}
                             />
                         </div>
@@ -423,68 +424,6 @@ function Pricing() {
     );
 }
 
-function Api() {
-    const points = [
-        ['Reads the chip faces', 'Denominations come from the printed value first, with colour as the fallback. Every stack says which one it used.'],
-        ['Honest about doubt', 'Stacks that need a human look come back flagged for review. If a fallback path ran, the response says so.'],
-        ['Fails fast on bad photos', 'Turn on strict framing and photos that can’t be counted reliably are rejected instead of returning a wrong number.'],
-        ['Metered in the open', 'Remaining quota is in every response and usage is in the dashboard. Errors on our side are never billed.'],
-    ];
-
-    const response = `{
-  "total": 4725,
-  "chip_count": 47,
-  "stacks": [
-    { "value": 25,  "count": 20, "resolved_by": "ocr" },
-    { "value": 100, "count": 17, "resolved_by": "ocr" },
-    { "value": 500, "count": 5,  "resolved_by": "ocr" }
-  ],
-  "usage": { "quota_remaining": 249 }
-}`;
-
-    return (
-        <section id="api" className={`${styles.section} ${styles.sectionTint}`}>
-            <div className={styles.wrap}>
-                <div className={`${styles.sectionHead} ${styles.reveal}`}>
-                    <Overline>Chip counting API</Overline>
-                    <h2 className={styles.h2}>The counting engine, <em>as an API.</em></h2>
-                    <p className={styles.sectionLede}>
-                        For casinos, tournament organisers and streamers. Send a photo and the denominations in
-                        play; get back the count, the breakdown and the total as JSON, ready for a clock, a
-                        stream overlay or a floor report.
-                    </p>
-                </div>
-
-                <div className={styles.apiGrid}>
-                    <dl className={`${styles.apiPoints} ${styles.reveal}`}>
-                        {points.map(([t, d]) => (
-                            <div key={t}>
-                                <dt>{t}</dt>
-                                <dd>{d}</dd>
-                            </div>
-                        ))}
-                    </dl>
-
-                    <figure className={`${styles.code} ${styles.reveal} dark-island`}>
-                        <figcaption>
-                            <span className={styles.method}>POST</span> /api/v1/count
-                        </figcaption>
-                        <pre className={styles.codeReq}>{`curl https://api.chipsstory.com/api/v1/count \\
-  -H "Authorization: Bearer $API_KEY" \\
-  -F image=@table.jpg \\
-  -F 'denominations=[{"value":25},{"value":100},{"value":500}]'`}</pre>
-                        <pre className={styles.codeRes}>{response}</pre>
-                    </figure>
-                </div>
-
-                <div className={`${styles.apiCta} ${styles.reveal}`}>
-                    <a href={`${PORTAL}/docs`} className={styles.btnGhost}>Read the API docs</a>
-                                    </div>
-            </div>
-        </section>
-    );
-}
-
 function Faq() {
     const faqs = [
         ['Who is Poker Creator for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
@@ -545,7 +484,6 @@ export default function Home() {
                 <Stacks />
                 <HowItWorks />
                 <Pricing />
-                <Api />
                 <Faq />
                 <Closing />
             </main>

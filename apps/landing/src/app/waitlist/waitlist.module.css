@@ -54,7 +54,7 @@
     padding: 0 20px;
     border: 0;
     border-radius: 10px;
-    background: var(--lime);
+    background: var(--accent);
     color: var(--on-accent);
     font-size: 0.9375rem;
     font-weight: 600;
@@ -63,7 +63,7 @@
 }
 
 .button:hover {
-    background: var(--lime-hover);
+    background: var(--accent-hover);
 }
 
 .button:disabled {
@@ -101,7 +101,7 @@
     max-width: 480px;
     padding: 16px 20px;
     border-radius: 14px;
-    background: var(--lime-soft);
+    background: var(--accent-soft);
     border: 1px solid var(--accent-ink);
     color: var(--text);
     font-weight: 500;

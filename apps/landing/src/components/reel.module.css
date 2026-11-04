@@ -22,7 +22,7 @@
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: 50%;
-    background: rgba(5, 5, 5, 0.6);
+    background: rgba(7, 7, 14, 0.6);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     cursor: pointer;
@@ -124,7 +124,7 @@
     height: 8cqw;
     border-radius: 2cqw;
     border: 0.6cqw solid #fff;
-    background: linear-gradient(135deg, var(--lime), #6b7a00);
+    background: linear-gradient(135deg, var(--accent), #3A1FB8);
 }
 
 .meta {
@@ -154,9 +154,9 @@
     height: 7cqw;
     border-radius: 50%;
     background:
-        radial-gradient(circle at 50% 50%, #0a0a0a 30%, transparent 31%),
-        radial-gradient(circle at 50% 50%, var(--lime) 55%, transparent 56%),
-        #0a0a0a;
+        radial-gradient(circle at 50% 50%, #0C0C16 30%, transparent 31%),
+        radial-gradient(circle at 50% 50%, var(--accent) 55%, transparent 56%),
+        #0C0C16;
     box-shadow: 0 0 0 0.5cqw #fff;
 }
 

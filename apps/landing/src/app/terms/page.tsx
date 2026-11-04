@@ -58,8 +58,8 @@ function UL({ items }: { items: (string | ReactNode)[] }) {
 }
 
 function InfoBox({ children, variant = "neutral" }: { children: ReactNode; variant?: "neutral" | "warn" }) {
-  const bg = variant === "warn" ? COLORS.bgWarn : "rgba(212,232,21,0.06)";
-  const border = variant === "warn" ? COLORS.borderWarn : "rgba(212,232,21,0.22)";
+  const bg = variant === "warn" ? COLORS.bgWarn : "var(--accent-soft)";
+  const border = variant === "warn" ? COLORS.borderWarn : "var(--border-strong)";
   return (
     <div style={{
       padding: "16px 20px", borderRadius: 12, background: bg,
