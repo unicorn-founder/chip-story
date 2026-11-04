@@ -1,0 +1,45 @@
+// lib/hand/export.ts
+//
+// The last two steps of exporting a hand reel, after the editor has captured
+// one transparent PNG per overlay state: composite them onto the clip with
+// ffmpeg, then save the result to Photos. Also the fallback when compositing
+// fails — a still of the final state saved as an image.
+
+import * as FileSystem from 'expo-file-system/legacy';
+import * as MediaLibrary from 'expo-media-library';
+import { workDir } from '@/lib/hand/read';
+import { composite, posterFrame, toUri, type OverlayLayer } from '@/lib/hand/video';
+
+export interface ExportedReel {
+    uri: string;
+    poster: string | null;
+}
+
+export async function exportDir(id: string): Promise<string> {
+    const dir = `${workDir(id)}export/`;
+    await FileSystem.deleteAsync(dir, { idempotent: true });
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    return dir;
+}
+
+async function saveToPhotos(uri: string): Promise<void> {
+    const p = await MediaLibrary.requestPermissionsAsync(true);
+    if (!p.granted) throw new Error('Allow Poker Creator to add to Photos to save the reel.');
+    await MediaLibrary.saveToLibraryAsync(uri);
+}
+
+export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], dir: string, onPhase: (p: 'compose' | 'save') => void): Promise<ExportedReel> {
+    onPhase('compose');
+    const out = toUri(`${dir}reel-${Date.now()}.mp4`);
+    await composite(clipUri, layers, out);
+    onPhase('save');
+    await saveToPhotos(out);
+    const poster = `${dir}poster.jpg`;
+    const at = Math.max(0, layers[Math.floor(layers.length / 2)]?.from ?? 0);
+    const ok = await posterFrame(out, at, poster).then(() => true).catch(() => false);
+    return { uri: out, poster: ok ? poster : null };
+}
+
+export async function saveStill(uri: string): Promise<void> {
+    await saveToPhotos(uri);
+}

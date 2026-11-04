@@ -6,6 +6,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Polyline } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -74,13 +75,19 @@ export default function EventsScreen() {
         return (
             <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh}>
                 {header}
-                <Card style={{ padding: 20, gap: 12, borderRadius: radius.xl }}>
+                {/* First run (Figma "v2 · Events — first run"): a teaser of the net chart, then the ask. */}
+                <Card style={s.teaser}>
+                    <Text style={[t.overline, { color: c.textTertiary }]}>Your net, event by event</Text>
+                    <TeaserChart color={c.accentInk} />
+                </Card>
+                <View style={{ gap: 8 }}>
                     <Text style={t.titleL}>Every buy-in, every result</Text>
                     <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Log tournaments, cash sessions and home games. Finish each with a result and your profit, ROI and cashes add up here.
+                        Log tournaments, cash sessions and home games. Finish each with a result and Poker Creator keeps your profit, ROI and cashes.
                     </Text>
-                    <Button label="Add your first event" icon="plus" onPress={() => router.push('/add-event')} />
-                </Card>
+                </View>
+                <Button label="Add your first event" icon="plus" onPress={() => router.push('/add-event')} />
+                <Button label="Add a past result" variant="ghost" onPress={() => router.push('/add-event')} />
             </ScrollView>
         );
     }
@@ -95,7 +102,7 @@ export default function EventsScreen() {
                 <Text style={[t.overline, { color: c.textTertiary }]}>All events · {stats.currency}</Text>
                 <View style={s.lifetimeTop}>
                     <View style={{ gap: 2, flex: 1 }}>
-                        <Text style={[t.numXL, { color: stats.finished === 0 ? c.textTertiary : stats.net >= 0 ? c.accentInk : c.negative }]} adjustsFontSizeToFit numberOfLines={1}>
+                        <Text style={[t.numXL, { color: stats.finished === 0 ? c.textTertiary : stats.net >= 0 ? c.positive : c.negative }]} adjustsFontSizeToFit numberOfLines={1}>
                             {stats.finished === 0 ? '—' : money(stats.net, stats.currency, true)}
                         </Text>
                         <Text style={[t.bodyS, { color: c.textTertiary }]}>
@@ -132,10 +139,10 @@ function EventRow({ e, onPress }: { e: EventWithSnapshots; onPress: () => void }
     const badge = e.result === 'busted'
         ? { label: 'Busted', tone: 'negative' as const }
         : e.result
-            ? { label: e.finish_place ? `${e.result === 'won' ? 'Won' : 'Cashed'} ${ordinal(e.finish_place)}` : e.result === 'won' ? 'Won' : 'Cashed', tone: 'lime' as const }
-            : live ? { label: 'Live', tone: 'lime' as const } : { label: 'No result', tone: 'neutral' as const };
+            ? { label: e.finish_place ? `${e.result === 'won' ? 'Won' : 'Cashed'} ${ordinal(e.finish_place)}` : e.result === 'won' ? 'Won' : 'Cashed', tone: 'positive' as const }
+            : live ? { label: 'Live', tone: 'accent' as const } : { label: 'No result', tone: 'neutral' as const };
     const right = net != null
-        ? { text: money(net, e.currency, true), color: net >= 0 ? c.accentInk : c.negative }
+        ? { text: money(net, e.currency, true), color: net >= 0 ? c.positive : c.negative }
         : last ? { text: `${abbreviate(last.total_value)} chips`, color: c.textSecondary } : null;
     return (
         <Card onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14 }}>
@@ -179,7 +186,7 @@ function ResultBars({ values }: { values: number[] }) {
                 const h = Math.max(3, (Math.abs(v) / max) * 20);
                 return (
                     <View key={i} style={{ height: 44, justifyContent: 'center' }}>
-                        <View style={{ width: 6, height: h, borderRadius: 2, backgroundColor: v >= 0 ? c.lime : c.negative, opacity: v >= 0 ? 1 : 0.75, marginTop: v >= 0 ? -h : h }} />
+                        <View style={{ width: 6, height: h, borderRadius: 2, backgroundColor: v >= 0 ? c.positive : c.negative, opacity: v >= 0 ? 1 : 0.75, marginTop: v >= 0 ? -h : h }} />
                     </View>
                 );
             })}
@@ -190,6 +197,7 @@ function ResultBars({ values }: { values: number[] }) {
 const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    teaser: { padding: 18, gap: 12, borderRadius: radius.xl },
     content: { paddingHorizontal: 20, gap: 16 },
     title: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, minHeight: 64 },
     lifetime: { padding: 20, gap: 14, borderRadius: radius.xl },
@@ -197,3 +205,13 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     statRow: { flexDirection: 'row', gap: 8 },
 });
 
+/** A made-up rising net line, dashed, for the empty state. */
+function TeaserChart({ color }: { color: string }) {
+    const pts = [[0, 78], [12, 72], [24, 76], [36, 62], [48, 66], [60, 46], [72, 50], [84, 30], [100, 14]];
+    return (
+        <Svg width="100%" height={96} viewBox="0 0 104 92" preserveAspectRatio="none">
+            <Polyline points={pts.map(([x, y]) => `${x},${y}`).join(' ')} fill="none" stroke={color} strokeWidth={1.6} strokeDasharray="4 3" strokeLinejoin="round" />
+            <Circle cx={100} cy={14} r={3} fill={color} />
+        </Svg>
+    );
+}

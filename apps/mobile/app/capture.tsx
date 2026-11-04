@@ -15,6 +15,7 @@ import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { fetchEventsWithSnapshots, pickLiveEvent, type EventWithSnapshots } from '@/services/events';
+import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
 
 export default function CaptureRoute() {
     return (
@@ -70,8 +71,11 @@ function CaptureSheet() {
                     icon="pencil" title="Type your stack" sub="Just the number. Three taps, no camera"
                     onPress={() => go(live ? { pathname: '/type-stack', params: { eventId: live.id } } : '/type-stack')}
                 />
-                <Option icon="zap" title="Make a hand reel" sub="Any hand you filmed → reel with cards, action and equity" badge="Soon" />
-                <Option icon="image" title="Add a moment" sub="Photo or note for tonight's story" badge="Soon" />
+                <Option icon="zap" title="Make a hand reel" sub="Any hand you filmed → reel with cards, action and equity" onPress={() => go(HAND_REEL_ROUTE)} />
+                <Option
+                    icon="image" title="Add a moment" sub="Photo or note for tonight's story"
+                    onPress={live && live.stack_snapshots.length > 0 ? () => go({ pathname: '/editor', params: { eventId: live.id, template: 'story', sheet: 'media' } }) : undefined}
+                />
                 <Button label="New event" icon="plus" variant="secondary" onPress={() => go('/add-event')} />
             </Animated.View>
         </View>
@@ -91,12 +95,12 @@ function Option({ icon, title, sub, onPress, primary = false, badge }: {
             accessibilityState={{ disabled }}
             style={({ pressed }) => [
                 styles.option,
-                { backgroundColor: c.surface, borderColor: primary ? c.lime : c.borderSubtle },
+                { backgroundColor: c.surface, borderColor: primary ? c.accentInk : c.borderSubtle },
                 disabled && { opacity: 0.55 },
                 pressed && { opacity: 0.85 },
             ]}
         >
-            <View style={[styles.tile, { backgroundColor: primary ? c.lime : c.raised }]}>
+            <View style={[styles.tile, { backgroundColor: primary ? c.accent : c.raised }]}>
                 <Icon name={icon} size={22} color={primary ? c.onAccent : c.text} />
             </View>
             <View style={{ flex: 1, gap: 3 }}>

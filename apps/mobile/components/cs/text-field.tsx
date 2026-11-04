@@ -11,14 +11,14 @@ type Props = TextInputProps & { label: string; error?: string | null; mono?: boo
 
 export const TextField = forwardRef<TextInput, Props>(function TextField({ label, error, mono, style, onFocus, onBlur, ...input }, ref) {
     const [focused, setFocused] = useState(false);
-    const border = error ? color.negative : focused ? color.lime : color.borderStrong;
+    const border = error ? color.negative : focused ? color.accent : color.borderStrong;
     return (
         <View style={styles.wrap}>
             <Text style={[type.overline, { color: color.textTertiary }]}>{label}</Text>
             <TextInput
                 ref={ref}
                 placeholderTextColor={color.textTertiary}
-                selectionColor={color.lime}
+                selectionColor={color.accentInk}
                 onFocus={(e) => { setFocused(true); onFocus?.(e); }}
                 onBlur={(e) => { setFocused(false); onBlur?.(e); }}
                 style={[

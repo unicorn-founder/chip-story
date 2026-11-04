@@ -152,7 +152,7 @@ function TypeStack() {
                                         {latestSnapshot(e) ? `Last stack ${formatNumber(latestSnapshot(e)!.total_value)}` : 'No stacks yet'}
                                     </Text>
                                 </View>
-                                {isLive(e) ? <Badge label="Live" tone="lime" dot /> : null}
+                                {isLive(e) ? <Badge label="Live" tone="accent" dot /> : null}
                             </Card>
                         ))}
                     </ScrollView>
@@ -170,14 +170,14 @@ function TypeStack() {
                     <Text style={[t.numXL, { fontSize: 52, lineHeight: 58, color: digits ? c.text : c.textTertiary }]} adjustsFontSizeToFit numberOfLines={1}>
                         {digits ? formatNumber(total) : '0'}
                     </Text>
-                    <View style={[styles.caret, { backgroundColor: c.lime }]} />
+                    <View style={[styles.caret, { backgroundColor: c.accent }]} />
                 </View>
                 <View style={styles.chipsRow}>
                     {bbNum && total ? <Badge label={`${(total / bbNum).toFixed(1)} BB`} tone="neutral" /> : null}
                     {prev && digits ? (
                         <Badge
                             label={`${total >= prev.total_value ? '▲' : '▼'} ${formatNumber(Math.abs(total - prev.total_value))} vs last`}
-                            tone={total >= prev.total_value ? 'lime' : 'negative'}
+                            tone={total >= prev.total_value ? 'positive' : 'negative'}
                         />
                     ) : null}
                 </View>

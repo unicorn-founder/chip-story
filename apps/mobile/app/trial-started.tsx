@@ -61,7 +61,7 @@ export default function TrialStartedScreen() {
 
     return (
         <View style={[styles.container, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <Glow width={340} height={280} tint={color.lime} opacity={0.12} style={{ left: 20, top: 40 }} />
+            <Glow width={340} height={280} tint={color.accentInk} opacity={0.12} style={{ left: 20, top: 40 }} />
             <Glow width={240} height={180} opacity={0.3} style={{ left: 80, top: 200 }} />
             <View style={styles.art}>
                 <PokerChip base={chipColor.white} size={44} style={{ position: 'absolute', left: '18%', top: 30, transform: [{ rotate: '-8deg' }] }} />
@@ -81,7 +81,7 @@ export default function TrialStartedScreen() {
                     <View style={styles.chips}>
                         {prefill.map((p) => (
                             <View key={p.label} style={styles.chip}>
-                                <Icon name={p.icon} size={16} color={color.lime} />
+                                <Icon name={p.icon} size={16} color={color.accent} />
                                 <Text style={type.labelS}>{p.label}</Text>
                             </View>
                         ))}

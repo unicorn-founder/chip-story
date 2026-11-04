@@ -105,6 +105,11 @@ export default function RootLayout() {
 
     return (
         <ThemeProvider value={withAppBackground(colorScheme === 'light' ? DefaultTheme : DarkTheme, colorScheme === 'light' ? 'light' : 'dark')}>
+            {/* Light text for the screens that are always dark; themed screens set their own
+                (AppThemeProvider). It must come before the Stack: status bar entries stack in
+                mount order, and the last one wins. Screenshot builds hide it; the listing
+                compositor draws a clean 9:41 bar. */}
+            <StatusBar style="light" hidden={SCREENSHOT_MODE} />
             <Stack>
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen
@@ -170,16 +175,22 @@ export default function RootLayout() {
                     }}
                 />
                 <Stack.Screen name="event-chart-share" options={{presentation: 'fullScreenModal', headerShown: false}}/>
+                <Stack.Screen name="editor" options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'slide_from_bottom' }} />
                 <Stack.Screen
                     name="capture"
                     options={{ presentation: 'transparentModal', headerShown: false, animation: 'fade' }}
                 />
                 <Stack.Screen name="type-stack" options={{ presentation: 'modal', headerShown: false }} />
                 <Stack.Screen name="finish-event" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="event-switcher" options={{ presentation: 'transparentModal', headerShown: false, animation: 'fade' }} />
+                <Stack.Screen name="hand/pick" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/record" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+                <Stack.Screen name="hand/reading" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/fix" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/players" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/betting" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/editor" options={{ presentation: 'card', headerShown: false, gestureEnabled: false }} />
             </Stack>
-            {/* Light text for the screens that are always dark; themed screens set their own
-                (AppThemeProvider). Screenshot builds hide it; the listing compositor draws a clean 9:41 bar. */}
-            <StatusBar style="light" hidden={SCREENSHOT_MODE} />
         </ThemeProvider>
     );
 }

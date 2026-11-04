@@ -44,8 +44,8 @@ export function GuessworkVisual({ width, height }: Stage) {
             {guess('26,500?', width * 0.47, height * 0.37, '-5deg', true)}
             {guess('23,800?', width * 0.18, height * 0.56, '3deg', false)}
             <View style={[styles.bubble, { position: 'absolute', right: 16, bottom: 18 }]}>
-                <Text style={[type.overline, { color: color.onAccent }]}>Dealer</Text>
-                <Text style={[type.labelM, { color: color.onAccent }]}>“How much you got?”</Text>
+                <Text style={[type.overline, { color: color.canvas }]}>Dealer</Text>
+                <Text style={[type.labelM, { color: color.canvas }]}>“How much you got?”</Text>
             </View>
         </View>
     );
@@ -64,10 +64,10 @@ export function LostStoryVisual({ width, height }: Stage) {
             </Svg>
             <View style={[styles.notes, { position: 'absolute', left: width * 0.03, top: height * 0.06, transform: [{ rotate: '6deg' }] }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Icon name="notebook" size={14} color={color.onAccent} />
-                    <Text style={[type.labelS, { color: color.onAccent }]}>Notes</Text>
+                    <Icon name="notebook" size={14} color={color.canvas} />
+                    <Text style={[type.labelS, { color: color.canvas }]}>Notes</Text>
                 </View>
-                <Text style={[type.bodyS, { color: color.onAccent }]}>{'Day 1 — stack ~40k??\nlost flip lvl 9\nback to 28k maybe'}</Text>
+                <Text style={[type.bodyS, { color: color.canvas }]}>{'Day 1 — stack ~40k??\nlost flip lvl 9\nback to 28k maybe'}</Text>
             </View>
             <View style={[styles.thumb, { position: 'absolute', right: width * 0.02, top: height * 0.08, width: width * 0.42, height: height * 0.53, transform: [{ rotate: '-8deg' }] }]}>
                 <Image source={STACK_PHOTO} contentFit="cover" style={StyleSheet.absoluteFill} />
@@ -123,13 +123,13 @@ export function InsightVisual({ width, habit }: { width: number; habit: Tracking
                     <Text style={[type.numM, { color: color.amber }]}>{v.result}</Text>
                 </View>
             </View>
-            <View style={[card, { borderRadius: 22, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: color.raised, borderColor: color.lime, borderWidth: 1.5 }]}>
-                <Glow width={200} height={120} tint={color.lime} opacity={0.14} style={{ right: -40, top: -40 }} />
+            <View style={[card, { borderRadius: 22, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: color.raised, borderColor: color.accentInk, borderWidth: 1.5 }]}>
+                <Glow width={200} height={120} tint={color.accentInk} opacity={0.14} style={{ right: -40, top: -40 }} />
                 <View style={styles.limeTile}><Icon name="camera" size={24} color={color.onAccent} /></View>
                 <View style={{ flex: 1, gap: 4 }}>
                     <View style={styles.row}>
-                        <Icon name="sparkles" size={14} color={color.lime} />
-                        <Text style={[type.overline, { color: color.lime }]}>With Chips Story</Text>
+                        <Icon name="sparkles" size={14} color={color.accent} />
+                        <Text style={[type.overline, { color: color.accentInk }]}>With Chips Story</Text>
                     </View>
                     <Text style={type.labelL}>One photo</Text>
                 </View>
@@ -156,8 +156,8 @@ export function CountVisual({ width, height }: Stage) {
             <View style={[styles.result, glass, { position: 'absolute', left: 16, right: 16, bottom: 16 }]}>
                 <View style={{ gap: 4 }}>
                     <View style={styles.row}>
-                        <Icon name="sparkles" size={14} color={color.lime} />
-                        <Text style={[type.overline, { color: color.lime }]}>AI count</Text>
+                        <Icon name="sparkles" size={14} color={color.accent} />
+                        <Text style={[type.overline, { color: color.accentInk }]}>AI count</Text>
                     </View>
                     <Text style={type.numL}>24,500</Text>
                 </View>
@@ -196,7 +196,7 @@ export function TrackVisual({ width, height }: Stage) {
     const last = pts[pts.length - 1];
     return (
         <View style={[card, { width, height, padding: 18, gap: 14 }]}>
-            <Glow width={200} height={120} tint={color.lime} opacity={0.08} style={{ left: -40, top: -50 }} />
+            <Glow width={200} height={120} tint={color.accentInk} opacity={0.08} style={{ left: -40, top: -50 }} />
             <View style={[styles.row, { justifyContent: 'space-between', alignItems: 'flex-start' }]}>
                 <View style={{ gap: 6 }}>
                     <Text style={[type.overline, { color: color.textTertiary }]}>Current stack</Text>
@@ -209,24 +209,24 @@ export function TrackVisual({ width, height }: Stage) {
                 <Svg width={chartW} height={chartH}>
                     <Defs>
                         <SvgGradient id="area" x1="0" y1="0" x2="0" y2="1">
-                            <Stop offset="0" stopColor={color.lime} stopOpacity={0.28} />
-                            <Stop offset="1" stopColor={color.lime} stopOpacity={0} />
+                            <Stop offset="0" stopColor={color.accent} stopOpacity={0.28} />
+                            <Stop offset="1" stopColor={color.accent} stopOpacity={0} />
                         </SvgGradient>
                     </Defs>
                     {[0, 1, 2, 3].map((i) => <Path key={i} d={`M0 ${8 + (i * (chartH - 16)) / 3}H${chartW}`} stroke="#FFFFFF" strokeOpacity={0.06} strokeDasharray="3 5" />)}
                     <Path d={area} fill="url(#area)" />
-                    <Path d={line} stroke={color.lime} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
-                    {pts.slice(1, -1).map(([x, y], i) => i + 1 === 7 ? null : <Circle key={x} cx={x} cy={y} r={2.5} fill={color.canvas} stroke={color.lime} strokeWidth={1.5} />)}
+                    <Path d={line} stroke={color.accent} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
+                    {pts.slice(1, -1).map(([x, y], i) => i + 1 === 7 ? null : <Circle key={x} cx={x} cy={y} r={2.5} fill={color.canvas} stroke={color.accent} strokeWidth={1.5} />)}
                     <Circle cx={peak[0]} cy={peak[1]} r={5} fill={color.canvas} stroke={color.amber} strokeWidth={2} />
-                    <Circle cx={last[0]} cy={last[1]} r={10} fill={color.lime} fillOpacity={0.18} />
-                    <Circle cx={last[0]} cy={last[1]} r={5} fill={color.lime} />
+                    <Circle cx={last[0]} cy={last[1]} r={10} fill={color.accent} fillOpacity={0.18} />
+                    <Circle cx={last[0]} cy={last[1]} r={5} fill={color.accent} />
                 </Svg>
                 <Badge label="Peak 71.3K" tone="amber" style={{ position: 'absolute', left: Math.max(0, peak[0] - 44), top: Math.max(0, peak[1] - 30) }} />
             </View>
             <View style={styles.row}>
                 {['Last 3', 'Last 5', 'Last 10', 'All'].map((l) => (
                     <View key={l} style={[styles.rangePill, l === 'All' && { backgroundColor: color.text, borderColor: color.text }]}>
-                        <Text style={[type.labelS, { color: l === 'All' ? color.onAccent : color.textSecondary }]}>{l}</Text>
+                        <Text style={[type.labelS, { color: l === 'All' ? color.canvas : color.textSecondary }]}>{l}</Text>
                     </View>
                 ))}
             </View>
@@ -271,10 +271,10 @@ export function ShareVisual({ width, height }: Stage) {
                         <Text style={type.numL}>48,200</Text>
                         <Text style={[type.numS, { color: color.textSecondary }]}>/ 60 BBs</Text>
                     </View>
-                    <Text style={[type.numS, { color: color.lime }]}>▲ 3,400  +7.6%</Text>
+                    <Text style={[type.numS, { color: color.accentInk }]}>▲ 3,400  +7.6%</Text>
                 </View>
                 <View style={[glass, { position: 'absolute', right: 10, bottom: 10, borderRadius: radius.full, paddingHorizontal: 8, paddingVertical: 3 }]}>
-                    <Text style={[type.labelS, { color: color.lime }]}>Chips Story</Text>
+                    <Text style={[type.labelS, { color: color.accentInk }]}>Chips Story</Text>
                 </View>
             </View>
             <View style={[styles.shareFab, { left: width * 0.08 + storyW + 6, top: storyH - 76 }]}>
@@ -343,8 +343,8 @@ const styles = StyleSheet.create({
     },
     msg: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
     stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
-    limeTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: color.lime, alignItems: 'center', justifyContent: 'center' },
-    scanLine: { height: 2, borderRadius: 1, backgroundColor: color.lime, shadowColor: color.lime, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
+    limeTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
+    scanLine: { height: 2, borderRadius: 1, backgroundColor: color.accent, shadowColor: color.accent, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
     result: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 14, borderRadius: 20 },
     rangePill: { height: 34, paddingHorizontal: 14, borderRadius: radius.full, justifyContent: 'center', backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle },
     poster: { position: 'absolute', borderRadius: 22, paddingHorizontal: 16, overflow: 'hidden', borderWidth: 1, borderColor: color.borderStrong },
@@ -353,8 +353,8 @@ const styles = StyleSheet.create({
         shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 40, shadowOffset: { width: 0, height: 24 },
     },
     sticker: { alignItems: 'center', gap: 2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 9 },
-    shareFab: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: color.lime, alignItems: 'center', justifyContent: 'center' },
+    shareFab: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
     setupRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: color.borderSubtle },
     setupTile: { width: 40, height: 40, borderRadius: 12, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
-    check: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.lime, alignItems: 'center', justifyContent: 'center' },
+    check: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
 });

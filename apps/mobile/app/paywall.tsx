@@ -88,7 +88,7 @@ export default function PaywallScreen() {
     return (
         <View style={styles.container}>
             {stage.kind === 'loading' && (
-                <View style={styles.center}><ActivityIndicator color={color.lime} /></View>
+                <View style={styles.center}><ActivityIndicator color={color.accent} /></View>
             )}
 
             {stage.kind === 'error' && <PlansError onRetry={load} />}
@@ -165,7 +165,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
     const insets = useSafeAreaInsets();
     const [busy, setBusy] = useState(false);
     const steps: { icon: IconName; when: string; whenColor: string; title: string; body: string; fill: string; iconColor: string; ring?: string }[] = [
-        { icon: 'unlock', when: 'Today', whenColor: color.lime, title: 'Full access, right away', body: 'Photo counts, event tracking and story sharing — all unlocked.', fill: color.lime, iconColor: color.onAccent },
+        { icon: 'unlock', when: 'Today', whenColor: color.accentInk, title: 'Full access, right away', body: 'Photo counts, event tracking and story sharing — all unlocked.', fill: color.accent, iconColor: color.onAccent },
         { icon: 'bell', when: `Day ${trial.reminderDay}`, whenColor: color.amber, title: 'We’ll remind you', body: 'A notification two days before your trial ends.', fill: color.raised, iconColor: color.amber, ring: color.amber },
         { icon: 'star', when: `Day ${trial.days}`, whenColor: color.textTertiary, title: 'Your plan starts', body: `Billed ${trial.priceString}/year. Cancel any time before and you won’t be charged.`, fill: color.raised, iconColor: color.text, ring: color.borderStrong },
     ];
@@ -173,7 +173,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
         <View style={[styles.container, { paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <Glow width={300} height={240} opacity={0.18} style={{ left: 40, top: 160 }} />
             <View style={{ paddingHorizontal: 24, gap: 10, paddingBottom: 28 }}>
-                <Text style={[type.overline, { color: color.lime }]}>Before you start</Text>
+                <Text style={[type.overline, { color: color.accentInk }]}>Before you start</Text>
                 <Headline text={'How your\nfree trial works.'} italic="free trial works." />
                 <Text style={[type.bodyM, { color: color.textSecondary }]}>
                     {`${trial.days} days with everything unlocked. No surprises at the end.`}
@@ -186,7 +186,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
                             <View style={[styles.node, { backgroundColor: s.fill }, s.ring && { borderWidth: 1, borderColor: s.ring }]}>
                                 <Icon name={s.icon} size={22} color={s.iconColor} />
                             </View>
-                            {i < steps.length - 1 && <View style={[styles.rail, { backgroundColor: i === 0 ? color.lime : color.amber }]} />}
+                            {i < steps.length - 1 && <View style={[styles.rail, { backgroundColor: i === 0 ? color.accent : color.amber }]} />}
                         </View>
                         <View style={{ flex: 1, gap: 4, paddingTop: 2, paddingBottom: 18 }}>
                             <Text style={[type.overline, { color: s.whenColor }]}>{s.when}</Text>
@@ -199,7 +199,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: 24, gap: 12, alignItems: 'center' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon name="check" size={16} color={color.lime} />
+                    <Icon name="check" size={16} color={color.accent} />
                     <Text style={[type.labelM, { color: color.textSecondary }]}>No payment due today</Text>
                 </View>
                 <Button

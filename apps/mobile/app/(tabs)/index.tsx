@@ -7,7 +7,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { radius, type Palette } from '@/constants/design';
@@ -55,7 +55,12 @@ export default function LiveScreen() {
 
     useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-    const live = events ? pickLiveEvent(events) : null;
+    // The event switcher (and a new event started live) hands back `eventId`. It
+    // can outlive that event, so a finished or missing one falls back to the auto pick.
+    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
+    const chosen = events?.find((e) => e.id === eventId && !e.result) ?? null;
+    const live = chosen ?? (events ? pickLiveEvent(events) : null);
+    const openSwitcher = () => router.push({ pathname: '/event-switcher', params: live ? { eventId: live.id } : {} });
     const lastFinished = events?.find((e) => e.result) ?? null;
     const refresh = <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={c.accentInk} />;
 
@@ -100,7 +105,7 @@ export default function LiveScreen() {
                             </Text>
                         </View>
                         {netResult(lastFinished) != null ? (
-                            <Text style={[t.numS, { color: (netResult(lastFinished) ?? 0) >= 0 ? c.accentInk : c.negative }]}>
+                            <Text style={[t.numS, { color: (netResult(lastFinished) ?? 0) >= 0 ? c.positive : c.negative }]}>
                                 {money(netResult(lastFinished)!, lastFinished.currency, true)}
                             </Text>
                         ) : null}
@@ -124,12 +129,15 @@ export default function LiveScreen() {
 
     return (
         <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top + 8, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh}>
-            <Pressable style={s.header} onPress={() => router.push({ pathname: '/event-detail', params: { id: live.id } })}>
+            <Pressable style={s.header} onPress={openSwitcher} accessibilityHint="Switch event">
                 <View style={s.metaRow}>
-                    <Badge label="Live" tone="lime" dot />
+                    <Badge label="Live" tone="accent" dot />
                     {bb ? <Text style={[t.labelS, { color: c.textSecondary }]}>Blinds {abbreviate(bb / 2)}/{abbreviate(bb)}</Text> : null}
                 </View>
-                <Text style={t.displayM} numberOfLines={2}>{live.name}</Text>
+                <View style={s.titleRow}>
+                    <Text style={[t.displayM, { flexShrink: 1 }]} numberOfLines={2}>{live.name}</Text>
+                    <Icon name="chevron-down" size={22} color={c.textTertiary} />
+                </View>
                 <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
                     {[live.location, live.buy_in != null ? `Buy-in ${money(live.buy_in, live.currency)}` : null].filter(Boolean).join(' · ')}
                 </Text>
@@ -177,7 +185,10 @@ export default function LiveScreen() {
                                 snap={snap}
                                 delta={before ? snap.total_value - before.total_value : null}
                                 last={i === today.length - 1}
-                                onPress={() => router.push({ pathname: '/type-stack', params: { eventId: live.id, snapshotId: snap.id } })}
+                                // Scanned stacks edit on the confirm screen, with their chips; typed ones on the keypad.
+                                onPress={() => router.push(snap.source === 'scan' && snap.photo_url
+                                    ? { pathname: '/chip-detail', params: { snapshotId: snap.id, eventId: live.id } }
+                                    : { pathname: '/type-stack', params: { eventId: live.id, snapshotId: snap.id } })}
                             />
                         );
                     })}
@@ -204,7 +215,7 @@ function QuickTile({ icon, label, onPress, primary = false }: { icon: IconName; 
             onPress={onPress}
             accessibilityRole="button"
             style={({ pressed }) => [
-                { flex: 1, gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: primary ? c.lime : c.raised, minHeight: 84, justifyContent: 'space-between' },
+                { flex: 1, gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: primary ? c.accent : c.raised, minHeight: 84, justifyContent: 'space-between' },
                 pressed && { opacity: 0.85 },
             ]}
         >
@@ -234,7 +245,7 @@ function TimelineRow({ snap, delta, last, onPress }: { snap: Snapshot; delta: nu
                 </Text>
             </View>
             {delta != null && delta !== 0 ? (
-                <Text style={[t.numS, { color: delta > 0 ? c.accentInk : c.negative }]}>
+                <Text style={[t.numS, { color: delta > 0 ? c.positive : c.negative }]}>
                     {delta > 0 ? '+' : '−'}{formatNumber(Math.abs(delta))}
                 </Text>
             ) : null}
@@ -246,6 +257,7 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     centered: { alignItems: 'center', justifyContent: 'center' },
     content: { paddingHorizontal: 20, gap: 18 },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     header: { gap: 6 },
     metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     stackCard: { padding: 18, gap: 14, borderRadius: radius.xl },

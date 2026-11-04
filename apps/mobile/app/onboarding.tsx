@@ -204,7 +204,7 @@ export default function OnboardingScreen() {
                                     accessibilityState={{ checked: selected }}
                                     style={[styles.currency, { width: (stageW - 10) / 2 }, selected && styles.currencySelected]}
                                 >
-                                    <Text style={[type.displayM, { color: selected ? color.lime : color.text }]}>{CURRENCY_SYMBOL[c]}</Text>
+                                    <Text style={[type.displayM, { color: selected ? color.accentInk : color.text }]}>{CURRENCY_SYMBOL[c]}</Text>
                                     <Text style={[type.numM, { flex: 1, color: selected ? color.text : color.textSecondary }]}>{c}</Text>
                                     {selected && <View style={styles.currencyCheck}><Icon name="check" size={14} color={color.onAccent} /></View>}
                                 </Pressable>
@@ -258,7 +258,7 @@ export default function OnboardingScreen() {
 function QuestionHeader({ n, title, italic, body }: { n: number; title: string; italic: string; body?: string }) {
     return (
         <View style={styles.question}>
-            <Text style={[type.overline, { color: color.lime }]}>{`Quick question · ${n} of 3`}</Text>
+            <Text style={[type.overline, { color: color.accentInk }]}>{`Quick question · ${n} of 3`}</Text>
             <Headline text={title} italic={italic} />
             {body ? <Text style={[type.bodyM, { color: color.textSecondary }]}>{body}</Text> : null}
         </View>
@@ -305,8 +305,8 @@ const styles = StyleSheet.create({
         height: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16,
         borderRadius: 18, backgroundColor: color.surface, borderWidth: 1, borderColor: color.borderSubtle,
     },
-    currencySelected: { backgroundColor: color.raised, borderColor: color.lime, borderWidth: 1.5 },
-    currencyCheck: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.lime, alignItems: 'center', justifyContent: 'center' },
+    currencySelected: { backgroundColor: color.raised, borderColor: color.accentInk, borderWidth: 1.5 },
+    currencyCheck: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
     welcome: { flex: 1, backgroundColor: color.canvas, overflow: 'hidden' },
     logo: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 24 },
 });

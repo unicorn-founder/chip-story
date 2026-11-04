@@ -17,7 +17,7 @@ import { Icon, type IconName } from '@/components/cs/icon';
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'light' | 'destructive';
 
 const buttonTones = (c: Palette): Record<ButtonVariant, { bg: string; fg: string; border?: string }> => ({
-    primary: { bg: c.lime, fg: c.onAccent },
+    primary: { bg: c.accent, fg: c.onAccent },
     secondary: { bg: c.raised, fg: c.text, border: c.borderStrong },
     ghost: { bg: 'transparent', fg: c.text },
     light: { bg: c.text, fg: c.canvas },
@@ -67,7 +67,7 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
                     lg ? styles.buttonLg : styles.buttonSm,
                     { backgroundColor: tone.bg, opacity: disabled ? 0.35 : 1 },
                     tone.border && { borderWidth: 1, borderColor: tone.border },
-                    variant === 'primary' && [styles.primaryGlow, { shadowColor: color.lime }],
+                    variant === 'primary' && [styles.primaryGlow, { shadowColor: color.accent }],
                 ]}
             >
                 {loading ? (
@@ -83,20 +83,20 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
     );
 }
 
-/** Round icon button. `glass` sits over photos, `raised` in toolbars, `lime` is the floating action. */
+/** Round icon button. `glass` sits over photos, `raised` in toolbars, `accent` is the floating action. */
 export function IconButton({ icon, onPress, variant = 'raised', size = 44, iconColor, accessibilityLabel, style }: {
     icon: IconName;
     onPress: () => void;
-    variant?: 'glass' | 'raised' | 'lime' | 'plain';
+    variant?: 'glass' | 'raised' | 'accent' | 'plain';
     size?: number;
     iconColor?: string;
     accessibilityLabel: string;
     style?: StyleProp<ViewStyle>;
 }) {
     const { c: color } = useTheme();
-    const bg = { glass: color.glass, raised: color.raised, lime: color.lime, plain: 'transparent' }[variant];
+    const bg = { glass: color.glass, raised: color.raised, accent: color.accent, plain: 'transparent' }[variant];
     const border = variant === 'glass' ? color.borderStrong : variant === 'raised' ? color.borderSubtle : undefined;
-    const fg = iconColor ?? (variant === 'lime' ? color.onAccent : color.text);
+    const fg = iconColor ?? (variant === 'accent' ? color.onAccent : color.text);
     return (
         <Pressable
             onPress={onPress}
@@ -115,19 +115,20 @@ export function IconButton({ icon, onPress, variant = 'raised', size = 44, iconC
 }
 
 /** Mono-caps status / tag pill. */
-export function Badge({ label, tone = 'lime', dot = false, style }: {
+export function Badge({ label, tone = 'accent', dot = false, style }: {
     label: string;
-    tone?: 'lime' | 'amber' | 'negative' | 'neutral' | 'solid';
+    tone?: 'accent' | 'positive' | 'amber' | 'negative' | 'neutral' | 'solid';
     dot?: boolean;
     style?: StyleProp<ViewStyle>;
 }) {
     const { c: color, t: type } = useTheme();
     const [bg, fg] = {
-        lime: [color.limeSoft, color.accentInk],
+        accent: [color.accentSoft, color.accentInk],
+        positive: [color.positiveSoft, color.positive],
         amber: [color.amberSoft, color.amber],
         negative: [color.negativeSoft, color.negative],
         neutral: [color.raised, color.textSecondary],
-        solid: [color.lime, color.onAccent],
+        solid: [color.accent, color.onAccent],
     }[tone];
     return (
         <View style={[styles.badge, { backgroundColor: bg }, style]}>
@@ -157,18 +158,18 @@ export function OptionCard({ title, subtitle, icon, selected, onPress, kind = 'c
             accessibilityState={{ checked: selected }}
             style={({ pressed }) => [
                 styles.option, { backgroundColor: color.surface, borderColor: color.borderSubtle },
-                selected && { backgroundColor: color.raised, borderColor: color.lime, borderWidth: 1.5 },
+                selected && { backgroundColor: color.raised, borderColor: color.accentInk, borderWidth: 1.5 },
                 pressed && { opacity: 0.85 },
             ]}
         >
-            <View style={[styles.optionTile, { backgroundColor: selected ? color.limeSoft : color.raised }]}>
+            <View style={[styles.optionTile, { backgroundColor: selected ? color.accentSoft : color.raised }]}>
                 <Icon name={icon} size={22} color={selected ? color.accentInk : color.textSecondary} />
             </View>
             <View style={{ flex: 1, gap: 3 }}>
                 <Text style={type.labelL}>{title}</Text>
                 {subtitle ? <Text style={[type.bodyS, { color: color.textSecondary }]}>{subtitle}</Text> : null}
             </View>
-            <View style={[kind === 'check' ? styles.checkbox : styles.radio, selected ? { backgroundColor: color.lime } : { borderWidth: 1.5, borderColor: color.borderStrong }]}>
+            <View style={[kind === 'check' ? styles.checkbox : styles.radio, selected ? { backgroundColor: color.accent } : { borderWidth: 1.5, borderColor: color.borderStrong }]}>
                 {selected && <Icon name="check" size={16} color={color.onAccent} />}
             </View>
         </Pressable>

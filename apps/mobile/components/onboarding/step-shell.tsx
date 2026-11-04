@@ -52,7 +52,7 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, onNext, 
 }
 
 /** A headline with one phrase set in the italic serif, coloured. */
-export function Headline({ text, italic, accent = color.lime, style }: {
+export function Headline({ text, italic, accent = color.accentInk, style }: {
     text: string;
     italic: string;
     accent?: string;
@@ -73,7 +73,7 @@ export function Headline({ text, italic, accent = color.lime, style }: {
 }
 
 /** Overline + headline + body, as on every content step. */
-export function StepCopy({ overline, overlineColor = color.lime, title, italic, accent, body }: {
+export function StepCopy({ overline, overlineColor = color.accentInk, title, italic, accent, body }: {
     overline: string;
     overlineColor?: string;
     title: string;
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
     progressRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12, paddingRight: 24, paddingBottom: 10 },
     back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
     track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: color.borderStrong, overflow: 'hidden' },
-    fill: { height: 6, borderRadius: 3, backgroundColor: color.lime },
+    fill: { height: 6, borderRadius: 3, backgroundColor: color.accent },
     copy: { gap: 12, paddingHorizontal: 24, paddingTop: 28 },
     footer: { paddingHorizontal: 24, paddingTop: 8 },
 });

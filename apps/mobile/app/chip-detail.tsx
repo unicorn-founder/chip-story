@@ -1,35 +1,48 @@
-import React, {useState, useEffect, useRef, useMemo} from 'react';
+// app/chip-detail.tsx
+//
+// Confirm count (Figma "v2 · Confirm count — needs review"): the photo with
+// its stack boxes, the AI total, blinds and players, and the per-denomination
+// breakdown with the uncertain rows flagged "Check count". Also the manual
+// fallback when counting failed (no AI params), and — with `snapshotId` — the
+// editor for a saved scanned stack (Figma "v2 · Edit saved stack"): same
+// layout, prefilled, rows show what they were edited from, plus Delete.
+//
+// Saves straight to stack_snapshots. A scanned save writes the AI result next
+// to the confirmed counts (ai_total, ai_chip_counts, count_correct,
+// corrections) so mistakes can be measured; `source` keeps its 'scan' default.
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
-    Platform, Image, Alert, ActivityIndicator, Modal, LayoutAnimation, UIManager,
-    type StyleProp, type TextStyle, type ViewStyle,
+    Platform, Image, Alert, ActivityIndicator, Modal,
+    type StyleProp, type TextStyle,
 } from 'react-native';
-import {useLocalSearchParams, useRouter} from 'expo-router';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import {supabase} from '@/services/supabase';
-import {analytics} from '@/services/mixpanel';
-import WebView from "react-native-webview";
+import { supabase } from '@/services/supabase';
+import { analytics } from '@/services/mixpanel';
+import WebView from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ChipSetupModal from './chip-setup-modal';
-import {color, radius, type} from '@/constants/design';
-import {Badge, Button, IconButton} from '@/components/cs/controls';
-import {ChipSwatch, NavBar, SectionLabel, SheetGrabber, SIDE, formatNumber} from '@/components/cs/layout';
-import {Icon} from '@/components/cs/icon';
-import {Glow} from '@/components/cs/art';
-import {SCREENSHOT_MODE} from '@/services/screenshot-mode';
-import {DEMO_AI_COUNT, DEMO_EVENTS, DEMO_PHOTO_URI} from '@/services/screenshot-fixtures';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-    UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+import { radius, type Palette } from '@/constants/design';
+import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
+import { Badge, Button, IconButton } from '@/components/cs/controls';
+import { ChipSwatch, SectionLabel, SheetGrabber, SIDE, formatNumber } from '@/components/cs/layout';
+import { Icon } from '@/components/cs/icon';
+import { PhotoWithBoxes, decodeStacks } from '@/components/scan/stack-boxes';
+import { deleteSnapshot } from '@/services/events';
+import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
+import { DEMO_AI_COUNT, DEMO_EVENTS, DEMO_PHOTO_URI } from '@/services/screenshot-fixtures';
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 const FEEDBACK_STORAGE_KEY = 'feedback_shown';
 const FEEDBACK_TRIGGER_COUNT = 5;
 
 const DEFAULT_CHIP_DENOMS = [25, 100, 500, 1000, 5000];
+const EVENT_SELECT = 'id, name, date, event_chips(id, value, color)';
+const SNAPSHOT_SELECT = 'id, event_id, total_value, chip_counts, big_blind, players_remaining, total_players, notes, photo_url, ai_total, ai_chip_counts, corrections, created_at';
 
 interface ChipEntry {
     id: string;
@@ -56,25 +69,56 @@ interface AiDenomination {
 
 interface Correction { value: number; ai_count: number; final_count: number; needs_review: boolean; }
 
-export default function ChipDetailScreen() {
+/** A saved snapshot, when editing. */
+interface SavedSnapshot {
+    id: string;
+    event_id: string;
+    total_value: number;
+    chip_counts: { chip_id: string; value: number; count: number; subtotal: number }[] | null;
+    big_blind: number | null;
+    players_remaining: number | null;
+    total_players: number | null;
+    notes: string | null;
+    photo_url: string | null;
+    ai_total: number | null;
+    ai_chip_counts: { value: number; count: number }[] | null;
+    corrections: Correction[] | null;
+    created_at: string;
+}
+
+export default function ChipDetailRoute() {
+    return (
+        <AppThemeProvider>
+            <ChipDetailScreen />
+        </AppThemeProvider>
+    );
+}
+
+function ChipDetailScreen() {
     const params = useLocalSearchParams<{
         uri: string;
         eventId?: string;
         captureId?: string;
         aiTotal?: string;
         aiCounts?: string;
+        /** Stack boxes for the photo (components/scan/stack-boxes encodeStacks). */
+        aiStacks?: string;
+        /** Edit a saved stack instead of confirming a new one. */
+        snapshotId?: string;
         sheet?: string;
         photo?: string;
         feedback?: string;
     }>();
-    const {uri, eventId, captureId} = params;
+    const { uri, eventId, captureId, snapshotId } = params;
+    const editing = !!snapshotId;
     // Screenshot builds open this screen straight from a deep link, with the demo
     // photo and AI count standing in for the processing screen's params.
-    const aiTotal = params.aiTotal ?? (SCREENSHOT_MODE ? String(DEMO_AI_COUNT.total) : undefined);
-    const aiCounts = params.aiCounts ?? (SCREENSHOT_MODE ? JSON.stringify(DEMO_AI_COUNT.denominations) : undefined);
-    const photoUri = uri || (SCREENSHOT_MODE ? DEMO_PHOTO_URI : undefined);
+    const aiTotal = params.aiTotal ?? (SCREENSHOT_MODE && !editing ? String(DEMO_AI_COUNT.total) : undefined);
+    const aiCounts = params.aiCounts ?? (SCREENSHOT_MODE && !editing ? JSON.stringify(DEMO_AI_COUNT.denominations) : undefined);
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const { c: color, t: type } = useTheme();
+    const styles = useStyles(makeStyles);
 
     // ── Parse the AI result (if this came through the count flow) ──
     const aiDenoms = useMemo<AiDenomination[]>(() => {
@@ -86,9 +130,15 @@ export default function ChipDetailScreen() {
             return [];
         }
     }, [aiCounts]);
+    const stacks = useMemo(() => decodeStacks(params.aiStacks), [params.aiStacks]);
     const aiTotalNum = aiTotal != null && aiTotal !== '' ? parseInt(aiTotal, 10) : null;
     const hasAi = aiDenoms.length > 0 || (aiTotalNum != null && !isNaN(aiTotalNum));
-    const anyReview = aiDenoms.some(d => d.needsReview);
+    const toCheck = stacks
+        ? stacks.boxes.filter(b => b.review).length
+        : aiDenoms.filter(d => d.needsReview).length;
+
+    const [saved, setSaved] = useState<SavedSnapshot | null>(null);
+    const photoUri = uri || saved?.photo_url || (SCREENSHOT_MODE ? DEMO_PHOTO_URI : undefined);
 
     const [events, setEvents] = useState<Event[]>([]);
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
@@ -96,7 +146,7 @@ export default function ChipDetailScreen() {
     const [eventsLoading, setEventsLoading] = useState(true);
 
     const [chips, setChips] = useState<ChipEntry[]>(
-        DEFAULT_CHIP_DENOMS.map(d => ({id: String(d), denomination: d, count: 0, color: null}))
+        DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: 0, color: null }))
     );
     const [saving, setSaving] = useState(false);
 
@@ -108,23 +158,20 @@ export default function ChipDetailScreen() {
     const parsedTotalValue = parseInt(manualTotalValue, 10);
     const hasTotalValue = manualTotalValue.trim() !== '' && !isNaN(parsedTotalValue) && parsedTotalValue > 0;
 
-    const [chipBreakdownOpen, setChipBreakdownOpen] = useState(false);
-
     const [bigBlind, setBigBlind] = useState<string>('');
-    // Players Left — X of Y layout
     const [playersRemaining, setPlayersRemaining] = useState<string>('');
     const [totalPlayers, setTotalPlayers] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [showFeedback, setShowFeedback] = useState<boolean>(SCREENSHOT_MODE && params.feedback === '1');
     const [showChipSetup, setShowChipSetup] = useState(false);
     const [showImagePreview, setShowImagePreview] = useState(SCREENSHOT_MODE && params.photo === '1');
-    const [playersFocused, setPlayersFocused] = useState(false);
     const pendingSnapshotId = useRef<string | null>(null);
     const aiAppliedRef = useRef(false); // apply the AI total once; never fight the user
+    const totalInputRef = useRef<TextInput>(null);
 
     const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
     const needsChipSetup = selectedEvent !== null && selectedEvent.event_chips.length === 0;
-    const canSave = selectedEvent !== null && hasTotalValue && !saving;
+    const canSave = selectedEvent !== null && hasTotalValue && !saving && (!editing || saved !== null);
 
     useEffect(() => {
         async function loadEvents() {
@@ -133,7 +180,7 @@ export default function ChipDetailScreen() {
                     id: e.id,
                     name: e.name,
                     date: e.date,
-                    event_chips: e.event_chips.map(c => ({id: c.id, value: c.value, color: c.color})),
+                    event_chips: e.event_chips.map(c => ({ id: c.id, value: c.value, color: c.color })),
                 }));
                 setEvents(demo);
                 setSelectedEvent(demo.find(e => e.id === eventId) ?? demo[1]);
@@ -144,22 +191,47 @@ export default function ChipDetailScreen() {
                 return;
             }
             try {
-                const {data: {user}} = await supabase.auth.getUser();
+                // Editing: the snapshot decides the event and every field.
+                if (snapshotId) {
+                    const { data: snap, error: snapErr } = await supabase
+                        .from('stack_snapshots')
+                        .select(SNAPSHOT_SELECT)
+                        .eq('id', snapshotId)
+                        .single();
+                    if (snapErr || !snap) throw snapErr ?? new Error('Stack not found');
+                    const { data: ev, error: evErr } = await supabase
+                        .from('events')
+                        .select(EVENT_SELECT)
+                        .eq('id', snap.event_id)
+                        .single();
+                    if (evErr) throw evErr;
+                    setSaved(snap as SavedSnapshot);
+                    setEvents(ev ? [ev] : []);
+                    setSelectedEvent(ev ?? null);
+                    setManualTotalValue(String(snap.total_value));
+                    setBigBlind(snap.big_blind ? String(snap.big_blind) : '');
+                    setPlayersRemaining(snap.players_remaining ? String(snap.players_remaining) : '');
+                    setTotalPlayers(snap.total_players ? String(snap.total_players) : '');
+                    setNotes(snap.notes ?? '');
+                    return;
+                }
+
+                const { data: { user } } = await supabase.auth.getUser();
 
                 const [eventsRes, lastSnapshotRes] = await Promise.all([
                     supabase
                         .from('events')
-                        .select('id, name, date, event_chips(id, value, color)')
-                        .order('created_at', {ascending: false}),
+                        .select(EVENT_SELECT)
+                        .order('created_at', { ascending: false }),
                     !eventId && user
                         ? supabase
                             .from('stack_snapshots')
                             .select('event_id')
                             .eq('user_id', user.id)
-                            .order('created_at', {ascending: false})
+                            .order('created_at', { ascending: false })
                             .limit(1)
                             .maybeSingle()
-                        : Promise.resolve({data: null, error: null}),
+                        : Promise.resolve({ data: null, error: null }),
                 ]);
 
                 if (eventsRes.error) throw eventsRes.error;
@@ -176,11 +248,11 @@ export default function ChipDetailScreen() {
 
                 const targetEventId = pinned?.id ?? lastUsed?.id ?? loadedEvents[0]?.id;
 
-                const {data: lastSnap} = await supabase
+                const { data: lastSnap } = await supabase
                     .from('stack_snapshots')
                     .select('big_blind, players_remaining, total_players')
                     .eq('event_id', targetEventId)
-                    .order('created_at', {ascending: false})
+                    .order('created_at', { ascending: false })
                     .limit(1)
                     .maybeSingle();
 
@@ -192,72 +264,74 @@ export default function ChipDetailScreen() {
                 setSelectedEvent(pinned ?? lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
                 console.error('loadEvents error:', e);
+                if (snapshotId) Alert.alert('Could not load this stack', e instanceof Error ? e.message : 'Please try again.');
             } finally {
                 setEventsLoading(false);
             }
         }
 
         loadEvents();
-    }, [eventId]);
+    }, [eventId, snapshotId]);
 
-    // Build chip rows from the event, overlaying AI counts when the selected event
-    // is the one the AI actually counted (match by denomination value).
+    // Counts a row starts from: the saved stack when editing, else the AI's (by
+    // denomination value) when the selected event is the one it counted.
+    const baseline = useMemo(() => {
+        const m = new Map<number, number>();
+        if (editing) {
+            for (const cc of saved?.chip_counts ?? []) m.set(cc.value, (m.get(cc.value) ?? 0) + cc.count);
+        } else if (selectedEvent && selectedEvent.id === eventId) {
+            for (const d of aiDenoms) m.set(d.value, d.count);
+        }
+        return m;
+    }, [editing, saved, selectedEvent, eventId, aiDenoms]);
+
+    // Build chip rows from the event, overlaying the baseline counts.
     useEffect(() => {
         if (!selectedEvent) return;
-        const applyAi = selectedEvent.id === eventId && aiDenoms.length > 0;
+        const applyAi = !editing && selectedEvent.id === eventId && aiDenoms.length > 0;
         if (selectedEvent.event_chips.length > 0) {
             setChips(
-                selectedEvent.event_chips
+                [...selectedEvent.event_chips]
                     .sort((a, b) => a.value - b.value)
-                    .map(c => {
-                        const ai = applyAi ? aiDenoms.find(d => d.value === c.value) : undefined;
-                        return {
-                            id: c.id,
-                            denomination: c.value,
-                            count: ai?.count ?? 0,
-                            color: c.color,
-                            needsReview: ai?.needsReview ?? false,
-                        };
-                    })
+                    .map(c => ({
+                        id: c.id,
+                        denomination: c.value,
+                        count: baseline.get(c.value) ?? 0,
+                        color: c.color,
+                        needsReview: applyAi ? aiDenoms.find(d => d.value === c.value)?.needsReview ?? false : false,
+                    }))
             );
         } else {
-            setChips(DEFAULT_CHIP_DENOMS.map(d => ({id: String(d), denomination: d, count: 0, color: null})));
+            setChips(DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: baseline.get(d) ?? 0, color: null })));
         }
-    }, [selectedEvent, eventId, aiDenoms]);
+    }, [selectedEvent, eventId, aiDenoms, baseline, editing]);
 
-    // Pre-fill the total from the AI count (once) and open the breakdown so the
-    // user sees the per-denomination numbers they're confirming.
+    // Pre-fill the total from the AI count (once).
     useEffect(() => {
-        if (aiAppliedRef.current) return;
+        if (aiAppliedRef.current || editing) return;
         if (aiTotalNum != null && !isNaN(aiTotalNum)) {
             setManualTotalValue(String(aiTotalNum));
             aiAppliedRef.current = true;
         }
-        if (aiDenoms.length > 0) setChipBreakdownOpen(true);
-    }, [aiTotalNum, aiDenoms]);
+    }, [aiTotalNum, editing]);
 
     // Manual fallback: if no AI total, auto-fill the total from the breakdown the
     // user is entering by hand.
     useEffect(() => {
-        if (!hasAi && chipBreakdownTotal > 0 && !hasTotalValue) {
+        if (!editing && !hasAi && chipBreakdownTotal > 0 && !hasTotalValue) {
             setManualTotalValue(String(chipBreakdownTotal));
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [chipBreakdownTotal]);
-
-    function toggleChipBreakdown() {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-        setChipBreakdownOpen(prev => !prev);
-        Haptics.selectionAsync();
-    }
 
     function updateCount(id: string, delta: number) {
         Haptics.selectionAsync();
-        setChips(prev => prev.map(c => c.id === id ? {...c, count: Math.max(0, c.count + delta)} : c));
+        setChips(prev => prev.map(c => c.id === id ? { ...c, count: Math.max(0, c.count + delta) } : c));
     }
 
     function setCountDirect(id: string, val: string) {
         const n = parseInt(val, 10);
-        setChips(prev => prev.map(c => c.id === id ? {...c, count: isNaN(n) ? 0 : Math.max(0, n)} : c));
+        setChips(prev => prev.map(c => c.id === id ? { ...c, count: isNaN(n) ? 0 : Math.max(0, n) } : c));
     }
 
     async function uploadStackPhoto(snapshotId: string): Promise<string | null> {
@@ -267,11 +341,11 @@ export default function ChipDetailScreen() {
             const arrayBuffer = await response.arrayBuffer();
             const uint8 = new Uint8Array(arrayBuffer);
             const path = `${selectedEvent!.id}/snapshots/${snapshotId}.jpg`;
-            const {error} = await supabase.storage
+            const { error } = await supabase.storage
                 .from('chip-photos')
-                .upload(path, uint8, {contentType: 'image/jpeg', upsert: true});
+                .upload(path, uint8, { contentType: 'image/jpeg', upsert: true });
             if (error) throw error;
-            const {data} = supabase.storage.from('chip-photos').getPublicUrl(path);
+            const { data } = supabase.storage.from('chip-photos').getPublicUrl(path);
             return data.publicUrl;
         } catch (e) {
             console.error('uploadStackPhoto error:', e);
@@ -284,12 +358,12 @@ export default function ChipDetailScreen() {
             const alreadyShown = await AsyncStorage.getItem(FEEDBACK_STORAGE_KEY);
             if (alreadyShown) return false;
 
-            const {count} = await supabase
+            const { count } = await supabase
                 .from('stack_snapshots')
-                .select('*', {count: 'exact', head: true})
+                .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId);
 
-            if (count >= FEEDBACK_TRIGGER_COUNT) {
+            if ((count ?? 0) >= FEEDBACK_TRIGGER_COUNT) {
                 await AsyncStorage.setItem(FEEDBACK_STORAGE_KEY, 'true');
                 setShowFeedback(true);
                 return true;
@@ -301,15 +375,17 @@ export default function ChipDetailScreen() {
         }
     }
 
-    async function saveSnapshot(): Promise<{snapshotId: string | null; showingFeedback: boolean}> {
-        if (!selectedEvent) return {snapshotId: null, showingFeedback: false};
+    const chipCountsForSave = () => chips
+        .filter(c => c.count > 0)
+        .map(c => ({ chip_id: c.id, value: c.denomination, count: c.count, subtotal: c.denomination * c.count }));
+
+    async function saveSnapshot(): Promise<{ snapshotId: string | null; showingFeedback: boolean }> {
+        if (!selectedEvent) return { snapshotId: null, showingFeedback: false };
         try {
-            const {data: {user}} = await supabase.auth.getUser();
+            const { data: { user } } = await supabase.auth.getUser();
             if (!user) throw new Error('Not authenticated');
 
-            const chipCounts = chips
-                .filter(c => c.count > 0)
-                .map(c => ({chip_id: c.id, value: c.denomination, count: c.count, subtotal: c.denomination * c.count}));
+            const chipCounts = chipCountsForSave();
 
             const parsedPlayersRemaining = playersRemaining ? parseInt(playersRemaining, 10) : null;
             const parsedTotalPlayers = totalPlayers ? parseInt(totalPlayers, 10) : null;
@@ -341,10 +417,10 @@ export default function ChipDetailScreen() {
             const aiChipCounts = aiDenoms.map(d => ({ value: d.value, count: d.count }));
             const countCorrect = hasAi ? corrections.length === 0 : null;
 
-            const {data: snapshot, error: snapError} = await supabase
+            const { data: snapshot, error: snapError } = await supabase
                 .from('stack_snapshots')
                 .insert({
-                    ...(captureId ? {id: captureId} : {}),
+                    ...(captureId ? { id: captureId } : {}),
                     event_id: selectedEvent.id,
                     user_id: user.id,
                     total_value: parsedTotalValue,
@@ -383,20 +459,66 @@ export default function ChipDetailScreen() {
             if (!captureId) {
                 const uploaded = await uploadStackPhoto(snapshot.id);
                 if (uploaded) {
-                    const {error: photoErr} = await supabase
+                    const { error: photoErr } = await supabase
                         .from('stack_snapshots')
-                        .update({photo_url: uploaded})
+                        .update({ photo_url: uploaded })
                         .eq('id', snapshot.id);
                     if (photoErr) console.error('photo_url update failed:', photoErr);
                 }
             }
 
             const showingFeedback = await checkFeedbackTrigger(user.id);
-            return {snapshotId: snapshot.id, showingFeedback};
+            return { snapshotId: snapshot.id, showingFeedback };
         } catch (e: any) {
             console.error('saveSnapshot error:', e);
             Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
-            return {snapshotId: null, showingFeedback: false};
+            return { snapshotId: null, showingFeedback: false };
+        }
+    }
+
+    /**
+     * Editing: write the new numbers back. When the stack was scanned, the
+     * AI-vs-confirmed fields are recomputed against the stored AI counts so
+     * they keep describing what the user says is true.
+     */
+    async function saveEdit(): Promise<boolean> {
+        if (!saved) return false;
+        try {
+            const chipCounts = chipCountsForSave();
+            const aiCounts = saved.ai_chip_counts ?? [];
+            let aiFields = {};
+            if (aiCounts.length > 0) {
+                const wasFlagged = (value: number) => saved.corrections?.find(x => x.value === value)?.needs_review ?? false;
+                const values = new Set([...aiCounts.map(a => a.value), ...chips.map(c => c.denomination)]);
+                const corrections: Correction[] = [...values]
+                    .map((value): Correction | null => {
+                        const aiCount = aiCounts.find(a => a.value === value)?.count ?? 0;
+                        const finalCount = chips.find(c => c.denomination === value)?.count ?? 0;
+                        if (aiCount === finalCount) return null;
+                        return { value, ai_count: aiCount, final_count: finalCount, needs_review: wasFlagged(value) };
+                    })
+                    .filter((x): x is Correction => x !== null);
+                aiFields = { count_correct: corrections.length === 0, corrections: corrections.length > 0 ? corrections : null };
+            }
+            const { error } = await supabase
+                .from('stack_snapshots')
+                .update({
+                    total_value: parsedTotalValue,
+                    chip_counts: chipCounts.length > 0 ? chipCounts : null,
+                    big_blind: bigBlind ? parseInt(bigBlind, 10) : null,
+                    players_remaining: playersRemaining ? parseInt(playersRemaining, 10) : null,
+                    total_players: totalPlayers ? parseInt(totalPlayers, 10) : null,
+                    notes: notes.trim() || null,
+                    updated_at: new Date().toISOString(),
+                    ...aiFields,
+                })
+                .eq('id', saved.id);
+            if (error) throw error;
+            return true;
+        } catch (e: any) {
+            console.error('saveEdit error:', e);
+            Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
+            return false;
         }
     }
 
@@ -410,7 +532,14 @@ export default function ChipDetailScreen() {
         if (SCREENSHOT_MODE) return;
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const {snapshotId, showingFeedback} = await saveSnapshot();
+        if (editing) {
+            const ok = await saveEdit();
+            setSaving(false);
+            Haptics.notificationAsync(ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
+            if (ok) router.back();
+            return;
+        }
+        const { snapshotId, showingFeedback } = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -426,7 +555,7 @@ export default function ChipDetailScreen() {
         if (SCREENSHOT_MODE) return;
         setSaving(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        const {snapshotId, showingFeedback} = await saveSnapshot();
+        const { snapshotId, showingFeedback } = await saveSnapshot();
         setSaving(false);
         if (snapshotId) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -434,7 +563,7 @@ export default function ChipDetailScreen() {
                 pendingSnapshotId.current = snapshotId;
             } else {
                 dismissFlow();
-                router.push({pathname: '/snapshot-detail', params: {snapshotId}});
+                router.push({ pathname: '/snapshot-detail', params: { snapshotId } });
             }
         } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -447,136 +576,132 @@ export default function ChipDetailScreen() {
         pendingSnapshotId.current = null;
         if (id) {
             dismissFlow();
-            router.push({pathname: '/snapshot-detail', params: {snapshotId: id}});
+            router.push({ pathname: '/snapshot-detail', params: { snapshotId: id } });
         } else {
             dismissFlow();
         }
     }
 
-    function retake() {
-        router.replace({pathname: '/chipstack-modal', params: eventId ? {eventId} : {}});
+    function handleDelete() {
+        if (!saved) return;
+        Alert.alert('Delete this stack?', 'It disappears from the event and its chart.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Delete', style: 'destructive', onPress: async () => {
+                    try {
+                        await deleteSnapshot(saved.id);
+                        router.back();
+                    } catch (e) {
+                        Alert.alert('Could not delete', e instanceof Error ? e.message : 'Please try again.');
+                    }
+                },
+            },
+        ]);
     }
 
-    const formatDate = (iso: string) => {
-        if (!iso) return '';
-        return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
-    };
+    function retake() {
+        router.replace({ pathname: '/chipstack-modal', params: eventId ? { eventId } : {} });
+    }
 
-    // Derived: big blind count shown inline below stack field
-    const bbCount = hasTotalValue && bigBlind
+    // Derived: big blinds the stack is worth
+    const bbCount = hasTotalValue && Number(bigBlind) > 0
         ? (parsedTotalValue / Number(bigBlind)).toFixed(1)
         : null;
 
     const aiDiverges =
-        hasAi && aiTotalNum != null && hasTotalValue && parsedTotalValue !== aiTotalNum;
+        !editing && hasAi && aiTotalNum != null && hasTotalValue && parsedTotalValue !== aiTotalNum;
+    const savedAi = editing ? saved?.ai_total ?? null : null;
+    const totalLabel = editing
+        ? (savedAi != null && parsedTotalValue !== savedAi ? 'Total · edited' : savedAi != null ? 'Total · AI count' : 'Total')
+        : hasAi ? (aiDiverges ? 'Total · edited' : 'Total · AI count') : 'Total';
+
+    const subtitle = editing
+        ? [saved ? `Saved ${new Date(saved.created_at).toLocaleTimeString(SCREENSHOT_MODE ? 'en-US' : undefined, { hour: '2-digit', minute: '2-digit' })}` : null, selectedEvent?.name]
+            .filter(Boolean).join(' · ')
+        : eventsLoading ? 'Loading…' : selectedEvent?.name ?? (events.length > 0 ? 'Select an event' : '');
+    const canPickEvent = !editing && events.length > 0;
+
+    const saveLabel = saving ? 'Saving…'
+        : !selectedEvent ? 'Select an event'
+            : !hasTotalValue ? 'Enter stack value'
+                : editing ? 'Save changes' : `Save ${formatNumber(parsedTotalValue)}`;
 
     return (
         <KeyboardAvoidingView
-            style={{flex: 1}}
+            style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-            <View style={[styles.container, {paddingTop: insets.top}]}>
-
-                <NavBar title="Stack details" onBack={() => router.back()}/>
+            <View style={[styles.container, { paddingTop: insets.top }]}>
+                {/* Header: close, title over the event (tap to change), retake */}
+                <View style={styles.nav}>
+                    <IconButton icon="close" onPress={() => router.back()} accessibilityLabel="Close" />
+                    <Pressable
+                        style={styles.navTitle}
+                        disabled={!canPickEvent}
+                        onPress={() => setShowEventPicker(true)}
+                        accessibilityRole={canPickEvent ? 'button' : undefined}
+                        accessibilityLabel={canPickEvent ? 'Change event' : undefined}
+                    >
+                        <Text style={type.titleM} numberOfLines={1}>{editing ? 'Edit stack' : 'Confirm count'}</Text>
+                        {subtitle ? (
+                            <View style={styles.navSub}>
+                                <Text style={[type.bodyS, { color: !selectedEvent && canPickEvent ? color.accentInk : color.textTertiary, flexShrink: 1 }]} numberOfLines={1}>
+                                    {subtitle}
+                                </Text>
+                                {canPickEvent ? <Icon name="chevron-down" size={12} color={color.textTertiary} /> : null}
+                            </View>
+                        ) : null}
+                    </Pressable>
+                    <View style={styles.navSide}>
+                        {!editing ? <IconButton icon="rotate" onPress={retake} accessibilityLabel="Retake photo" /> : null}
+                    </View>
+                </View>
 
                 <ScrollView
                     style={styles.scroll}
-                    contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 24}]}
+                    contentContainerStyle={styles.scrollContent}
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                 >
-                    {photoUri && (
-                        <Pressable
-                            style={({pressed}) => [styles.photoRow, pressed && {opacity: 0.85}]}
-                            onPress={() => setShowImagePreview(true)}
-                        >
-                            <Image source={{uri: photoUri}} style={styles.thumbnail}/>
-                            <View style={{flex: 1, gap: 2}}>
-                                <Text style={type.labelM}>Captured photo</Text>
-                                <Text style={[type.bodyS, {color: color.textTertiary}]}>Tap to view full size</Text>
-                            </View>
-                            <Pressable hitSlop={10} onPress={(e) => { e.stopPropagation(); retake(); }}>
-                                <Text style={[type.labelM, {color: color.lime}]}>Retake</Text>
+                    {!editing && !eventsLoading && events.length === 0 ? (
+                        <View style={styles.inlineRow}>
+                            <Icon name="alert" size={16} color={color.textTertiary} />
+                            <Text style={[type.bodyM, { color: color.textSecondary }]}>No events yet — </Text>
+                            <Pressable onPress={() => router.push('/add-event')}>
+                                <Text style={[type.labelM, { color: color.accentInk }]}>create one first</Text>
                             </Pressable>
-                        </Pressable>
-                    )}
-
-                    {/* ── AI count summary (tap-to-confirm) ── */}
-                    {hasAi && (
-                        <View style={styles.aiCard}>
-                            <Glow width={200} height={120} tint={color.lime} opacity={0.22} style={{right: -54, top: -40}}/>
-                            <View style={styles.aiCardHeader}>
-                                <Icon name="sparkles" size={16} color={color.lime}/>
-                                <Text style={[type.overline, {color: color.lime}]}>AI count</Text>
-                            </View>
-                            <Text style={type.numXL}>
-                                {formatNumber(aiTotalNum ?? chipBreakdownTotal)}
-                            </Text>
-                            <Text style={[type.bodyM, {color: anyReview ? color.amber : color.textSecondary}]}>
-                                {anyReview
-                                    ? 'We weren’t sure on the highlighted chips below — check those, then save.'
-                                    : 'Review the breakdown below and adjust anything that’s off, then save.'}
-                            </Text>
                         </View>
-                    )}
+                    ) : null}
+                    {editing && eventsLoading ? <ActivityIndicator color={color.accentInk} style={{ marginTop: 24 }} /> : null}
 
-                    {/* ── Event ── */}
-                    <View style={styles.section}>
-                        <SectionLabel label="Event"/>
-                        {eventsLoading ? (
-                            <View style={styles.inlineRow}>
-                                <ActivityIndicator size="small" color={color.lime}/>
-                                <Text style={[type.bodyM, {color: color.textSecondary}]}>Loading events…</Text>
-                            </View>
-                        ) : events.length === 0 ? (
-                            <View style={styles.inlineRow}>
-                                <Icon name="alert" size={16} color={color.textTertiary}/>
-                                <Text style={[type.bodyM, {color: color.textSecondary}]}>No events yet — </Text>
-                                <Pressable onPress={() => router.push('/add-event')}>
-                                    <Text style={[type.labelM, {color: color.lime}]}>create one first</Text>
-                                </Pressable>
-                            </View>
-                        ) : (
-                            <Pressable
-                                style={({pressed}) => [styles.box, styles.eventBox, pressed && {opacity: 0.85}]}
-                                onPress={() => setShowEventPicker(true)}
-                            >
-                                <View style={[styles.eventTile, !selectedEvent && {backgroundColor: color.raised}]}>
-                                    <Icon name="trophy" size={18} color={selectedEvent ? color.lime : color.textTertiary}/>
-                                </View>
-                                <View style={{flex: 1, gap: 2}}>
-                                    {selectedEvent ? (
-                                        <>
-                                            <Text style={type.labelL} numberOfLines={1}>{selectedEvent.name}</Text>
-                                            <Text style={[type.numS, {color: color.textTertiary}]}>{formatDate(selectedEvent.date)}</Text>
-                                        </>
-                                    ) : (
-                                        <Text style={[type.bodyL, {color: color.textTertiary}]}>Select an event</Text>
-                                    )}
-                                </View>
-                                <Icon name="chevron-down" size={20} color={color.textTertiary}/>
+                    {photoUri ? (
+                        <PhotoWithBoxes uri={photoUri} stacks={editing ? null : stacks} onPress={() => setShowImagePreview(true)} />
+                    ) : null}
+
+                    {/* ── Total ── */}
+                    <View style={styles.totalCard}>
+                        <View style={styles.totalHead}>
+                            {totalLabel !== 'Total' ? <Icon name="sparkles" size={14} color={color.accentInk} /> : null}
+                            <Text style={[type.overline, { color: color.accentInk, flex: 1 }]}>{totalLabel}</Text>
+                            <Pressable hitSlop={10} onPress={() => totalInputRef.current?.focus()} accessibilityLabel="Edit total">
+                                <Icon name="pencil" size={16} color={color.textTertiary} />
                             </Pressable>
-                        )}
-                    </View>
-
-                    {/* ── Total Stack Value ── */}
-                    <View style={styles.section}>
-                        <SectionLabel label="Total stack value"/>
-                        <FieldBox height={60} active={hasTotalValue}>
-                            {(onFocusChange) => (
-                                <>
-                                    <NumberInput
-                                        style={[styles.boxInput, inputText(type.numL)]}
-                                        value={manualTotalValue}
-                                        onChangeText={setManualTotalValue}
-                                        placeholder="e.g. 12500"
-                                        onFocusChange={onFocusChange}
-                                    />
-                                    {bbCount !== null && !aiDiverges && <Badge label={`${bbCount} BB`} tone="lime"/>}
-                                </>
-                            )}
-                        </FieldBox>
-                        {aiDiverges && (
+                        </View>
+                        <NumberInput
+                            inputRef={totalInputRef}
+                            style={[styles.totalInput, inputText(type.numXL, color)]}
+                            value={manualTotalValue}
+                            onChangeText={setManualTotalValue}
+                            placeholder="0"
+                        />
+                        <View style={styles.badges}>
+                            {bbCount !== null ? <Badge label={`${bbCount} BB`} tone="neutral" /> : null}
+                            {!editing && hasAi && toCheck > 0 ? (
+                                <Badge label={stacks ? `${toCheck} stack${toCheck === 1 ? '' : 's'} to check` : `${toCheck} to check`} tone="amber" />
+                            ) : null}
+                            {savedAi != null ? <Badge label={`AI said ${formatNumber(savedAi)}`} tone="neutral" /> : null}
+                        </View>
+                        {aiDiverges ? (
                             <Pressable
                                 style={styles.inlineRow}
                                 onPress={() => {
@@ -584,166 +709,129 @@ export default function ChipDetailScreen() {
                                     setManualTotalValue(String(aiTotalNum));
                                 }}
                             >
-                                <Icon name="sparkles" size={14} color={color.lime}/>
-                                <Text style={[type.labelM, {color: color.lime}]}>
+                                <Icon name="sparkles" size={14} color={color.accentInk} />
+                                <Text style={[type.labelM, { color: color.accentInk }]}>
                                     AI counted {formatNumber(aiTotalNum!)} — tap to use
                                 </Text>
                             </Pressable>
-                        )}
+                        ) : null}
                     </View>
 
-                    {/* ── Chip Breakdown (optional, collapsible) ── */}
-                    {selectedEvent && (
-                        needsChipSetup ? (
-                            <Pressable
-                                style={({pressed}) => [styles.setupPrompt, pressed && {opacity: 0.85}]}
-                                onPress={() => setShowChipSetup(true)}
-                            >
-                                <View style={styles.setupTile}>
-                                    <Icon name="camera" size={20} color={color.lime}/>
-                                </View>
-                                <View style={{flex: 1, gap: 2}}>
-                                    <Text style={type.labelL}>Set up chip types first</Text>
-                                    <Text style={[type.bodyS, {color: color.textSecondary}]}>
-                                        This event has no chips configured. Add them to start tracking.
-                                    </Text>
-                                </View>
-                                <Icon name="chevron-right" size={18} color={color.textTertiary}/>
-                            </Pressable>
-                        ) : eventHasChips ? (
-                            <View style={styles.breakdown}>
-                                <Pressable style={styles.breakdownHeader} onPress={toggleChipBreakdown}>
-                                    <Text style={[type.overline, {color: color.textSecondary}]}>Chip breakdown</Text>
-                                    {hasAi ? <Badge label="AI" tone="solid"/> : <Badge label="Optional" tone="neutral"/>}
-                                    <View style={{flex: 1}}/>
-                                    {anyReview && !chipBreakdownOpen && <Badge label="Check" tone="amber" dot/>}
-                                    {totalChips > 0 && (
-                                        <Text style={[type.numS, {color: color.textTertiary}]} numberOfLines={1}>
-                                            {totalChips} chips · {formatNumber(chipBreakdownTotal)}
-                                        </Text>
-                                    )}
-                                    <Icon name={chipBreakdownOpen ? 'chevron-up' : 'chevron-down'} size={18} color={color.textTertiary}/>
-                                </Pressable>
-
-                                {chipBreakdownOpen && (
-                                    <>
-                                        {chips.map(chip => (
-                                            <ChipRow
-                                                key={chip.id}
-                                                chip={chip}
-                                                onIncrement={() => updateCount(chip.id, 1)}
-                                                onDecrement={() => updateCount(chip.id, -1)}
-                                                onChangeText={v => setCountDirect(chip.id, v)}
-                                            />
-                                        ))}
-                                        {totalChips > 0 && (
-                                            <Pressable
-                                                style={({pressed}) => [styles.syncRow, pressed && {opacity: 0.7}]}
-                                                onPress={() => {
-                                                    setManualTotalValue(String(chipBreakdownTotal));
-                                                    Haptics.selectionAsync();
-                                                }}
-                                            >
-                                                <Icon name="trending-up" size={16} color={color.lime}/>
-                                                <Text style={[type.labelM, {color: color.lime, flexShrink: 1}]}>
-                                                    Use chip total ({formatNumber(chipBreakdownTotal)}) as stack value
-                                                </Text>
-                                            </Pressable>
-                                        )}
-                                    </>
-                                )}
+                    {/* ── Big blind, players left ── */}
+                    <View style={styles.cells}>
+                        <View style={styles.cell}>
+                            <View style={styles.cellHead}>
+                                <Icon name="clock" size={14} color={color.textTertiary} />
+                                <Text style={[type.overline, { color: color.textTertiary }]}>Big blind</Text>
                             </View>
-                        ) : null
-                    )}
-
-                    {/* ── Big Blind ── */}
-                    <View style={styles.section}>
-                        <SectionLabel label="Big blind" hint="optional"/>
-                        <FieldBox height={54}>
-                            {(onFocusChange) => (
-                                <>
-                                    <NumberInput
-                                        style={[styles.boxInput, inputText(type.numM)]}
-                                        value={bigBlind}
-                                        onChangeText={setBigBlind}
-                                        placeholder="e.g. 400"
-                                        onFocusChange={onFocusChange}
-                                    />
-                                    {!!bigBlind && hasTotalValue && (
-                                        <Badge label={`${(parsedTotalValue / Number(bigBlind)).toFixed(1)} BB`} tone="lime"/>
-                                    )}
-                                </>
-                            )}
-                        </FieldBox>
-                    </View>
-
-                    {/* ── Players Left — X of Y layout ── */}
-                    <View style={styles.section}>
-                        <SectionLabel label="Players left" hint="optional"/>
-                        <View style={[styles.box, styles.playersBox, playersFocused && styles.boxFocused]}>
-                            <View style={styles.playersField}>
-                                <Text style={[type.overline, {color: color.textTertiary}]}>Remaining</Text>
+                            <NumberInput
+                                style={[styles.cellInput, inputText(type.numM, color)]}
+                                value={bigBlind}
+                                onChangeText={setBigBlind}
+                                placeholder="—"
+                            />
+                        </View>
+                        <View style={styles.cell}>
+                            <View style={styles.cellHead}>
+                                <Icon name="users" size={14} color={color.textTertiary} />
+                                <Text style={[type.overline, { color: color.textTertiary }]}>Players left</Text>
+                            </View>
+                            <View style={styles.playersRow}>
                                 <NumberInput
-                                    style={[styles.playersInput, inputText(type.numM)]}
+                                    style={[styles.playersInput, inputText(type.numM, color)]}
                                     value={playersRemaining}
                                     onChangeText={setPlayersRemaining}
-                                    placeholder="12"
-                                    onFocusChange={setPlayersFocused}
+                                    placeholder="—"
+                                    accessibilityLabel="Players remaining"
                                 />
-                            </View>
-                            <Text style={[type.bodyM, {color: color.textTertiary}]}>of</Text>
-                            <View style={styles.playersField}>
-                                <Text style={[type.overline, {color: color.textTertiary}]}>Total</Text>
+                                <Text style={[type.numM, { color: color.textTertiary }]}>/</Text>
                                 <NumberInput
-                                    style={[styles.playersInput, inputText(type.numM)]}
+                                    style={[styles.playersInput, inputText(type.numM, color)]}
                                     value={totalPlayers}
                                     onChangeText={setTotalPlayers}
-                                    placeholder="345"
-                                    onFocusChange={setPlayersFocused}
+                                    placeholder="—"
+                                    accessibilityLabel="Total players"
                                 />
                             </View>
                         </View>
                     </View>
 
-                    {/* ── Notes ── */}
-                    <View style={styles.section}>
-                        <SectionLabel label="Notes" hint="optional"/>
-                        <FieldBox height={96} multiline>
-                            {(onFocusChange) => (
-                                <TextInput
-                                    style={[styles.notesInput, type.bodyM]}
-                                    value={notes}
-                                    onChangeText={setNotes}
-                                    placeholder="What went wrong? Key hands, reads, mistakes…"
-                                    placeholderTextColor={color.textTertiary}
-                                    selectionColor={color.lime}
-                                    multiline
-                                    numberOfLines={4}
-                                    textAlignVertical="top"
-                                    onFocus={() => onFocusChange(true)}
-                                    onBlur={() => onFocusChange(false)}
+                    {/* ── Chip breakdown ── */}
+                    {selectedEvent && (
+                        needsChipSetup ? (
+                            <Pressable
+                                style={({ pressed }) => [styles.setupPrompt, pressed && { opacity: 0.85 }]}
+                                onPress={() => setShowChipSetup(true)}
+                            >
+                                <View style={styles.setupTile}>
+                                    <Icon name="camera" size={20} color={color.accentInk} />
+                                </View>
+                                <View style={{ flex: 1, gap: 2 }}>
+                                    <Text style={type.labelL}>Set up chip types first</Text>
+                                    <Text style={[type.bodyS, { color: color.textSecondary }]}>
+                                        This event has no chips configured. Add them to start tracking.
+                                    </Text>
+                                </View>
+                                <Icon name="chevron-right" size={18} color={color.textTertiary} />
+                            </Pressable>
+                        ) : eventHasChips ? (
+                            <View style={styles.section}>
+                                <SectionLabel
+                                    label="Chip breakdown"
+                                    count={`${totalChips} chip${totalChips === 1 ? '' : 's'}`}
+                                    action={totalChips > 0 ? 'Use total' : undefined}
+                                    onAction={() => {
+                                        Haptics.selectionAsync();
+                                        setManualTotalValue(String(chipBreakdownTotal));
+                                    }}
                                 />
-                            )}
-                        </FieldBox>
-                    </View>
+                                <View style={styles.breakdown}>
+                                    {chips.map((chip, i) => {
+                                        const from = baseline.get(chip.denomination) ?? 0;
+                                        const note = editing
+                                            ? (saved && chip.count !== from ? `Edited from ${formatNumber(from)}` : null)
+                                            : chip.needsReview ? 'Check count' : null;
+                                        return (
+                                            <ChipRow
+                                                key={chip.id}
+                                                chip={chip}
+                                                note={note}
+                                                first={i === 0}
+                                                onIncrement={() => updateCount(chip.id, 1)}
+                                                onDecrement={() => updateCount(chip.id, -1)}
+                                                onChangeText={v => setCountDirect(chip.id, v)}
+                                            />
+                                        );
+                                    })}
+                                </View>
+                            </View>
+                        ) : null
+                    )}
 
-                    <View style={styles.actions}>
-                        <Button
-                            label={saving ? 'Saving…' : !selectedEvent ? 'Select an event' : !hasTotalValue ? 'Enter stack value' : hasAi ? 'Confirm & save' : 'Save stack'}
-                            onPress={handleSave}
-                            disabled={!canSave}
-                            loading={saving}
-                        />
-                        <Button
-                            label={saving ? 'Saving…' : 'Save & share'}
-                            icon="share"
-                            variant="secondary"
-                            onPress={handleSaveAndShare}
-                            disabled={!canSave}
-                            loading={saving}
+                    {/* ── Note ── */}
+                    <View style={styles.note}>
+                        <Icon name="pencil" size={16} color={color.textTertiary} />
+                        <TextInput
+                            style={[styles.noteInput, type.bodyM]}
+                            value={notes}
+                            onChangeText={setNotes}
+                            placeholder="Add a note"
+                            placeholderTextColor={color.textTertiary}
+                            selectionColor={color.accentInk}
+                            multiline
                         />
                     </View>
                 </ScrollView>
+
+                {/* ── Save ── */}
+                <View style={[styles.footer, { paddingBottom: insets.bottom + 8 }]}>
+                    <Button label={saveLabel} icon="check" onPress={handleSave} disabled={!canSave} loading={saving} />
+                    {editing ? (
+                        <Button label="Delete this stack" variant="ghost" onPress={handleDelete} disabled={!saved || saving} />
+                    ) : (
+                        <Button label="Save & share" icon="share" variant="ghost" onPress={handleSaveAndShare} disabled={!canSave} />
+                    )}
+                </View>
             </View>
 
             {/* Event picker sheet */}
@@ -754,28 +842,28 @@ export default function ChipDetailScreen() {
                 onRequestClose={() => setShowEventPicker(false)}
             >
                 <Pressable style={styles.scrim} onPress={() => setShowEventPicker(false)}>
-                    <View style={[styles.sheet, {paddingBottom: insets.bottom + 16}]}>
-                        <SheetGrabber/>
+                    <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+                        <SheetGrabber />
                         <Text style={type.titleM}>Select event</Text>
-                        <ScrollView showsVerticalScrollIndicator={false} style={{alignSelf: 'stretch'}}>
+                        <ScrollView showsVerticalScrollIndicator={false} style={{ alignSelf: 'stretch' }}>
                             <View style={styles.sheetList}>
                                 {events.map((event, i) => {
                                     const selected = selectedEvent?.id === event.id;
                                     return (
                                         <Pressable
                                             key={event.id}
-                                            style={({pressed}) => [styles.sheetRow, i > 0 && styles.sheetRowBorder, pressed && {backgroundColor: color.surface}]}
+                                            style={({ pressed }) => [styles.sheetRow, i > 0 && styles.sheetRowBorder, pressed && { backgroundColor: color.surface }]}
                                             onPress={() => {
                                                 Haptics.selectionAsync();
                                                 setSelectedEvent(event);
                                                 setShowEventPicker(false);
                                             }}
                                         >
-                                            <View style={{flex: 1, gap: 2}}>
-                                                <Text style={[type.labelL, selected && {color: color.lime}]} numberOfLines={1}>{event.name}</Text>
-                                                <Text style={[type.numS, {color: color.textTertiary}]}>{formatDate(event.date)}</Text>
+                                            <View style={{ flex: 1, gap: 2 }}>
+                                                <Text style={[type.labelL, selected && { color: color.accentInk }]} numberOfLines={1}>{event.name}</Text>
+                                                <Text style={[type.numS, { color: color.textTertiary }]}>{formatDate(event.date)}</Text>
                                             </View>
-                                            {selected && <Icon name="check" size={20} color={color.lime}/>}
+                                            {selected && <Icon name="check" size={20} color={color.accentInk} />}
                                         </Pressable>
                                     );
                                 })}
@@ -791,18 +879,18 @@ export default function ChipDetailScreen() {
                 animationType="slide"
                 onRequestClose={() => handleFeedbackDone()}
             >
-                <View style={[styles.feedbackContainer, {paddingTop: insets.top}]}>
+                <View style={[styles.feedbackContainer, { paddingTop: insets.top }]}>
                     <View style={styles.feedbackHeader}>
-                        <View style={{flex: 1, gap: 4}}>
+                        <View style={{ flex: 1, gap: 4 }}>
                             <Text style={type.displayM}>Quick feedback?</Text>
-                            <Text style={[type.bodyM, {color: color.textSecondary}]}>Takes 30 seconds, helps a lot</Text>
+                            <Text style={[type.bodyM, { color: color.textSecondary }]}>Takes 30 seconds, helps a lot</Text>
                         </View>
-                        <Button label="Skip" variant="ghost" size="sm" onPress={() => handleFeedbackDone()}/>
+                        <Button label="Skip" variant="ghost" size="sm" onPress={() => handleFeedbackDone()} />
                     </View>
-                    <View style={[styles.feedbackForm, {paddingBottom: insets.bottom}]}>
+                    <View style={[styles.feedbackForm, { paddingBottom: insets.bottom }]}>
                         <WebView
-                            source={{uri: TALLY_FORM_URL}}
-                            style={{flex: 1, backgroundColor: color.surface}}
+                            source={{ uri: TALLY_FORM_URL }}
+                            style={{ flex: 1, backgroundColor: color.surface }}
                             onNavigationStateChange={(state) => {
                                 if (state.url.includes('thank-you')) {
                                     handleFeedbackDone();
@@ -824,9 +912,9 @@ export default function ChipDetailScreen() {
                         eventId={selectedEvent.id}
                         onClose={() => setShowChipSetup(false)}
                         onComplete={async () => {
-                            const {data, error} = await supabase
+                            const { data, error } = await supabase
                                 .from('events')
-                                .select('id, name, date, event_chips(id, value, color)')
+                                .select(EVENT_SELECT)
                                 .eq('id', selectedEvent.id)
                                 .single();
 
@@ -849,8 +937,8 @@ export default function ChipDetailScreen() {
             >
                 <View style={styles.previewContainer}>
                     <Image
-                        source={{uri: photoUri}}
-                        style={[styles.previewImage, {top: insets.top + 22, bottom: insets.bottom + 76}]}
+                        source={{ uri: photoUri }}
+                        style={[styles.previewImage, { top: insets.top + 22, bottom: insets.bottom + 76 }]}
                         resizeMode="contain"
                     />
                     <IconButton
@@ -858,20 +946,27 @@ export default function ChipDetailScreen() {
                         variant="glass"
                         accessibilityLabel="Close"
                         onPress={() => setShowImagePreview(false)}
-                        style={[styles.previewClose, {top: insets.top + 4}]}
+                        style={[styles.previewClose, { top: insets.top + 4 }]}
                     />
-                    <View style={[styles.previewBottom, {paddingBottom: insets.bottom + 8}]}>
-                        <Button label="Retake photo" icon="camera" size="sm" onPress={retake} style={{alignSelf: 'center'}}/>
-                    </View>
+                    {!editing ? (
+                        <View style={[styles.previewBottom, { paddingBottom: insets.bottom + 8 }]}>
+                            <Button label="Retake photo" icon="camera" size="sm" onPress={retake} style={{ alignSelf: 'center' }} />
+                        </View>
+                    ) : null}
                 </View>
             </Modal>
         </KeyboardAvoidingView>
     );
 }
 
+function formatDate(iso: string) {
+    if (!iso) return '';
+    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 /** A text style for a single-line input: the type ramp's face and size, without its line height (which offsets iOS input text). */
-function inputText(t: TextStyle): TextStyle {
-    return {fontFamily: t.fontFamily, fontSize: t.fontSize, letterSpacing: t.letterSpacing, color: color.text};
+function inputText(t: TextStyle, c: Palette): TextStyle {
+    return { fontFamily: t.fontFamily, fontSize: t.fontSize, letterSpacing: t.letterSpacing, color: c.text };
 }
 
 /** "24500" → "24,500" for display; anything that isn't plain digits is shown as typed. */
@@ -883,224 +978,193 @@ function groupDigits(v: string): string {
  * Numeric input that shows grouped digits while it isn't being edited. The
  * state always holds the raw digits the user typed — formatting is display-only.
  */
-function NumberInput({value, onChangeText, placeholder, style, onFocusChange}: {
+function NumberInput({ value, onChangeText, placeholder, style, inputRef, accessibilityLabel }: {
     value: string;
     onChangeText: (v: string) => void;
     placeholder: string;
     style?: StyleProp<TextStyle>;
-    onFocusChange?: (focused: boolean) => void;
+    inputRef?: React.Ref<TextInput>;
+    accessibilityLabel?: string;
 }) {
+    const { c } = useTheme();
     const [focused, setFocused] = useState(false);
     return (
         <TextInput
+            ref={inputRef}
             style={style}
             value={focused ? value : groupDigits(value)}
             onChangeText={onChangeText}
             keyboardType="numeric"
             placeholder={placeholder}
-            placeholderTextColor={color.textTertiary}
-            selectionColor={color.lime}
+            placeholderTextColor={c.textTertiary}
+            selectionColor={c.accentInk}
             allowFontScaling={false}
             returnKeyType="done"
-            onFocus={() => { setFocused(true); onFocusChange?.(true); }}
-            onBlur={() => { setFocused(false); onFocusChange?.(false); }}
+            accessibilityLabel={accessibilityLabel}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
         />
     );
 }
 
-/** Sunken input box; the border turns lime while focused (or when `active`). */
-function FieldBox({height, active = false, multiline = false, children}: {
-    height: number;
-    active?: boolean;
-    multiline?: boolean;
-    children: (onFocusChange: (focused: boolean) => void) => React.ReactNode;
-}) {
-    const [focused, setFocused] = useState(false);
-    const style: StyleProp<ViewStyle> = [
-        styles.box,
-        multiline ? {height, alignItems: 'stretch'} : {height, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 10},
-        (focused || active) && styles.boxFocused,
-    ];
-    return <View style={style}>{children(setFocused)}</View>;
-}
-
-interface ChipRowProps {
+/** One denomination: swatch, value (with "Check count" / "Edited from …"), − count + stepper, subtotal. */
+function ChipRow({ chip, note, first, onIncrement, onDecrement, onChangeText }: {
     chip: ChipEntry;
+    note: string | null;
+    first: boolean;
     onIncrement: () => void;
     onDecrement: () => void;
     onChangeText: (v: string) => void;
-}
-
-function ChipRow({chip, onIncrement, onDecrement, onChangeText}: ChipRowProps) {
+}) {
+    const { c, t } = useTheme();
+    const styles = useStyles(makeStyles);
     const hasCount = chip.count > 0;
-    const review = !!chip.needsReview;
     return (
-        <View style={[styles.chipRow, review && styles.chipRowReview]}>
-            <ChipSwatch hex={chip.color} size={24}/>
+        <View style={[styles.chipRow, !first && styles.chipRowBorder, note && { backgroundColor: c.amberSoft }]}>
+            <ChipSwatch hex={chip.color} size={30} />
             <View style={styles.chipLabel}>
-                <Text style={type.numM}>{formatNumber(chip.denomination)}</Text>
-                {review && <Badge label="Check" tone="amber" dot/>}
+                <Text style={t.numM}>{formatNumber(chip.denomination)}</Text>
+                {note ? <Text style={[t.labelS, { color: c.amber }]}>{note}</Text> : null}
             </View>
-            <View style={[styles.stepper, review && {borderColor: color.amber}]}>
+            <View style={styles.stepper}>
                 <Pressable
-                    style={({pressed}) => [styles.stepMinus, pressed && hasCount && {opacity: 0.6}]}
+                    style={({ pressed }) => [styles.stepBtn, pressed && hasCount && { opacity: 0.6 }]}
                     onPress={onDecrement}
                     disabled={!hasCount}
                     accessibilityLabel={`One fewer ${chip.denomination} chip`}
                 >
-                    <Text style={[type.numM, {color: hasCount ? color.text : color.textTertiary}]}>−</Text>
+                    <Text style={[t.numM, { color: hasCount ? c.text : c.textTertiary }]}>−</Text>
                 </Pressable>
                 <TextInput
-                    style={[styles.countInput, inputText(type.numM), !hasCount && {color: color.textTertiary}]}
+                    style={[styles.countInput, inputText(t.numM, c), !hasCount && { color: c.textTertiary }]}
                     value={chip.count === 0 ? '' : String(chip.count)}
                     onChangeText={onChangeText}
                     keyboardType="numeric"
                     placeholder="0"
-                    placeholderTextColor={color.textTertiary}
-                    selectionColor={color.lime}
+                    placeholderTextColor={c.textTertiary}
+                    selectionColor={c.accentInk}
                     textAlign="center"
+                    accessibilityLabel={`${chip.denomination} chips`}
                 />
                 <Pressable
-                    style={({pressed}) => [styles.stepPlus, pressed && {opacity: 0.75}]}
+                    style={({ pressed }) => [styles.stepBtn, styles.stepPlus, pressed && { opacity: 0.75 }]}
                     onPress={onIncrement}
                     accessibilityLabel={`One more ${chip.denomination} chip`}
                 >
-                    <Icon name="plus" size={16} color={color.onAccent}/>
+                    <Icon name="plus" size={16} color={c.onAccent} />
                 </Pressable>
             </View>
-            <Text style={[styles.subtotal, type.numS, {color: hasCount ? color.lime : color.textTertiary}]} numberOfLines={1}>
-                {hasCount ? formatNumber(chip.denomination * chip.count) : '—'}
+            <Text style={[styles.subtotal, t.numS, { color: hasCount ? c.textSecondary : c.textTertiary }]} numberOfLines={1}>
+                {formatNumber(chip.denomination * chip.count)}
             </Text>
         </View>
     );
 }
 
-const styles = StyleSheet.create({
-    container: {flex: 1, backgroundColor: color.canvas},
-    scroll: {flex: 1},
-    scrollContent: {paddingHorizontal: SIDE, paddingTop: 4, gap: 22},
-    section: {gap: 8},
-    inlineRow: {flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start'},
+const makeStyles = (c: Palette) => StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.canvas },
+    scroll: { flex: 1 },
+    scrollContent: { paddingHorizontal: SIDE, paddingTop: 8, paddingBottom: 24, gap: 18 },
+    section: { gap: 12 },
+    inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
 
-    // ── Captured photo row ──
-    photoRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 12,
-        paddingLeft: 10, paddingRight: 16, paddingVertical: 10,
-        backgroundColor: color.surface, borderRadius: 18,
-        borderWidth: 1, borderColor: color.borderSubtle,
-    },
-    thumbnail: {width: 52, height: 52, borderRadius: 12, backgroundColor: color.raised},
+    // ── Header ──
+    nav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE, paddingTop: 8, paddingBottom: 10 },
+    navTitle: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 8 },
+    navSub: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
+    navSide: { width: 44 },
 
-    // ── AI count card ──
-    aiCard: {
-        gap: 8, paddingHorizontal: 18, paddingVertical: 16, overflow: 'hidden',
-        backgroundColor: color.limeSoft, borderRadius: 22,
-        borderWidth: 1, borderColor: color.lime,
+    // ── Total ──
+    totalCard: {
+        gap: 8, paddingHorizontal: 20, paddingVertical: 18,
+        backgroundColor: c.surface, borderRadius: radius.lg,
+        borderWidth: 1.5, borderColor: c.accentInk,
     },
-    aiCardHeader: {flexDirection: 'row', alignItems: 'center', gap: 6},
+    totalHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    totalInput: { padding: 0, minHeight: 48 },
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 
-    // ── Boxes (event picker, inputs) ──
-    box: {
-        backgroundColor: color.sunken, borderRadius: radius.md,
-        borderWidth: 1, borderColor: color.borderStrong, overflow: 'hidden',
+    // ── Big blind, players ──
+    cells: { flexDirection: 'row', gap: 10 },
+    cell: {
+        flex: 1, gap: 8, paddingHorizontal: 14, paddingVertical: 12,
+        backgroundColor: c.surface, borderRadius: radius.md,
+        borderWidth: 1, borderColor: c.borderSubtle,
     },
-    boxFocused: {borderColor: color.lime, borderWidth: 1.5},
-    boxInput: {flex: 1, padding: 0, color: color.text},
-    eventBox: {
-        height: 64, flexDirection: 'row', alignItems: 'center', gap: 10,
-        paddingLeft: 12, paddingRight: 14,
-    },
-    eventTile: {
-        width: 40, height: 40, borderRadius: 10, backgroundColor: color.limeSoft,
-        alignItems: 'center', justifyContent: 'center',
-    },
-    playersBox: {
-        flexDirection: 'row', alignItems: 'center', gap: 12,
-        paddingHorizontal: 14, paddingVertical: 10,
-    },
-    playersField: {flex: 1, gap: 2},
-    playersInput: {padding: 0, color: color.text},
-    notesInput: {
-        flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12,
-        color: color.text,
-    },
+    cellHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    cellInput: { padding: 0 },
+    playersRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    playersInput: { padding: 0, flexShrink: 1, minWidth: 28 },
 
     // ── Chip setup prompt ──
     setupPrompt: {
         flexDirection: 'row', alignItems: 'center', gap: 12,
         padding: 14, borderRadius: radius.lg,
-        backgroundColor: color.limeSoft, borderWidth: 1, borderColor: 'rgba(212,232,21,0.35)',
+        backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.borderStrong,
     },
     setupTile: {
-        width: 40, height: 40, borderRadius: 12, backgroundColor: color.limeSoft,
+        width: 40, height: 40, borderRadius: 12, backgroundColor: c.accentSoft,
         alignItems: 'center', justifyContent: 'center',
     },
 
     // ── Chip breakdown ──
     breakdown: {
-        paddingVertical: 4, backgroundColor: color.surface, borderRadius: 22,
-        borderWidth: 1, borderColor: color.borderSubtle, overflow: 'hidden',
+        backgroundColor: c.surface, borderRadius: radius.lg,
+        borderWidth: 1, borderColor: c.borderSubtle, overflow: 'hidden',
     },
-    breakdownHeader: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        paddingLeft: 16, paddingRight: 14, paddingVertical: 12,
-    },
-    chipRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 10,
-        paddingLeft: 16, paddingRight: 14, paddingVertical: 10,
-        borderTopWidth: 1, borderTopColor: color.borderSubtle,
-    },
-    chipRowReview: {
-        backgroundColor: color.amberSoft, paddingLeft: 14,
-        borderLeftWidth: 2, borderLeftColor: color.amber,
-    },
-    chipLabel: {flex: 1, gap: 3, alignItems: 'flex-start'},
+    chipRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 58 },
+    chipRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderStrong },
+    chipLabel: { flex: 1, gap: 2 },
     stepper: {
-        flexDirection: 'row', alignItems: 'center', padding: 1,
-        backgroundColor: color.sunken, borderRadius: 12,
-        borderWidth: 1, borderColor: color.borderStrong,
+        flexDirection: 'row', alignItems: 'center',
+        backgroundColor: c.raised, borderRadius: radius.sm,
     },
-    stepMinus: {width: 34, height: 36, alignItems: 'center', justifyContent: 'center'},
-    countInput: {width: 44, height: 36, padding: 0, color: color.text},
-    stepPlus: {
-        width: 34, height: 36, borderRadius: 10, backgroundColor: color.lime,
-        alignItems: 'center', justifyContent: 'center',
-    },
-    subtotal: {width: 62, textAlign: 'right'},
-    syncRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        paddingHorizontal: 16, paddingVertical: 14,
-        borderTopWidth: 1, borderTopColor: color.borderSubtle,
-    },
+    stepBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+    stepPlus: { backgroundColor: c.accent, borderRadius: radius.sm },
+    countInput: { width: 34, height: 34, padding: 0 },
+    subtotal: { width: 58, textAlign: 'right' },
 
-    actions: {gap: 10, paddingTop: 6},
+    // ── Note ──
+    note: {
+        flexDirection: 'row', alignItems: 'center', gap: 10,
+        paddingHorizontal: 16, paddingVertical: 12, minHeight: 49,
+        backgroundColor: c.surface, borderRadius: radius.md,
+        borderWidth: 1, borderColor: c.borderSubtle,
+    },
+    noteInput: { flex: 1, padding: 0, maxHeight: 120 },
+
+    // ── Footer ──
+    footer: {
+        paddingHorizontal: SIDE, paddingTop: 12, gap: 2,
+        backgroundColor: c.canvas, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSubtle,
+    },
 
     // ── Event picker sheet ──
-    scrim: {flex: 1, backgroundColor: color.overlay, justifyContent: 'flex-end'},
+    scrim: { flex: 1, backgroundColor: c.overlay, justifyContent: 'flex-end' },
     sheet: {
         alignItems: 'center', gap: 12, maxHeight: '70%',
         paddingTop: 10, paddingHorizontal: 16,
-        backgroundColor: color.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
-        borderWidth: 1, borderColor: color.borderSubtle,
+        backgroundColor: c.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+        borderWidth: 1, borderColor: c.borderSubtle,
     },
-    sheetList: {paddingVertical: 4, backgroundColor: color.raised, borderRadius: radius.lg, overflow: 'hidden'},
-    sheetRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13},
-    sheetRowBorder: {borderTopWidth: 1, borderTopColor: color.borderSubtle},
+    sheetList: { paddingVertical: 4, backgroundColor: c.raised, borderRadius: radius.lg, overflow: 'hidden' },
+    sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13 },
+    sheetRowBorder: { borderTopWidth: 1, borderTopColor: c.borderSubtle },
 
     // ── Feedback ──
-    feedbackContainer: {flex: 1, backgroundColor: color.canvas},
+    feedbackContainer: { flex: 1, backgroundColor: c.canvas },
     feedbackHeader: {
         flexDirection: 'row', alignItems: 'center', gap: 12,
         paddingLeft: SIDE, paddingRight: 16, paddingTop: 8, paddingBottom: 16,
     },
     feedbackForm: {
-        flex: 1, overflow: 'hidden', backgroundColor: color.surface,
+        flex: 1, overflow: 'hidden', backgroundColor: c.surface,
         borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
     },
 
     // ── Full-size photo ──
-    previewContainer: {flex: 1, backgroundColor: '#000'},
-    previewImage: {position: 'absolute', left: 0, right: 0},
-    previewClose: {position: 'absolute', left: 16},
-    previewBottom: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
+    previewContainer: { flex: 1, backgroundColor: '#000' },
+    previewImage: { position: 'absolute', left: 0, right: 0 },
+    previewClose: { position: 'absolute', left: 16 },
+    previewBottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
 });

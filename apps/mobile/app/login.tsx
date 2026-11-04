@@ -134,7 +134,7 @@ export default function LoginScreen() {
 
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <Glow width={320} height={220} tint={color.lime} opacity={0.1} style={{ right: -60, top: -60 }} />
+            <Glow width={320} height={220} tint={color.accentInk} opacity={0.1} style={{ right: -60, top: -60 }} />
             <ScrollView
                 contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, 16) }]}
                 keyboardShouldPersistTaps="handled"
@@ -224,7 +224,7 @@ export default function LoginScreen() {
                         <Pressable onPress={() => { setError(''); setMode((m) => (m === 'login' ? 'signup' : 'login')); }} hitSlop={8}>
                             <Text style={[type.bodyM, { color: color.textSecondary }]}>
                                 {signup ? 'Already have an account? ' : "Don't have an account? "}
-                                <Text style={{ fontFamily: font.sansSemiBold, color: color.lime }}>{signup ? 'Sign in' : 'Sign up'}</Text>
+                                <Text style={{ fontFamily: font.sansSemiBold, color: color.accentInk }}>{signup ? 'Sign in' : 'Sign up'}</Text>
                             </Text>
                         </Pressable>
                     </View>

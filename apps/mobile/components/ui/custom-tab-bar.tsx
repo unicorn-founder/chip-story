@@ -1,7 +1,7 @@
 // components/ui/custom-tab-bar.tsx
 //
 // The v2 tab bar (Figma "v2/Tab bar"): Live and Events on the left, Studio
-// and You on the right, and the lime Capture button in the middle, which opens
+// and You on the right, and the violet Capture button in the middle, which opens
 // the Capture sheet — scan, type a stack, make a hand reel, add a moment or
 // start an event.
 
@@ -66,16 +66,16 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                 {
                     height: BAR_HEIGHT + insets.bottom,
                     paddingBottom: insets.bottom,
-                    backgroundColor: scheme === 'light' ? 'rgba(250,250,250,0.96)' : 'rgba(5,5,5,0.96)',
+                    backgroundColor: scheme === 'light' ? c.surface : c.canvas,
                     borderTopColor: c.borderSubtle,
                 },
             ]}
         >
             {renderTab('index')}
             {renderTab('events')}
-            <Animated.View style={[styles.captureWrap, { transform: [{ scale }], shadowColor: c.lime }]}>
+            <Animated.View style={[styles.captureWrap, { transform: [{ scale }], shadowColor: c.accent }]}>
                 <Pressable
-                    style={[styles.capture, { backgroundColor: c.lime }]}
+                    style={[styles.capture, { backgroundColor: c.accent }]}
                     accessibilityRole="button"
                     accessibilityLabel="Capture"
                     onPressIn={() => {

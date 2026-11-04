@@ -39,7 +39,7 @@ export function PokerChip({ size = 40, base = chipColor.red, spots = '#F2F1EA', 
 
 /** The brand chip: dark felt with lime spots, as on the app icon. */
 export function BrandChip({ size = 24, style }: { size?: number; style?: StyleProp<ViewStyle> }) {
-    return <PokerChip size={size} base={color.raised} spots={color.lime} style={style} />;
+    return <PokerChip size={size} base={color.raised} spots={color.accent} style={style} />;
 }
 
 /** A soft radial glow — the table-lamp light behind headlines and cards. */
@@ -67,7 +67,7 @@ export function Glow({ width, height, tint = color.amber, opacity = 0.3, style }
 }
 
 /** Rounded corner brackets that frame a subject, as in the camera guides. */
-export function FrameBrackets({ width, height, tint = color.lime, arm = 24, stroke = 3, style }: {
+export function FrameBrackets({ width, height, tint = color.accentInk, arm = 24, stroke = 3, style }: {
     width: number;
     height: number;
     tint?: string;

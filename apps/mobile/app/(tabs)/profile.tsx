@@ -112,7 +112,7 @@ export default function ProfileScreen() {
                         <Card style={styles.lifetime}>
                             <Text style={[type.overline, { color: color.textTertiary }]}>Lifetime</Text>
                             <View style={styles.grid}>
-                                <Stat value={stats.finished ? money(stats.net, stats.currency, true) : '—'} label="Net" valueColor={stats.finished ? (stats.net >= 0 ? color.accentInk : color.negative) : undefined} />
+                                <Stat value={stats.finished ? money(stats.net, stats.currency, true) : '—'} label="Net" valueColor={stats.finished ? (stats.net >= 0 ? color.positive : color.negative) : undefined} />
                                 <Stat value={stats.roi == null ? '—' : `${Math.round(stats.roi)}%`} label="ROI" />
                                 <Stat value={String(stats.events)} label="Events" />
                             </View>
@@ -225,7 +225,7 @@ const makeStyles = (color: Palette) => StyleSheet.create({
     },
     avatar: {
         width: 58, height: 58, borderRadius: 29,
-        backgroundColor: color.limeSoft, borderWidth: 1.5, borderColor: color.lime,
+        backgroundColor: color.accentSoft, borderWidth: 1.5, borderColor: color.accentInk,
         alignItems: 'center', justifyContent: 'center',
     },
     section: { gap: 10 },

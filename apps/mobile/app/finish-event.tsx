@@ -120,7 +120,7 @@ function FinishEvent() {
                                     onPress={() => { void Haptics.selectionAsync(); setResult(r.key); }}
                                     accessibilityRole="radio"
                                     accessibilityState={{ checked: on }}
-                                    style={[styles.result, { backgroundColor: c.surface, borderColor: on ? c.lime : c.borderSubtle, borderWidth: on ? 2 : 1 }]}
+                                    style={[styles.result, { backgroundColor: c.surface, borderColor: on ? c.accentInk : c.borderSubtle, borderWidth: on ? 2 : 1 }]}
                                 >
                                     <Icon name={r.icon} size={24} color={on ? c.accentInk : c.textSecondary} />
                                     <Text style={[t.labelM, { color: on ? c.text : c.textSecondary }]}>{r.label}</Text>
@@ -144,7 +144,7 @@ function FinishEvent() {
                     <View style={styles.summaryRow}>
                         <View style={{ gap: 2 }}>
                             <Text style={[t.overline, { color: c.textTertiary }]}>Net result</Text>
-                            <Text style={[t.numL, { color: net == null ? c.textTertiary : net >= 0 ? c.accentInk : c.negative }]}>
+                            <Text style={[t.numL, { color: net == null ? c.textTertiary : net >= 0 ? c.positive : c.negative }]}>
                                 {net == null ? '—' : money(net, event.currency, true)}
                             </Text>
                         </View>
@@ -163,7 +163,7 @@ function FinishEvent() {
                 </Card>
 
                 <Pressable style={[styles.recap, { backgroundColor: c.raised }]} onPress={() => setRecap((v) => !v)} accessibilityRole="checkbox" accessibilityState={{ checked: recap }}>
-                    <View style={[styles.check, recap ? { backgroundColor: c.lime } : { borderWidth: 1.5, borderColor: c.borderStrong }]}>
+                    <View style={[styles.check, recap ? { backgroundColor: c.accent } : { borderWidth: 1.5, borderColor: c.borderStrong }]}>
                         {recap ? <Icon name="check" size={16} color={c.onAccent} /> : null}
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>

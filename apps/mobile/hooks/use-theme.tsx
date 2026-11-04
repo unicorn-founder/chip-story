@@ -72,9 +72,17 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** Forces dark for a subtree inside a themed screen, e.g. a camera view. */
-export function DarkTheme({ children }: { children: React.ReactNode }) {
-    return <ThemeContext.Provider value={DARK}>{children}</ThemeContext.Provider>;
+/**
+ * Forces dark for a subtree inside a themed screen, e.g. a camera view. Pass
+ * `screen` when it covers the whole screen, so the status bar turns light too.
+ */
+export function DarkTheme({ children, screen = false }: { children: React.ReactNode; screen?: boolean }) {
+    return (
+        <ThemeContext.Provider value={DARK}>
+            {children}
+            {screen ? <StatusBar style="light" /> : null}
+        </ThemeContext.Provider>
+    );
 }
 
 export function useTheme(): Theme {

@@ -1,13 +1,13 @@
 // constants/design.ts
 //
-// Design tokens for Poker Creator. The palette follows the landing page
-// (apps/landing/src/app/globals.css): neutral blacks and greys with lime as
-// the only accent, in a dark and a light mode. Type is Schibsted Grotesk, with
-// Geist Mono for numbers.
+// Design tokens for Poker Creator. The palette follows Pokerbase: a violet
+// accent (#5D3BE7) on near-white surfaces with navy text, green for profit and
+// red for loss, plus a dark mode on deep indigo-black. Type is Schibsted
+// Grotesk, with Geist Mono for numbers.
 //
 // Screens read the active palette through useTheme() (hooks/use-theme.tsx).
-// `color` and `type` below are the dark values, kept for the screens that have
-// not been redesigned yet and always render dark (the scan flow, the editor).
+// `color` and `type` below are the dark values, kept for the screens that
+// always render dark (the cameras).
 
 import type { TextStyle } from 'react-native';
 
@@ -23,11 +23,16 @@ export type Palette = {
     text: string;
     textSecondary: string;
     textTertiary: string;
+    /** Text and icons on an accent fill. */
     onAccent: string;
-    lime: string;
-    limeSoft: string;
-    /** Lime used as text, icon or outline. Same as lime in dark; deep olive in light, where lime on white is unreadable. */
+    /** The brand violet, as a fill: primary buttons, the capture button, selected states. */
+    accent: string;
+    accentSoft: string;
+    /** The accent as text, icon or outline; lighter in dark mode so it reads on black. */
     accentInk: string;
+    /** Money won, stacks up. */
+    positive: string;
+    positiveSoft: string;
     amber: string;
     amberSoft: string;
     negative: string;
@@ -35,51 +40,59 @@ export type Palette = {
     warning: string;
 };
 
+const dark = {
+    canvas: '#0C0C16',
+    sunken: '#07070E',
+    surface: '#161625',
+    raised: '#1F1F33',
+    overlay: 'rgba(0,0,0,0.6)',
+    glass: 'rgba(12,12,22,0.7)',
+    borderSubtle: 'rgba(255,255,255,0.07)',
+    borderStrong: 'rgba(255,255,255,0.14)',
+    text: '#F3F3FA',
+    textSecondary: '#A7A9C0',
+    textTertiary: '#6F7290',
+    onAccent: '#FFFFFF',
+    accent: '#6A4BF0',
+    accentSoft: 'rgba(124,92,255,0.18)',
+    accentInk: '#A08CFF',
+    positive: '#34D27B',
+    positiveSoft: 'rgba(52,210,123,0.14)',
+    amber: '#F5A524',
+    amberSoft: 'rgba(245,165,36,0.16)',
+    negative: '#FF6B6B',
+    negativeSoft: 'rgba(255,107,107,0.14)',
+    warning: '#F5B841',
+};
+
+const light = {
+    canvas: '#F5F6FA',
+    sunken: '#ECEEF4',
+    surface: '#FFFFFF',
+    raised: '#F1F2F7',
+    overlay: 'rgba(15,18,34,0.4)',
+    glass: 'rgba(255,255,255,0.8)',
+    borderSubtle: 'rgba(15,18,34,0.07)',
+    borderStrong: 'rgba(15,18,34,0.13)',
+    text: '#11142A',
+    textSecondary: '#565B73',
+    textTertiary: '#8E93A8',
+    onAccent: '#FFFFFF',
+    accent: '#5D3BE7',
+    accentSoft: 'rgba(93,59,231,0.1)',
+    accentInk: '#5D3BE7',
+    positive: '#16A34A',
+    positiveSoft: 'rgba(22,163,74,0.1)',
+    amber: '#F08C00',
+    amberSoft: 'rgba(240,140,0,0.12)',
+    negative: '#E5484D',
+    negativeSoft: 'rgba(229,72,77,0.1)',
+    warning: '#D97706',
+};
+
 export const palettes: Record<'dark' | 'light', Palette> = {
-    dark: {
-        canvas: '#0A0A0A',
-        sunken: '#050505',
-        surface: '#121212',
-        raised: '#1A1A1A',
-        overlay: 'rgba(0,0,0,0.6)',
-        glass: 'rgba(10,10,10,0.62)',
-        borderSubtle: 'rgba(255,255,255,0.07)',
-        borderStrong: 'rgba(255,255,255,0.14)',
-        text: '#F5F5F5',
-        textSecondary: '#A3A3A3',
-        textTertiary: '#6E6E6E',
-        onAccent: '#0A0A0A',
-        lime: '#D4E815',
-        limeSoft: 'rgba(212,232,21,0.12)',
-        accentInk: '#D4E815',
-        amber: '#E8A44A',
-        amberSoft: 'rgba(232,164,74,0.14)',
-        negative: '#FF6B5E',
-        negativeSoft: 'rgba(255,107,94,0.12)',
-        warning: '#F5B841',
-    },
-    light: {
-        canvas: '#FAFAFA',
-        sunken: '#F2F2F2',
-        surface: '#FFFFFF',
-        raised: '#F5F5F5',
-        overlay: 'rgba(0,0,0,0.35)',
-        glass: 'rgba(255,255,255,0.72)',
-        borderSubtle: 'rgba(0,0,0,0.08)',
-        borderStrong: 'rgba(0,0,0,0.14)',
-        text: '#0A0A0A',
-        textSecondary: '#525252',
-        textTertiary: '#8A8A8A',
-        onAccent: '#0A0A0A',
-        lime: '#D4E815',
-        limeSoft: 'rgba(116,132,0,0.12)',
-        accentInk: '#5C6900',
-        amber: '#B86A12',
-        amberSoft: 'rgba(232,164,74,0.2)',
-        negative: '#D63B2E',
-        negativeSoft: 'rgba(214,59,46,0.1)',
-        warning: '#C98A0E',
-    },
+    dark,
+    light,
 };
 
 /** Dark palette, for screens that have not moved to useTheme() yet. */

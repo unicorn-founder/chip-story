@@ -35,8 +35,8 @@ export function Sparkline({ values, width, height, strokeWidth = 2.5 }: {
         <Svg width={width} height={height}>
             <Defs>
                 <LinearGradient id="spark" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor={c.lime} stopOpacity={0.28} />
-                    <Stop offset="1" stopColor={c.lime} stopOpacity={0} />
+                    <Stop offset="0" stopColor={c.accent} stopOpacity={0.28} />
+                    <Stop offset="1" stopColor={c.accent} stopOpacity={0} />
                 </LinearGradient>
             </Defs>
             <Path d={area} fill="url(#spark)" />

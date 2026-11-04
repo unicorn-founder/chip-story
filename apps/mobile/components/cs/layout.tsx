@@ -56,7 +56,7 @@ export function LargeTitle({ title, action, style }: { title: string; action?: R
     );
 }
 
-/** Mono-caps label above a section, optionally with a count and a lime text link. */
+/** Mono-caps label above a section, optionally with a count and an accent text link. */
 export function SectionLabel({ label, count, hint, action, onAction, style }: {
     label: string;
     count?: number | string;
@@ -128,7 +128,7 @@ export function StatCell({ label, value, valueColor, align = 'left', size = 'm',
     );
 }
 
-/** Capsule filter/choice pill ("Last 3", "USD"). Selected is the light fill. */
+/** Capsule filter/choice pill ("Last 3", "USD"). Selected is the accent fill. */
 export function Pill({ label, selected = false, onPress, icon, style }: {
     label: string;
     selected?: boolean;
@@ -143,10 +143,10 @@ export function Pill({ label, selected = false, onPress, icon, style }: {
             disabled={!onPress}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.pill, selected ? { backgroundColor: color.text } : { backgroundColor: color.raised, borderWidth: 1, borderColor: color.borderSubtle }, pressed && { opacity: 0.8 }, style]}
+            style={({ pressed }) => [styles.pill, selected ? { backgroundColor: color.accent } : { backgroundColor: color.surface, borderWidth: 1, borderColor: color.borderSubtle }, pressed && { opacity: 0.8 }, style]}
         >
-            {icon && <Icon name={icon} size={16} color={selected ? color.canvas : color.textSecondary} />}
-            <Text style={[type.labelM, { color: selected ? color.canvas : color.text }]}>{label}</Text>
+            {icon && <Icon name={icon} size={16} color={selected ? color.onAccent : color.textSecondary} />}
+            <Text style={[type.labelM, { color: selected ? color.onAccent : color.text }]}>{label}</Text>
         </Pressable>
     );
 }
@@ -189,7 +189,7 @@ export function ChipCluster({ size = 64 }: { size?: number }) {
             <Glow width={size * 2.6} height={size * 2.2} opacity={0.22} style={{ left: -size * 0.35, top: -size * 0.3 }} />
             <PokerChip base={chipColor.red} size={size * 0.9} style={{ position: 'absolute', left: 0, top: size * 0.3 }} />
             <PokerChip base={chipColor.blue} size={size * 0.9} style={{ position: 'absolute', right: 0, top: size * 0.62 }} />
-            <PokerChip base="#2B302C" spots={color.lime} size={size} style={{ position: 'absolute', top: 0, alignSelf: 'center' }} />
+            <PokerChip base="#2B302C" spots={color.accent} size={size} style={{ position: 'absolute', top: 0, alignSelf: 'center' }} />
         </View>
     );
 }
@@ -238,7 +238,7 @@ export function abbreviate(n: number): string {
     return String(n);
 }
 
-/** The lime / red "▲ 3,400 · +5.2%" pill. Pass `from` to compute the percentage. */
+/** The green / red "▲ 3,400 · +5.2%" pill. Pass `from` to compute the percentage. */
 export function DeltaPill({ delta, from, style, inline = false }: {
     delta: number;
     from?: number | null;
@@ -248,12 +248,12 @@ export function DeltaPill({ delta, from, style, inline = false }: {
 }) {
     const { c: color, t: type } = useTheme();
     const up = delta >= 0;
-    const fg = delta === 0 ? color.textSecondary : up ? color.accentInk : color.negative;
+    const fg = delta === 0 ? color.textSecondary : up ? color.positive : color.negative;
     const pct = from ? (delta / from) * 100 : null;
     const label = `${up ? '▲' : '▼'} ${formatNumber(Math.abs(delta))}${pct !== null ? ` · ${up ? '+' : '−'}${Math.abs(pct).toFixed(1)}%` : ''}`;
     if (inline) return <Text style={[type.numS, { color: fg }]}>{label}</Text>;
     return (
-        <View style={[styles.delta, { backgroundColor: delta === 0 ? color.raised : up ? color.limeSoft : color.negativeSoft }, style]}>
+        <View style={[styles.delta, { backgroundColor: delta === 0 ? color.raised : up ? color.accentSoft : color.negativeSoft }, style]}>
             <Text style={[type.numS, { color: fg }]}>{label}</Text>
         </View>
     );

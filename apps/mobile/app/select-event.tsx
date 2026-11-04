@@ -1,10 +1,19 @@
+// app/select-event.tsx
+//
+// Entry to the scan flow. Opened as `/select-event?eventId=…` from Live, the
+// Capture sheet and an event's page, it resolves the event and goes straight
+// to the camera (chipstack-modal), or to chip setup first when the event has
+// no chips yet. Opened without an id it is the event picker. Follows the app
+// theme, in the same idiom as the v2 sheets.
+
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import {supabase} from '@/services/supabase';
-import {color, radius, type} from '@/constants/design';
+import {radius, type Palette} from '@/constants/design';
+import {AppThemeProvider, useStyles, useTheme} from '@/hooks/use-theme';
 import {Icon} from '@/components/cs/icon';
 import {Button} from '@/components/cs/controls';
 import {NavBar, SIDE, SheetGrabber} from '@/components/cs/layout';
@@ -21,7 +30,15 @@ interface Event {
 
 const EVENT_SELECT = 'id, name, date, event_chips(id, value, color)';
 
-export default function SelectEventScreen() {
+export default function SelectEventRoute() {
+    return (
+        <AppThemeProvider>
+            <SelectEventScreen/>
+        </AppThemeProvider>
+    );
+}
+
+function SelectEventScreen() {
     // When opened from an event detail, eventId is passed and the picker is skipped.
     // When opened from the generic "log a stack" entry, it's absent and we show the list.
     const {eventId} = useLocalSearchParams<{ eventId?: string }>();
@@ -29,6 +46,8 @@ export default function SelectEventScreen() {
 
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const {c: color, t: type} = useTheme();
+    const styles = useStyles(makeStyles);
 
     const [events, setEvents] = useState<Event[]>([]);
     const [loading, setLoading] = useState(true);
@@ -166,7 +185,7 @@ export default function SelectEventScreen() {
     if (resolving) {
         return (
             <View style={[styles.container, styles.centered]}>
-                <ActivityIndicator size="large" color={color.lime}/>
+                <ActivityIndicator size="large" color={color.accentInk}/>
                 {setupModal}
             </View>
         );
@@ -181,7 +200,7 @@ export default function SelectEventScreen() {
 
             {loading ? (
                 <View style={styles.centered}>
-                    <ActivityIndicator size="small" color={color.lime}/>
+                    <ActivityIndicator size="small" color={color.accentInk}/>
                 </View>
             ) : events.length === 0 ? (
                 <View style={[styles.centered, {paddingBottom: insets.bottom + 60}]}>
@@ -230,10 +249,12 @@ function EventRow({name, date, chipCount, onPress}: {
     chipCount: number;
     onPress: () => void;
 }) {
+    const {c: color, t: type} = useTheme();
+    const styles = useStyles(makeStyles);
     return (
         <Pressable style={({pressed}) => [styles.row, pressed && {backgroundColor: color.raised}]} onPress={onPress}>
             <View style={styles.rowTile}>
-                <Icon name="trophy" size={20} color={color.lime}/>
+                <Icon name="trophy" size={20} color={color.accentInk}/>
             </View>
             <View style={styles.rowText}>
                 <Text style={type.labelL} numberOfLines={1}>{name}</Text>
@@ -244,14 +265,14 @@ function EventRow({name, date, chipCount, onPress}: {
                     {chipCount} chip{chipCount === 1 ? '' : 's'}
                 </Text>
             ) : (
-                <Text style={[type.labelS, {color: color.lime}]}>Set up chips</Text>
+                <Text style={[type.labelS, {color: color.accentInk}]}>Set up chips</Text>
             )}
             <Icon name="chevron-right" size={18} color={color.textTertiary}/>
         </Pressable>
     );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (color: Palette) => StyleSheet.create({
     container: {flex: 1, backgroundColor: color.canvas},
     grabber: {marginTop: 8, marginBottom: 6},
     nav: {height: 'auto', paddingTop: 4, paddingBottom: 8},
@@ -273,7 +294,7 @@ const styles = StyleSheet.create({
         paddingLeft: 14, paddingRight: 12, paddingVertical: 14,
     },
     rowTile: {
-        width: 44, height: 44, borderRadius: 12, backgroundColor: color.limeSoft,
+        width: 44, height: 44, borderRadius: 12, backgroundColor: color.accentSoft,
         alignItems: 'center', justifyContent: 'center',
     },
     rowText: {flex: 1, gap: 3},

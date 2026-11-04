@@ -1,10 +1,9 @@
 // app/(tabs)/studio.tsx
 //
 // Studio (Figma "v2 · Studio — templates & drafts"): everything you post.
-// Templates fill themselves from your latest event and open the editors that
-// exist today — the story editor (snapshot-detail), the stack chart poster
-// (event-chart-share) and the recap collage (busto-share). The hand reel is
-// listed as coming soon; the backend reader exists, the app editor does not yet.
+// Templates fill themselves from your latest event and open the editor
+// (app/editor.tsx) on the story, the stack chart poster or the recap collage; the hand
+// reel opens its own flow (app/hand/).
 
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -13,11 +12,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
-import { Badge, Button } from '@/components/cs/controls';
+import { Badge } from '@/components/cs/controls';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Card, SectionLabel, formatNumber } from '@/components/cs/layout';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { fetchEventsWithSnapshots, latestSnapshot, type EventWithSnapshots } from '@/services/events';
+import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
 
 const RESULT_WORD = { busted: 'bust', cashed: 'cash', won: 'win' } as const;
 
@@ -43,28 +43,34 @@ export default function StudioScreen() {
         .sort((a, b) => new Date(b.x.created_at).getTime() - new Date(a.x.created_at).getTime())
         .slice(0, 6);
 
-    const openStory = (snapshotId: string, e: EventWithSnapshots) =>
-        router.push({ pathname: '/snapshot-detail', params: { snapshotId, snapshotIds: e.stack_snapshots.map((x) => x.id).join(',') } });
+    const openStory = (snapshotId: string) => router.push({ pathname: '/editor', params: { snapshotId } });
 
     const finished = !!source?.result;
-    const openRecap = () => source && router.push({ pathname: '/busto-share', params: { eventId: source.id } });
+    const openRecap = () => source && router.push({ pathname: '/editor', params: { eventId: source.id, template: 'recap' } });
 
     return (
         <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} showsVerticalScrollIndicator={false}>
             <View style={s.title}><Text style={t.displayL}>Studio</Text></View>
 
             {!source || !last ? (
-                <Card style={{ padding: 20, gap: 12, borderRadius: radius.xl }}>
-                    <Text style={t.titleL}>Turn tonight into a post</Text>
-                    <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Templates fill themselves from your events: stack, chart, result and soon hand reels. Log a stack to get started.
-                    </Text>
-                    <Button label="Scan or type a stack" icon="plus" onPress={() => router.push('/capture')} />
-                </Card>
+                // First run (Figma "v2 · Studio — first run"): the templates, each saying what it needs.
+                <>
+                    <View style={{ gap: 8 }}>
+                        <Text style={t.titleL}>Turn tonight into a post</Text>
+                        <Text style={[t.bodyM, { color: c.textSecondary }]}>
+                            Templates fill themselves from your events: stack, chart, result, hands. Pick one and tweak it in the editor.
+                        </Text>
+                    </View>
+                    <View style={s.templates}>
+                        <Template icon="image" title="Stack story" sub="Your latest scan with the numbers on it" onPress={() => router.push('/capture')} />
+                        <Template icon="zap" title="Hand reel" sub="A filmed hand with cards, action and equity" badge="New" onPress={() => router.push(HAND_REEL_ROUTE)} />
+                        <Template icon="trophy" title="Recap" sub="Cashed, busted or won, with your photos" onPress={() => router.push('/add-event')} />
+                    </View>
+                </>
             ) : (
                 <>
                     {/* A finished event suggests its recap; "your 0 stack" after a bust is no story. */}
-                    <Card style={s.suggest} onPress={finished ? openRecap : () => openStory(last.id, source)}>
+                    <Card style={s.suggest} onPress={finished ? openRecap : () => openStory(last.id)}>
                         {last.photo_url ? <Image source={{ uri: last.photo_url }} style={s.suggestThumb} /> : (
                             <View style={[s.suggestThumb, { backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }]}>
                                 <Icon name="chart-line" size={24} color={c.accentInk} />
@@ -79,10 +85,10 @@ export default function StudioScreen() {
 
                     <SectionLabel label="Start from" />
                     <View style={s.templates}>
-                        <Template icon="image" title="Stack story" sub="Your latest stack with the numbers on it" onPress={() => openStory(last.id, source)} />
-                        <Template icon="trending-up" title="Stack chart" sub={`${source.name} as a poster`} onPress={() => router.push({ pathname: '/event-chart-share', params: { id: source.id } })} />
+                        <Template icon="image" title="Stack story" sub="Your latest stack with the numbers on it" onPress={() => openStory(last.id)} />
+                        <Template icon="trending-up" title="Stack chart" sub={`${source.name} as a poster`} onPress={() => router.push({ pathname: '/editor', params: { eventId: source.id, template: 'chart' } })} />
                         <Template icon="trophy" title="Recap" sub="Your run and result, as a collage" onPress={openRecap} />
-                        <Template icon="zap" title="Hand reel" sub="Any hand you filmed, with cards, action and equity" badge="Soon" />
+                        <Template icon="zap" title="Hand reel" sub="Any hand you filmed, with cards, action and equity" badge="New" onPress={() => router.push(HAND_REEL_ROUTE)} />
                     </View>
 
                     {withPhotos.length > 0 ? (
@@ -90,7 +96,7 @@ export default function StudioScreen() {
                             <SectionLabel label="Recent stacks" />
                             <View style={s.grid}>
                                 {withPhotos.map(({ e, x }) => (
-                                    <Pressable key={x.id} style={s.tile} onPress={() => openStory(x.id, e)} accessibilityLabel={`Story from ${e.name}`}>
+                                    <Pressable key={x.id} style={s.tile} onPress={() => openStory(x.id)} accessibilityLabel={`Story from ${e.name}`}>
                                         <Image source={{ uri: x.photo_url! }} style={StyleSheet.absoluteFill} />
                                         <View style={[s.tileLabel, { backgroundColor: c.glass }]}>
                                             <Text style={[t.numS, { color: c.text }]} numberOfLines={1}>{formatNumber(x.total_value)}</Text>
@@ -130,7 +136,7 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     centered: { alignItems: 'center', justifyContent: 'center' },
     content: { paddingHorizontal: 20, gap: 16 },
     title: { paddingTop: 10, minHeight: 64, justifyContent: 'center' },
-    suggest: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderColor: c.lime, borderWidth: 1.5, borderRadius: radius.xl },
+    suggest: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderColor: c.accentInk, borderWidth: 1.5, borderRadius: radius.xl },
     suggestThumb: { width: 64, height: 96, borderRadius: 12 },
     templates: { gap: 10 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

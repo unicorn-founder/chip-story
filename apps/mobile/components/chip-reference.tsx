@@ -58,7 +58,7 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
     onCapture: () => void;
 }) {
     const insets = useSafeAreaInsets();
-    const tint = angleOk ? color.lime : color.negative;
+    const tint = angleOk ? color.accentInk : color.negative;
 
     return (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: color.sunken }]}>
@@ -76,7 +76,7 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
                 <View style={styles.guidance}>
                     <Badge
                         dot
-                        tone={angleOk ? 'lime' : 'negative'}
+                        tone={angleOk ? 'accent' : 'negative'}
                         label={angleOk ? `${tiltAngle}° — good angle` : `${tiltAngle}° — point down more`}
                     />
                     <Text style={[type.bodyM, { color: color.textSecondary }]}>Fill the frame · value must be visible</Text>
@@ -92,7 +92,7 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
                         accessibilityLabel="Take photo"
                         style={[styles.shutter, (!angleOk || capturing) && { opacity: 0.4 }]}
                     >
-                        <View style={[styles.shutterInner, { backgroundColor: angleOk ? color.lime : color.textTertiary }]} />
+                        <View style={[styles.shutterInner, { backgroundColor: angleOk ? color.accent : color.textTertiary }]} />
                     </Pressable>
                 </Animated.View>
             </View>
@@ -118,7 +118,7 @@ export function ChipPhoto({ uri, hex, size = 64, dim = false }: { uri?: string |
 function ValueInput({ value, onChange, editable = true }: { value: number | null; onChange: (v: number | null) => void; editable?: boolean }) {
     const [focused, setFocused] = useState(false);
     return (
-        <View style={[styles.valueInput, { borderColor: focused ? color.lime : color.borderStrong }]}>
+        <View style={[styles.valueInput, { borderColor: focused ? color.accentInk : color.borderStrong }]}>
             <Text style={[type.overline, { color: color.textTertiary }]}>Value</Text>
             <TextInput
                 style={[type.numM, styles.valueText]}
@@ -130,7 +130,7 @@ function ValueInput({ value, onChange, editable = true }: { value: number | null
                 keyboardType="numeric"
                 placeholder="0"
                 placeholderTextColor={color.textTertiary}
-                selectionColor={color.lime}
+                selectionColor={color.accentInk}
                 editable={editable}
             />
         </View>
@@ -154,7 +154,7 @@ function ManualField({ label, value, onChangeText, placeholder, missing, numeric
                 onChangeText={onChangeText}
                 placeholder={placeholder}
                 placeholderTextColor={color.textTertiary}
-                selectionColor={color.lime}
+                selectionColor={color.accentInk}
                 keyboardType={numeric ? 'numeric' : 'default'}
                 autoCapitalize={numeric ? 'none' : 'words'}
             />
@@ -189,7 +189,7 @@ export function ChipCard({ chip, onRemove, onChange, variant = 'draft' }: {
             <View style={styles.cardBody}>
                 {chip.analyzing && (
                     <View style={styles.analyzing}>
-                        <ActivityIndicator size="small" color={color.lime} />
+                        <ActivityIndicator size="small" color={color.accent} />
                         <Text style={[type.bodyM, { color: color.textSecondary }]}>Analyzing chip…</Text>
                     </View>
                 )}
