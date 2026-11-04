@@ -10,6 +10,7 @@
 // multiway pot follow.
 
 import { useSyncExternalStore } from 'react';
+import { normalizeStyle, preferredStyle, type ReelStyle } from '@/lib/hand/style';
 import type { CardCode } from '@/lib/hand/equity';
 import type { Action, Street } from '@/lib/hand/hand';
 
@@ -73,6 +74,37 @@ export interface HandPlayer {
 
 export type StampKind = 'none' | 'win' | 'eliminated' | 'win-eliminated' | 'doubled' | 'bad-beat' | 'cooler';
 
+/** How the runout shows on the reel: the full card, a one-row strip, or nothing. */
+export type OverlayStyle = 'card' | 'strip' | 'none';
+
+/** Top-left corner as a fraction of the 360×640 reel canvas, and a scale from that corner. */
+export interface Placement { x: number; y: number; scale: number }
+
+export interface ReelLayout {
+    overlay: OverlayStyle;
+    /** Each style keeps its own spot, so switching back and forth doesn't lose a placement. */
+    card: Placement;
+    strip: Placement;
+    hook: Placement;
+}
+
+export const DEFAULT_LAYOUT: ReelLayout = {
+    overlay: 'card',
+    card: { x: 14 / 360, y: 0.47, scale: 1 },
+    strip: { x: 10 / 360, y: 0.77, scale: 1 },
+    hook: { x: 24 / 360, y: 0.1, scale: 1 },
+};
+
+/** The draft's style; drafts without one use the style picked last. */
+export function styleOf(d: HandDraft): ReelStyle {
+    return d.style ? normalizeStyle(d.style) : preferredStyle();
+}
+
+/** The draft's layout; drafts made before layouts existed get the defaults. */
+export function layoutOf(d: HandDraft): ReelLayout {
+    return d.layout ?? DEFAULT_LAYOUT;
+}
+
 export interface HandDraft {
     id: string;
     clip: Clip;
@@ -95,10 +127,16 @@ export interface HandDraft {
     hook: string | null;
     stamp: StampKind;
     watermark: boolean;
+    layout?: ReelLayout;
+    /** A copy of the style the reel was made with; edits never change a saved style. */
+    style?: ReelStyle;
     event: { name: string; location: string | null; meStackAt: string | null } | null;
 }
 
-let draft: HandDraft | null = null;
+// Kept on the global object in development, so a code reload doesn't throw away
+// the hand being edited (and the read that produced it).
+const g = globalThis as { __handDraft?: HandDraft | null };
+let draft: HandDraft | null = __DEV__ ? g.__handDraft ?? null : null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -111,6 +149,7 @@ export function getHandDraft(): HandDraft | null {
 
 export function setHandDraft(next: HandDraft | null) {
     draft = next;
+    if (__DEV__) g.__handDraft = next;
     emit();
 }
 
@@ -118,6 +157,7 @@ export function setHandDraft(next: HandDraft | null) {
 export function updateHandDraft(fn: (d: HandDraft) => HandDraft, id?: string) {
     if (!draft || (id && draft.id !== id)) return;
     draft = fn(draft);
+    if (__DEV__) g.__handDraft = draft;
     emit();
 }
 
@@ -153,6 +193,8 @@ export function newDraft(id: string, clip: Clip): HandDraft {
         hook: null,
         stamp: 'none',
         watermark: true,
+        layout: DEFAULT_LAYOUT,
+        style: preferredStyle(),
         event: null,
     };
 }

@@ -78,7 +78,10 @@ async function runRead(id: string) {
 
 async function upload(fileUri: string, id: string): Promise<string> {
     const { data: { user } } = await supabase.auth.getUser();
-    const path = `runouts/${user?.id ?? 'anon'}/${id}.jpg`;
+    // Storage only accepts uploads into the user's own folder; a lapsed session would
+    // otherwise surface as a row-level security error.
+    if (!user) throw new Error('Your session expired. Sign in again to read the clip.');
+    const path = `runouts/${user.id}/${id}.jpg`;
     const bytes = new Uint8Array(await (await fetch(fileUri)).arrayBuffer());
     // Storage answers 429 in bursts; a few seconds later it takes the upload.
     for (let attempt = 1; ; attempt++) {

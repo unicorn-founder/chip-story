@@ -8,17 +8,20 @@
 import type { EventResult } from '@/services/events';
 
 export type Template = 'story' | 'chart' | 'recap';
-export type Format = 'story' | 'post';
+export type Format = 'story' | 'post' | 'square';
+export const FORMATS: Format[] = ['story', 'post', 'square'];
 export type Tool = 'templates' | 'text' | 'stats' | 'stickers' | 'media' | 'gif';
 
 /** Canvas height ÷ width per format. */
-export const ASPECT: Record<Format, number> = { story: 16 / 9, post: 5 / 4 };
+export const ASPECT: Record<Format, number> = { story: 16 / 9, post: 5 / 4, square: 1 };
 /** Exported pixel size per format. */
 export const OUTPUT: Record<Format, { w: number; h: number }> = {
     story: { w: 1080, h: 1920 },
     post: { w: 1080, h: 1350 },
+    square: { w: 1080, h: 1080 },
 };
-export const FORMAT_LABEL: Record<Format, string> = { story: 'Story 9:16', post: 'Post 4:5' };
+export const FORMAT_LABEL: Record<Format, string> = { story: 'Story 9:16', post: 'Post 4:5', square: 'Square 1:1' };
+export const FORMAT_RATIO: Record<Format, string> = { story: '9:16', post: '4:5', square: '1:1' };
 
 /** Stickers and text are laid out for a canvas this wide and scaled to the real one. */
 export const BASE_W = 300;

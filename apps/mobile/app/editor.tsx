@@ -1,10 +1,15 @@
 // app/editor.tsx
 //
-// The one editor (Figma "v2 · Editor — story, stats tool" and the "Editor states
-// & templates" row): a 9:16 canvas holding a template — the stack story, the
-// stack chart poster or the recap collage — with text, stickers and GIFs on
-// top, a context row for the active tool, and the tool tray. Export renders an
-// image (or a 6-second video when a GIF is on it), saves it to Photos and opens
+// The one editor, laid out like CapCut (components/editor/chrome.tsx): a black
+// stage with the canvas, a playback row with undo/redo and fullscreen, a
+// multi-track timeline (the template as the main clip, one bar per layer) and a
+// white icon toolbar. Selecting a layer — on the canvas or its bar — swaps in the
+// clip toolbar: Edit, Style, Duplicate, Forward, Delete. Templates, Stats and
+// Format open as panels; Stickers, GIF and Media as sheets.
+//
+// The canvas holds a template — the stack story, the stack chart poster or the
+// recap collage — with text, stickers and GIFs on top. Export renders an image
+// (or a 6-second video when a GIF is on it), saves it to Photos and opens
 // "Ready to post". Layouts auto-save per event and template.
 //
 //   /editor?snapshotId=…            the story for that stack
@@ -21,54 +26,58 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import type { GiphyMedia } from '@giphy/react-native-sdk';
-import { radius, type Palette } from '@/constants/design';
-import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
-import { Icon, type IconName } from '@/components/cs/icon';
-import { Pill, StatePanel } from '@/components/cs/layout';
+import { radius } from '@/constants/design';
+import { DarkTheme, useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/components/cs/icon';
+import { StatePanel } from '@/components/cs/layout';
 import { analytics } from '@/services/mixpanel';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import type { EventResult } from '@/services/events';
 import {
-    ASPECT, BASE_W, CHART_THEMES, OUTPUT, TEXT_COLORS, TEXT_FONTS, newId, sticker,
-    type Doc, type El, type StatKey, type StickerEl, type StickerTheme, type Template, type TextEl, type Tool,
+    ASPECT, BASE_W, CHART_THEMES, FORMATS, FORMAT_RATIO, OUTPUT, STICKER_THEMES, TEXT_COLORS, TEXT_FONTS, newId, sticker,
+    type Doc, type El, type Format, type StatKey, type StickerEl, type StickerTheme, type Template, type TextEl,
 } from '@/components/editor/model';
 import { bigBlinds, averageStack, loadEditorData, type EditorData, type EditorSnap } from '@/components/editor/data';
 import { EditorCanvas, type DragState } from '@/components/editor/canvas';
 import { CHART_SWATCH } from '@/components/editor/templates';
-import { TEXT_FAMILY } from '@/components/editor/stickers';
+import { SKINS, TEXT_FAMILY } from '@/components/editor/stickers';
 import { GifSheet, MediaSheet, ReadySheet, RenderingOverlay, StickersSheet } from '@/components/editor/sheets';
+import { Panel, PlaybackRow, RatioTool, RoundTool, STAGE, Timeline, Toolbar, TopBar, type ToolItem } from '@/components/editor/chrome';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
-import { cancelRender, renderImage, renderVideo, saveToPhotos, shareTo, type Rendered, type ShareTarget } from '@/components/editor/export';
+import { VIDEO_SECONDS, cancelRender, renderImage, renderVideo, saveToPhotos, shareTo, type Rendered, type ShareTarget } from '@/components/editor/export';
 
 const { width: SW, height: SH } = Dimensions.get('window');
-const HEADER_H = 56;
-const CONTEXT_H = 112;
-const TRAY_H = 62;
+const TOP_H = 52;
+const PLAYBACK_H = 40;
+/** Timeline plus toolbar, or a panel: the same height, so the canvas never jumps. */
+const BOTTOM_H = 236;
+const HISTORY = 50;
 
 const TITLE: Record<Template, string> = { story: 'Stack story', chart: 'Stack chart', recap: 'Recap' };
-const TOOLS: { key: Tool; label: string; icon: IconName }[] = [
-    { key: 'templates', label: 'Templates', icon: 'layers' },
-    { key: 'text', label: 'Text', icon: 'type' },
-    { key: 'stats', label: 'Stats', icon: 'trending-up' },
-    { key: 'stickers', label: 'Stickers', icon: 'star' },
-    { key: 'media', label: 'Media', icon: 'image' },
-    { key: 'gif', label: 'GIF', icon: 'sparkles' },
-];
-const STAT_PILLS: { key: StatKey; label: string }[] = [
-    { key: 'stack', label: 'Stack' }, { key: 'bb', label: 'BB' }, { key: 'players', label: 'Players' }, { key: 'avg', label: 'Avg' }, { key: 'chart', label: 'Chart' },
+const TEMPLATE_ICON = { story: 'image', chart: 'trending-up', recap: 'trophy' } as const;
+const STATS: { key: StatKey; label: string; icon: 'layers' | 'zap' | 'users' | 'trending-up' | 'chart-line' }[] = [
+    { key: 'stack', label: 'Stack', icon: 'layers' },
+    { key: 'bb', label: 'Big blinds', icon: 'zap' },
+    { key: 'players', label: 'Players', icon: 'users' },
+    { key: 'avg', label: 'Average', icon: 'trending-up' },
+    { key: 'chart', label: 'Chart', icon: 'chart-line' },
 ];
 const RESULTS: { key: EventResult; label: string }[] = [
     { key: 'cashed', label: 'Cashed' }, { key: 'busted', label: 'Busted' }, { key: 'won', label: 'Won' },
 ];
 const PHOTO_COUNTS = [1, 2, 4, 6];
+const FORMAT_NAME: Record<Format, string> = { story: 'Story', post: 'Post', square: 'Square' };
+
+type PanelKey = 'templates' | 'stats' | 'format';
+type PanelTab = 'template' | 'look' | 'stats' | 'style' | 'ratio';
 
 const storageKey = (eventId: string, template: Template) => `editor_doc_v2_${eventId}_${template}`;
 
 export default function EditorScreen() {
     return (
-        <AppThemeProvider>
+        <DarkTheme screen>
             <Editor />
-        </AppThemeProvider>
+        </DarkTheme>
     );
 }
 
@@ -79,22 +88,26 @@ function Editor() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
-    const s = useStyles(makeStyles);
 
     const [data, setData] = useState<EditorData | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [template, setTemplate] = useState<Template>(params.template ?? 'story');
     const [docs, setDocs] = useState<Partial<Record<Template, Doc>>>({});
-    const [tool, setTool] = useState<Tool>(params.template && params.template !== 'story' ? 'templates' : 'stats');
+    const [panel, setPanel] = useState<PanelKey | null>(null);
+    const [panelTab, setPanelTab] = useState<PanelTab>('template');
     const [sheet, setSheet] = useState<'stickers' | 'gif' | 'media' | null>(null);
     const [stickerTheme, setStickerTheme] = useState<StickerTheme>('ink');
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [drag, setDrag] = useState<DragState>({ dragging: false, overTrash: false, centered: false });
     const [draft, setDraft] = useState<TextDraft | null>(null);
     const [kb, setKb] = useState(0);
+    const [preview, setPreview] = useState(false);
     const [rendering, setRendering] = useState<number | null>(null);
     const [ready, setReady] = useState<{ file: Rendered; saved: boolean } | null>(null);
     const [busy, setBusy] = useState(false);
+    // Undo/redo per template; a counter re-renders the buttons when the stacks change.
+    const history = useRef<Record<Template, { past: Doc[]; future: Doc[] }>>({ story: { past: [], future: [] }, chart: { past: [], future: [] }, recap: { past: [], future: [] } });
+    const [, setHistoryTick] = useState(0);
 
     const canvasRef = useRef<View>(null);
     const cancelled = useRef(false);
@@ -137,33 +150,60 @@ function Editor() {
         return data.snapshots.find((x) => x.id === id) ?? data.snapshots[data.snapshots.length - 1] ?? null;
     }, [data, docs.story?.snapshotId]);
 
+    const persist = useCallback((tpl: Template, d: Doc) => {
+        if (SCREENSHOT_MODE || !data) return;
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => {
+            void AsyncStorage.setItem(storageKey(data.event.id, tpl), JSON.stringify(d)).catch(() => {});
+        }, 400);
+    }, [data]);
+
     const update = useCallback((patch: Partial<Doc> | ((d: Doc) => Partial<Doc>)) => {
         setDocs((all) => {
             const cur = all[template];
             if (!cur || !data) return all;
             const nextDoc = { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) };
-            if (!SCREENSHOT_MODE) {
-                if (saveTimer.current) clearTimeout(saveTimer.current);
-                saveTimer.current = setTimeout(() => {
-                    void AsyncStorage.setItem(storageKey(data.event.id, template), JSON.stringify(nextDoc)).catch(() => {});
-                }, 400);
-            }
+            const h = history.current[template];
+            h.past = [...h.past.slice(-(HISTORY - 1)), cur];
+            h.future = [];
+            setHistoryTick((n) => n + 1);
+            persist(template, nextDoc);
             return { ...all, [template]: nextDoc };
         });
-    }, [template, data]);
+    }, [template, data, persist]);
+
+    function travel(dir: 'undo' | 'redo') {
+        const h = history.current[template];
+        const from = dir === 'undo' ? h.past : h.future;
+        const to = dir === 'undo' ? h.future : h.past;
+        const cur = docs[template];
+        const target = from[from.length - 1];
+        if (!cur || !target) return;
+        from.pop();
+        to.push(cur);
+        void Haptics.selectionAsync();
+        setSelectedId(null);
+        setDocs((all) => ({ ...all, [template]: target }));
+        persist(template, target);
+        setHistoryTick((n) => n + 1);
+    }
 
     const setElements = (fn: (els: El[]) => El[]) => update((d) => ({ elements: fn(d.elements) }));
 
     // ── Canvas size ────────────────────────────────────────────────────
     const aspect = ASPECT[doc?.format ?? 'story'];
-    const avail = SH - insets.top - HEADER_H - 12 - CONTEXT_H - TRAY_H - Math.max(insets.bottom, 8) - 8;
-    const canvasW = Math.min(SW - 48, avail / aspect);
+    const bottomSafe = Math.max(insets.bottom, 8);
+    const stageH = preview
+        ? SH - insets.top - bottomSafe
+        : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
+    const canvasW = Math.min(SW, stageH / aspect);
     const canvasH = canvasW * aspect;
+    const bottomTop = SH - bottomSafe - BOTTOM_H;
 
     // ── Text tool ──────────────────────────────────────────────────────
     function startText(el?: TextEl) {
         setSelectedId(null);
-        setTool('text');
+        setPanel(null);
         setDraft(el
             ? { id: el.id, text: el.text, font: el.font, color: el.color, bg: el.bg, cx: el.cx, cy: el.cy, scale: el.scale, rotation: el.rotation }
             : { id: null, text: '', font: 'grotesk', color: '#FFFFFF', bg: false, cx: 0.5, cy: 0.38, scale: 1, rotation: 0 });
@@ -181,13 +221,12 @@ function Editor() {
             setElements((els) => [...els, { id: newId(), type: 'text', text, font: draft.font, color: draft.color, bg: draft.bg, cx: draft.cx, cy: draft.cy, scale: 1, rotation: 0 }]);
         }
         setDraft(null);
-        setTool(template === 'story' ? 'stats' : 'templates');
     }
 
-    // ── Stats tool: toggles on the main stack sticker ───────────────────
+    // ── Stats: toggles on the main stack sticker ────────────────────────
     const mainStack = doc?.elements.find((e): e is StickerEl => e.type === 'sticker' && e.kind === 'stack') ?? null;
     const statsOn: StatKey[] = mainStack?.stats ?? [];
-    const availableStats = STAT_PILLS.filter((p) => {
+    const availableStats = STATS.filter((p) => {
         if (!snap || !data) return p.key === 'stack';
         if (p.key === 'bb') return bigBlinds(snap) != null;
         if (p.key === 'players') return !!snap.players_remaining;
@@ -205,18 +244,24 @@ function Editor() {
         const next = statsOn.includes(key) ? statsOn.filter((k) => k !== key) : [...statsOn, key];
         setElements((els) => next.length === 0
             ? els.filter((e) => e.id !== mainStack.id)
-            : els.map((e) => e.id === mainStack.id ? { ...e, stats: STAT_PILLS.map((p) => p.key).filter((k) => next.includes(k)) } : e));
+            : els.map((e) => e.id === mainStack.id ? { ...e, stats: STATS.map((p) => p.key).filter((k) => next.includes(k)) } : e));
     }
 
-    // ── Tray ───────────────────────────────────────────────────────────
-    function pickTool(key: Tool) {
+    // ── Tools and panels ───────────────────────────────────────────────
+    function openPanel(key: PanelKey) {
+        setSelectedId(null);
+        setPanel(key);
+        setPanelTab(key === 'templates' ? 'template' : key === 'stats' ? 'stats' : 'ratio');
+    }
+
+    function pickTool(key: string) {
         void Haptics.selectionAsync();
         setSelectedId(null);
         if (key === 'text') return startText();
         if (key === 'stickers') return setSheet('stickers');
         if (key === 'gif') return setSheet('gif');
         if (key === 'media') return setSheet('media');
-        setTool(key);
+        if (key === 'templates' || key === 'stats' || key === 'format') openPanel(key);
     }
 
     function switchTemplate(x: Template) {
@@ -230,25 +275,51 @@ function Editor() {
             const local = `${FileSystem.cacheDirectory}giphy_${media.id}.gif`;
             const info = await FileSystem.getInfoAsync(local);
             if (!info.exists) await FileSystem.downloadAsync(media.data.images.fixed_width.url, local);
-            setElements((els) => [...els, { id: newId(), type: 'gif', uri: local, cx: 0.5, cy: 0.45, scale: 1, rotation: 0 }]);
+            const el: El = { id: newId(), type: 'gif', uri: local, cx: 0.5, cy: 0.45, scale: 1, rotation: 0 };
+            setElements((els) => [...els, el]);
+            setSelectedId(el.id);
         } catch {
             Alert.alert('Could not add that GIF', 'Check your connection and try again.');
         }
     }
 
+    function selectLayer(id: string) {
+        void Haptics.selectionAsync();
+        setPanel(null);
+        setSelectedId((cur) => (cur === id ? null : id));
+    }
+
     function tapLayer(el: El) {
-        if (el.type === 'text') return startText(el);
-        if (el.type === 'sticker') {
-            if (selectedId === el.id) {
-                // A second tap cycles the sticker's look.
-                const order: StickerTheme[] = ['ink', 'paper', 'violet', 'lavender'];
-                setElements((els) => els.map((e) => e.id === el.id && e.type === 'sticker' ? { ...e, theme: order[(Math.max(0, order.indexOf(e.theme)) + 1) % order.length] } : e));
-                void Haptics.selectionAsync();
-            }
-            setSelectedId(el.id);
-            return;
+        // Tapping a selected text layer edits it, like double-tapping a caption in CapCut.
+        if (el.type === 'text' && selectedId === el.id) return startText(el);
+        selectLayer(el.id);
+    }
+
+    const selected = doc?.elements.find((e) => e.id === selectedId) ?? null;
+
+    function clipAction(key: string) {
+        if (!selected) return;
+        void Haptics.selectionAsync();
+        if (key === 'edit' && selected.type === 'text') return startText(selected);
+        if (key === 'style' && selected.type === 'sticker') {
+            const order = STICKER_THEMES;
+            const nextTheme = order[(Math.max(0, order.indexOf(selected.theme)) + 1) % order.length];
+            setStickerTheme(nextTheme);
+            return setElements((els) => els.map((e) => e.id === selected.id && e.type === 'sticker' ? { ...e, theme: nextTheme } : e));
         }
-        setSelectedId(el.id);
+        if (key === 'duplicate') {
+            const copy = { ...selected, id: newId(), cx: Math.min(0.95, selected.cx + 0.04), cy: Math.min(0.95, selected.cy + 0.04) } as El;
+            setElements((els) => [...els, copy]);
+            return setSelectedId(copy.id);
+        }
+        if (key === 'forward') {
+            return setElements((els) => [...els.filter((e) => e.id !== selected.id), selected]);
+        }
+        if (key === 'delete') {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            setElements((els) => els.filter((e) => e.id !== selected.id));
+            setSelectedId(null);
+        }
     }
 
     // ── Export ─────────────────────────────────────────────────────────
@@ -269,6 +340,7 @@ function Editor() {
     async function exportNow() {
         if (!doc || !data) return;
         setSelectedId(null);
+        setPanel(null);
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         // Let the selection outline disappear before the canvas is captured.
         await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -316,7 +388,6 @@ function Editor() {
         else if (which === 'gifs') setSheet('gif');
         else if (which === 'media') setSheet('media');
         else if (which === 'text') {
-            setTool('text');
             setDraft({ id: null, text: 'Doubled up.', font: 'serif', color: '#7C5CFF', bg: false, cx: 0.5, cy: 0.32, scale: 1, rotation: 0 });
         } else if (which === 'export') setRendering(0.62);
         else if (which === 'share') setTimeout(() => void exportNow(), 600);
@@ -325,157 +396,178 @@ function Editor() {
     // ── Render ─────────────────────────────────────────────────────────
     if (error) {
         return (
-            <View style={[s.screen, { paddingTop: insets.top, justifyContent: 'center' }]}>
+            <View style={[styles.screen, { paddingTop: insets.top, justifyContent: 'center' }]}>
                 <StatePanel kind="error" title="Something went wrong" body={error} actionLabel="Close" onAction={() => router.back()} />
             </View>
         );
     }
     if (!data || !doc) {
-        return <View style={[s.screen, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={c.accentInk} /></View>;
+        return <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={c.accentInk} /></View>;
     }
 
     const textOpen = draft != null;
     const k = canvasW / BASE_W;
+    const isVideo = doc.elements.some((e) => e.type === 'gif');
+    const out = OUTPUT[doc.format];
+    const thumb = template === 'story' ? (doc.photoUri ?? snap?.photo_url ?? null) : null;
+    const h = history.current[template];
+
+    const tools: ToolItem[] = [
+        { key: 'templates', label: 'Templates', icon: 'layers', active: panel === 'templates' },
+        { key: 'text', label: 'Text', icon: 'type' },
+        { key: 'stats', label: 'Stats', icon: 'trending-up', active: panel === 'stats' },
+        { key: 'stickers', label: 'Stickers', icon: 'star' },
+        { key: 'gif', label: 'GIF', icon: 'sparkles' },
+        { key: 'media', label: 'Media', icon: 'image' },
+        { key: 'format', label: 'Format', icon: 'ratio', active: panel === 'format' },
+    ];
+    const clipTools: ToolItem[] = selected ? [
+        { key: 'edit', label: 'Edit', icon: 'type', disabled: selected.type !== 'text' },
+        { key: 'style', label: 'Style', icon: 'palette', disabled: selected.type !== 'sticker' },
+        { key: 'duplicate', label: 'Duplicate', icon: 'copy' },
+        { key: 'forward', label: 'Forward', icon: 'layers', disabled: doc.elements[doc.elements.length - 1]?.id === selected.id },
+        { key: 'delete', label: 'Delete', icon: 'trash', danger: true },
+    ] : [];
+
+    const canvas = (
+        <View style={{ width: canvasW, height: canvasH }} pointerEvents={preview ? 'none' : 'auto'}>
+            <EditorCanvas
+                ref={canvasRef}
+                doc={doc}
+                data={data}
+                snap={snap}
+                width={canvasW}
+                height={canvasH}
+                selectedId={preview ? null : selectedId}
+                hiddenId={draft?.id ?? null}
+                isOverTrash={(y) => y > bottomTop}
+                onDrag={setDrag}
+                onChange={(id, patch) => setElements((els) => els.map((e) => e.id === id ? { ...e, ...patch } as El : e))}
+                onDelete={(id) => { setElements((els) => els.filter((e) => e.id !== id)); setSelectedId(null); }}
+                onTap={tapLayer}
+                onTapEmpty={() => setSelectedId(null)}
+            />
+            {draft ? (
+                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]}>
+                    <View style={{ position: 'absolute', left: 0, right: 0, top: draft.cy * canvasH - 30 * k, alignItems: 'center' }}>
+                        <TextInput
+                            value={draft.text}
+                            onChangeText={(v) => setDraft({ ...draft, text: v })}
+                            autoFocus
+                            multiline
+                            placeholder="Type something"
+                            placeholderTextColor="rgba(255,255,255,0.45)"
+                            selectionColor="#7C5CFF"
+                            style={[
+                                { fontSize: 30 * k, lineHeight: 36 * k, color: draft.color, textAlign: 'center', minWidth: 120, maxWidth: canvasW - 24, padding: 6, borderWidth: 1, borderStyle: 'dashed', borderColor: '#7C5CFF', borderRadius: 8 },
+                                TEXT_FAMILY[draft.font],
+                                draft.bg && { backgroundColor: draft.color === '#11142A' ? 'rgba(255,255,255,0.86)' : 'rgba(12,12,22,0.72)' },
+                            ]}
+                        />
+                    </View>
+                </View>
+            ) : null}
+        </View>
+    );
+
+    if (preview) {
+        return (
+            <Pressable style={[styles.screen, { paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setPreview(false)} accessibilityLabel="Close preview">
+                {canvas}
+            </Pressable>
+        );
+    }
 
     return (
-        <View style={s.screen}>
-            {/* Header */}
-            <View style={[s.header, { paddingTop: insets.top, height: insets.top + HEADER_H }]}>
-                <Pressable onPress={() => (textOpen ? finishText() : router.back())} style={s.round} accessibilityLabel="Close">
-                    <Icon name="close" size={20} color={c.text} />
-                </Pressable>
-                <View style={{ flex: 1, alignItems: 'center' }}>
-                    <Text style={t.titleM}>{TITLE[template]}</Text>
-                    <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{`${data.event.name} · auto-saved`}</Text>
-                </View>
-                <Pressable onPress={textOpen ? finishText : exportNow} style={s.export} accessibilityRole="button">
-                    <Text style={[t.labelM, { color: c.onAccent }]}>{textOpen ? 'Done' : 'Export'}</Text>
-                </Pressable>
-            </View>
+        <View style={[styles.screen, { paddingTop: insets.top }]}>
+            <TopBar
+                format={doc.format}
+                textOpen={textOpen}
+                onClose={() => (textOpen ? finishText() : router.back())}
+                onFormat={() => openPanel('format')}
+                onExport={textOpen ? finishText : exportNow}
+            />
 
-            {/* Canvas */}
-            <View style={{ alignItems: 'center', marginTop: 12 }}>
-                <View style={[s.canvasFrame, { width: canvasW, height: canvasH }]}>
-                    <EditorCanvas
-                        ref={canvasRef}
-                        doc={doc}
-                        data={data}
-                        snap={snap}
-                        width={canvasW}
-                        height={canvasH}
-                        selectedId={selectedId}
-                        hiddenId={draft?.id ?? null}
-                        isOverTrash={(y) => y > SH - TRAY_H - Math.max(insets.bottom, 8) - 16}
-                        onDrag={setDrag}
-                        onChange={(id, patch) => setElements((els) => els.map((e) => e.id === id ? { ...e, ...patch } as El : e))}
-                        onDelete={(id) => { setElements((els) => els.filter((e) => e.id !== id)); setSelectedId(null); }}
-                        onTap={tapLayer}
-                        onTapEmpty={() => setSelectedId(null)}
-                    />
-                    {draft ? (
-                        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]}>
-                            <View style={{ position: 'absolute', left: 0, right: 0, top: draft.cy * canvasH - 30 * k, alignItems: 'center' }}>
-                                <TextInput
-                                    value={draft.text}
-                                    onChangeText={(v) => setDraft({ ...draft, text: v })}
-                                    autoFocus
-                                    multiline
-                                    placeholder="Type something"
-                                    placeholderTextColor="rgba(255,255,255,0.45)"
-                                    selectionColor="#7C5CFF"
-                                    style={[
-                                        { fontSize: 30 * k, lineHeight: 36 * k, color: draft.color, textAlign: 'center', minWidth: 120, maxWidth: canvasW - 24, padding: 6, borderWidth: 1, borderStyle: 'dashed', borderColor: '#7C5CFF', borderRadius: 8 },
-                                        TEXT_FAMILY[draft.font],
-                                        draft.bg && { backgroundColor: draft.color === '#11142A' ? 'rgba(255,255,255,0.86)' : 'rgba(12,12,22,0.72)' },
-                                    ]}
-                                />
-                            </View>
-                        </View>
-                    ) : null}
-                </View>
-            </View>
+            <Pressable style={styles.stage} onPress={() => { setSelectedId(null); }}>
+                {canvas}
+            </Pressable>
 
-            {/* Context row */}
             {!textOpen ? (
-                <View style={[s.context, { opacity: drag.dragging ? 0 : 1 }]}>
-                    {tool === 'stats' ? (
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-                            {availableStats.map((p) => <Pill key={p.key} label={p.label} selected={statsOn.includes(p.key)} onPress={() => toggleStat(p.key)} />)}
-                        </ScrollView>
-                    ) : null}
-                    {tool === 'templates' ? (
-                        <View style={{ gap: 10 }}>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-                                {(['story', 'chart', 'recap'] as Template[]).map((x) => <Pill key={x} label={TITLE[x]} selected={template === x} onPress={() => switchTemplate(x)} />)}
-                            </ScrollView>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-                                {template === 'chart' ? CHART_THEMES.map((x) => (
-                                    <Pressable key={x.key} onPress={() => update({ chartTheme: x.key })} style={s.swatchWrap} accessibilityLabel={`${x.label} theme`}>
-                                        <View style={[s.swatch, { backgroundColor: CHART_SWATCH[x.key], borderColor: doc.chartTheme === x.key ? c.accentInk : c.borderStrong, borderWidth: doc.chartTheme === x.key ? 2 : 1 }]} />
-                                        <Text style={[t.labelS, { color: doc.chartTheme === x.key ? c.text : c.textTertiary }]}>{x.label}</Text>
-                                    </Pressable>
-                                )) : null}
-                                {template === 'recap' ? (
-                                    <>
-                                        {RESULTS.map((x) => <Pill key={x.key} label={x.label} selected={doc.recapResult === x.key} onPress={() => update({ recapResult: x.key })} />)}
-                                        <Pill label={`Photos · ${doc.recapPhotos}`} icon="image" onPress={() => update({ recapPhotos: PHOTO_COUNTS[(PHOTO_COUNTS.indexOf(doc.recapPhotos) + 1) % PHOTO_COUNTS.length] })} />
-                                    </>
-                                ) : null}
-                                {template === 'story' ? (
-                                    <>
-                                        <Pill label="Story 9:16" selected={doc.format === 'story'} onPress={() => update({ format: 'story' })} />
-                                        <Pill label="Post 4:5" selected={doc.format === 'post'} onPress={() => update({ format: 'post' })} />
-                                    </>
-                                ) : null}
-                            </ScrollView>
-                        </View>
-                    ) : null}
-                </View>
+                <>
+                    <PlaybackRow
+                        label={isVideo ? `00:00 / 00:0${VIDEO_SECONDS}` : `${out.w} × ${out.h}`}
+                        canUndo={h.past.length > 0}
+                        canRedo={h.future.length > 0}
+                        onUndo={() => travel('undo')}
+                        onRedo={() => travel('redo')}
+                        onFullscreen={() => { setSelectedId(null); setPreview(true); }}
+                    />
+                    <View style={{ height: BOTTOM_H, marginBottom: bottomSafe }}>
+                        {drag.dragging ? (
+                            <View style={styles.trash}>
+                                <View style={[styles.trashCircle, { borderColor: c.negative, backgroundColor: drag.overTrash ? c.negative : c.negativeSoft }, drag.overTrash && { transform: [{ scale: 1.12 }] }]}>
+                                    <Icon name="trash" size={24} color={drag.overTrash ? '#FFFFFF' : c.negative} />
+                                </View>
+                                <Text style={[t.labelS, { color: c.textSecondary }]}>Drag here to remove</Text>
+                            </View>
+                        ) : panel ? (
+                            <EditorPanel
+                                panel={panel}
+                                tab={panelTab}
+                                onTab={setPanelTab}
+                                onDone={() => setPanel(null)}
+                                doc={doc}
+                                template={template}
+                                onTemplate={switchTemplate}
+                                update={update}
+                                stats={availableStats}
+                                statsOn={statsOn}
+                                onStat={toggleStat}
+                                mainStack={mainStack}
+                                onStackTheme={(x) => { setStickerTheme(x); if (mainStack) setElements((els) => els.map((e) => e.id === mainStack.id ? { ...e, theme: x } : e)); }}
+                            />
+                        ) : (
+                            <>
+                                <Timeline
+                                    template={template}
+                                    thumb={thumb}
+                                    elements={doc.elements}
+                                    selectedId={selectedId}
+                                    seconds={isVideo ? VIDEO_SECONDS : null}
+                                    onSelect={selectLayer}
+                                    onCover={() => openPanel('templates')}
+                                    onAdd={() => setSheet('stickers')}
+                                />
+                                {selected
+                                    ? <Toolbar items={clipTools} onPress={clipAction} onBack={() => setSelectedId(null)} />
+                                    : <Toolbar items={tools} onPress={pickTool} />}
+                            </>
+                        )}
+                    </View>
+                </>
             ) : null}
 
             {/* Text tool options, above the keyboard */}
             {textOpen && draft ? (
-                <View style={[s.textTools, { bottom: kb + 10 }]}>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.row}>
+                <View style={[styles.textTools, { bottom: kb + 10 }]}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.row}>
                         {TEXT_FONTS.map((f) => (
                             <Pressable key={f.key} onPress={() => setDraft({ ...draft, font: f.key })}
-                                style={[s.fontPill, { backgroundColor: draft.font === f.key ? c.text : c.raised }]}>
-                                <Text style={[{ fontSize: 14, color: draft.font === f.key ? c.canvas : c.text }, TEXT_FAMILY[f.key]]}>{f.label}</Text>
+                                style={[styles.fontPill, { backgroundColor: draft.font === f.key ? c.accent : c.raised }]}>
+                                <Text style={[{ fontSize: 14, color: '#FFFFFF' }, TEXT_FAMILY[f.key]]}>{f.label}</Text>
                             </Pressable>
                         ))}
                     </ScrollView>
-                    <View style={[s.row, { paddingHorizontal: 20 }]}>
+                    <View style={[styles.row, { paddingHorizontal: 20 }]}>
                         {TEXT_COLORS.map((col) => (
                             <Pressable key={col} onPress={() => setDraft({ ...draft, color: col })} accessibilityLabel={`Colour ${col}`}
-                                style={[s.colorDot, { backgroundColor: col, borderColor: draft.color === col ? c.accentInk : c.borderStrong, borderWidth: draft.color === col ? 3 : 1 }]} />
+                                style={[styles.colorDot, { backgroundColor: col, borderColor: draft.color === col ? c.accentInk : c.borderStrong, borderWidth: draft.color === col ? 3 : 1 }]} />
                         ))}
                         <View style={{ flex: 1 }} />
-                        <Pressable onPress={() => setDraft({ ...draft, bg: !draft.bg })} style={[s.fontPill, { backgroundColor: draft.bg ? c.text : c.raised }]}>
-                            <Text style={[t.labelS, { color: draft.bg ? c.canvas : c.text }]}>Label</Text>
+                        <Pressable onPress={() => setDraft({ ...draft, bg: !draft.bg })} style={[styles.fontPill, { backgroundColor: draft.bg ? c.accent : c.raised }]}>
+                            <Text style={[t.labelS, { color: '#FFFFFF' }]}>Label</Text>
                         </Pressable>
                     </View>
-                </View>
-            ) : null}
-
-            {/* Tray, or the trash target while dragging */}
-            {!textOpen ? (
-                <View style={[s.tray, { paddingBottom: Math.max(insets.bottom, 8), height: TRAY_H + Math.max(insets.bottom, 8) }]}>
-                    {drag.dragging ? (
-                        <View style={s.trash}>
-                            <View style={[s.trashCircle, drag.overTrash && { backgroundColor: c.negative, transform: [{ scale: 1.12 }] }]}>
-                                <Icon name="trash" size={22} color={drag.overTrash ? '#FFFFFF' : c.negative} />
-                            </View>
-                            <Text style={[t.labelS, { color: c.textSecondary }]}>Drag here to remove</Text>
-                        </View>
-                    ) : TOOLS.map((x) => {
-                        const on = tool === x.key && (x.key === 'templates' || x.key === 'stats');
-                        return (
-                            <Pressable key={x.key} onPress={() => pickTool(x.key)} style={s.trayItem} accessibilityRole="button" accessibilityLabel={x.label}>
-                                <Icon name={x.icon} size={22} color={on ? c.accentInk : c.textTertiary} />
-                                <Text style={[t.labelS, { color: on ? c.text : c.textTertiary }]}>{x.label}</Text>
-                            </Pressable>
-                        );
-                    })}
                 </View>
             ) : null}
 
@@ -518,12 +610,58 @@ function Editor() {
                     format={doc.format}
                     busy={busy}
                     onWatermark={() => void reRender({ watermark: !doc.watermark })}
-                    onFormat={() => void reRender({ format: doc.format === 'story' ? 'post' : 'story' })}
+                    onFormat={() => void reRender({ format: FORMATS[(FORMATS.indexOf(doc.format) + 1) % FORMATS.length] })}
                     onShare={share}
                     onClose={() => setReady(null)}
                 />
             ) : null}
         </View>
+    );
+}
+
+/** Templates, Stats and Format, each a CapCut-style drawer in the bottom area. */
+function EditorPanel({ panel, tab, onTab, onDone, doc, template, onTemplate, update, stats, statsOn, onStat, mainStack, onStackTheme }: {
+    panel: PanelKey; tab: PanelTab; onTab: (t: PanelTab) => void; onDone: () => void;
+    doc: Doc; template: Template; onTemplate: (t: Template) => void;
+    update: (patch: Partial<Doc>) => void;
+    stats: typeof STATS; statsOn: StatKey[]; onStat: (k: StatKey) => void;
+    mainStack: StickerEl | null; onStackTheme: (t: StickerTheme) => void;
+}) {
+    const tabs: { key: PanelTab; label: string }[] = panel === 'templates'
+        ? [{ key: 'template', label: 'Templates' }, ...(template === 'story' ? [] : [{ key: 'look' as const, label: template === 'chart' ? 'Theme' : 'Result' }])]
+        : panel === 'stats' ? [{ key: 'stats', label: 'Stats' }, { key: 'style', label: 'Style' }]
+        : [{ key: 'ratio', label: 'Aspect ratio' }];
+    const row = { flexDirection: 'row' as const, gap: 4, paddingTop: 18, paddingRight: 8 };
+    // The tab can be left over from another panel or template.
+    const active = tabs.some((x) => x.key === tab) ? tab : tabs[0].key;
+
+    return (
+        <Panel tabs={tabs} tab={active} onTab={onTab} onDone={onDone}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={row}>
+                {active === 'template' ? (['story', 'chart', 'recap'] as Template[]).map((x) => (
+                    <RoundTool key={x} icon={TEMPLATE_ICON[x]} label={TITLE[x]} on={template === x} onPress={() => onTemplate(x)} />
+                )) : null}
+                {panel === 'templates' && active === 'look' && template === 'chart' ? CHART_THEMES.map((x) => (
+                    <RoundTool key={x.key} label={x.label} on={doc.chartTheme === x.key} swatch={CHART_SWATCH[x.key]} onPress={() => update({ chartTheme: x.key })} />
+                )) : null}
+                {panel === 'templates' && active === 'look' && template === 'recap' ? (
+                    <>
+                        {RESULTS.map((x) => <RoundTool key={x.key} icon={x.key === 'busted' ? 'skull' : 'trophy'} label={x.label} on={doc.recapResult === x.key} onPress={() => update({ recapResult: x.key })} />)}
+                        {PHOTO_COUNTS.map((n) => <RoundTool key={n} icon="image" label={`${n} photo${n > 1 ? 's' : ''}`} on={doc.recapPhotos === n} onPress={() => update({ recapPhotos: n })} />)}
+                    </>
+                ) : null}
+                {panel === 'stats' && active === 'stats' ? stats.map((x) => (
+                    <RoundTool key={x.key} icon={x.icon} label={x.label} on={statsOn.includes(x.key)} onPress={() => onStat(x.key)} />
+                )) : null}
+                {panel === 'stats' && active === 'style' ? STICKER_THEMES.map((x) => (
+                    <RoundTool key={x} label={x[0].toUpperCase() + x.slice(1)} on={(mainStack?.theme ?? 'ink') === x}
+                        swatch={x === 'ink' ? '#0C0C16' : SKINS[x].bg} onPress={() => onStackTheme(x)} />
+                )) : null}
+                {panel === 'format' ? FORMATS.map((f) => (
+                    <RatioTool key={f} ratio={ASPECT[f]} label={`${FORMAT_NAME[f]} ${FORMAT_RATIO[f]}`} on={doc.format === f} onPress={() => update({ format: f })} />
+                )) : null}
+            </ScrollView>
+        </Panel>
     );
 }
 
@@ -548,20 +686,12 @@ function defaultDoc(template: Template, data: EditorData): Doc {
     };
 }
 
-const makeStyles = (c: Palette) => StyleSheet.create({
-    screen: { flex: 1, backgroundColor: c.canvas },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 },
-    round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.borderStrong },
-    export: { height: 40, paddingHorizontal: 18, borderRadius: radius.full, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
-    canvasFrame: { borderRadius: radius.lg, overflow: 'hidden', backgroundColor: c.raised },
-    context: { height: CONTEXT_H, justifyContent: 'center' },
+const styles = StyleSheet.create({
+    screen: { flex: 1, backgroundColor: STAGE },
+    stage: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: STAGE },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
-    swatchWrap: { alignItems: 'center', gap: 4 },
-    swatch: { width: 42, height: 34, borderRadius: 8 },
-    tray: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSubtle, backgroundColor: c.canvas },
-    trayItem: { alignItems: 'center', gap: 4, minWidth: 52 },
-    trash: { flex: 1, alignItems: 'center', gap: 4 },
-    trashCircle: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: c.negative, backgroundColor: c.negativeSoft },
+    trash: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#0E0E12' },
+    trashCircle: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5 },
     textTools: { position: 'absolute', left: 0, right: 0, gap: 10 },
     fontPill: { height: 34, paddingHorizontal: 14, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
     colorDot: { width: 28, height: 28, borderRadius: 14 },

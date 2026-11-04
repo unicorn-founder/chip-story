@@ -12,8 +12,9 @@ import { Image } from 'expo-image';
 import { radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
-import { CANVAS_H, CANVAS_W, ReelOverlay } from '@/components/hand/reel-overlay';
-import type { FrameSet } from '@/lib/hand/store';
+import { CANVAS_H, CANVAS_W, ReelOverlay, type OverlayPart, type PartRect } from '@/components/hand/reel-overlay';
+import type { FrameSet, ReelLayout } from '@/lib/hand/store';
+import type { ReelStyle } from '@/lib/hand/style';
 import type { OverlayState } from '@/lib/hand/timeline';
 import { frameUri } from '@/lib/hand/video';
 
@@ -23,7 +24,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, fallbackUri, t, state, hook, eventName, location, watermark, playing, onTogglePlay }: {
+export function ReelPreview({ width, frames, fallbackUri, t, state, hook, eventName, location, watermark, playing, onTogglePlay, bare = false, layout, reelStyle, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     fallbackUri?: string;
@@ -35,6 +36,13 @@ export function ReelPreview({ width, frames, fallbackUri, t, state, hook, eventN
     watermark: boolean;
     playing: boolean;
     onTogglePlay: () => void;
+    /** No frame or play disc: the CapCut-style editor draws its own play button. */
+    bare?: boolean;
+    layout?: ReelLayout;
+    reelStyle?: ReelStyle;
+    onMeasure?: (part: OverlayPart, rect: PartRect) => void;
+    /** Drawn over the overlay, in preview pixels: the editor's move and resize handles. */
+    children?: React.ReactNode;
 }) {
     const { c } = useTheme();
     const height = Math.round((width * 16) / 9);
@@ -45,7 +53,7 @@ export function ReelPreview({ width, frames, fallbackUri, t, state, hook, eventN
             onPress={onTogglePlay}
             accessibilityRole="button"
             accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}
-            style={[styles.frame, { width, height, backgroundColor: c.sunken, borderColor: c.borderSubtle }]}
+            style={[styles.frame, { width, height, backgroundColor: c.sunken, borderColor: c.borderSubtle }, bare && { borderRadius: 0, borderWidth: 0 }]}
         >
             {src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} cachePolicy="memory" /> : null}
             <View
@@ -55,9 +63,10 @@ export function ReelPreview({ width, frames, fallbackUri, t, state, hook, eventN
                     transform: [{ scale }],
                 }}
             >
-                <ReelOverlay state={state} hook={hook} eventName={eventName} location={location} watermark={watermark} />
+                <ReelOverlay state={state} hook={hook} eventName={eventName} location={location} watermark={watermark} layout={layout} reelStyle={reelStyle} onMeasure={onMeasure} />
             </View>
-            {!playing ? (
+            {children}
+            {!playing && !bare ? (
                 <View style={styles.play} pointerEvents="none">
                     <View style={[styles.playDisc, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
                         <Icon name="chevron-right" size={22} color="#FFFFFF" />
