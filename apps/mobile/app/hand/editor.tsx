@@ -21,7 +21,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useEventListener } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -36,7 +36,8 @@ import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { ReadySheet } from '@/components/hand/ready-sheet';
-import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
+import { CreatorSheet } from '@/components/hand/creator-sheet';
+import { CANVAS_H, CANVAS_W, EndCard, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
 import { ReelTracks, TRACK_INSET, type SpanEdge, type Track } from '@/components/hand/reel-tracks';
@@ -50,13 +51,15 @@ import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, 
 import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
+import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit } from '@/lib/hand/autoedit';
+import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
     actionSummary, buildStates, clock, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
-    DEFAULT_LAYOUT, MEDIA_W, MIN_SPAN, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
-    stampSpanOf, styleOf, updateHandDraft, useHandDraft, usedCards, withAutoHook, withDefaultReveals,
-    type AudioLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
+    DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
+    stampSpanOf, styleOf, updateHandDraft, useHandDraft, usedCards, withDefaultReveals,
+    type AudioLayer, type BadgeLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
 } from '@/lib/hand/store';
 import type { ActionType } from '@/lib/hand/hand';
 import { REEL_H, REEL_W, extractSound, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
@@ -72,7 +75,7 @@ export default function HandEditorRoute() {
 /** The id the preview gives a new text while it is being written. */
 const NEW_TEXT = 'new-text';
 
-type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume';
+type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade';
 
 /** What the hidden export canvas is drawing right now. */
 interface ExportJob {
@@ -85,7 +88,12 @@ interface ExportJob {
     style: ReelStyle;
     /** Set for the still fallback: the frame under the overlay. */
     background: string | null;
+    /** Set to draw the end card instead of the layers. */
+    endCard?: CreatorProfile;
 }
+
+/** Seconds the end card holds after the clip. */
+const OUTRO_HOLD = 3;
 
 type ExportPhase = 'render' | 'compose' | 'save';
 const PHASE_LABEL: Record<ExportPhase, string> = {
@@ -96,7 +104,7 @@ const PHASE_LABEL: Record<ExportPhase, string> = {
 
 const STAMPS: StampKind[] = ['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'];
 const ACTION_SHORT: Record<ActionType, string> = { post: 'P', check: 'X', bet: 'B', call: 'C', raise: 'R', allin: 'AI', fold: 'F' };
-const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', image: '#2F80C9', gif: '#C2407A', audio: '#0E8A9C' };
+const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', image: '#2F80C9', gif: '#C2407A', badge: '#D1497B', audio: '#0E8A9C' };
 const HISTORY = 50;
 const TOP_H = 52;
 const PLAYBACK_H = 40;
@@ -126,10 +134,14 @@ function layerLabel(l: ReelLayer): string {
     if (l.kind === 'runout') return l.variant === 'strip' ? 'Runout strip' : 'Runout card';
     if (l.kind === 'image') return 'Photo';
     if (l.kind === 'gif') return 'GIF';
+    if (l.kind === 'badge') return `@${l.handle}`;
     return l.name;
 }
 
-const LAYER_ICON = { text: 'type', runout: 'layers', image: 'image', gif: 'sparkles', audio: 'music' } as const;
+const LAYER_ICON = { text: 'type', runout: 'layers', image: 'image', gif: 'sparkles', badge: 'user', audio: 'music' } as const;
+
+/** No layer changed since the draft was made: auto edit may still lay it out. */
+const untouched = (x: HandDraft) => !x.layers || JSON.stringify(x.layers) === JSON.stringify(layersOf({ ...x, layers: undefined }));
 
 /** A span trimmed at one end or moved, kept inside the clip and, for a sound, inside the sound. */
 function spanned(l: ReelLayer, from: number, to: number, edge: SpanEdge, dur: number): ReelLayer {
@@ -171,6 +183,11 @@ function HandEditor() {
     const [job, setJob] = useState<ExportJob | null>(null);
     const [exported, setExported] = useState<ExportedReel | null>(null);
     const [ready, setReady] = useState(false);
+    /** The creator profile sheet: asked before the first export, or opened from End card. */
+    const [creatorOpen, setCreatorOpen] = useState(false);
+    const [creatorMode, setCreatorMode] = useState<'export' | 'edit'>('edit');
+    const openCreator = (mode: 'export' | 'edit') => { setCreatorMode(mode); setCreatorOpen(true); };
+    const creator = useCreator();
     // Where each layer's box measures, the placement being dragged right now, and the centre lines it sits on.
     const [rects, setRects] = useState<Record<string, PartRect>>({});
     const [dragging, setDragging] = useState<{ id: string; place: Placement } | null>(null);
@@ -195,11 +212,33 @@ function HandEditor() {
     useEventListener(player, 'timeUpdate', ({ currentTime }) => { if (player.playing) setTime(Math.min(duration, currentTime)); });
     useEventListener(player, 'playingChange', ({ isPlaying }) => setPlaying(isPlaying));
     useEventListener(player, 'playToEnd', () => { setPlaying(false); setTime(duration); });
+    // A fade needs a smoother playhead than placing overlays does.
+    const anyFade = (d?.layers ?? []).some((l) => l.kind !== 'audio' && hasFade(l));
+    useEffect(() => { player.timeUpdateEventInterval = anyFade ? 1 / 30 : 1 / 15; }, [player, anyFade]);
+    const { status: playerStatus } = useEvent(player, 'statusChange', { status: player.status });
+    // Until the player has the clip ready — and for good when it can't open it (an older
+    // hand whose clip is still a Photos file the app may no longer read, which leaves the
+    // player loading rather than failing) — step through the sampled frames, without sound.
+    const canPlay = playerStatus === 'readyToPlay';
     const running = playing;
+    const timeRef = useRef(time);
+    timeRef.current = time;
     useEffect(() => {
-        if (playing && !player.playing) player.play();
+        if (!canPlay) return;
+        // Picks up where the frames left off, if the video became ready mid-play.
+        if (playing && !player.playing) { player.currentTime = timeRef.current; player.play(); }
         if (!playing && player.playing) player.pause();
-    }, [playing, player]);
+    }, [playing, player, canPlay]);
+    const frameRate = d?.frames?.fps ?? 6;
+    useEffect(() => {
+        if (canPlay || !playing) return;
+        const timer = setInterval(() => setTime((x) => {
+            const next = Math.min(duration, x + 1 / frameRate);
+            if (next >= duration) setPlaying(false);
+            return next;
+        }), 1000 / frameRate);
+        return () => clearInterval(timer);
+    }, [canPlay, playing, frameRate, duration]);
     const clipVolume = d?.soundVolume ?? 1;
     useEffect(() => {
         player.volume = clipVolume;
@@ -220,11 +259,14 @@ function HandEditor() {
     const states = d ? buildStates(d) : [];
     const suggestions = d ? hookSuggestions(d, states, madeHand(d)) : [];
 
-    // Pick the first hook suggestion once the cards are in, until the user chooses.
-    const firstHook = suggestions[0] ?? null;
+    // Once the cards are read and confirmed, auto edit lays the reel out (lib/hand/autoedit.ts):
+    // once, and never over layers the user already changed. Auto layout does it again on request.
+    const confirmed = !!d && readDone && problemSlots(d).length === 0;
     useEffect(() => {
-        if (id && readDone && firstHook) updateHandDraft((x) => withAutoHook(x, firstHook), id);
-    }, [id, readDone, firstHook]);
+        if (!id || !confirmed) return;
+        void creatorRestored.then(() => updateHandDraft((x) => (x.autoEdited || !untouched(x) ? x
+            : withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator() })), id));
+    }, [id, confirmed]);
 
     // Opening the editor on a finished read counts as having looked at it: the in-app banner stops.
     useEffect(() => {
@@ -395,7 +437,8 @@ function HandEditor() {
     }
 
     function resetPlace(l: VisualLayer) {
-        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant] : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
+        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant]
+            : l.kind === 'badge' ? BADGE_PLACE : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
         patchLayer(l.id, { place });
     }
 
@@ -424,7 +467,7 @@ function HandEditor() {
             if (text) patchLayer(writing.id, { text, look } as Partial<TextLayer>);
             else remove(writing.id);
         } else if (text) {
-            addLayer({ id: newLayerId(), kind: 'text', text, look, place: newTextPlace(), ...newSpan() });
+            addLayer({ id: newLayerId(), kind: 'text', text, look, place: newTextPlace(), ...newSpan(), ...TEXT_FADES });
         }
         setWriting(null);
     }
@@ -469,6 +512,11 @@ function HandEditor() {
         setPlaying(false);
         setSelected(null);
         setPanel(null);
+        // The first export asks for the creator profile behind the badge and the end card, once.
+        await creatorRestored;
+        if (!still && !creatorAsked()) { openCreator('export'); return; }
+        const profile = getCreator();
+        const outro = !still && profile && (cur.outro ?? true) ? profile : null;
         const all = buildStates(cur);
         const ls = layersOf(cur);
         const dur = cur.clip.duration;
@@ -481,7 +529,13 @@ function HandEditor() {
             style: styleOf(cur),
             background: null,
         };
-        const frameFor = (at: number): ExportJob => ({ ...base, state: stateAt(all, at), layers: visibleAt(ls, at, still), stamp: stampAt(at) });
+        // Faded elements are drawn on their own and faded by ffmpeg; the rest share one capture per stretch.
+        const faded = ls.filter((l): l is VisualLayer => isVisual(l) && l.kind !== 'gif' && hasFade(l));
+        const steady = still ? ls : ls.filter((l) => !faded.includes(l as VisualLayer));
+        const frameFor = (at: number, only?: VisualLayer): ExportJob => ({
+            ...base, state: stateAt(all, at), stamp: stampAt(at),
+            layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
+        });
         try {
             setPhase({ step: 'render', progress: 0 });
             const dir = await exportDir(cur.id);
@@ -499,27 +553,39 @@ function HandEditor() {
                 return;
             }
             // Every moment something appears, leaves or changes; one capture per stretch between them.
-            const cuts = [
-                0, dur,
-                ...all.map((s) => s.t0),
-                ...ls.filter((l) => isVisual(l) && l.kind !== 'gif').flatMap((l) => [l.from, l.to]),
-                ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : []),
-            ].filter((x) => x >= 0 && x <= dur).map((x) => Math.round(x * 100) / 100);
-            const times = [...new Set(cuts)].sort((a, b) => a - b);
+            const stretches = (cuts: number[], lo: number, hi: number) => {
+                const ts = [...new Set([lo, hi, ...cuts].filter((x) => x >= lo && x <= hi).map((x) => Math.round(x * 100) / 100))].sort((a, b) => a - b);
+                return ts.slice(1).map((b, i) => [ts[i], b] as const).filter(([a, b]) => b - a >= 0.02);
+            };
+            const changes = [...all.map((s) => s.t0), ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : [])];
+            const jobs = [
+                ...stretches([...changes, ...steady.filter((l) => isVisual(l) && l.kind !== 'gif').flatMap((l) => [l.from, l.to])], 0, dur)
+                    .map(([a, b]) => ({ a, b, only: undefined as VisualLayer | undefined })),
+                // A faded element changes inside its span only when it's a runout (streets, the stamp).
+                ...faded.flatMap((l) => stretches(l.kind === 'runout' ? changes : [], l.from, Math.min(l.to, dur)).map(([a, b]) => ({ a, b, only: l }))),
+            ];
             const pngs: OverlayLayer[] = [];
-            for (let i = 0; i + 1 < times.length; i++) {
-                const a = times[i], b = times[i + 1];
-                if (b - a < 0.02) continue;
-                const frame = frameFor((a + b) / 2);
+            for (let i = 0; i < jobs.length; i++) {
+                const { a, b, only } = jobs[i];
+                const frame = frameFor((a + b) / 2, only);
                 if (frame.layers.length) {
                     setJob(frame);
                     await nextPaint();
                     // Photos decode asynchronously; give them a moment before the capture.
                     if (frame.layers.some((l) => l.kind === 'image')) await wait(250);
                     const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
-                    pngs.push({ uri, from: a, to: b >= dur ? dur + 1 : b });
+                    const to = b >= dur ? dur + 1 : b;
+                    pngs.push(only ? { uri, from: a, to, fade: { from: only.from, to: Math.min(only.to, dur), ...fadesOf(only, dur) } } : { uri, from: a, to });
                 }
-                setPhase({ step: 'render', progress: (i + 1) / (times.length - 1) });
+                setPhase({ step: 'render', progress: (i + 1) / jobs.length });
+            }
+            // The end card, drawn once; the export holds the last frame under it.
+            let outroUri: string | null = null;
+            if (outro) {
+                setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro });
+                await nextPaint();
+                if (outro.avatar) await wait(300);
+                outroUri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
             }
             setJob(null);
             const px = REEL_W / CANVAS_W;
@@ -529,13 +595,16 @@ function HandEditor() {
                     cx: (l.place.x * CANVAS_W + (MEDIA_W / 2) * l.place.scale) * px,
                     cy: (l.place.y * CANVAS_H + (MEDIA_W / l.aspect / 2) * l.place.scale) * px,
                     w: MEDIA_W * l.place.scale * px, h: (MEDIA_W / l.aspect) * l.place.scale * px,
-                    rotation: l.place.rotation ?? 0, from: l.from, to: Math.min(l.to, dur + 1),
+                    rotation: l.place.rotation ?? 0, from: l.from, to: Math.min(l.to, dur + 1), ...fadesOf(l, dur),
                 }]
                 : []));
             const sounds: SoundMix[] = ls.flatMap((l) => (l.kind === 'audio'
                 ? [{ uri: l.uri, at: l.from, offset: l.offset, length: Math.min(l.to, dur) - l.from, volume: l.volume }]
                 : []));
-            const out = await compositeAndSave(cur.clip.uri, pngs, { duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1 }, dir,
+            const out = await compositeAndSave(cur.clip.uri, pngs, {
+                duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
+                outro: outroUri ? { uri: outroUri, hold: OUTRO_HOLD } : undefined,
+            }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }));
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setExported(out);
@@ -608,12 +677,37 @@ function HandEditor() {
         setPanel('style');
     }
 
+    /** Lays the reel out again as auto edit would: texts, overlays and badge replaced; photos, GIFs and sounds kept. */
+    function autoLayout() {
+        setSelected(null);
+        edit((x) => withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator() }));
+    }
+
+    /**
+     * Keeps the profile. This reel's badge follows it; a reel without one gets one
+     * when the profile is new, but not after the user deleted it.
+     */
+    function saveCreator(p: CreatorProfile) {
+        const first = !getCreator();
+        setCreator(p);
+        const saved = getCreator()!;
+        const has = layersOf(draft).some((l) => l.kind === 'badge');
+        if (has) {
+            setLayers((ls) => ls.map((l) => (l.kind === 'badge' ? { ...l, handle: saved.handle, avatar: saved.avatar, platforms: saved.platforms } as BadgeLayer : l)));
+        } else if (first || creatorMode === 'export') {
+            setLayers((ls) => [...ls, badgeLayer(saved, end)]);
+        }
+        setCreatorOpen(false);
+        if (creatorMode === 'export') setTimeout(() => void runExport(), 350);
+    }
+
     function goToAction() {
         router.push(draft.actions.length || draft.players.every((p) => p.stack) ? HAND_ROUTES.betting : HAND_ROUTES.players);
     }
 
     const tools: ToolItem[] = [
         { key: 'cards', label: unsure ? `Cards · ${unsure}` : 'Cards', icon: 'spade', active: panel === 'cards', disabled: reading },
+        { key: 'auto', label: 'Auto layout', icon: 'wand', disabled: reading },
         { key: 'text', label: 'Text', icon: 'type' },
         { key: 'overlay', label: 'Overlay', icon: 'layers', active: panel === 'overlay' },
         { key: 'photo', label: 'Photo', icon: 'image', active: panel === 'photo' },
@@ -622,6 +716,7 @@ function HandEditor() {
         { key: 'stamp', label: 'Stamp', icon: 'trophy', active: panel === 'stamp' },
         { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
         { key: 'action', label: 'Action', icon: 'zap', disabled: reading },
+        { key: 'endcard', label: 'End card', icon: 'user', active: !!creator && (draft.outro ?? true) },
     ];
     const spanTools: ToolItem[] = [
         { key: 'split', label: 'Split', icon: 'scissors', disabled: !canSplit },
@@ -630,10 +725,11 @@ function HandEditor() {
     const layerTools = (l: ReelLayer): ToolItem[] => {
         const del: ToolItem = { key: 'delete', label: 'Delete', icon: 'trash', danger: true };
         const fwd: ToolItem = { key: 'forward', label: 'Forward', icon: 'bring-forward' };
-        if (l.kind === 'text') return [{ key: 'edit-text', label: 'Edit', icon: 'pencil' }, { key: 'style-text', label: 'Style', icon: 'palette' }, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
-        if (l.kind === 'runout') return [{ key: 'style-overlay', label: 'Style', icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? 'Card' : 'Strip', icon: 'layers' }, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
         if (l.kind === 'audio') return [{ key: 'volume', label: 'Volume', icon: 'volume' }, ...spanTools, del];
-        return [...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        const fade: ToolItem = { key: 'fade', label: 'Fade', icon: 'fade', active: hasFade(l) };
+        if (l.kind === 'text') return [{ key: 'edit-text', label: 'Edit', icon: 'pencil' }, { key: 'style-text', label: 'Style', icon: 'palette' }, fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        if (l.kind === 'runout') return [{ key: 'style-overlay', label: 'Style', icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? 'Card' : 'Strip', icon: 'layers' }, fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        return [fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
     };
     const fixedTools: Record<string, ToolItem[]> = {
         streets: [{ key: 'cards', label: 'Cards', icon: 'spade' }],
@@ -646,6 +742,8 @@ function HandEditor() {
     function onTool(key: string) {
         void Haptics.selectionAsync();
         if (key === 'action') return goToAction();
+        if (key === 'auto') return autoLayout();
+        if (key === 'endcard') return openCreator('edit');
         if (key === 'style') return openStyle(sel?.kind === 'text' ? 'hook' : sel?.kind === 'runout' ? 'overlay' : selected === 'stamp' ? 'stamp' : 'presets');
         if (key === 'style-text') return openStyle('hook');
         if (key === 'style-overlay') return openStyle('overlay');
@@ -654,6 +752,7 @@ function HandEditor() {
         if (key === 'text') { setSelected(null); return startWriting(); }
         if (key === 'edit-text' && sel?.kind === 'text') return startWriting(sel);
         if (key === 'volume') return setPanel('volume');
+        if (key === 'fade') return setPanel('fade');
         if (key === 'mute') return edit((x) => ({ ...x, soundVolume: (x.soundVolume ?? 1) === 0 ? 1 : 0 }));
         if (key === 'split') return split();
         if (key === 'duplicate') return duplicate();
@@ -744,9 +843,11 @@ function HandEditor() {
         <ReelPreview
             width={previewW}
             frames={draft.frames}
-            player={player}
+            // The sampled frames show until the video is ready, and instead of it if it can't play.
+            player={canPlay ? player : null}
             fallbackUri={draft.clip.thumbUri}
             t={time}
+            duration={end}
             state={state}
             layers={onScreen}
             stamp={stampNow}
@@ -809,7 +910,9 @@ function HandEditor() {
             {job ? (
                 <View ref={canvas} collapsable={false} style={styles.canvas}>
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
-                    <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} />
+                    {job.endCard
+                        ? <EndCard creator={job.endCard} reelStyle={job.style} />
+                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} />}
                 </View>
             ) : null}
             <View style={[StyleSheet.absoluteFill, { backgroundColor: e.stage }]} />
@@ -879,6 +982,8 @@ function HandEditor() {
                                     : live ? updateHandDraft((x) => ({ ...x, soundVolume: v }), draft.id) : edit((x) => ({ ...x, soundVolume: v })))}
                                 onSlide={recordDrag}
                                 onAddSound={() => setPanel('video')}
+                                fade={sel && isVisual(sel) ? { fadeIn: sel.fadeIn ?? 0, fadeOut: sel.fadeOut ?? 0, max: Math.max(0.1, Math.min(MAX_FADE, (Math.min(sel.to, end) - sel.from) / 2)) } : null}
+                                onFade={(which, v, live) => { if (sel) patchLayer(sel.id, { [which]: v > 0 ? v : undefined } as Partial<ReelLayer>, live); }}
                             />
                         ) : (
                             <View style={{ flex: 1, backgroundColor: e.deck }}>
@@ -982,6 +1087,23 @@ function HandEditor() {
                 }}
                 onClose={() => setReady(false)}
             />
+
+            <CreatorSheet
+                visible={creatorOpen}
+                mode={creatorMode}
+                initial={creator}
+                background={frameAt(draft.frames, Math.max(0, end - 0.05)) ?? draft.clip.thumbUri ?? null}
+                reelStyle={reelStyle}
+                outro={draft.outro ?? true}
+                onOutro={(on) => edit((x) => ({ ...x, outro: on }))}
+                onSave={saveCreator}
+                onSkip={() => {
+                    skipCreator();
+                    setCreatorOpen(false);
+                    setTimeout(() => void runExport(), 350);
+                }}
+                onClose={() => setCreatorOpen(false)}
+            />
         </View>
     );
 }
@@ -989,7 +1111,7 @@ function HandEditor() {
 /** Cards, Text, Overlay, Stamp, Audio and Volume as CapCut-style drawers in the bottom area. */
 function HandPanel({
     panel, onDone, draft, reading, unsure, slotView, onUnknown, onRunout,
-    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound,
+    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, fade, onFade,
 }: {
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
@@ -999,9 +1121,12 @@ function HandPanel({
     soundVolume: number;
     volume: number; volumeLabel: string; onVolume: (v: number, live: boolean) => void; onSlide: (on: boolean) => void;
     onAddSound: () => void;
+    /** The selected element's fades in seconds, and the most its span allows; null without one. */
+    fade: { fadeIn: number; fadeOut: number; max: number } | null;
+    onFade: (which: 'fadeIn' | 'fadeOut', seconds: number, live: boolean) => void;
 }) {
     const { c } = useTheme();
-    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume' }[panel];
+    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade' }[panel];
     const pct = (v: number) => `${Math.round(v * 100)}%`;
 
     return (
@@ -1069,6 +1194,18 @@ function HandPanel({
                 <View style={{ paddingTop: 16, gap: 6 }}>
                     <Text style={[styles.cardLabel, { color: c.textSecondary }]} numberOfLines={1}>{volumeLabel}</Text>
                     <Slider value={volume} min={0} max={1} mark={1} format={pct} onChange={(v) => onVolume(v, true)} onSlide={onSlide} />
+                </View>
+            ) : null}
+
+            {panel === 'fade' && fade ? (
+                <View style={{ paddingTop: 12, gap: 10 }}>
+                    {([['fadeIn', 'Fade in', 'as it appears'], ['fadeOut', 'Fade out', 'before it goes']] as const).map(([k, label, when]) => (
+                        <View key={k} style={{ gap: 2 }}>
+                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{`${label} · ${when}`}</Text>
+                            <Slider value={Math.min(fade[k], fade.max)} min={0} max={fade.max} step={0.1}
+                                format={(v) => (v <= 0 ? 'None' : `${v.toFixed(1)} s`)} onChange={(v) => onFade(k, v, true)} onSlide={onSlide} />
+                        </View>
+                    ))}
                 </View>
             ) : null}
         </Panel>

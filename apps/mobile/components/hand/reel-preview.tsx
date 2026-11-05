@@ -24,13 +24,15 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
     player?: VideoPlayer | null;
     fallbackUri?: string;
     t: number;
+    /** The clip's length: with it, layers fade in and out as they do in the export. */
+    duration?: number;
     state: OverlayState | null;
     layers: VisualLayer[];
     stamp: string | null;
@@ -67,7 +69,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, state, laye
                     transform: [{ scale }],
                 }}
             >
-                <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} />
+                <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} />
             </View>
             {children}
             {!playing && !bare ? (

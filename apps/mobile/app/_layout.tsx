@@ -22,6 +22,7 @@ import { GiphySDK } from '@giphy/react-native-sdk';
 import * as Notifications from 'expo-notifications';
 import { HandReadBanner } from '@/components/hand/read-banner';
 import { resumeReads } from '@/lib/hand/read';
+import { openDraft } from '@/lib/hand/store';
 
 // Hold the native splash until auth has resolved and we are on the screen we
 // will stay on. Left to auto-hide, it dropped on the first JS frame — which
@@ -104,8 +105,13 @@ export default function RootLayout() {
     // A tapped "Your hand reel is ready" notification opens the reel, also from a cold start.
     useEffect(() => {
         const open = (r: Notifications.NotificationResponse | null) => {
-            const url = r?.notification.request.content.data?.url;
-            if (typeof url === 'string' && url.startsWith('/hand/')) router.push(url as never);
+            const data = r?.notification.request.content.data;
+            if (typeof data?.url !== 'string' || !data.url.startsWith('/hand/')) return;
+            // The notification is about one draft: make it the one the flow shows.
+            if (typeof data.draftId === 'string' && !openDraft(data.draftId)) return;
+            router.push(data.url as never);
+            // Handled once: the next cold start shouldn't open it again.
+            void Notifications.clearLastNotificationResponseAsync();
         };
         void Notifications.getLastNotificationResponseAsync().then(open);
         const sub = Notifications.addNotificationResponseReceivedListener(open);

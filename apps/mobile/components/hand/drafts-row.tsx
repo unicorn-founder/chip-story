@@ -1,0 +1,94 @@
+// components/hand/drafts-row.tsx
+//
+// Studio's "Hand reel drafts": every hand reel started and not deleted, newest
+// first, as 9:16 tiles with the hook and where it stands — still reading,
+// couldn't read, or when it was last edited. Tap to pick it up where it was
+// left (the reading screen, the card fix-up or the editor); long-press to
+// delete it with its copy of the clip.
+
+import React from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import * as Haptics from 'expo-haptics';
+import { font, radius } from '@/constants/design';
+import { useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/components/cs/icon';
+import { SectionLabel } from '@/components/cs/layout';
+import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
+import { deleteDraft, layersOf, openDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
+import { frameUri } from '@/lib/hand/video';
+
+function when(ms: number | undefined): string {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const today = new Date();
+    const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === today.toDateString()) return `Today ${time}`;
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+export function HandDraftsRow() {
+    const drafts = useHandDrafts();
+    const router = useRouter();
+    if (!drafts.length) return null;
+
+    const open = (d: HandDraft) => {
+        void Haptics.selectionAsync();
+        openDraft(d.id);
+        const reading = d.read.step !== 'done';
+        router.push(reading ? HAND_ROUTES.reading : d.layers ? HAND_ROUTES.editor : nextAfterCards(d));
+    };
+    const remove = (d: HandDraft) => {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Alert.alert('Delete this draft?', 'The reel and its copy of the clip are removed. The video stays in Photos.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Delete', style: 'destructive', onPress: () => deleteDraft(d.id) },
+        ]);
+    };
+
+    return (
+        <View style={{ gap: 10 }}>
+            <SectionLabel label="Hand reel drafts" />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ marginHorizontal: -20 }}>
+                <View style={{ width: 10 }} />
+                {drafts.map((d) => <DraftTile key={d.id} d={d} onPress={() => open(d)} onLongPress={() => remove(d)} />)}
+                <View style={{ width: 10 }} />
+            </ScrollView>
+        </View>
+    );
+}
+
+function DraftTile({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => void; onLongPress: () => void }) {
+    const { c } = useTheme();
+    const thumb = d.frames ? frameUri(d.frames.dir, Math.floor(d.frames.count / 2)) : d.clip.thumbUri;
+    const hook = layersOf(d).find((l) => l.kind === 'text');
+    const step = d.read.step;
+    const busy = step !== 'done' && step !== 'error';
+    const status = busy ? 'Reading the cards' : step === 'error' ? 'Couldn’t read it' : when(d.updatedAt);
+    return (
+        <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 118, gap: 6 }}
+            accessibilityRole="button" accessibilityLabel={`Hand reel draft${hook?.kind === 'text' ? `: ${hook.text}` : ''}. ${status}. Long-press to delete.`}>
+            <View style={[s.tile, { backgroundColor: c.raised }]}>
+                {thumb ? <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.18)' }]} />
+                {hook?.kind === 'text' ? (
+                    <View style={[s.hook, { backgroundColor: '#7C5CFF' }]}>
+                        <Text style={s.hookText} numberOfLines={2}>{hook.text}</Text>
+                    </View>
+                ) : null}
+                {busy ? <View style={s.state}><ActivityIndicator size="small" color="#FFFFFF" /></View> : null}
+                {step === 'error' ? <View style={[s.state, { backgroundColor: c.negative }]}><Icon name="alert" size={14} color="#FFFFFF" /></View> : null}
+            </View>
+            <Text style={[s.status, { color: step === 'error' ? c.negative : c.textSecondary }]} numberOfLines={1}>{status}</Text>
+        </Pressable>
+    );
+}
+
+const s = StyleSheet.create({
+    tile: { width: 118, aspectRatio: 9 / 16, borderRadius: radius.md, overflow: 'hidden', justifyContent: 'flex-start', alignItems: 'center' },
+    hook: { marginTop: 12, marginHorizontal: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 },
+    hookText: { fontFamily: font.sansSemiBold, fontSize: 10, lineHeight: 12, color: '#FFFFFF', textAlign: 'center' },
+    state: { position: 'absolute', right: 6, bottom: 6, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+    status: { fontFamily: font.sansMedium, fontSize: 12 },
+});

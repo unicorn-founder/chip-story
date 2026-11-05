@@ -15,6 +15,7 @@ import { formatBB, formatChips, playHand, settle, type Action, type HandSetup, t
 import { displayPercents, handEquity, strength, type CardCode } from '@/lib/hand/cards';
 import { cardId, handName } from '@/lib/hand/equity';
 import type { HandDraft, StampKind } from '@/lib/hand/store';
+import { PHRASES, handWord, madeWord, reelLang, type ReelLang } from '@/lib/hand/words';
 
 export const STREETS: Street[] = ['preflop', 'flop', 'turn', 'river'];
 export const BOARD_AT: Record<Street, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
@@ -235,46 +236,30 @@ export function actionSummary(d: HandDraft): string {
     return parts.join(' · ');
 }
 
-const RANK_WORD: Record<string, [string, string]> = {
-    A: ['ace', 'aces'], K: ['king', 'kings'], Q: ['queen', 'queens'], J: ['jack', 'jacks'], T: ['ten', 'tens'],
-    '9': ['nine', 'nines'], '8': ['eight', 'eights'], '7': ['seven', 'sevens'], '6': ['six', 'sixes'],
-    '5': ['five', 'fives'], '4': ['four', 'fours'], '3': ['three', 'threes'], '2': ['deuce', 'deuces'],
-};
-
-function handWord(cards: (CardCode | null)[]): string | null {
-    if (!cards[0] || !cards[1]) return null;
-    const [a, b] = [cards[0][0], cards[1][0]];
-    if (a === b) return `pocket ${RANK_WORD[a][1]}`;
-    const suited = cards[0][1] === cards[1][1];
-    const order = '23456789TJQKA';
-    const [hi, lo] = order.indexOf(a) > order.indexOf(b) ? [a, b] : [b, a];
-    return `${hi === 'T' ? '10' : hi}${lo === 'T' ? '10' : lo}${suited ? ' suited' : ''}`;
-}
-
-const MADE: Record<string, string> = {
-    'Two pair': 'Two pair', 'Three of a kind': 'Trips', 'Straight': 'A straight',
-    'Flush': 'A flush', 'Full house': 'A full house', 'Four of a kind': 'Quads', 'Straight flush': 'A straight flush',
-};
-
 /**
  * Hook lines written from the hand itself: the equity swing, the made hand,
- * what it was up against. Ordered most dramatic first.
+ * what it was up against. Ordered most dramatic first, in the reel's language.
  */
-export function hookSuggestions(d: HandDraft, states: OverlayState[], madeHand?: string | null): string[] {
+export function hookSuggestions(d: HandDraft, states: OverlayState[], madeHand?: string | null, lang: ReelLang = reelLang()): string[] {
+    const w = PHRASES[lang];
     const me = d.players.find((p) => p.me);
     const opp = d.players.find((p) => !p.me && !p.unknown);
     const out: string[] = [];
     const mine = states.map((s) => s.rows.find((r) => r.me)?.equity).filter((x): x is number => x != null);
     const start = mine[0], low = mine.length ? Math.min(...mine) : null, endEq = mine[mine.length - 1];
-    const vs = opp ? handWord(opp.cards) : null;
+    const vs = opp ? handWord(opp.cards, lang) : null;
+    const made = madeWord(madeHand, lang);
     // One pair is no story, and "A pair vs A9" reads as aces.
-    if (madeHand && MADE[madeHand] && vs) out.push(`${MADE[madeHand]} vs ${vs}`);
-    if (start != null && start < 35 && endEq === 100) out.push(`${start}% … and then the ${d.reveals.river !== null ? 'river' : 'turn'}`);
-    if (start != null && start <= 25 && endEq === 100) out.push('Dominated… until the flop');
-    if (low != null && low < 20 && endEq === 100) out.push(`Down to ${low}% and still won it`);
-    if (start != null && start >= 75 && endEq === 0) out.push(`${start}% to win. You know how this ends`);
-    if (me && vs) out.push(`${handWord(me.cards) ?? 'My hand'} vs ${vs}`);
-    out.push('Would you have called?');
+    if (made && vs) out.push(w.vs(made, vs));
+    if (start != null && start < 35 && endEq === 100) out.push(w.thenThe(start, d.reveals.river !== null ? 'river' : 'turn'));
+    if (start != null && start <= 25 && endEq === 100) out.push(w.dominated);
+    if (low != null && low < 20 && endEq === 100) out.push(w.downTo(low));
+    if (start != null && start >= 75 && endEq === 0) out.push(w.knowHow(start));
+    if (me && vs) {
+        const hand = handWord(me.cards, lang);
+        if (hand) out.push(w.vs(hand[0].toUpperCase() + hand.slice(1), vs));
+    }
+    out.push(w.called);
     return [...new Set(out)].slice(0, 5);
 }
 

@@ -11,7 +11,8 @@
 //                 transparent overlay PNG per stretch of time in which nothing
 //                 changes, each switched on with enable='between(t,a,b)'; GIFs
 //                 on top, still moving; the clip's sound at its volume, mixed
-//                 with any added sounds
+//                 with any added sounds; then, with an end card, the last frame
+//                 held, blurred, under it
 //   extractSound — the sound of a video from Photos, as an m4a to add as a layer
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
@@ -116,10 +117,18 @@ export interface OverlayLayer {
     uri: string;
     from: number;
     to: number;
+    /** One faded element on its own: its whole span and fades, in seconds (its PNGs may cover only part of it). */
+    fade?: { from: number; to: number; fadeIn: number; fadeOut: number };
+}
+
+/** ffmpeg filters that fade a stream's alpha in from `from` and out before `to`. */
+function alphaFades(f: { from: number; to: number; fadeIn: number; fadeOut: number }): string {
+    return (f.fadeIn > 0 ? `,fade=t=in:st=${f.from.toFixed(3)}:d=${f.fadeIn.toFixed(3)}:alpha=1` : '')
+        + (f.fadeOut > 0 ? `,fade=t=out:st=${(f.to - f.fadeOut).toFixed(3)}:d=${f.fadeOut.toFixed(3)}:alpha=1` : '');
 }
 
 /** A GIF placed in output pixels: its centre, size and rotation in degrees. */
-export interface GifOverlay { uri: string; cx: number; cy: number; w: number; h: number; rotation: number; from: number; to: number }
+export interface GifOverlay { uri: string; cx: number; cy: number; w: number; h: number; rotation: number; from: number; to: number; fadeIn: number; fadeOut: number }
 
 /** An added sound: `offset` seconds into the file play from `at` seconds into the reel for `length`. */
 export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number }
@@ -131,7 +140,14 @@ export interface CompositeExtras {
     sounds: SoundMix[];
     /** The clip's own sound, 0..1. */
     soundVolume: number;
+    /** An end card after the clip: a 1080×1920 PNG over the last frame, held `hold` seconds. */
+    outro?: { uri: string; hold: number };
 }
+
+/** How long the end card's PNG takes to fade in over the held frame. */
+const OUTRO_FADE = 0.35;
+/** The clip's sound fades out over its last moment when an end card follows, rather than cutting off. */
+const SOUND_TAIL = 0.4;
 
 async function hasSound(uri: string): Promise<boolean> {
     const session = await FFprobeKit.getMediaInformation(toPath(uri));
@@ -152,19 +168,27 @@ export async function extractSound(videoUri: string, out: string): Promise<numbe
  * MPEG-4 encoder snapshot-detail already ships with.
  */
 export async function composite(clipUri: string, layers: OverlayLayer[], out: string, extras: CompositeExtras): Promise<void> {
-    const { gifs, sounds, soundVolume, duration } = extras;
-    const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${to.toFixed(3)})'`;
+    const { gifs, sounds, soundVolume, duration, outro } = extras;
+    // With an end card, nothing on the clip runs into it.
+    const stop = outro ? duration : Infinity;
+    const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${Math.min(to, stop).toFixed(3)})'`;
     const inputs = [
-        ...layers.flatMap((l) => ['-i', toPath(l.uri)]),
+        // A faded element's PNG loops into a stream (its alpha changes over time); the rest are stills.
+        ...layers.flatMap((l) => (l.fade ? ['-loop', '1', '-framerate', '30', '-t', l.to.toFixed(3), '-i', toPath(l.uri)] : ['-i', toPath(l.uri)])),
         // GIFs loop for as long as they show.
         ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
+        ...(outro ? ['-loop', '1', '-framerate', '30', '-t', (duration + outro.hold).toFixed(3), '-i', toPath(outro.uri)] : []),
     ];
-    const chain = [`[0:v]scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1[v0]`];
+    // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
+    const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
+    // gblur, not boxblur: ffmpeg-kit "min" is the LGPL build, which has no boxblur.
+    const blur = outro ? `,gblur=sigma=28:enable='gte(t,${duration.toFixed(3)})'` : '';
+    const chain = [`[0:v]${hold}scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1${blur}[v0]`];
     let v = 0;
     layers.forEach((l, i) => {
         // Scaled in case the capture came out at another size (device pixel ratio).
-        chain.push(`[${i + 1}:v]scale=${REEL_W}:${REEL_H}[o${i + 1}]`);
+        chain.push(`[${i + 1}:v]scale=${REEL_W}:${REEL_H}${l.fade ? `,format=rgba${alphaFades(l.fade)}` : ''}[o${i + 1}]`);
         chain.push(`[v${v}][o${i + 1}]overlay=0:0:${between(l.from, l.to)}[v${v + 1}]`);
         v++;
     });
@@ -175,15 +199,22 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         const bw = Math.abs(g.w * Math.cos(a)) + Math.abs(g.h * Math.sin(a));
         const bh = Math.abs(g.w * Math.sin(a)) + Math.abs(g.h * Math.cos(a));
         const turn = a ? `,rotate=${a.toFixed(4)}:c=none:ow=rotw(${a.toFixed(4)}):oh=roth(${a.toFixed(4)})` : '';
-        chain.push(`[${input}:v]scale=${Math.round(g.w)}:${Math.round(g.h)},format=rgba${turn}[g${j}]`);
+        chain.push(`[${input}:v]scale=${Math.round(g.w)}:${Math.round(g.h)},format=rgba${alphaFades(g)}${turn}[g${j}]`);
         chain.push(`[v${v}][g${j}]overlay=${Math.round(g.cx - bw / 2)}:${Math.round(g.cy - bh / 2)}:${between(g.from, g.to)}[v${v + 1}]`);
         v++;
     });
+    if (outro) {
+        const input = 1 + layers.length + gifs.length + sounds.length;
+        chain.push(`[${input}:v]scale=${REEL_W}:${REEL_H},format=rgba,fade=t=in:st=${duration.toFixed(3)}:d=${OUTRO_FADE}:alpha=1[end]`);
+        chain.push(`[v${v}][end]overlay=0:0:enable='gte(t,${duration.toFixed(3)})'[v${v + 1}]`);
+        v++;
+    }
     chain.push(`[v${v}]format=yuv420p[out]`);
 
-    // Sound: the clip's own as it is, unless its volume changed or sounds were added.
+    // Sound: the clip's own as it is, unless its volume changed, sounds were added
+    // or an end card follows (silence under it, after a short fade).
     let audioMap = ['-map', '0:a?'];
-    if (sounds.length || soundVolume !== 1) {
+    if (sounds.length || soundVolume !== 1 || outro) {
         const parts: string[] = [];
         if (soundVolume > 0 && await hasSound(clipUri)) {
             chain.push(`[0:a]volume=${soundVolume.toFixed(2)}[a0]`);
@@ -195,14 +226,20 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
             chain.push(`[${input}:a]atrim=start=${s.offset.toFixed(3)}:end=${(s.offset + s.length).toFixed(3)},asetpts=PTS-STARTPTS,volume=${s.volume.toFixed(2)},adelay=delays=${ms}:all=1[s${j}]`);
             parts.push(`[s${j}]`);
         });
+        let mixed = parts[0] ?? null;
         if (parts.length > 1) {
-            chain.push(`${parts.join('')}amix=inputs=${parts.length}:duration=longest:dropout_transition=0:normalize=0[aout]`);
-            audioMap = ['-map', '[aout]'];
-        } else {
-            audioMap = parts.length ? ['-map', parts[0]] : ['-an'];
+            chain.push(`${parts.join('')}amix=inputs=${parts.length}:duration=longest:dropout_transition=0:normalize=0[mix]`);
+            mixed = '[mix]';
         }
+        if (mixed && outro) {
+            const tail = Math.min(SOUND_TAIL, duration / 2);
+            chain.push(`${mixed}afade=t=out:st=${(duration - tail).toFixed(3)}:d=${tail.toFixed(3)},apad[aout]`);
+            mixed = '[aout]';
+        }
+        audioMap = mixed ? ['-map', mixed] : ['-an'];
     }
-    const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', duration.toFixed(3)];
+    const total = duration + (outro?.hold ?? 0);
+    const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', total.toFixed(3)];
     const tail = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', toPath(out)];
     try {
         await run([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);

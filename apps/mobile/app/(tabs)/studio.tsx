@@ -1,7 +1,8 @@
 // app/(tabs)/studio.tsx
 //
 // Studio (Figma "v2 · Studio — templates & drafts"): everything you post.
-// Templates fill themselves from your latest event and open the editor
+// Hand reel drafts come first, to pick one up again; then templates, which
+// fill themselves from your latest event and open the editor
 // (app/editor.tsx) on the story, the stack chart poster or the recap collage; the hand
 // reel opens its own flow (app/hand/).
 
@@ -18,6 +19,7 @@ import { Card, SectionLabel, formatNumber } from '@/components/cs/layout';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { fetchEventsWithSnapshots, latestSnapshot, type EventWithSnapshots } from '@/services/events';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
+import { HandDraftsRow } from '@/components/hand/drafts-row';
 
 const RESULT_WORD = { busted: 'bust', cashed: 'cash', won: 'win' } as const;
 
@@ -51,6 +53,7 @@ export default function StudioScreen() {
     return (
         <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} showsVerticalScrollIndicator={false}>
             <View style={s.title}><Text style={t.displayL}>Studio</Text></View>
+            <HandDraftsRow />
 
             {!source || !last ? (
                 // First run (Figma "v2 · Studio — first run"): the templates, each saying what it needs.

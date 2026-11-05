@@ -1,9 +1,10 @@
 // lib/hand/store.ts
 //
-// The hand reel being made, kept in a module-level store rather than in route
+// The hand reels being made, kept in a module-level store rather than in route
 // params: the read keeps running after "Leave it running" closes the reading
 // screen, and every step of the flow (fix, players, betting, editor) edits the
-// same draft. One draft at a time; starting a new clip replaces it.
+// current draft. Every hand is a saved draft until it is deleted; Studio lists
+// them.
 //
 // Seat 0 is always "me" — the reader's near hand, since the person filming is
 // almost always the near player — and seat 1 the far hand. Players added for a
@@ -56,6 +57,10 @@ export interface RunoutResult {
 
 export interface ReadState {
     step: ReadStep;
+    /** Set once a read has been started again by itself after a dropped connection: it only does that once. */
+    retried?: boolean;
+    /** When the read began, ms since epoch: the reading screen shows the time since. */
+    startedAt?: number;
     /** When the read reached the server: from then on it finishes there even if the app is suspended. */
     requestedAt?: number;
     frameCount?: number;
@@ -112,11 +117,15 @@ export const DEFAULT_LAYOUT: ReelLayout = {
 interface Span { id: string; from: number; to: number }
 
 export type TextLook = ReelStyle['hook'];
-export type TextLayer = Span & { kind: 'text'; text: string; place: Placement; /** Own look; unset follows the reel style. */ look?: TextLook };
-export type RunoutLayer = Span & { kind: 'runout'; variant: 'card' | 'strip'; place: Placement };
-type Media = Span & { uri: string; /** Width ÷ height. */ aspect: number; place: Placement };
+/** Seconds a layer takes to fade in after it appears and out before it goes; unset or 0 is no fade. */
+export interface Fades { fadeIn?: number; fadeOut?: number }
+export type TextLayer = Span & Fades & { kind: 'text'; text: string; place: Placement; /** Own look; unset follows the reel style. */ look?: TextLook };
+export type RunoutLayer = Span & Fades & { kind: 'runout'; variant: 'card' | 'strip'; place: Placement };
+type Media = Span & Fades & { uri: string; /** Width ÷ height. */ aspect: number; place: Placement };
 export type ImageLayer = Media & { kind: 'image' };
 export type GifLayer = Media & { kind: 'gif' };
+/** The creator's avatar and @handle, with their platforms under it; a copy of the profile when it was placed. */
+export type BadgeLayer = Span & Fades & { kind: 'badge'; handle: string; avatar: string | null; platforms: string; place: Placement };
 export type AudioLayer = Span & {
     kind: 'audio';
     /** file:// URI of the extracted sound (m4a). */
@@ -128,7 +137,7 @@ export type AudioLayer = Span & {
     length: number;
     volume: number;
 };
-export type ReelLayer = TextLayer | RunoutLayer | ImageLayer | GifLayer | AudioLayer;
+export type ReelLayer = TextLayer | RunoutLayer | ImageLayer | GifLayer | BadgeLayer | AudioLayer;
 export type VisualLayer = Exclude<ReelLayer, AudioLayer>;
 
 /** Shortest span a layer can be trimmed to. */
@@ -162,13 +171,25 @@ export function isVisual(l: ReelLayer): l is VisualLayer {
 
 export const shownAt = (l: { from: number; to: number }, t: number) => t >= l.from - 0.001 && t < l.to;
 
-/** Picks the first hook suggestion once, as a text layer at the top. */
-export function withAutoHook(d: HandDraft, text: string): HandDraft {
-    if (d.hook !== null) return d;
-    if (!d.layers) return { ...d, hook: text };
-    const layer: TextLayer = { id: newLayerId(), kind: 'text', text, place: DEFAULT_LAYOUT.hook, from: 0, to: d.clip.duration > 0 ? d.clip.duration : OPEN_END };
-    return { ...d, hook: text, layers: [layer, ...d.layers] };
+/** Longest fade either way, in seconds. */
+export const MAX_FADE = 2;
+
+/** A layer's fades, each held to half its span so a fade in and out never overlap. */
+export function fadesOf(l: { from: number; to: number } & Fades, end: number): { fadeIn: number; fadeOut: number } {
+    const half = Math.max(0, (Math.min(l.to, end) - l.from) / 2);
+    return { fadeIn: Math.min(l.fadeIn ?? 0, half), fadeOut: Math.min(l.fadeOut ?? 0, half) };
 }
+
+/** How faded-in a layer is at `t`, 0..1: 1 without fades and between them. */
+export function fadeAlpha(l: { from: number; to: number } & Fades, t: number, end: number): number {
+    const { fadeIn, fadeOut } = fadesOf(l, end);
+    const to = Math.min(l.to, end);
+    const a = fadeIn > 0 ? (t - l.from) / fadeIn : 1;
+    const b = fadeOut > 0 ? (to - t) / fadeOut : 1;
+    return Math.max(0, Math.min(1, a, b));
+}
+
+export const hasFade = (l: Fades) => (l.fadeIn ?? 0) > 0 || (l.fadeOut ?? 0) > 0;
 
 /** The stamp's span: from when the hand is decided (or `fallback`) to the end, unless moved. */
 export function stampSpanOf(d: HandDraft, fallback: number): { from: number; to: number } {
@@ -204,10 +225,16 @@ export interface HandDraft {
     /** Pot already in the middle when the clip starts on the flop with no preflop action entered. */
     flopPot: number | null;
     actions: Action[];
+    /** Last change, ms since epoch: Studio lists drafts by it. Set by the store. */
+    updatedAt?: number;
     /** False from the start of a read until its result has been looked at; the in-app banner shows until then. */
     readSeen?: boolean;
     /** The auto-picked hook; null until one is picked, so it is picked once. */
     hook: string | null;
+    /** Set once auto edit has laid the reel out (lib/hand/autoedit.ts): it never runs by itself again. */
+    autoEdited?: boolean;
+    /** The end card after the clip; unset, shown whenever there is a creator profile. */
+    outro?: boolean;
     stamp: StampKind;
     /** When the stamp shows; unset, from the moment the hand is decided to the end. */
     stampSpan?: { from: number; to: number };
@@ -223,57 +250,139 @@ export interface HandDraft {
     event: { name: string; location: string | null; meStackAt: string | null } | null;
 }
 
-// Kept on the global object in development, so a code reload doesn't throw away
-// the hand being edited (and the read that produced it), and in a file, so it
-// survives the app being closed while a read finishes on the server.
-const g = globalThis as { __handDraft?: HandDraft | null };
-let draft: HandDraft | null = __DEV__ ? g.__handDraft ?? null : null;
+// Every hand reel is a draft, kept until it's deleted: in memory, on the global
+// object in development (so a code reload doesn't throw it away), and one JSON
+// file each, so drafts survive the app being closed — also while a read finishes
+// on the server. One draft is "current": the one the flow and the editor work on.
+// A read updates its own draft even after another one has been opened.
+const g = globalThis as { __handDrafts?: Record<string, HandDraft>; __handCurrent?: string | null };
+const drafts: Record<string, HandDraft> = __DEV__ ? g.__handDrafts ?? {} : {};
+let currentId: string | null = __DEV__ ? g.__handCurrent ?? null : null;
+if (__DEV__) g.__handDrafts = drafts;
 const listeners = new Set<() => void>();
-const DRAFT_FILE = `${FileSystem.documentDirectory}hand-draft.json`;
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-function save() {
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-        saveTimer = null;
-        const write = draft
-            ? FileSystem.writeAsStringAsync(DRAFT_FILE, JSON.stringify(draft))
-            : FileSystem.deleteAsync(DRAFT_FILE, { idempotent: true });
-        void write.catch(() => {});
-    }, 400);
+const DRAFT_DIR = `${FileSystem.documentDirectory}hand-drafts/`;
+const CURRENT_FILE = `${DRAFT_DIR}current`;
+/** Before drafts, the one hand in progress lived here; it is moved into DRAFT_DIR once. */
+const LEGACY_FILE = `${FileSystem.documentDirectory}hand-draft.json`;
+/** The clips of drafts, copied out of Photos (the app may read a Photos file only right after it was picked). */
+export const CLIP_DIR = `${FileSystem.documentDirectory}hand-clips/`;
+
+/** Working directory for one draft: frames, mosaic, overlay PNGs, the export. Caches: iOS may clear it. */
+export function workDir(id: string): string {
+    return `${FileSystem.cacheDirectory}hand-reel/${id}/`;
 }
 
-/** The draft saved by the last run, loaded once at start-up; a draft already in memory wins. */
-export const draftRestored: Promise<void> = FileSystem.readAsStringAsync(DRAFT_FILE)
-    .then((s) => {
-        if (draft) return;
-        draft = JSON.parse(s) as HandDraft;
-        if (__DEV__) g.__handDraft = draft;
-        emit();
-    })
-    .catch(() => {});
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function save(id: string) {
+    clearTimeout(saveTimers.get(id));
+    saveTimers.set(id, setTimeout(() => {
+        saveTimers.delete(id);
+        const d = drafts[id];
+        if (!d) return;
+        void FileSystem.makeDirectoryAsync(DRAFT_DIR, { intermediates: true })
+            .then(() => FileSystem.writeAsStringAsync(`${DRAFT_DIR}${id}.json`, JSON.stringify(d)))
+            .catch(() => {});
+    }, 400));
+}
+function saveCurrent() {
+    void FileSystem.makeDirectoryAsync(DRAFT_DIR, { intermediates: true })
+        .then(() => (currentId ? FileSystem.writeAsStringAsync(CURRENT_FILE, currentId) : FileSystem.deleteAsync(CURRENT_FILE, { idempotent: true })))
+        .catch(() => {});
+}
 
+/** The drafts saved by earlier runs, loaded once at start-up; drafts already in memory win. */
+export const draftRestored: Promise<void> = (async () => {
+    try {
+        const legacy = await FileSystem.readAsStringAsync(LEGACY_FILE).catch(() => null);
+        if (legacy) {
+            const d = JSON.parse(legacy) as HandDraft;
+            await FileSystem.makeDirectoryAsync(DRAFT_DIR, { intermediates: true });
+            await FileSystem.writeAsStringAsync(`${DRAFT_DIR}${d.id}.json`, legacy);
+            await FileSystem.writeAsStringAsync(CURRENT_FILE, d.id);
+            await FileSystem.deleteAsync(LEGACY_FILE, { idempotent: true });
+        }
+        const files = await FileSystem.readDirectoryAsync(DRAFT_DIR).catch(() => [] as string[]);
+        for (const f of files) {
+            if (!f.endsWith('.json')) continue;
+            const id = f.slice(0, -5);
+            if (drafts[id]) continue;
+            try { drafts[id] = JSON.parse(await FileSystem.readAsStringAsync(`${DRAFT_DIR}${f}`)) as HandDraft; } catch { /* a broken file is skipped */ }
+        }
+        if (!currentId) {
+            const id = await FileSystem.readAsStringAsync(CURRENT_FILE).catch(() => null);
+            if (id && drafts[id]) currentId = id;
+        }
+        if (__DEV__) g.__handCurrent = currentId;
+        emit();
+    } catch {
+        // Nothing saved yet.
+    }
+})();
+
+let listCache: HandDraft[] = [];
 function emit() {
+    listCache = Object.values(drafts).sort((x, y) => (y.updatedAt ?? 0) - (x.updatedAt ?? 0));
     listeners.forEach((l) => l());
 }
 
+/** The draft being worked on. */
 export function getHandDraft(): HandDraft | null {
-    return draft;
+    return currentId ? drafts[currentId] ?? null : null;
 }
 
+/** Every draft, most recently changed first. */
+export function allDrafts(): HandDraft[] {
+    return listCache;
+}
+
+/** Any draft, current or not. */
+export function getDraft(id: string): HandDraft | null {
+    return drafts[id] ?? null;
+}
+
+/** Makes `next` the current draft (a new hand keeps the others); null leaves none current. */
 export function setHandDraft(next: HandDraft | null) {
-    draft = next;
-    if (__DEV__) g.__handDraft = next;
-    save();
+    if (next) {
+        drafts[next.id] = { ...next, updatedAt: Date.now() };
+        save(next.id);
+    }
+    currentId = next?.id ?? null;
+    if (__DEV__) g.__handCurrent = currentId;
+    saveCurrent();
     emit();
 }
 
-/** Immutable update of the current draft; ignored when `id` is stale. */
+/** Immutable update of a draft: `id`'s, or the current one. */
 export function updateHandDraft(fn: (d: HandDraft) => HandDraft, id?: string) {
-    if (!draft || (id && draft.id !== id)) return;
-    draft = fn(draft);
-    if (__DEV__) g.__handDraft = draft;
-    save();
+    const target = id ?? currentId;
+    const d = target ? drafts[target] : null;
+    if (!d) return;
+    drafts[d.id] = { ...fn(d), updatedAt: Date.now() };
+    save(d.id);
+    emit();
+}
+
+/** Picks a saved draft up again: it becomes the current one. */
+export function openDraft(id: string): HandDraft | null {
+    const d = drafts[id];
+    if (!d) return null;
+    currentId = id;
+    if (__DEV__) g.__handCurrent = currentId;
+    saveCurrent();
+    emit();
+    return d;
+}
+
+/** Deletes a draft with its file, its copy of the clip and its working files. */
+export function deleteDraft(id: string) {
+    const d = drafts[id];
+    delete drafts[id];
+    clearTimeout(saveTimers.get(id));
+    if (currentId === id) { currentId = null; if (__DEV__) g.__handCurrent = null; saveCurrent(); }
+    void FileSystem.deleteAsync(`${DRAFT_DIR}${id}.json`, { idempotent: true }).catch(() => {});
+    void FileSystem.deleteAsync(workDir(id), { idempotent: true }).catch(() => {});
+    if (d?.clip.uri.startsWith(CLIP_DIR)) void FileSystem.deleteAsync(d.clip.uri, { idempotent: true }).catch(() => {});
     emit();
 }
 
@@ -285,6 +394,11 @@ function subscribe(l: () => void) {
 /** The current draft, re-rendering on every change. */
 export function useHandDraft(): HandDraft | null {
     return useSyncExternalStore(subscribe, getHandDraft, getHandDraft);
+}
+
+/** Every saved draft, most recently changed first. */
+export function useHandDrafts(): HandDraft[] {
+    return useSyncExternalStore(subscribe, () => listCache, () => listCache);
 }
 
 export function newDraft(id: string, clip: Clip): HandDraft {

@@ -23,6 +23,8 @@
 // is what a release build wants anyway. Local overrides still work, and a
 // missing value is surfaced loudly in development instead of fatally.
 
+import Constants from 'expo-constants';
+
 /** Production hosts. Used when nothing is configured — see the note above. */
 const DEFAULT_API_BASE_URL = 'https://api.chipsstory.com';
 const DEFAULT_SITE_BASE_URL = 'https://chipsstory.com';
@@ -46,12 +48,25 @@ function hostFrom(name: string, value: string | undefined, fallback: string): st
     return raw.replace(/\/+$/, '');
 }
 
+/**
+ * A local backend as the phone can reach it. In a development build on a phone,
+ * "localhost" is the phone itself, so a read sent there never left it; point it
+ * at the Mac the dev server runs on instead (the host Metro was loaded from).
+ * The simulator shares the Mac's network, so it keeps localhost.
+ */
+function reachableFromDevice(url: string): string {
+    if (!__DEV__ || !/^https?:\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/.test(url)) return url;
+    const devHost = (Constants.expoConfig?.hostUri ?? '').split(':')[0];
+    if (!devHost || devHost === 'localhost' || devHost === '127.0.0.1') return url;
+    return url.replace(/\/\/(localhost|127\.0\.0\.1)/, `//${devHost}`);
+}
+
 /** The API host — the `backend/` Next.js app. Serves /api/chips/* and /api/v1/*. */
-export const API_BASE_URL = hostFrom(
+export const API_BASE_URL = reachableFromDevice(hostFrom(
     'EXPO_PUBLIC_API_BASE_URL',
     process.env.EXPO_PUBLIC_API_BASE_URL,
     DEFAULT_API_BASE_URL
-);
+));
 
 /** The marketing site — the `site/` Next.js app. Serves /terms and /privacy.
  *  A different host from the API since the split; these paths on the API host

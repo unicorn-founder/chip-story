@@ -14,7 +14,7 @@ import { font, radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
-import { updateHandDraft, useHandDraft } from '@/lib/hand/store';
+import { openDraft, updateHandDraft, useHandDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
 
 const STEP_LABEL = { sampling: 'Sampling the clip', uploading: 'Uploading', overview: 'Finding both hands', board: 'Reading the board' } as const;
 
@@ -26,8 +26,14 @@ export function HandReadBanner() {
     );
 }
 
+/** Waiting on, or not yet looked at: what the banner is about. */
+const pending = (x: HandDraft) => (x.read.step !== 'done' && x.read.step !== 'error') || x.readSeen === false;
+
 function Banner() {
-    const d = useHandDraft();
+    const current = useHandDraft();
+    const drafts = useHandDrafts();
+    // The draft being worked on, else the most recent other one still reading or unseen.
+    const d = current && pending(current) ? current : drafts.find(pending) ?? null;
     const pathname = usePathname();
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -40,6 +46,7 @@ function Banner() {
 
     const open = () => {
         void Haptics.selectionAsync();
+        openDraft(d.id);
         if (!busy) updateHandDraft((x) => ({ ...x, readSeen: true }), d.id);
         router.push(busy || step === 'error' ? HAND_ROUTES.reading : nextAfterCards(d));
     };

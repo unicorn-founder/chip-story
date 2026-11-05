@@ -19,24 +19,43 @@ import { API_BASE_URL } from '@/services/config';
 import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import { applyResult, draftRestored, getHandDraft, newDraft, setHandDraft, updateHandDraft, type Clip, type RunoutResult } from '@/lib/hand/store';
+import {
+    CLIP_DIR, allDrafts, applyResult, draftRestored, getDraft, newDraft, setHandDraft, updateHandDraft, workDir, type Clip, type RunoutResult,
+} from '@/lib/hand/store';
 import { prefillFromLive } from '@/lib/hand/live';
 import { COLS, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
 
 const READ_PATH = '/api/runout/read';
 const BUCKET = 'chip-photos';
 
-/** Working directory for one draft: frames, mosaic, overlay PNGs, the export. */
-export function workDir(id: string): string {
-    return `${FileSystem.cacheDirectory}hand-reel/${id}/`;
-}
+export { workDir };
 
 const running = new Set<string>();
+
+/**
+ * Copies the picked clip into the app's own storage, so the editor's player and
+ * the export can open it later, after a restart too. A failed copy keeps the
+ * original; the read itself only needs it now.
+ */
+async function keepClip(id: string, uri: string): Promise<string> {
+    if (uri.startsWith(CLIP_DIR)) return uri;
+    try {
+        await FileSystem.makeDirectoryAsync(CLIP_DIR, { intermediates: true });
+        const ext = /\.([a-z0-9]{2,4})$/i.exec(uri)?.[1]?.toLowerCase() ?? 'mov';
+        const dest = `${CLIP_DIR}${id}.${ext}`;
+        await FileSystem.copyAsync({ from: uri, to: dest });
+        return dest;
+    } catch {
+        return uri;
+    }
+}
 
 /** Start (or restart after an error) the read for the current draft. */
 export function startRead(id: string) {
     if (running.has(id)) return;
     running.add(id);
+    // Started by the user: a fresh read, with its own one automatic retry.
+    updateHandDraft((x) => ({ ...x, read: { ...x.read, retried: false } }), id);
     void runRead(id).finally(() => running.delete(id));
 }
 
@@ -47,20 +66,26 @@ export function isReading(id: string): boolean {
 async function runRead(id: string) {
     const set = (step: Parameters<typeof updateHandDraft>[0]) => updateHandDraft(step, id);
     try {
-        const d = getHandDraft();
-        if (!d || d.id !== id) return;
-        set((x) => ({ ...x, readSeen: false, read: { step: 'sampling' } }));
+        const d = getDraft(id);
+        if (!d) return;
+        const clipUri = d.clip.uri;
+        // A read run again after a dropped connection keeps its start time and its one retry.
+        set((x) => ({ ...x, readSeen: false, read: { step: 'sampling', startedAt: x.read.retried ? x.read.startedAt : Date.now(), retried: x.read.retried } }));
+        // The copy runs alongside sampling, which reads the original while it still may.
+        void keepClip(id, clipUri).then((kept) => {
+            if (kept !== clipUri) set((x) => ({ ...x, clip: { ...x.clip, uri: kept } }));
+        });
 
         let frames = d.frames;
         if (!frames) {
-            const duration = d.clip.duration > 0 ? d.clip.duration : await probeDuration(d.clip.uri);
+            const duration = d.clip.duration > 0 ? d.clip.duration : await probeDuration(clipUri);
             const dir = `${workDir(id)}frames/`;
-            const { fps, count } = await sampleClip(d.clip.uri, duration, dir);
+            const { fps, count } = await sampleClip(clipUri, duration, dir);
             frames = { dir, fps, count };
             const fs = frames;
             set((x) => ({ ...x, clip: { ...x.clip, duration }, frames: fs }));
         }
-        set((x) => ({ ...x, read: { step: 'uploading', frameCount: frames.count } }));
+        set((x) => ({ ...x, read: { ...x.read, step: 'uploading', frameCount: frames.count } }));
 
         const mosaic = `${workDir(id)}mosaic.jpg`;
         await buildMosaic(frames.dir, frames.count, mosaic);
@@ -69,18 +94,26 @@ async function runRead(id: string) {
         const { data: { session } } = await supabase.auth.getSession();
         // A holder, not a `let`: TS does not see assignments made inside the callback.
         const got: { result: RunoutResult | null; failed: string | null } = { result: null, failed: null };
-        set((x) => ({ ...x, read: { ...x.read, requestedAt: Date.now() } }));
         try {
-            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id }, session?.access_token, (ev) => {
+            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id }, session?.access_token, () => {
+                // The server has the read: from here it finishes there even if this stream drops.
+                set((x) => ({ ...x, read: { ...x.read, requestedAt: Date.now() } }));
+            }, (ev) => {
                 if (ev.phase === 'frames') set((x) => ({ ...x, read: { ...x.read, step: 'overview' } }));
                 else if (ev.phase === 'overview' || ev.phase === 'zoom') set((x) => ({ ...x, read: { ...x.read, step: 'board' } }));
                 else if (ev.phase === 'result') got.result = ev as unknown as RunoutResult;
                 else if (ev.phase === 'error') got.failed = String(ev.error ?? 'The read failed.');
             });
         } catch (e) {
-            // The stream dropped (the app was suspended, the network blinked): the
-            // server carries on and keeps the outcome. Collect it instead.
+            if (__DEV__) console.warn('[hand read] the stream ended with an error:', e);
+            // The stream can error as it closes, after the result came through: use it.
+            if (got.result) { finish(id, got.result); return; }
+            if (got.failed) throw new Error(got.failed);
             if (e instanceof Error && /^(Sign in again|The reader answered)/.test(e.message)) throw e;
+            // Before the server took the read, it never arrived: say so.
+            if (!getDraft(id)?.read.requestedAt) throw new Error('Couldn’t reach the reader. Check your connection and try again.');
+            // After, the stream dropped (the app was suspended, the network blinked): the
+            // server carries on and keeps the outcome, so collect it.
             await collect(id);
             return;
         }
@@ -94,13 +127,13 @@ async function runRead(id: string) {
 }
 
 function finish(id: string, r: RunoutResult) {
-    updateHandDraft((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: x.frames?.count, result: r } }), id);
-    void notifyIfAway('Your hand reel is ready', 'The cards are read. Check them and post it.');
+    updateHandDraft((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: x.frames?.count, result: r, startedAt: x.read.startedAt } }), id);
+    void notifyIfAway(id, 'Your hand reel is ready', 'The cards are read. Check them and post it.');
 }
 
 function fail(id: string, message: string) {
     updateHandDraft((x) => ({ ...x, read: { ...x.read, step: 'error', error: message } }), id);
-    void notifyIfAway('We couldn’t read that clip', 'Open Poker Creator to try again or fill in the cards.');
+    void notifyIfAway(id, 'We couldn’t read that clip', 'Open Poker Creator to try again or fill in the cards.');
 }
 
 /** How long a read the server is still working on may take before we give up waiting. */
@@ -108,11 +141,23 @@ const COLLECT_FOR_MS = 6 * 60 * 1000;
 
 /** Waits for the outcome the server kept for this read (table runout_reads). */
 async function collect(id: string) {
-    const startedAt = getHandDraft()?.read.requestedAt ?? Date.now();
+    const startedAt = getDraft(id)?.read.requestedAt ?? Date.now();
     while (Date.now() - startedAt < COLLECT_FOR_MS) {
-        const d = getHandDraft();
-        if (!d || d.id !== id) return;
-        const { data } = await supabase.from('runout_reads').select('result, error').eq('job_id', id).maybeSingle();
+        if (!getDraft(id)) return;
+        const { data, error } = await supabase.from('runout_reads').select('result, error').eq('job_id', id).maybeSingle();
+        // Nowhere to collect from (the table isn't there, or no access): read it again,
+        // once, rather than make the user tap Try again.
+        if (error) {
+            if (__DEV__) console.warn('[hand read] cannot collect the kept read:', error.message);
+            const d = getDraft(id);
+            if (d && !d.read.retried) {
+                updateHandDraft((x) => ({ ...x, read: { ...x.read, retried: true } }), id);
+                await runRead(id);
+                return;
+            }
+            fail(id, 'The connection dropped while the cards were being read. Try again.');
+            return;
+        }
         if (data?.result) { finish(id, data.result as RunoutResult); return; }
         if (data?.error) { fail(id, data.error); return; }
         await new Promise((r) => setTimeout(r, 4000));
@@ -127,22 +172,23 @@ async function collect(id: string) {
  */
 export async function resumeReads() {
     await draftRestored;
-    const d = getHandDraft();
-    if (!d || running.has(d.id) || d.read.step === 'done' || d.read.step === 'error') return;
-    running.add(d.id);
-    const job = d.read.requestedAt ? collect(d.id).catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')) : runRead(d.id);
-    void job.finally(() => running.delete(d.id));
+    for (const d of allDrafts()) {
+        if (running.has(d.id) || d.read.step === 'done' || d.read.step === 'error') continue;
+        running.add(d.id);
+        const job = d.read.requestedAt ? collect(d.id).catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')) : runRead(d.id);
+        void job.finally(() => running.delete(d.id));
+    }
 }
 
 AppState.addEventListener('change', (s) => { if (s === 'active') void resumeReads(); });
 
 /** A local notification, but only when the app isn't in front (it shows its own banner then). */
-async function notifyIfAway(title: string, body: string) {
+async function notifyIfAway(id: string, title: string, body: string) {
     if (AppState.currentState === 'active') return;
     try {
         const { granted } = await Notifications.getPermissionsAsync();
         if (!granted) return;
-        await Notifications.scheduleNotificationAsync({ content: { title, body, data: { url: '/hand/editor' } }, trigger: null });
+        await Notifications.scheduleNotificationAsync({ content: { title, body, data: { url: '/hand/reading', draftId: id } }, trigger: null });
     } catch {
         // A missed notification is not worth failing the read over.
     }
@@ -164,12 +210,16 @@ async function upload(fileUri: string, id: string): Promise<string> {
     // Storage only accepts uploads into the user's own folder; a lapsed session would
     // otherwise surface as a row-level security error.
     if (!user) throw new Error('Your session expired. Sign in again to read the clip.');
-    const path = `runouts/${user.id}/${id}.jpg`;
+    // A new name per upload: the bucket's policies let a user add files to their folder
+    // but not replace one, and "Try again" on a draft would otherwise reuse its name.
+    const path = `runouts/${user.id}/${id}-${Date.now().toString(36)}.jpg`;
     const bytes = new Uint8Array(await (await fetch(fileUri)).arrayBuffer());
     // Storage answers 429 in bursts; a few seconds later it takes the upload.
     for (let attempt = 1; ; attempt++) {
-        const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: true });
+        const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: false });
         if (!error) break;
+        // An earlier attempt that timed out on our side may have landed: it's there.
+        if (/already exists|duplicate/i.test(error.message)) break;
         if (attempt >= 3) throw new Error(`Upload failed: ${error.message}`);
         await new Promise((r) => setTimeout(r, 3000 * attempt));
     }
@@ -177,7 +227,7 @@ async function upload(fileUri: string, id: string): Promise<string> {
 }
 
 /** NDJSON over expo/fetch, the same reader chip-processing uses for /api/chips/scan. */
-async function postStream(path: string, body: unknown, token: string | undefined, onEvent: (ev: Record<string, unknown>) => void) {
+async function postStream(path: string, body: unknown, token: string | undefined, onOpen: () => void, onEvent: (ev: Record<string, unknown>) => void) {
     const res = await expoFetch(`${API_BASE_URL}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -185,6 +235,7 @@ async function postStream(path: string, body: unknown, token: string | undefined
     });
     if (res.status === 401) throw new Error('Sign in again to read the clip.');
     if (!res.ok) throw new Error(`The reader answered ${res.status}.`);
+    onOpen();
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = '';

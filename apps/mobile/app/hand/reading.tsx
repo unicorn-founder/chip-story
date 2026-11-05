@@ -7,7 +7,7 @@
 // read is done this screen moves on: to the card fix-up if anything is
 // missing, else to the players (a bet hand) or straight to the editor.
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,9 +43,11 @@ function steps(d: HandDraft): { label: string; state: StepState }[] {
     const { flop, turn, river } = d.reveals;
     return [
         { label: frameCount ? `${frameCount} frames sampled` : 'Sampling frames', state: at >= 1 ? 'done' : at === 0 ? 'active' : 'todo' },
+        // On a slow connection the upload is the long part; it gets its own line so it doesn't look stuck.
+        { label: at >= 2 ? 'Sent to the reader' : 'Sending it to the reader', state: state(1) },
         {
             label: result ? `Your hand found · ${far ? (far.t < 1 ? 'opponent face up from the start' : `opponent shows at ${clock(far.t)}`) : 'opponent never shown'}` : 'Finding both hands',
-            state: at >= 3 ? 'done' : at >= 1 ? 'active' : 'todo',
+            state: at >= 3 ? 'done' : at >= 2 ? 'active' : 'todo',
         },
         {
             label: result
@@ -70,6 +72,13 @@ function HandReading() {
     useEffect(() => {
         if (id && finished) updateHandDraft((x) => (x.readSeen ? x : { ...x, readSeen: true }), id);
     }, [id, finished]);
+    // A clock while it reads, so a long read visibly keeps going.
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (finished) return;
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [finished]);
 
     if (!d) {
         return (
@@ -103,7 +112,8 @@ function HandReading() {
                     <View style={{ gap: 8 }}>
                         <Text style={t.displayM}>{done ? 'Cards read' : failed ? 'Couldn’t read it' : 'Reading the cards'}</Text>
                         <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                            {failed ? d.read.error : done ? 'Check them, then make it a reel.' : 'Usually about 40 seconds. You can leave — it keeps going and the reel is waiting when you come back.'}
+                            {failed ? d.read.error : done ? 'Check them, then make it a reel.'
+                                : `${d.read.startedAt ? `${clock(Math.max(0, (now - d.read.startedAt) / 1000))} so far. ` : ''}Usually under a minute. You can leave — it keeps going, and your draft is in Studio when you come back.`}
                         </Text>
                     </View>
 
