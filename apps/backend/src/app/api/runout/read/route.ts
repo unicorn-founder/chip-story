@@ -78,7 +78,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Keeps a read's outcome for the app to collect (table runout_reads): iOS
  * suspends the app soon after it leaves the foreground, which drops the stream
- * while the read carries on here. A failure to store is logged, never thrown.
+ * while the read carries on here. Called with no outcome as the read starts, a
+ * row with neither result nor error tells the app this server has the read even
+ * if it never saw an answer. A failure to store is logged, never thrown.
  */
 async function keep(jobId: string | null, userId: string | null, outcome: { result?: unknown; error?: string }) {
     if (!jobId || !userId) return;
@@ -124,6 +126,8 @@ export async function POST(req: NextRequest) {
                 try { controller.enqueue(encoder.encode(JSON.stringify(o) + '\n')); } catch { open = false; }
             };
             const close = () => { if (open) { open = false; try { controller.close(); } catch { /* already closed */ } } };
+            // Started: the app may never get an answer to this request (suspended while waiting).
+            await keep(jobId, userId, {});
             try {
                 if (!mosaicUrl) throw new Error('mosaicUrl is required.');
                 if (!(fps > 0 && fps <= 30)) throw new Error('fps must be between 0 and 30.');

@@ -62,6 +62,8 @@ export interface ReadState {
     retried?: boolean;
     /** When the read began, ms since epoch: the reading screen shows the time since. */
     startedAt?: number;
+    /** When the read was sent. With no answer yet it may still have reached the server (the app was suspended waiting). */
+    sentAt?: number;
     /** When the read reached the server: from then on it finishes there even if the app is suspended. */
     requestedAt?: number;
     /** The server was asked to push when it's done (lib/push.ts); then no local notification. */

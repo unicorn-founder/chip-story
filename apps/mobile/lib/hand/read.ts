@@ -58,8 +58,14 @@ export function startRead(id: string) {
     if (running.has(id)) return;
     running.add(id);
     // Started by the user: a fresh read, with its own one automatic retry.
+    const again = getDraft(id)?.read.step === 'error';
     updateHandDraft((x) => ({ ...x, read: { ...x.read, retried: false } }), id);
-    void runRead(id).finally(() => running.delete(id));
+    void (async () => {
+        // "Try again" after the app lost track of a read the server finished: use that result.
+        const row = again ? await kept(id).catch(() => null) : null;
+        if (row?.result) { finish(id, row.result); return; }
+        await runRead(id);
+    })().finally(() => running.delete(id));
 }
 
 export function isReading(id: string): boolean {
@@ -99,6 +105,7 @@ async function runRead(id: string) {
         const notify = pushReady();
         // A holder, not a `let`: TS does not see assignments made inside the callback.
         const got: { result: RunoutResult | null; failed: string | null } = { result: null, failed: null };
+        set((x) => ({ ...x, read: { ...x.read, sentAt: Date.now() } }));
         try {
             await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id, notify }, session?.access_token, () => {
                 // The server has the read: from here it finishes there even if this stream drops.
@@ -115,10 +122,10 @@ async function runRead(id: string) {
             if (got.result) { finish(id, got.result); return; }
             if (got.failed) throw new Error(got.failed);
             if (e instanceof Error && /^(Sign in again|The reader answered)/.test(e.message)) throw e;
-            // Before the server took the read, it never arrived: say so.
-            if (!getDraft(id)?.read.requestedAt) throw new Error('Couldn’t reach the reader. Check your connection and try again.');
-            // After, the stream dropped (the app was suspended, the network blinked): the
-            // server carries on and keeps the outcome, so collect it.
+            // The stream dropped (the app was suspended, the network blinked). The server
+            // carries on and keeps the outcome, so collect it — also when no answer came at
+            // all: the app may have been suspended after the request left, and the server
+            // marks a read it took. collect() says so if it never arrived.
             await collect(id);
             return;
         }
@@ -146,11 +153,23 @@ function fail(id: string, message: string) {
 
 /** How long a read the server is still working on may take before we give up waiting. */
 const COLLECT_FOR_MS = 6 * 60 * 1000;
+/** A read the server took is marked within a second or two; none after this, it never arrived. */
+const ARRIVED_WITHIN_MS = 15_000;
+
+interface Kept { result: RunoutResult | null; error: string | null }
+
+/** What the server kept for this read: a row once it took it, the outcome once it's done. */
+async function kept(id: string): Promise<Kept | null> {
+    const { data } = await supabase.from('runout_reads').select('result, error').eq('job_id', id).maybeSingle();
+    return data as Kept | null;
+}
 
 /** Waits for the outcome the server kept for this read (table runout_reads). */
 async function collect(id: string) {
-    const startedAt = getDraft(id)?.read.requestedAt ?? Date.now();
-    while (Date.now() - startedAt < COLLECT_FOR_MS) {
+    const read = getDraft(id)?.read;
+    const answered = !!read?.requestedAt;
+    const since = read?.requestedAt ?? read?.sentAt ?? Date.now();
+    for (;;) {
         if (!getDraft(id)) return;
         const { data, error } = await supabase.from('runout_reads').select('result, error').eq('job_id', id).maybeSingle();
         // Nowhere to collect from (the table isn't there, or no access): read it again,
@@ -168,23 +187,31 @@ async function collect(id: string) {
         }
         if (data?.result) { finish(id, data.result as RunoutResult); return; }
         if (data?.error) { fail(id, data.error); return; }
+        const waited = Date.now() - since;
+        // Never answered and never marked: the request didn't get there.
+        if (!data && !answered && waited > ARRIVED_WITHIN_MS) { fail(id, 'Couldn’t reach the reader. Check your connection and try again.'); return; }
+        // Asked at least once, however long the app was away: the outcome may be there.
+        if (waited > COLLECT_FOR_MS) { fail(id, 'The read was interrupted. Try again.'); return; }
         await new Promise((r) => setTimeout(r, 4000));
     }
-    fail(id, 'The read was interrupted. Try again.');
 }
 
 /**
  * Picks up a read that was cut off: the app was suspended or closed mid-read.
- * One the server had already started is collected; one that never reached it
- * starts again. Runs at start-up and whenever the app comes back to the front.
+ * One the server took is collected; one that never reached it starts again.
+ * Runs at start-up and whenever the app comes back to the front.
  */
 export async function resumeReads() {
     await draftRestored;
     for (const d of allDrafts()) {
         if (running.has(d.id) || d.read.step === 'done' || d.read.step === 'error') continue;
         running.add(d.id);
-        const job = d.read.requestedAt ? collect(d.id).catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')) : runRead(d.id);
-        void job.finally(() => running.delete(d.id));
+        void (async () => {
+            // Sent but never answered (the app was closed waiting): the server may have it.
+            const took = d.read.requestedAt || (d.read.sentAt && await kept(d.id).catch(() => null));
+            if (took) await collect(d.id);
+            else await runRead(d.id);
+        })().catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')).finally(() => running.delete(d.id));
     }
 }
 
