@@ -1,24 +1,36 @@
 // app/(tabs)/events.tsx
 //
-// Events (Figma "v2 · Events — results & history"): lifetime net, ROI, cashes
-// and buy-ins over every finished event, a filter by game type, and one row
-// per event with its result. Rows open event-detail.
+// Events (Figma "v2 · Events"): lifetime net with ROI and cashes, the event
+// running now as a photo card that opens Live, a filter by game type, and every
+// other event by month — each with a photo from its timeline, its result and
+// where it finished. Rows open event-detail. Hand reels from any event sit at
+// the bottom. New events start from the + sheet.
 
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ImageBackground, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Polyline } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
-import { Badge, Button } from '@/components/cs/controls';
-import { Card, Pill, StatePanel, abbreviate } from '@/components/cs/layout';
+import { Button } from '@/components/cs/controls';
+import { Icon } from '@/components/cs/icon';
+import { StatePanel, abbreviate, formatNumber } from '@/components/cs/layout';
+import { FilterPills } from '@/components/cs/segmented';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
+import { AmbientGlow } from '@/components/live/ambient-glow';
+import { HandDraftsRow } from '@/components/hand/drafts-row';
+import { eventCover } from '@/components/timeline/build';
+import { fetchMoments, type Moment } from '@/services/moments';
 import {
-    fetchEventsWithSnapshots, isLive, latestSnapshot, lifetimeStats, money, netResult, ordinal,
+    fetchEventsWithSnapshots, latestSnapshot, lifetimeStats, money, netResult, ordinal, pickLiveEvent,
     type EventWithSnapshots, type GameType,
 } from '@/services/events';
+
+const STACKS_PHOTO = require('@/assets/images/onboarding-stacks.jpg');
 
 type Filter = 'all' | GameType;
 const FILTERS: { key: Filter; label: string }[] = [
@@ -28,12 +40,15 @@ const FILTERS: { key: Filter; label: string }[] = [
     { key: 'home', label: 'Home' },
 ];
 
+const dateOf = (e: EventWithSnapshots) => new Date(e.date ? `${e.date}T12:00:00` : e.created_at);
+
 export default function EventsScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const [events, setEvents] = useState<EventWithSnapshots[] | null>(null);
+    const [moments, setMoments] = useState<Moment[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [filter, setFilter] = useState<Filter>('all');
@@ -41,7 +56,9 @@ export default function EventsScreen() {
     const load = useCallback(async () => {
         try {
             setError(null);
-            setEvents(await fetchEventsWithSnapshots());
+            const all = await fetchEventsWithSnapshots();
+            setEvents(all);
+            setMoments(await fetchMoments(all.map((e) => e.id)));
         } catch {
             setError('Failed to load events.');
         } finally {
@@ -51,12 +68,7 @@ export default function EventsScreen() {
     useFocusEffect(useCallback(() => { void load(); }, [load]));
 
     const refresh = <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={c.accentInk} />;
-    const header = (
-        <View style={s.title}>
-            <Text style={t.displayL}>Events</Text>
-            <Button label="New" icon="plus" size="sm" variant="secondary" onPress={() => router.push('/add-event')} />
-        </View>
-    );
+    const header = <View style={s.title}><Text style={t.displayL}>Events</Text></View>;
 
     if (!events) {
         return (
@@ -74,12 +86,13 @@ export default function EventsScreen() {
     if (events.length === 0) {
         return (
             <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh}>
+                <AmbientGlow strength={0.6} />
                 {header}
-                {/* First run (Figma "v2 · Events — first run"): a teaser of the net chart, then the ask. */}
-                <Card style={s.teaser}>
-                    <Text style={[t.overline, { color: c.textTertiary }]}>Your net, event by event</Text>
+                {/* First run: a teaser of the net chart, then the ask. */}
+                <View style={[s.teaser, { backgroundColor: c.surface }]}>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>Your net, event by event</Text>
                     <TeaserChart color={c.accentInk} />
-                </Card>
+                </View>
                 <View style={{ gap: 8 }}>
                     <Text style={t.titleL}>Every buy-in, every result</Text>
                     <Text style={[t.bodyM, { color: c.textSecondary }]}>
@@ -93,116 +106,160 @@ export default function EventsScreen() {
     }
 
     const stats = lifetimeStats(events);
-    const shown = filter === 'all' ? events : events.filter((e) => e.game_type === filter);
+    const live = pickLiveEvent(events);
+    const places = events.map((e) => e.finish_place).filter((p): p is number => !!p);
+    const best = places.length ? Math.min(...places) : null;
+    const rest = events.filter((e) => e.id !== live?.id && (filter === 'all' || e.game_type === filter));
+    const months: { label: string; events: EventWithSnapshots[] }[] = [];
+    for (const e of [...rest].sort((a, b) => dateOf(b).getTime() - dateOf(a).getTime())) {
+        const d = dateOf(e);
+        const label = d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+        const group = months[months.length - 1];
+        if (group?.label === label) group.events.push(e);
+        else months.push({ label, events: [e] });
+    }
 
     return (
-        <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh} showsVerticalScrollIndicator={false}>
-            {header}
-            <Card style={s.lifetime}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>All events · {stats.currency}</Text>
-                <View style={s.lifetimeTop}>
-                    <View style={{ gap: 2, flex: 1 }}>
-                        <Text style={[t.numXL, { color: stats.finished === 0 ? c.textTertiary : stats.net >= 0 ? c.positive : c.negative }]} adjustsFontSizeToFit numberOfLines={1}>
-                            {stats.finished === 0 ? '—' : money(stats.net, stats.currency, true)}
+        <View style={s.container}>
+            <AmbientGlow strength={0.6} />
+            <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }} refreshControl={refresh} showsVerticalScrollIndicator={false}>
+                <View style={s.side}>{header}</View>
+
+                <View style={[s.side, { gap: 4, paddingBottom: 18 }]}>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>{`Lifetime net · ${stats.currency}`}</Text>
+                    <View style={s.row}>
+                        <Text style={[t.numXL, { color: stats.finished ? c.text : c.textTertiary, flexShrink: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
+                            {stats.finished ? money(stats.net, stats.currency, true) : '—'}
                         </Text>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                            {stats.finished === 0 ? 'Finish an event to see your profit' : `Net profit · ${stats.finished} finished`}
-                        </Text>
+                        {stats.roi != null ? (
+                            <View style={[s.pill, { backgroundColor: stats.roi >= 0 ? c.positiveSoft : c.negativeSoft }]}>
+                                <Text style={[t.numS, { color: stats.roi >= 0 ? c.positive : c.negative }]}>{`${Math.round(stats.roi)}% ROI`}</Text>
+                            </View>
+                        ) : null}
                     </View>
-                    <ResultBars values={stats.perEvent} />
+                    <Text style={[t.caption, { color: c.textTertiary }]}>
+                        {stats.finished
+                            ? [`${stats.events} event${stats.events === 1 ? '' : 's'}`, `${stats.cashes} cash${stats.cashes === 1 ? '' : 'es'}`, best ? `best finish ${ordinal(best)}` : null].filter(Boolean).join('  ·  ')
+                            : 'Finish an event to see your profit'}
+                    </Text>
                 </View>
-                <View style={s.statRow}>
-                    <Mini value={stats.roi == null ? '—' : `${Math.round(stats.roi)}%`} label="ROI" />
-                    <Mini value={`${stats.cashes} / ${stats.finished}`} label="Cashes" />
-                    <Mini value={stats.buyIns ? money(stats.buyIns, stats.currency) : '—'} label="Buy-ins" />
-                </View>
-            </Card>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {FILTERS.map((f) => <Pill key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />)}
+                {live ? <NowPlaying e={live} cover={eventCover(live, moments)} /> : null}
+
+                <FilterPills options={FILTERS} value={filter} onChange={setFilter} style={{ paddingBottom: 8 }} />
+
+                <View style={s.side}>
+                    {months.map((m) => (
+                        <View key={m.label}>
+                            <Text style={[t.labelS, s.month, { color: c.textTertiary }]}>{m.label}</Text>
+                            {m.events.map((e, i) => (
+                                <React.Fragment key={e.id}>
+                                    {i > 0 ? <View style={[s.divider, { backgroundColor: c.hairline }]} /> : null}
+                                    <EventRow e={e} cover={eventCover(e, moments)} onPress={() => router.push({ pathname: '/event-detail', params: { id: e.id } })} />
+                                </React.Fragment>
+                            ))}
+                        </View>
+                    ))}
+                    {months.length === 0 ? <Text style={[t.bodyM, { color: c.textTertiary, paddingTop: 12 }]}>No events of this kind yet.</Text> : null}
+                    <View style={{ paddingTop: 22 }}><HandDraftsRow title="Hand reels" /></View>
+                </View>
             </ScrollView>
-
-            <View style={{ gap: 10 }}>
-                {shown.map((e) => <EventRow key={e.id} e={e} onPress={() => router.push({ pathname: '/event-detail', params: { id: e.id } })} />)}
-                {shown.length === 0 ? <Text style={[t.bodyM, { color: c.textTertiary }]}>No events of this kind yet.</Text> : null}
-            </View>
-        </ScrollView>
+        </View>
     );
 }
 
-function EventRow({ e, onPress }: { e: EventWithSnapshots; onPress: () => void }) {
+function NowPlaying({ e, cover }: { e: EventWithSnapshots; cover: string | null }) {
+    const router = useRouter();
+    const { t } = useTheme();
+    const s = useStyles(makeStyles);
+    const last = latestSnapshot(e);
+    const line = [
+        last ? `${formatNumber(last.total_value)} chips` : null,
+        last?.big_blind ? `Blinds ${abbreviate(last.big_blind / 2)} / ${abbreviate(last.big_blind)}` : null,
+        last?.players_remaining ? `${formatNumber(last.players_remaining)} left` : null,
+    ].filter(Boolean).join('  ·  ');
+    return (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 18 }}>
+            <Pressable onPress={() => router.navigate({ pathname: '/', params: { eventId: e.id } })} accessibilityRole="button" accessibilityLabel={`${e.name}, live now. Open Live`}>
+                <ImageBackground source={cover ? { uri: cover } : STACKS_PHOTO} style={s.now} imageStyle={{ borderRadius: 24 }} resizeMode="cover">
+                    <LinearGradient
+                        colors={['rgba(8,8,15,0.92)', 'rgba(8,8,15,0.35)', 'rgba(8,8,15,0.2)']}
+                        locations={[0, 0.75, 1]}
+                        start={{ x: 0, y: 0.5 }}
+                        end={{ x: 1, y: 0.5 }}
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <View style={{ flex: 1, gap: 4 }}>
+                        <View style={[s.row, { gap: 6, paddingBottom: 6 }]}>
+                            <View style={s.liveDot} />
+                            <Text style={[t.caption, { color: 'rgba(255,255,255,0.8)' }]}>Live now</Text>
+                        </View>
+                        <Text style={[t.titleM, { color: '#FFFFFF' }]} numberOfLines={1}>{e.name}</Text>
+                        {line ? <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.7)' }]} numberOfLines={1}>{line}</Text> : null}
+                    </View>
+                    <View style={s.nowGo}><Icon name="chevron-right" size={18} color="#FFFFFF" /></View>
+                </ImageBackground>
+            </Pressable>
+        </View>
+    );
+}
+
+function EventRow({ e, cover, onPress }: { e: EventWithSnapshots; cover: string | null; onPress: () => void }) {
     const { c, t } = useTheme();
-    const d = new Date(e.date ?? e.created_at);
+    const s = useStyles(makeStyles);
     const net = netResult(e);
     const last = latestSnapshot(e);
-    const live = isLive(e);
-    const badge = e.result === 'busted'
-        ? { label: 'Busted', tone: 'negative' as const }
-        : e.result
-            ? { label: e.finish_place ? `${e.result === 'won' ? 'Won' : 'Cashed'} ${ordinal(e.finish_place)}` : e.result === 'won' ? 'Won' : 'Cashed', tone: 'positive' as const }
-            : live ? { label: 'Live', tone: 'accent' as const } : { label: 'No result', tone: 'neutral' as const };
-    const right = net != null
-        ? { text: money(net, e.currency, true), color: net >= 0 ? c.positive : c.negative }
-        : last ? { text: `${abbreviate(last.total_value)} chips`, color: c.textSecondary } : null;
+    const d = dateOf(e);
+    const sub = [d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), e.location, e.buy_in != null ? `${money(e.buy_in, e.currency)} buy-in` : null]
+        .filter(Boolean).join('  ·  ');
+    const place = e.result === 'busted'
+        ? (e.finish_place ? `Out ${ordinal(e.finish_place)}` : 'Busted')
+        : e.finish_place ? `${ordinal(e.finish_place)}${e.field_size ? ` of ${formatNumber(e.field_size)}` : ''}` : e.result ? 'Cashed' : 'No result';
     return (
-        <Card onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14 }}>
-            <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>{d.toLocaleDateString('en-US', { month: 'short' })}</Text>
-                <Text style={t.numM}>{d.getDate()}</Text>
+        <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [s.eventRow, pressed && { opacity: 0.7 }]}>
+            {cover ? (
+                <Image source={{ uri: cover }} style={[s.thumb, { backgroundColor: c.raised }]} contentFit="cover" />
+            ) : (
+                <View style={[s.thumb, s.monogram, { backgroundColor: c.surface }]}>
+                    <Text style={[t.titleM, { color: c.textTertiary }]}>{e.name.trim()[0]?.toUpperCase() ?? '·'}</Text>
+                </View>
+            )}
+            <View style={{ flex: 1, gap: 3 }}>
+                <Text style={t.labelL} numberOfLines={1}>{e.name}</Text>
+                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{sub}</Text>
             </View>
-            <View style={{ flex: 1, gap: 4 }}>
-                <Text style={t.titleM} numberOfLines={1}>{e.name}</Text>
-                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
-                    {[e.location, e.buy_in != null ? money(e.buy_in, e.currency) : null].filter(Boolean).join(' · ') || ' '}
-                </Text>
+            <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                {net != null ? (
+                    <Text style={[t.numM, { color: net >= 0 ? c.positive : c.negative }]}>{money(net, e.currency, true)}</Text>
+                ) : last ? (
+                    <Text style={[t.numM, { color: c.textSecondary }]}>{abbreviate(last.total_value)}</Text>
+                ) : null}
+                <Text style={[t.caption, { color: c.textTertiary }]}>{net != null || e.result ? place : last ? 'chips' : 'No result'}</Text>
             </View>
-            <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                <Badge label={badge.label} tone={badge.tone} dot={!e.result && live} />
-                {right ? <Text style={[t.numS, { color: right.color }]}>{right.text}</Text> : null}
-            </View>
-        </Card>
-    );
-}
-
-function Mini({ value, label }: { value: string; label: string }) {
-    const { c, t } = useTheme();
-    return (
-        <View style={{ flex: 1, gap: 2, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: c.raised }}>
-            <Text style={t.numM} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-            <Text style={[t.overline, { color: c.textTertiary }]}>{label}</Text>
-        </View>
-    );
-}
-
-/** Up/down bar per finished event, newest on the right. */
-function ResultBars({ values }: { values: number[] }) {
-    const { c } = useTheme();
-    const shown = values.slice(-11);
-    if (shown.length === 0) return null;
-    const max = Math.max(...shown.map(Math.abs)) || 1;
-    return (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 44 }}>
-            {shown.map((v, i) => {
-                const h = Math.max(3, (Math.abs(v) / max) * 20);
-                return (
-                    <View key={i} style={{ height: 44, justifyContent: 'center' }}>
-                        <View style={{ width: 6, height: h, borderRadius: 2, backgroundColor: v >= 0 ? c.positive : c.negative, opacity: v >= 0 ? 1 : 0.75, marginTop: v >= 0 ? -h : h }} />
-                    </View>
-                );
-            })}
-        </View>
+        </Pressable>
     );
 }
 
 const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    teaser: { padding: 18, gap: 12, borderRadius: radius.xl },
     content: { paddingHorizontal: 20, gap: 16 },
-    title: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, minHeight: 64 },
-    lifetime: { padding: 20, gap: 14, borderRadius: radius.xl },
-    lifetimeTop: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-    statRow: { flexDirection: 'row', gap: 8 },
+    side: { paddingHorizontal: 20 },
+    title: { paddingTop: 10, paddingBottom: 12, minHeight: 64, justifyContent: 'center' },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+    teaser: { padding: 18, gap: 12, borderRadius: radius.xl },
+    now: { height: 132, borderRadius: 24, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', padding: 18 },
+    liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.positive },
+    nowGo: {
+        width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: 'rgba(13,13,23,0.5)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
+    },
+    month: { paddingTop: 14, paddingBottom: 4 },
+    eventRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+    thumb: { width: 54, height: 54, borderRadius: 14 },
+    monogram: { alignItems: 'center', justifyContent: 'center' },
+    divider: { height: 1, marginLeft: 68 },
 });
 
 /** A made-up rising net line, dashed, for the empty state. */

@@ -1,6 +1,6 @@
 // lib/hand/creator.ts
 //
-// The creator behind the reels, set once — in You → Your brand, or when the
+// The creator behind the reels, set once — in Profile → Your brand, or when the
 // first export asks: the Instagram @handle, an avatar, the line under the
 // handle ("Twitch · YouTube"), two brand colours, the end card template and its
 // call to action. Auto edit puts a handle badge on every reel and the end card

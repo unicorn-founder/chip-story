@@ -1,6 +1,6 @@
 // components/hand/drafts-row.tsx
 //
-// Studio's "Hand reel drafts": every hand reel started and not deleted, newest
+// The hand reel row on Events: every hand reel started and not deleted, newest
 // first, as 9:16 tiles with the hook and where it stands — still reading,
 // couldn't read, or when it was last edited. Tap to pick it up where it was
 // left (the reading screen, the card fix-up or the editor); long-press to
@@ -28,28 +28,35 @@ function when(ms: number | undefined): string {
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-export function HandDraftsRow() {
-    const drafts = useHandDrafts();
+/** Picks a draft up where it was left: the reading screen, the card fix-up or the editor. */
+export function openHandDraft(router: ReturnType<typeof useRouter>, d: HandDraft) {
+    void Haptics.selectionAsync();
+    openDraft(d.id);
+    const reading = d.read.step !== 'done';
+    router.push(reading ? HAND_ROUTES.reading : d.layers ? HAND_ROUTES.editor : nextAfterCards(d));
+}
+
+/** Long-press on a draft: delete it with its copy of the clip, after asking. */
+export function confirmDeleteHandDraft(d: HandDraft) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Alert.alert('Delete this draft?', 'The reel and its copy of the clip are removed. The video stays in Photos.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteDraft(d.id) },
+    ]);
+}
+
+export function HandDraftsRow({ title = 'Hand reel drafts', drafts: only }: { title?: string; drafts?: HandDraft[] } = {}) {
+    const all = useHandDrafts();
+    const drafts = only ?? all;
     const router = useRouter();
     if (!drafts.length) return null;
 
-    const open = (d: HandDraft) => {
-        void Haptics.selectionAsync();
-        openDraft(d.id);
-        const reading = d.read.step !== 'done';
-        router.push(reading ? HAND_ROUTES.reading : d.layers ? HAND_ROUTES.editor : nextAfterCards(d));
-    };
-    const remove = (d: HandDraft) => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Alert.alert('Delete this draft?', 'The reel and its copy of the clip are removed. The video stays in Photos.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => deleteDraft(d.id) },
-        ]);
-    };
+    const open = (d: HandDraft) => openHandDraft(router, d);
+    const remove = confirmDeleteHandDraft;
 
     return (
         <View style={{ gap: 10 }}>
-            <SectionLabel label="Hand reel drafts" />
+            <SectionLabel label={title} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ marginHorizontal: -20 }}>
                 <View style={{ width: 10 }} />
                 {drafts.map((d) => <DraftTile key={d.id} d={d} onPress={() => open(d)} onLongPress={() => remove(d)} />)}

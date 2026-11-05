@@ -16,7 +16,9 @@
 //   chipstory://trial-started
 //
 //   App (demo data; event ids are in screenshot-fixtures.ts)
-//   chipstory://                              events list
+//   chipstory://                              Live, with the WSOP demo event running
+//   chipstory://events                        events list
+//   chipstory://capture                       the Add sheet
 //   chipstory://profile
 //   chipstory://event-detail?id=demo-wsop
 //   chipstory://select-event

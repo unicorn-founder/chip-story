@@ -1,67 +1,93 @@
 // app/(tabs)/index.tsx
 //
-// Live (Figma "v2 · Live — session running" and "Live — nothing running"):
-// the event you are playing right now — current stack with BBs, average stack
-// and players left, a sparkline, three quick actions (scan, type, end) and
-// today's timeline. With nothing running it offers to start or repeat an event.
+// Live (Figma "v2 · Live — Stats", "Live — Timeline", "Live — Nothing running"):
+// the event you are playing right now. The header switches events and the
+// avatar opens Profile. Stats is the stack — big, with its chart against the
+// starting stack — then big blinds, the average stack and the field, and what
+// is on the timeline so far. Timeline is every stack, photo, hand reel and note
+// of the event, newest first. Nothing is added here: the + in the tab bar is
+// the one way in. With nothing running it offers to start or repeat an event.
 
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+    ActivityIndicator, Alert, ImageBackground, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
-import { Badge, Button } from '@/components/cs/controls';
-import { Icon, type IconName } from '@/components/cs/icon';
-import { Card, DeltaPill, SectionLabel, StatePanel, abbreviate, formatNumber } from '@/components/cs/layout';
-import { Sparkline } from '@/components/cs/sparkline';
+import { Icon } from '@/components/cs/icon';
+import { StatePanel, abbreviate, formatNumber } from '@/components/cs/layout';
+import { FilterPills, Segmented } from '@/components/cs/segmented';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
+import { AmbientGlow } from '@/components/live/ambient-glow';
+import { ProfileButton, useAccountEmail } from '@/components/live/profile-button';
+import { StackAreaChart } from '@/components/live/stack-area-chart';
+import { Timeline } from '@/components/timeline/timeline';
+import { TIMELINE_FILTERS, buildTimeline, filterTimeline, timelineCounts, type TimelineFilter } from '@/components/timeline/build';
+import { confirmDeleteHandDraft, openHandDraft } from '@/components/hand/drafts-row';
+import { useHandDrafts } from '@/lib/hand/store';
+import { deleteMoment, fetchMoments, type Moment } from '@/services/moments';
 import {
-    fetchEventsWithSnapshots, latestSnapshot, money, netResult, ordinal, pickLiveEvent,
+    fetchEventsWithSnapshots, latestSnapshot, pickLiveEvent,
     type EventWithSnapshots, type Snapshot,
 } from '@/services/events';
 
-function timeOf(iso: string) {
-    return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
+const STACKS_PHOTO = require('@/assets/images/onboarding-stacks.jpg');
+
+const timeOf = (iso: string | number) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 function greeting() {
     const h = new Date().getHours();
     return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+function played(fromIso: string): string {
+    const mins = Math.max(0, Math.round((Date.now() - new Date(fromIso).getTime()) / 60_000));
+    return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+}
+
+type View_ = 'stats' | 'timeline';
+
 export default function LiveScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { c, t } = useTheme();
+    const { c } = useTheme();
     const s = useStyles(makeStyles);
 
     const [events, setEvents] = useState<EventWithSnapshots[] | null>(null);
+    const [moments, setMoments] = useState<Moment[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
-    const [sparkWidth, setSparkWidth] = useState(0);
+    const [view, setView] = useState<View_>('stats');
+    const [filter, setFilter] = useState<TimelineFilter>('all');
+    const drafts = useHandDrafts();
+
+    // The event switcher (and a new event started live) hands back `eventId`. It
+    // can outlive that event, so a finished or missing one falls back to the auto pick.
+    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
 
     const load = useCallback(async () => {
         try {
             setError(null);
-            setEvents(await fetchEventsWithSnapshots());
+            const all = await fetchEventsWithSnapshots();
+            setEvents(all);
+            const live = all.find((e) => e.id === eventId && !e.result) ?? pickLiveEvent(all);
+            setMoments(live ? await fetchMoments([live.id]) : []);
         } catch {
             setError('Could not load your events.');
         } finally {
             setRefreshing(false);
         }
-    }, []);
+    }, [eventId]);
 
     useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-    // The event switcher (and a new event started live) hands back `eventId`. It
-    // can outlive that event, so a finished or missing one falls back to the auto pick.
-    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
     const chosen = events?.find((e) => e.id === eventId && !e.result) ?? null;
     const live = chosen ?? (events ? pickLiveEvent(events) : null);
-    const openSwitcher = () => router.push({ pathname: '/event-switcher', params: live ? { eventId: live.id } : {} });
-    const lastFinished = events?.find((e) => e.result) ?? null;
+    const entries = useMemo(() => (live ? buildTimeline(live, moments, drafts) : []), [live, moments, drafts]);
     const refresh = <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={c.accentInk} />;
 
     if (!events && !error) {
@@ -76,194 +102,264 @@ export default function LiveScreen() {
         );
     }
 
-    if (!live) {
-        const repeat = events?.[0];
-        return (
-            <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top + 12, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh}>
-                <Text style={t.displayM}>{greeting()}</Text>
-                <Card style={s.hero}>
-                    <Text style={[t.overline, { color: c.textTertiary }]}>Nothing running</Text>
-                    <Text style={t.titleL}>Playing tonight?</Text>
-                    <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Start an event and Live becomes your table companion: stack, blinds, field and every all-in.
-                    </Text>
-                    <Button label="Start an event" icon="plus" onPress={() => router.push('/add-event')} />
-                </Card>
-                <View style={s.quickRow}>
-                    {repeat ? (
-                        <QuickTile icon="layers" label={`Repeat ${repeat.name}`} onPress={() => router.push('/add-event')} />
-                    ) : null}
-                    <QuickTile icon="sparkles" label="Make a recap" onPress={() => router.push('/(tabs)/studio')} />
-                </View>
-                {lastFinished ? (
-                    <Card style={s.lastRow} onPress={() => router.push({ pathname: '/event-detail', params: { id: lastFinished.id } })}>
-                        <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={[t.overline, { color: c.textTertiary }]}>Last event</Text>
-                            <Text style={t.labelM} numberOfLines={1}>
-                                {lastFinished.name}
-                                {lastFinished.finish_place ? ` · ${ordinal(lastFinished.finish_place)}` : ''}
-                            </Text>
-                        </View>
-                        {netResult(lastFinished) != null ? (
-                            <Text style={[t.numS, { color: (netResult(lastFinished) ?? 0) >= 0 ? c.positive : c.negative }]}>
-                                {money(netResult(lastFinished)!, lastFinished.currency, true)}
-                            </Text>
-                        ) : null}
-                    </Card>
-                ) : null}
-            </ScrollView>
-        );
-    }
+    if (!live) return <NothingRunning last={events?.[0] ?? null} refresh={refresh} />;
 
-    const snaps = live.stack_snapshots;
-    const last = latestSnapshot(live);
-    const prev = snaps.length > 1 ? snaps[snaps.length - 2] : null;
-    const stack = last?.total_value ?? live.starting_stack ?? 0;
-    const bb = last?.big_blind ?? null;
-    const players = last?.players_remaining ?? null;
-    const field = last?.total_players ?? live.field_size ?? null;
-    const avg = players && field && live.starting_stack ? (field * live.starting_stack) / players : null;
-    const series = [live.starting_stack ?? snaps[0]?.total_value ?? 0, ...snaps.map((x) => x.total_value)];
-    const dayAgo = Date.now() - 24 * 3_600_000;
-    const today = [...snaps].reverse().filter((x) => new Date(x.created_at).getTime() > dayAgo);
+    const counts = timelineCounts(entries);
+    const openSwitcher = () => router.push({ pathname: '/event-switcher', params: { eventId: live.id } });
+    const openStack = (snap: Snapshot) => router.push(snap.source === 'scan' && snap.photo_url
+        // Scanned stacks edit on the confirm screen, with their chips; typed ones on the keypad.
+        ? { pathname: '/chip-detail', params: { snapshotId: snap.id, eventId: live.id } }
+        : { pathname: '/type-stack', params: { eventId: live.id, snapshotId: snap.id } });
+    const removeMoment = (m: Moment) => {
+        Alert.alert(m.kind === 'photo' ? 'Delete this photo?' : 'Delete this note?', undefined, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Delete', style: 'destructive', onPress: () => void deleteMoment(m.id).then(load).catch(() => Alert.alert('Could not delete it', 'Please try again.')) },
+        ]);
+    };
 
     return (
-        <ScrollView style={s.container} contentContainerStyle={[s.content, { paddingTop: insets.top + 8, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} refreshControl={refresh}>
-            <Pressable style={s.header} onPress={openSwitcher} accessibilityHint="Switch event">
-                <View style={s.metaRow}>
-                    <Badge label="Live" tone="accent" dot />
-                    {bb ? <Text style={[t.labelS, { color: c.textSecondary }]}>Blinds {abbreviate(bb / 2)}/{abbreviate(bb)}</Text> : null}
+        <View style={s.container}>
+            <AmbientGlow />
+            <ScrollView
+                contentContainerStyle={{ paddingTop: insets.top + 6, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }}
+                refreshControl={refresh}
+                showsVerticalScrollIndicator={false}
+            >
+                <LiveHeader event={live} onSwitch={openSwitcher} />
+                <View style={s.side}>
+                    <Segmented
+                        options={[{ key: 'stats', label: 'Stats' }, { key: 'timeline', label: 'Timeline', count: counts.all }]}
+                        value={view}
+                        onChange={setView}
+                    />
+                </View>
+                {view === 'stats' ? (
+                    <LiveStats event={live} counts={counts} onTimeline={() => setView('timeline')} />
+                ) : (
+                    <View style={{ paddingTop: 16, gap: 22 }}>
+                        <FilterPills options={TIMELINE_FILTERS} value={filter} onChange={setFilter} />
+                        <View style={s.side}>
+                            <Timeline
+                                entries={filterTimeline(entries, filter)}
+                                event={live}
+                                empty="Nothing here yet. Tap + to add a stack, a photo, a hand reel or a note."
+                                onStack={openStack}
+                                onReel={(d) => openHandDraft(router, d)}
+                                onReelLongPress={confirmDeleteHandDraft}
+                                onMomentLongPress={removeMoment}
+                            />
+                        </View>
+                    </View>
+                )}
+            </ScrollView>
+        </View>
+    );
+}
+
+function LiveHeader({ event, onSwitch }: { event: EventWithSnapshots; onSwitch: () => void }) {
+    const { c, t } = useTheme();
+    const s = useStyles(makeStyles);
+    const bb = latestSnapshot(event)?.big_blind ?? null;
+    const meta = ['Live', bb ? `Blinds ${abbreviate(bb / 2)} / ${abbreviate(bb)}` : event.location].filter(Boolean).join('  ·  ');
+    return (
+        <View style={s.header}>
+            <Pressable onPress={onSwitch} accessibilityRole="button" accessibilityHint="Switch event" style={{ flex: 1, gap: 4 }}>
+                <View style={s.titleRow}>
+                    <Text style={[t.titleM, { flexShrink: 1 }]} numberOfLines={1}>{event.name}</Text>
+                    <Icon name="chevron-down" size={16} color={c.textTertiary} />
                 </View>
                 <View style={s.titleRow}>
-                    <Text style={[t.displayM, { flexShrink: 1 }]} numberOfLines={2}>{live.name}</Text>
-                    <Icon name="chevron-down" size={22} color={c.textTertiary} />
+                    <View style={[s.liveDot, { backgroundColor: c.positive, shadowColor: c.positive }]} />
+                    <Text style={[t.caption, { color: c.textSecondary }]} numberOfLines={1}>{meta}</Text>
                 </View>
-                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
-                    {[live.location, live.buy_in != null ? `Buy-in ${money(live.buy_in, live.currency)}` : null].filter(Boolean).join(' · ')}
-                </Text>
             </Pressable>
+            <ProfileButton />
+        </View>
+    );
+}
 
-            <Card style={s.stackCard}>
-                <View style={s.stackTop}>
-                    <View style={{ gap: 2 }}>
-                        <Text style={[t.overline, { color: c.textTertiary }]}>Current stack</Text>
-                        <Text style={t.numXL}>{formatNumber(stack)}</Text>
-                    </View>
-                    {last && prev ? (
-                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                            <DeltaPill delta={last.total_value - prev.total_value} />
-                            <Text style={[t.bodyS, { color: c.textTertiary }]}>since {timeOf(prev.created_at)}</Text>
+function LiveStats({ event, counts, onTimeline }: {
+    event: EventWithSnapshots;
+    counts: ReturnType<typeof timelineCounts>;
+    onTimeline: () => void;
+}) {
+    const router = useRouter();
+    const { width } = useWindowDimensions();
+    const { c, t } = useTheme();
+    const s = useStyles(makeStyles);
+    const snaps = event.stack_snapshots;
+    const last = latestSnapshot(event);
+    const prev = snaps.length > 1 ? snaps[snaps.length - 2] : null;
+    const stack = last?.total_value ?? event.starting_stack ?? 0;
+    const bb = last?.big_blind ?? null;
+    const players = last?.players_remaining ?? null;
+    const field = last?.total_players ?? event.field_size ?? null;
+    const avg = players && field && event.starting_stack ? (field * event.starting_stack) / players : null;
+    const series = [event.starting_stack ?? snaps[0]?.total_value ?? 0, ...snaps.map((x) => x.total_value)];
+    const delta = last && prev ? last.total_value - prev.total_value : null;
+    const since = [prev ? `since ${timeOf(prev.created_at)}` : null, bb ? `${(stack / bb).toFixed(1)} BB` : null].filter(Boolean).join('  ·  ');
+    const firstAt = snaps[0]?.created_at ?? event.created_at;
+
+    return (
+        <View>
+            <View style={[s.side, { paddingTop: 28, gap: 6 }]}>
+                <Text style={[t.labelS, { color: c.textTertiary }]}>Your stack</Text>
+                <Text style={t.numHero} numberOfLines={1} adjustsFontSizeToFit>{formatNumber(stack)}</Text>
+                <View style={[s.titleRow, { gap: 8, paddingTop: 4 }]}>
+                    {delta ? (
+                        <View style={[s.deltaPill, { backgroundColor: delta > 0 ? c.positiveSoft : c.negativeSoft }]}>
+                            <Text style={[t.numS, { color: delta > 0 ? c.positive : c.negative }]}>{delta > 0 ? '+' : '−'}{formatNumber(Math.abs(delta))}</Text>
                         </View>
                     ) : null}
+                    {since ? <Text style={[t.caption, { color: c.textTertiary }]}>{since}</Text> : null}
                 </View>
-                <View onLayout={(e) => setSparkWidth(e.nativeEvent.layout.width)}>
-                    <Sparkline values={series} width={sparkWidth} height={64} />
-                </View>
-                <View style={s.stats}>
-                    <Stat value={bb ? (stack / bb).toFixed(1) : '—'} label="Big blinds" />
-                    <Stat value={avg ? abbreviate(Math.round(avg)) : '—'} label="Avg stack" />
-                    <Stat value={players ? formatNumber(players) : '—'} label="Left" />
-                </View>
-            </Card>
-
-            <View style={s.quickRow}>
-                <QuickTile icon="scan" label="Scan stack" primary onPress={() => router.push({ pathname: '/select-event', params: { eventId: live.id } })} />
-                <QuickTile icon="pencil" label="Type stack" onPress={() => router.push({ pathname: '/type-stack', params: { eventId: live.id } })} />
-                <QuickTile icon="trophy" label="End event" onPress={() => router.push({ pathname: '/finish-event', params: { eventId: live.id } })} />
             </View>
 
-            <SectionLabel label="Today" action="See all" onAction={() => router.push({ pathname: '/event-detail', params: { id: live.id } })} />
-            {today.length === 0 ? (
-                <Text style={[t.bodyM, { color: c.textTertiary }]}>No updates in the last 24 hours. Scan or type your stack to start the timeline.</Text>
+            {snaps.length >= 2 || (snaps.length === 1 && snaps[0].total_value !== event.starting_stack) ? (
+                <View style={{ paddingTop: 12 }}>
+                    <StackAreaChart values={series} start={event.starting_stack} width={width} />
+                    <View style={[s.side, s.axis]}>
+                        <Text style={[t.caption, { color: c.textTertiary }]}>{timeOf(firstAt)}</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]}>Now</Text>
+                    </View>
+                </View>
             ) : (
-                <Card>
-                    {today.map((snap, i) => {
-                        const before = snaps[snaps.indexOf(snap) - 1];
-                        return (
-                            <TimelineRow
-                                key={snap.id}
-                                snap={snap}
-                                delta={before ? snap.total_value - before.total_value : null}
-                                last={i === today.length - 1}
-                                // Scanned stacks edit on the confirm screen, with their chips; typed ones on the keypad.
-                                onPress={() => router.push(snap.source === 'scan' && snap.photo_url
-                                    ? { pathname: '/chip-detail', params: { snapshotId: snap.id, eventId: live.id } }
-                                    : { pathname: '/type-stack', params: { eventId: live.id, snapshotId: snap.id } })}
-                            />
-                        );
-                    })}
-                </Card>
+                <View style={[s.side, { paddingTop: 20 }]}>
+                    <View style={[s.noChart, { borderColor: c.borderSubtle }]}>
+                        <Icon name="chart-line" size={20} color={c.textTertiary} />
+                        <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>
+                            Your chart starts with your next stack. Tap + to scan or type it.
+                        </Text>
+                    </View>
+                </View>
             )}
-        </ScrollView>
+
+            <View style={[s.side, s.stats]}>
+                <Stat value={bb ? (stack / bb).toFixed(1) : '—'} label="Big blinds" />
+                <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
+                <Stat value={avg ? abbreviate(Math.round(avg)) : '—'} label="Avg stack" />
+                <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
+                <Stat value={players ? formatNumber(players) : '—'} label={field ? `Left of ${formatNumber(field)}` : 'Players left'} />
+            </View>
+
+            <View style={[s.side, { paddingTop: 24, gap: 10 }]}>
+                <Pressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="Open the timeline" style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}>
+                    <Mini value={played(firstAt)} label="Played" wide />
+                    <Mini value={String(counts.photos)} label="Photos" />
+                    <Mini value={String(counts.reels)} label="Reels" />
+                    <Mini value={String(counts.notes)} label="Notes" />
+                    <Icon name="chevron-right" size={16} color={c.textTertiary} />
+                </Pressable>
+                <Pressable
+                    onPress={() => router.push({ pathname: '/finish-event', params: { eventId: event.id } })}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [s.finish, pressed && { opacity: 0.7 }]}
+                >
+                    <Icon name="trophy" size={16} color={c.textSecondary} />
+                    <Text style={[t.labelM, { color: c.textSecondary }]}>Finish event</Text>
+                </Pressable>
+            </View>
+        </View>
     );
 }
 
 function Stat({ value, label }: { value: string; label: string }) {
     const { c, t } = useTheme();
     return (
-        <View style={{ flex: 1, gap: 2, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: c.raised }}>
-            <Text style={t.numM} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-            <Text style={[t.overline, { color: c.textTertiary }]} numberOfLines={1}>{label}</Text>
+        <View style={{ flex: 1, gap: 4 }}>
+            <Text style={t.numL} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+            <Text style={[t.caption, { color: c.textTertiary }]} numberOfLines={1}>{label}</Text>
         </View>
     );
 }
 
-function QuickTile({ icon, label, onPress, primary = false }: { icon: IconName; label: string; onPress: () => void; primary?: boolean }) {
+function Mini({ value, label, wide = false }: { value: string; label: string; wide?: boolean }) {
     const { c, t } = useTheme();
     return (
-        <Pressable
-            onPress={onPress}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-                { flex: 1, gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: primary ? c.accent : c.raised, minHeight: 84, justifyContent: 'space-between' },
-                pressed && { opacity: 0.85 },
-            ]}
-        >
-            <Icon name={icon} size={22} color={primary ? c.onAccent : c.text} />
-            <Text style={[t.labelM, { color: primary ? c.onAccent : c.text }]} numberOfLines={2}>{label}</Text>
-        </Pressable>
+        <View style={{ flex: wide ? 1.7 : 1, gap: 2 }}>
+            <Text style={t.numM} numberOfLines={1}>{value}</Text>
+            <Text style={[t.caption, { color: c.textTertiary }]}>{label}</Text>
+        </View>
     );
 }
 
-function TimelineRow({ snap, delta, last, onPress }: { snap: Snapshot; delta: number | null; last: boolean; onPress: () => void }) {
+function NothingRunning({ last, refresh }: { last: EventWithSnapshots | null; refresh: React.ReactElement<React.ComponentProps<typeof RefreshControl>> }) {
+    const router = useRouter();
+    const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
-    const bbs = snap.big_blind ? `${(snap.total_value / snap.big_blind).toFixed(1)} BB · ` : '';
+    const s = useStyles(makeStyles);
+    const email = useAccountEmail();
+    const name = email ? email.split('@')[0].split(/[._-]/)[0] : '';
     return (
-        <Pressable
-            onPress={onPress}
-            style={({ pressed }) => [
-                { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 },
-                !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.borderStrong },
-                pressed && { backgroundColor: c.raised },
-            ]}
-        >
-            <Text style={[t.numS, { color: c.textTertiary }]}>{timeOf(snap.created_at)}</Text>
-            <View style={{ flex: 1, gap: 3 }}>
-                <Text style={t.labelM}>{snap.total_value === 0 ? 'Busted' : `Stack ${formatNumber(snap.total_value)}`}</Text>
-                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
-                    {bbs}{snap.source === 'typed' ? 'typed' : 'scanned'}{snap.notes ? ` · ${snap.notes}` : ''}
-                </Text>
-            </View>
-            {delta != null && delta !== 0 ? (
-                <Text style={[t.numS, { color: delta > 0 ? c.positive : c.negative }]}>
-                    {delta > 0 ? '+' : '−'}{formatNumber(Math.abs(delta))}
-                </Text>
-            ) : null}
-        </Pressable>
+        <View style={s.container}>
+            <AmbientGlow strength={0.7} />
+            <ScrollView contentContainerStyle={{ paddingTop: insets.top + 6, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom, gap: 12 }} refreshControl={refresh}>
+                <View style={s.header}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={t.titleM}>{name ? `${greeting()}, ${name[0].toUpperCase()}${name.slice(1)}` : greeting()}</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]}>No event running</Text>
+                    </View>
+                    <ProfileButton />
+                </View>
+                <View style={{ paddingHorizontal: 16 }}>
+                    <ImageBackground source={STACKS_PHOTO} style={s.startCard} imageStyle={{ borderRadius: 30 }} resizeMode="cover">
+                        <LinearGradient
+                            colors={['rgba(8,8,15,0.1)', 'rgba(8,8,15,0.25)', 'rgba(8,8,15,0.95)']}
+                            locations={[0, 0.45, 1]}
+                            style={StyleSheet.absoluteFill}
+                        />
+                        <View style={{ padding: 22, gap: 12 }}>
+                            <Text style={[t.displayM, { color: '#FFFFFF' }]}>Playing tonight?</Text>
+                            <Text style={[t.bodyM, { color: 'rgba(255,255,255,0.75)' }]}>
+                                Start an event and Live tracks your stack, the field and every hand you film.
+                            </Text>
+                            <Pressable
+                                onPress={() => router.push('/add-event')}
+                                accessibilityRole="button"
+                                style={({ pressed }) => [s.whiteButton, pressed && { opacity: 0.85 }]}
+                            >
+                                <Icon name="plus" size={18} color="#11142A" />
+                                <Text style={[t.labelL, { color: '#11142A' }]}>Start an event</Text>
+                            </Pressable>
+                        </View>
+                    </ImageBackground>
+                </View>
+                {last ? (
+                    <View style={{ paddingHorizontal: 16 }}>
+                        <Pressable onPress={() => router.push('/add-event')} accessibilityRole="button" style={({ pressed }) => [s.repeat, pressed && { opacity: 0.85 }]}>
+                            <View style={[s.repeatIcon, { backgroundColor: c.raised }]}><Icon name="rotate" size={18} color={c.textSecondary} /></View>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={t.labelL} numberOfLines={1}>Repeat {last.name}</Text>
+                                <Text style={[t.bodyS, { color: c.textTertiary }]}>Same buy-in, blinds and chip set</Text>
+                            </View>
+                            <Icon name="chevron-right" size={16} color={c.textTertiary} />
+                        </Pressable>
+                    </View>
+                ) : null}
+            </ScrollView>
+        </View>
     );
 }
 
 const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     centered: { alignItems: 'center', justifyContent: 'center' },
-    content: { paddingHorizontal: 20, gap: 18 },
+    side: { paddingHorizontal: 20 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 18 },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    header: { gap: 6 },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    stackCard: { padding: 18, gap: 14, borderRadius: radius.xl },
-    stackTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-    stats: { flexDirection: 'row', gap: 8 },
-    quickRow: { flexDirection: 'row', gap: 10 },
-    hero: { padding: 20, gap: 12, borderRadius: radius.xl },
-    lastRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+    liveDot: { width: 7, height: 7, borderRadius: 4, shadowOpacity: 0.6, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
+    deltaPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+    axis: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8 },
+    noChart: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed' },
+    stats: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingTop: 26 },
+    vDivider: { width: 1, height: 36 },
+    card: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 16, borderRadius: 22, backgroundColor: c.surface },
+    finish: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12 },
+    startCard: { height: 452, borderRadius: 30, overflow: 'hidden', justifyContent: 'flex-end' },
+    whiteButton: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+        height: 52, borderRadius: 16, backgroundColor: '#FFFFFF', marginTop: 2,
+    },
+    repeat: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 22, backgroundColor: c.surface },
+    repeatIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

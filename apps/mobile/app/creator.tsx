@@ -1,6 +1,6 @@
 // app/creator.tsx
 //
-// You → Your brand: the creator profile every hand reel is signed with, set up
+// Profile → Your brand: the creator profile every hand reel is signed with, set up
 // once instead of on the first export — the Instagram @handle and photo, the
 // line under it, the two brand colours and the end card template with its call
 // to action (components/hand/creator-form). Auto edit puts the handle badge on

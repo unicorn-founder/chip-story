@@ -1,8 +1,9 @@
 // app/(tabs)/_layout.tsx
 //
-// Four tabs around the lime Capture button: Live (the running event), Events
-// (results and history), Studio (everything you post) and You. The tab screens
-// follow the light/dark theme; see hooks/use-theme.tsx.
+// Two tabs around the + button: Live (the running event: stats and timeline)
+// and Events (results and history). Profile opens from the avatar on Live
+// (app/profile.tsx). The tab screens follow the light/dark theme; see
+// hooks/use-theme.tsx.
 
 import { Tabs } from 'expo-router';
 import React from 'react';
@@ -15,8 +16,6 @@ export default function TabLayout() {
             <Tabs tabBar={(props) => <CustomTabBar {...props} />} screenOptions={{ headerShown: false }}>
                 <Tabs.Screen name="index" options={{ title: 'Live' }} />
                 <Tabs.Screen name="events" options={{ title: 'Events' }} />
-                <Tabs.Screen name="studio" options={{ title: 'Studio' }} />
-                <Tabs.Screen name="profile" options={{ title: 'You' }} />
             </Tabs>
         </AppThemeProvider>
     );

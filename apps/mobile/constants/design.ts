@@ -38,6 +38,11 @@ export type Palette = {
     negative: string;
     negativeSoft: string;
     warning: string;
+    /** Dividers inside a grouped surface; fainter than borderSubtle. */
+    hairline: string;
+    /** The segmented control: its track and the selected thumb. */
+    segmentTrack: string;
+    segmentThumb: string;
 };
 
 const dark = {
@@ -63,6 +68,9 @@ const dark = {
     negative: '#FF6B6B',
     negativeSoft: 'rgba(255,107,107,0.14)',
     warning: '#F5B841',
+    hairline: 'rgba(255,255,255,0.06)',
+    segmentTrack: '#161625',
+    segmentThumb: '#1F1F33',
 };
 
 const light = {
@@ -88,6 +96,9 @@ const light = {
     negative: '#E5484D',
     negativeSoft: 'rgba(229,72,77,0.1)',
     warning: '#D97706',
+    hairline: 'rgba(15,18,34,0.07)',
+    segmentTrack: '#E7E9EF',
+    segmentThumb: '#FFFFFF',
 };
 
 export const palettes: Record<'dark' | 'light', Palette> = {
@@ -151,6 +162,10 @@ export const typeShape = {
     labelM: t(font.sansMedium, 15, 20, -0.5),
     labelS: t(font.sansMedium, 13, 16),
     overline: t(font.monoMedium, 11, 14, 8, { textTransform: 'uppercase' }),
+    /** Small sentence-case label: timeline meta, stat captions. */
+    caption: t(font.sansMedium, 12, 16),
+    /** The stack on Live. */
+    numHero: t(font.monoMedium, 64, 68, -5),
     numXL: t(font.monoMedium, 40, 44, -4),
     numL: t(font.monoMedium, 26, 30, -3),
     numM: t(font.monoMedium, 17, 22, -1),

@@ -1,47 +1,55 @@
 // app/capture.tsx
 //
-// The Capture sheet (Figma "v2 · Capture sheet"), opened by the lime + in the
-// tab bar: every way to add something to an event. Scan and Type go to the
-// live event when there is one; otherwise the event picker comes first.
+// The Add sheet (Figma "v2 · Add sheet"), opened by the + in the tab bar and by
+// Event detail's "Add": the one place anything is added to an event's
+// timeline. Scanning the stack is the big card; typing it, a photo, a hand reel
+// and a note are the grid; starting a new event sits at the bottom. It adds to
+// `eventId` when given, otherwise to the live event; Scan and Type pick an
+// event first when there is neither, and a photo or note needs one.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
-import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { fetchEventsWithSnapshots, pickLiveEvent, type EventWithSnapshots } from '@/services/events';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
 
+const STACKS_PHOTO = require('@/assets/images/stacks-header.jpg');
+
 export default function CaptureRoute() {
     return (
         <AppThemeProvider>
-            <CaptureSheet />
+            <AddSheet />
         </AppThemeProvider>
     );
 }
 
-function CaptureSheet() {
+function AddSheet() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
-    const [live, setLive] = useState<EventWithSnapshots | null>(null);
+    const { eventId } = useLocalSearchParams<{ eventId?: string }>();
+    const [target, setTarget] = useState<EventWithSnapshots | null>(null);
     const slide = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
         Animated.spring(slide, { toValue: 0, useNativeDriver: true, speed: 18, bounciness: 4 }).start();
-        fetchEventsWithSnapshots().then((e) => setLive(pickLiveEvent(e))).catch(() => {});
-    }, [slide]);
+        fetchEventsWithSnapshots()
+            .then((all) => setTarget(all.find((e) => e.id === eventId) ?? pickLiveEvent(all)))
+            .catch(() => {});
+    }, [slide, eventId]);
 
     const close = () => router.back();
-    const go = (path: Parameters<typeof router.replace>[0]) => {
+    const go = (path: Href) => {
         void Haptics.selectionAsync();
         router.replace(path);
     };
+    const moment = (kind: 'photo' | 'note') => target ? () => go({ pathname: '/add-moment', params: { kind, eventId: target.id } } as Href) : undefined;
 
     return (
         <View style={StyleSheet.absoluteFill}>
@@ -49,42 +57,66 @@ function CaptureSheet() {
             <Animated.View
                 style={[
                     styles.sheet,
-                    { backgroundColor: c.raised, paddingBottom: insets.bottom + 24 },
-                    { transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 600] }) }] },
+                    { backgroundColor: c.surface, paddingBottom: insets.bottom + 18 },
+                    { transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 700] }) }] },
                 ]}
             >
                 <SheetGrabber />
                 <View style={styles.head}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={t.titleL}>Capture</Text>
-                        <Text style={[t.bodyS, { color: c.textSecondary }]} numberOfLines={1}>
-                            {live ? `Adds to ${live.name}` : 'Pick the event next'}
+                    <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={t.titleL}>Add to timeline</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]} numberOfLines={1}>
+                            {target ? target.name : 'Pick the event next'}
                         </Text>
                     </View>
-                    <IconButton icon="close" variant="plain" onPress={close} accessibilityLabel="Close" />
+                    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} style={[styles.close, { backgroundColor: c.raised }]}>
+                        <Icon name="close" size={16} color={c.textSecondary} />
+                    </Pressable>
                 </View>
-                <Option
-                    icon="scan" primary title="Scan your stack" sub="Photo of your chips, counted in about 6 seconds"
-                    onPress={() => go(live ? { pathname: '/select-event', params: { eventId: live.id } } : '/select-event')}
-                />
-                <Option
-                    icon="pencil" title="Type your stack" sub="Just the number. Three taps, no camera"
-                    onPress={() => go(live ? { pathname: '/type-stack', params: { eventId: live.id } } : '/type-stack')}
-                />
-                <Option icon="zap" title="Make a hand reel" sub="Any hand you filmed → reel with cards, action and equity" onPress={() => go(HAND_REEL_ROUTE)} />
-                <Option
-                    icon="image" title="Add a moment" sub="Photo or note for tonight's story"
-                    onPress={live && live.stack_snapshots.length > 0 ? () => go({ pathname: '/editor', params: { eventId: live.id, template: 'story', sheet: 'media' } }) : undefined}
-                />
-                <Button label="New event" icon="plus" variant="secondary" onPress={() => go('/add-event')} />
+
+                <Pressable
+                    onPress={() => go(target ? { pathname: '/select-event', params: { eventId: target.id } } : '/select-event')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Scan your stack"
+                    style={({ pressed }) => [styles.scan, pressed && { opacity: 0.9 }]}
+                >
+                    <LinearGradient colors={['#7857FA', '#4A2BC7']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+                    <Image source={STACKS_PHOTO} style={styles.scanPhoto} resizeMode="cover" />
+                    <LinearGradient
+                        colors={['#6140E0', 'rgba(97,64,224,0.15)', 'rgba(97,64,224,0)']}
+                        locations={[0, 0.6, 1]}
+                        start={{ x: 0, y: 0.5 }}
+                        end={{ x: 1, y: 0.5 }}
+                        style={styles.scanPhoto}
+                    />
+                    <View style={styles.scanCopy}>
+                        <View style={styles.scanIcon}><Icon name="scan" size={20} color="#FFFFFF" /></View>
+                        <View style={{ gap: 2 }}>
+                            <Text style={[t.titleM, { color: '#FFFFFF' }]}>Scan your stack</Text>
+                            <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.75)' }]}>Counted in about 6 seconds</Text>
+                        </View>
+                    </View>
+                </Pressable>
+
+                <View style={styles.grid}>
+                    <Tile icon="pencil" title="Type stack" sub="Just the number" onPress={() => go(target ? { pathname: '/type-stack', params: { eventId: target.id } } : '/type-stack')} />
+                    <Tile icon="image" title="Photo" sub={target ? 'Table, board, people' : 'Start an event first'} onPress={moment('photo')} />
+                </View>
+                <View style={styles.grid}>
+                    <Tile icon="film" title="Hand reel" sub="Cards and equity" onPress={() => go(HAND_REEL_ROUTE)} />
+                    <Tile icon="notebook" title="Note" sub={target ? 'Reads and thoughts' : 'Start an event first'} onPress={moment('note')} />
+                </View>
+
+                <Pressable onPress={() => go('/add-event')} accessibilityRole="button" style={({ pressed }) => [styles.newEvent, pressed && { opacity: 0.7 }]}>
+                    <Icon name="plus" size={16} color={c.textSecondary} />
+                    <Text style={[t.labelM, { color: c.textSecondary }]}>Start a new event</Text>
+                </Pressable>
             </Animated.View>
         </View>
     );
 }
 
-function Option({ icon, title, sub, onPress, primary = false, badge }: {
-    icon: IconName; title: string; sub: string; onPress?: () => void; primary?: boolean; badge?: string;
-}) {
+function Tile({ icon, title, sub, onPress }: { icon: IconName; title: string; sub: string; onPress?: () => void }) {
     const { c, t } = useTheme();
     const disabled = !onPress;
     return (
@@ -93,24 +125,15 @@ function Option({ icon, title, sub, onPress, primary = false, badge }: {
             disabled={disabled}
             accessibilityRole="button"
             accessibilityState={{ disabled }}
-            style={({ pressed }) => [
-                styles.option,
-                { backgroundColor: c.surface, borderColor: primary ? c.accentInk : c.borderSubtle },
-                disabled && { opacity: 0.55 },
-                pressed && { opacity: 0.85 },
-            ]}
+            style={({ pressed }) => [styles.tile, { backgroundColor: c.raised }, disabled && { opacity: 0.45 }, pressed && { opacity: 0.85 }]}
         >
-            <View style={[styles.tile, { backgroundColor: primary ? c.accent : c.raised }]}>
-                <Icon name={icon} size={22} color={primary ? c.onAccent : c.text} />
+            <View style={[styles.tileIcon, { backgroundColor: c.accentSoft }]}>
+                <Icon name={icon} size={20} color={c.accentInk} />
             </View>
-            <View style={{ flex: 1, gap: 3 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={t.titleM}>{title}</Text>
-                    {badge ? <Badge label={badge} tone="neutral" /> : null}
-                </View>
-                <Text style={[t.bodyS, { color: c.textTertiary }]}>{sub}</Text>
+            <View style={{ gap: 2 }}>
+                <Text style={t.labelL}>{title}</Text>
+                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{sub}</Text>
             </View>
-            {!disabled ? <Icon name="chevron-right" size={18} color={c.textTertiary} /> : null}
         </Pressable>
     );
 }
@@ -118,10 +141,17 @@ function Option({ icon, title, sub, onPress, primary = false, badge }: {
 const styles = StyleSheet.create({
     sheet: {
         position: 'absolute', left: 0, right: 0, bottom: 0,
-        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
-        paddingTop: 10, paddingHorizontal: 20, gap: 12,
+        borderTopLeftRadius: 34, borderTopRightRadius: 34,
+        paddingTop: 10, paddingHorizontal: 16, gap: 10,
     },
-    head: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-    option: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: radius.lg, borderWidth: 1 },
-    tile: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingTop: 10, paddingBottom: 6 },
+    close: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+    scan: { height: 128, borderRadius: 24, overflow: 'hidden', justifyContent: 'center' },
+    scanPhoto: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '42%' },
+    scanCopy: { padding: 18, gap: 14 },
+    scanIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
+    grid: { flexDirection: 'row', gap: 10 },
+    tile: { flex: 1, height: 124, padding: 16, borderRadius: 22, justifyContent: 'space-between' },
+    tileIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    newEvent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 12, paddingBottom: 4 },
 });

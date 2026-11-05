@@ -3,7 +3,7 @@
 // The hand reels being made, kept in a module-level store rather than in route
 // params: the read keeps running after "Leave it running" closes the reading
 // screen, and every step of the flow (fix, players, betting, editor) edits the
-// current draft. Every hand is a saved draft until it is deleted; Studio lists
+// current draft. Every hand is a saved draft until it is deleted; Events lists
 // them.
 //
 // Seat 0 is always "me" — the reader's near hand, since the person filming is
@@ -247,7 +247,7 @@ export interface HandDraft {
     /** Pot already in the middle when the clip starts on the flop with no preflop action entered. */
     flopPot: number | null;
     actions: Action[];
-    /** Last change, ms since epoch: Studio lists drafts by it. Set by the store. */
+    /** Last change, ms since epoch: Events lists drafts by it. Set by the store. */
     updatedAt?: number;
     /** False from the start of a read until its result has been looked at; the in-app banner shows until then. */
     readSeen?: boolean;
@@ -269,7 +269,8 @@ export interface HandDraft {
     layout?: ReelLayout;
     /** A copy of the style the reel was made with; edits never change a saved style. */
     style?: ReelStyle;
-    event: { name: string; location: string | null; meStackAt: string | null } | null;
+    /** The live event the hand was filmed at; `id` is unset on drafts made before the timeline (matched by name then). */
+    event: { id?: string; name: string; location: string | null; meStackAt: string | null } | null;
 }
 
 // Every hand reel is a draft, kept until it's deleted: in memory, on the global

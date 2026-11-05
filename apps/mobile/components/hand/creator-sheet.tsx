@@ -1,7 +1,7 @@
 // components/hand/creator-sheet.tsx
 //
 // The creator profile from inside the editor (components/hand/creator-form):
-// asked once, on the first export, when it isn't set up in You → Your brand
+// asked once, on the first export, when it isn't set up in Profile → Your brand
 // yet ("Not now" exports without it); opened again from the End card tool,
 // where it also switches the end card on this reel. Changes are the profile's,
 // so they go on every reel.
@@ -54,8 +54,8 @@ export function CreatorSheet({ visible, mode, initial, background, reelStyle, ou
                             <Text style={t.titleL}>{mode === 'export' ? 'Sign your reels' : 'Your brand'}</Text>
                             <Text style={[t.bodyS, { color: c.textSecondary }]}>
                                 {mode === 'export'
-                                    ? 'Your @handle goes in the corner of every reel, and each one ends on your end card. Set it once — you can change it any time in You → Your brand.'
-                                    : 'Your @handle, colours and end card go on every reel. You can also change them in You → Your brand.'}
+                                    ? 'Your @handle goes in the corner of every reel, and each one ends on your end card. Set it once — you can change it any time in Profile → Your brand.'
+                                    : 'Your @handle, colours and end card go on every reel. You can also change them in Profile → Your brand.'}
                             </Text>
                         </View>
 

@@ -3,7 +3,7 @@
 // The creator profile, edited: the end card previewed large with every
 // template as a thumbnail to pick from, the Instagram @handle and photo, the
 // line under the handle, the two brand colours and the call to action. Shared
-// by You → Your brand (app/creator.tsx) and the editor's sheet (first export,
+// by Profile → Your brand (app/creator.tsx) and the editor's sheet (first export,
 // End card); both keep it with setCreator. Everything previews live.
 
 import React, { useState } from 'react';

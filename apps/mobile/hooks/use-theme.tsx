@@ -2,7 +2,7 @@
 //
 // The active palette and text styles. AppThemeProvider wraps the redesigned
 // screens and follows the phone's light/dark setting unless the user picked
-// one in You. Anything rendered outside it — the scan flow and editor, which
+// one in Profile. Anything rendered outside it — the scan flow and editor, which
 // stay dark — gets the dark palette, the context's default.
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
@@ -47,7 +47,8 @@ function setStoredPreference(p: ThemePreference) {
     void AsyncStorage.setItem(PREF_KEY, p).catch(() => {});
 }
 
-export function AppThemeProvider({ children }: { children: React.ReactNode }) {
+/** `statusBarStyle` overrides the scheme's, for a screen that opens on a dark photo. */
+export function AppThemeProvider({ children, statusBarStyle }: { children: React.ReactNode; statusBarStyle?: 'light' | 'dark' }) {
     const system = useColorScheme();
     const focused = useIsFocused();
     const [preference, setPreference] = useState<ThemePreference>(storedPreference);
@@ -67,7 +68,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         <ThemeContext.Provider value={value}>
             {children}
             {/* Only while focused, so a dark legacy screen pushed on top gets the root's light bar back. */}
-            {focused ? <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /> : null}
+            {focused ? <StatusBar style={statusBarStyle ?? (scheme === 'dark' ? 'light' : 'dark')} /> : null}
         </ThemeContext.Provider>
     );
 }

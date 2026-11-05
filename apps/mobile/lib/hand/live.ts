@@ -15,7 +15,7 @@ export async function prefillFromLive(id: string): Promise<void> {
     const at = snap ? new Date(snap.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null;
     updateHandDraft((d) => ({
         ...d,
-        event: d.event ?? { name: live.name, location: live.location, meStackAt: snap ? at : null },
+        event: d.event ?? { id: live.id, name: live.name, location: live.location, meStackAt: snap ? at : null },
         blinds: d.blinds.bigBlind || !snap?.big_blind ? d.blinds : {
             ...d.blinds,
             bigBlind: snap.big_blind,

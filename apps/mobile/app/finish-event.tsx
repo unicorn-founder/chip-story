@@ -91,7 +91,7 @@ function FinishEvent() {
                 await insertTypedSnapshot({ eventId: event.id, total: 0, notes: 'Busted out' });
             }
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            if (recap) router.replace('/(tabs)/studio');
+            if (recap) router.replace({ pathname: '/busto-share', params: { eventId: event.id } });
             else router.back();
         } catch (e) {
             Alert.alert('Could not save the result', e instanceof Error ? e.message : 'Please try again.');
@@ -168,7 +168,7 @@ function FinishEvent() {
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                         <Text style={t.labelM}>{busted ? 'Make a bust recap' : 'Make a recap'}</Text>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>Opens Studio with your run and result</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary }]}>Opens the recap with your run and result</Text>
                     </View>
                     <Icon name="sparkles" size={18} color={c.accentInk} />
                 </Pressable>

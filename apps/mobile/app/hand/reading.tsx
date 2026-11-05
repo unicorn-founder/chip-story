@@ -113,7 +113,7 @@ function HandReading() {
                         <Text style={t.displayM}>{done ? 'Cards read' : failed ? 'Couldn’t read it' : 'Reading the cards'}</Text>
                         <Text style={[t.bodyM, { color: c.textSecondary }]}>
                             {failed ? d.read.error : done ? 'Check them, then make it a reel.'
-                                : `${d.read.startedAt ? `${clock(Math.max(0, (now - d.read.startedAt) / 1000))} so far. ` : ''}Usually under a minute. You can leave — it keeps going, and your draft is in Studio when you come back.`}
+                                : `${d.read.startedAt ? `${clock(Math.max(0, (now - d.read.startedAt) / 1000))} so far. ` : ''}Usually under a minute. You can leave — it keeps going, and your draft is on your timeline when you come back.`}
                         </Text>
                     </View>
 

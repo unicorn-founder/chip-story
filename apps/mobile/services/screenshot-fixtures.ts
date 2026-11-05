@@ -8,6 +8,8 @@
 // Times are relative to app launch, so the "live" events always look live.
 
 import { Image } from 'react-native';
+import type { EventWithSnapshots } from '@/services/events';
+import type { Moment } from '@/services/moments';
 
 const STACK_PHOTO_URI = Image.resolveAssetSource(require('../assets/images/onboarding-stacks.jpg')).uri;
 
@@ -181,6 +183,35 @@ export function demoSnapshotsFor(eventId: string | undefined): DemoSnapshot[] {
 export function demoSnapshot(id: string | undefined): DemoSnapshot {
     return DEMO_SNAPSHOTS.find((s) => s.id === id) ?? DEMO_SNAPSHOTS[DEMO_SNAPSHOTS.length - 1];
 }
+
+/** Results of the finished demo events; WSOP is the one running (Live). */
+const DEMO_RESULTS: Record<string, Pick<EventWithSnapshots, 'result' | 'finish_place' | 'field_size' | 'payout' | 'finished_at'>> = {
+    'demo-home': { result: 'cashed', finish_place: 2, field_size: 9, payout: 140, finished_at: at(2, 23, 30) },
+    'demo-ept': { result: 'busted', finish_place: 412, field_size: 1_288, payout: 0, finished_at: '2026-08-22T01:30:00.000Z' },
+    'demo-irish': { result: 'cashed', finish_place: 3, field_size: 640, payout: 18_400, finished_at: '2026-04-05T23:10:00.000Z' },
+};
+
+/** The demo events as fetchEventsWithSnapshots returns them, newest first. */
+export function demoEventsWithSnapshots(): EventWithSnapshots[] {
+    return DEMO_EVENTS.map((e): EventWithSnapshots => ({
+        id: e.id, name: e.name, location: e.location, date: e.id === 'demo-home' ? isoDate(at(2, 12, 0)) : e.date,
+        buy_in: e.buy_in, starting_stack: e.starting_stack, currency: e.currency,
+        created_at: e.id === 'demo-home' ? at(2, 18, 0) : e.created_at,
+        game_type: e.id === 'demo-home' ? 'home' : 'tournament',
+        ...(DEMO_RESULTS[e.id] ?? { result: null, finish_place: null, field_size: 1_850, payout: null, finished_at: null }),
+        stack_snapshots: demoSnapshotsFor(e.id).map((x) => ({
+            id: x.id, event_id: x.event_id, total_value: x.total_value, big_blind: x.big_blind,
+            players_remaining: x.players_remaining, total_players: x.total_players, notes: x.notes,
+            photo_url: x.photo_url, source: 'scan' as const, created_at: x.created_at,
+        })),
+    })).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/** A photo and a note on the WSOP timeline. */
+export const DEMO_MOMENTS: Moment[] = [
+    { id: 'demo-moment-photo', event_id: 'demo-wsop', kind: 'photo', photo_url: STACK_PHOTO_URI, body: 'Feature table. Bubble in about an hour.', created_at: at(0, 19, 5) },
+    { id: 'demo-moment-note', event_id: 'demo-wsop', kind: 'note', photo_url: null, body: 'Seat 4 limps every button. Re-raise wide from the cutoff.', created_at: at(0, 16, 2) },
+];
 
 /** What the AI count returns for the demo photo: one denomination it was unsure of. */
 export const DEMO_AI_COUNT = {

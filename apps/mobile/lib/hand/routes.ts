@@ -17,7 +17,7 @@ export const HAND_ROUTES = {
     editor: '/hand/editor' as Href,
 };
 
-/** Entry point for the Capture sheet's "Make a hand reel" and Studio's "Hand reel" template. */
+/** Entry point for the Add sheet's "Hand reel" tile. */
 export const HAND_REEL_ROUTE = HAND_ROUTES.pick;
 
 /** Where the flow goes once the cards are read: fix-up, players (a bet hand) or the editor. */

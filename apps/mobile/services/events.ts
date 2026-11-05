@@ -11,6 +11,8 @@
 // supabase/app/migrations/20261104090000_results_and_stack_edits.sql.
 
 import { supabase } from '@/services/supabase';
+import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
+import { demoEventsWithSnapshots } from '@/services/screenshot-fixtures';
 
 export type GameType = 'tournament' | 'cash' | 'home';
 export type EventResult = 'busted' | 'cashed' | 'won';
@@ -54,6 +56,7 @@ const SNAPSHOT_COLUMNS = 'id, event_id, total_value, big_blind, players_remainin
 
 /** All of the user's events, newest first, each with its snapshots oldest → newest. */
 export async function fetchEventsWithSnapshots(): Promise<EventWithSnapshots[]> {
+    if (SCREENSHOT_MODE) return demoEventsWithSnapshots();
     const { data, error } = await supabase
         .from('events')
         .select(`${EVENT_COLUMNS}, stack_snapshots(${SNAPSHOT_COLUMNS})`)
