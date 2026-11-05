@@ -3,8 +3,10 @@
 // Hand reel — the editor, laid out like the story editor and CapCut
 // (components/editor/chrome.tsx): the reel preview on a stage, a playback row
 // (fullscreen · time · play · undo/redo), the clip as a frame strip with the
-// street lines you drag to nudge, and a track per layer. Any number of texts,
-// runout overlays (card or strip), photos, GIFs and sounds can go on the reel,
+// street lines you drag to nudge, and a track per layer — zoomable with a pinch
+// or − / + (components/hand/zoom-timeline) to place things to the tenth of a
+// second. Any number of texts, runout overlays (card or strip), photos, GIFs
+// and sounds can go on the reel,
 // each with its own span: select a bar to trim either end or move it, Split it
 // at the playhead (an overlay that leaves and comes back is two), Duplicate,
 // bring it forward or delete it. On the preview a layer has the same controls
@@ -47,6 +49,7 @@ import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
 import { ReelTracks, TRACK_INSET, type SpanEdge, type Track } from '@/components/hand/reel-tracks';
+import { ZoomTimeline } from '@/components/hand/zoom-timeline';
 import { CenterGuides, LayerHandle, type Guides, type LayerBox, type LayerChange } from '@/components/editor/layer-handle';
 import { StylePanel, type StyleTab } from '@/components/hand/style-panel';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
@@ -60,7 +63,7 @@ import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit } from '@/lib/hand/autoedit';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
-    actionSummary, buildStates, clock, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
+    actionSummary, buildStates, clock, clockTenths, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
     DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
@@ -204,6 +207,11 @@ function HandEditor() {
     const [platform, setPlatform] = useState<PlatformId | null>(null);
     const postingTo = usePostingTo();
     const [measured, setMeasured] = useState<Record<string, PartRect>>({});
+    // The timeline's zoom (1 = the whole clip across the screen), how far it is scrolled,
+    // and whether a drag on it is under way (the view then follows the playhead, not the finger).
+    const [zoom, setZoom] = useState(1);
+    const timelineScroll = useRef(0);
+    const [timelineDrag, setTimelineDrag] = useState(false);
     // Where each layer's box measures, the placement being dragged right now, and the centre lines it sits on.
     const [rects, setRects] = useState<Record<string, PartRect>>({});
     const [dragging, setDragging] = useState<{ id: string; place: Placement } | null>(null);
@@ -436,6 +444,7 @@ function HandEditor() {
 
     /** Brackets a drag (timeline nudge, trim, style slider): whatever changed becomes one undo step. */
     function recordDrag(on: boolean) {
+        setTimelineDrag(on);
         if (on) { dragStart.current = getHandDraft(); setPlaying(false); return; }
         // A scrub changes nothing; a nudge becomes one undo step.
         const before = dragStart.current;
@@ -1043,7 +1052,8 @@ function HandEditor() {
                     {writing ? null : (
                     <>
                     <PlaybackRow
-                        label={`${clock(time)} / ${clock(total)}`}
+                        // Zoomed in, the time to the tenth of a second.
+                        label={zoom >= 3 ? `${clockTenths(time)} / ${clock(total)}` : `${clock(time)} / ${clock(total)}`}
                         playing={running}
                         onPlay={togglePlay}
                         canUndo={past.current.length > 0}
@@ -1147,20 +1157,30 @@ function HandEditor() {
                                         </Pressable>
                                     </View>
                                 ) : null}
-                                <View style={{ paddingHorizontal: TRACK_INSET, paddingTop: 4 }}>
-                                    <TimelineStrip
-                                        duration={end + hold}
-                                        t={time}
-                                        frames={draft.frames}
-                                        markers={markers}
-                                        onScrub={(x) => { setPlaying(false); seek(x); }}
-                                        onMove={nudge}
-                                        onDragging={recordDrag}
-                                    />
-                                </View>
-                                <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+                                <ZoomTimeline
+                                    duration={end + hold}
+                                    t={time}
+                                    zoom={zoom}
+                                    onZoom={setZoom}
+                                    locked={timelineDrag}
+                                    scrollX={timelineScroll}
+                                    strip={(
+                                        <View style={{ paddingHorizontal: TRACK_INSET, paddingTop: 4 }}>
+                                            <TimelineStrip
+                                                duration={end + hold}
+                                                t={time}
+                                                frames={draft.frames}
+                                                markers={markers}
+                                                onScrub={(x) => { setPlaying(false); seek(x); }}
+                                                onMove={nudge}
+                                                onDragging={recordDrag}
+                                                scrollX={timelineScroll}
+                                            />
+                                        </View>
+                                    )}
+                                >
                                     <ReelTracks tracks={tracks} duration={end + hold} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag} />
-                                </ScrollView>
+                                </ZoomTimeline>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
                                     : <Toolbar items={tools} onPress={onTool} />}

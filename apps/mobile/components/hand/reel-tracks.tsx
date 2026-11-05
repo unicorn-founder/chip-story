@@ -109,7 +109,8 @@ function SpanBar({ track, width, duration, snaps, onSpan, onDragging }: {
     const responder = (edge: SpanEdge) => PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
+        // A second finger is a pinch: the timeline's zoom takes over.
+        onPanResponderTerminationRequest: (e) => e.nativeEvent.touches.length > 1,
         onPanResponderGrant: () => {
             g.current = { from: live.current.span.from, to: live.current.span.to, snapped: false };
             live.current.onDragging(true);
