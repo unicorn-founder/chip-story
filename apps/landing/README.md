@@ -1,4 +1,4 @@
-# Poker Creator — marketing site
+# PokerCreator.ai — marketing site
 
 The public landing page plus privacy, terms and support. Deploys to
 **chipsstory.com**.
@@ -57,7 +57,7 @@ drawn in HTML. Only AI hook and caption ideas are marked "Coming soon".
 `src/app/opengraph-image.jpg` and `twitter-image.jpg` (with `.alt.txt` files)
 are the 1200×630 preview WhatsApp, iMessage, Slack and X show for every page.
 It's the light brand with the turn from the sample hand reel; the reel's
-"Chips Story" overlay label is covered with "Poker Creator". `metadataBase` in
+"Chips Story" overlay label is covered with "PokerCreator.ai". `metadataBase` in
 the root layout makes the image URL absolute (`https://chipsstory.com/…`), which
 messaging apps require; in `next dev` it points at localhost instead. WhatsApp
 caches previews per URL, so a changed image can take a while to show.

@@ -17,20 +17,20 @@ const mono = Geist_Mono({ subsets: ['latin'], display: 'swap', variable: '--font
 export const metadata: Metadata = {
     metadataBase: new URL('https://chipsstory.com'),
     title: {
-        default: 'Poker Creator — The creator studio for poker',
-        template: '%s — Poker Creator',
+        default: 'PokerCreator.ai — The creator studio for poker',
+        template: '%s — PokerCreator.ai',
     },
     description:
         'Capture an all-in on your phone and turn it into a Reel with a hook, hand graphics and the full runout. Count your stack from one photo and show the climb. The creator studio for poker players.',
     openGraph: {
         type: 'website',
-        siteName: 'Poker Creator',
-        title: 'Poker Creator — Every hand, ready to post',
+        siteName: 'PokerCreator.ai',
+        title: 'PokerCreator.ai — Every hand, ready to post',
         description: 'The creator studio for every poker player. Film the all-in, post the Reel. No editing skills needed.',
     },
     twitter: {
         card: 'summary_large_image',
-        title: 'Poker Creator — Every hand, ready to post',
+        title: 'PokerCreator.ai — Every hand, ready to post',
         description: 'The creator studio for every poker player. Film the all-in, post the Reel. No editing skills needed.',
     },
 };

@@ -43,5 +43,5 @@ export async function joinWaitlist(_previous: WaitlistState, formData: FormData)
         console.error('waitlist insert failed', res.status, await res.text().catch(() => ''));
         return { status: 'error', message: 'Something went wrong. Please try again.' };
     }
-    return { status: 'joined', message: 'You’re on the list. We’ll email you when Poker Creator launches.' };
+    return { status: 'joined', message: 'You’re on the list. We’ll email you when PokerCreator.ai launches.' };
 }

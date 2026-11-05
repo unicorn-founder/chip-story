@@ -1,4 +1,4 @@
-// The landing page. Poker Creator as the creator studio for every poker player:
+// The landing page. PokerCreator.ai as the creator studio for every poker player:
 // the pain first (editing is what kept players from posting), then what you can
 // make, the hand editor (hook, hand overlay, runout, export), stack tracking
 // and pricing.
@@ -48,7 +48,7 @@ function Editor() {
         <div className={`${styles.editor} dark-island`}>
             <div className={styles.editorBar}>
                 <span className={styles.editorDots} aria-hidden="true"><i /><i /><i /></span>
-                <span>Poker Creator / Hand editor</span>
+                <span>PokerCreator.ai / Hand editor</span>
             </div>
             <div className={styles.editorBody}>
                 <Reel
@@ -105,7 +105,7 @@ function Hero() {
                     </h1>
                     <p className={styles.lede}>
                         Good poker content used to mean hours of editing. Now it takes your phone and a break:
-                        film the all-in, and Poker Creator turns it into a Reel with a hook, hand graphics and the
+                        film the all-in, and PokerCreator.ai turns it into a Reel with a hook, hand graphics and the
                         full runout. No editing skills, no crew. Anyone can be a poker creator.
                     </p>
                     <div className={styles.heroForm}>
@@ -147,7 +147,7 @@ function Studio() {
                     <Overline>The studio</Overline>
                     <h2 className={styles.h2}>Keep the story. <em>Skip the editing grind.</em></h2>
                     <p className={styles.sectionLede}>
-                        Poker is hard to film and harder to explain. Poker Creator knows what a hand, a runout and a
+                        Poker is hard to film and harder to explain. PokerCreator.ai knows what a hand, a runout and a
                         tournament look like, so making the post feels like choosing the story you want to tell.
                     </p>
                 </div>
@@ -166,7 +166,7 @@ function Studio() {
                             <span className={styles.kicker}>Runout reels</span>
                             <h3>Make the runout part of the story</h3>
                             <p>
-                                Film the all-in on your phone. Poker Creator reads both hands and the board, times
+                                Film the all-in on your phone. PokerCreator.ai reads both hands and the board, times
                                 every street and shows the equity swing as each card lands. Build the suspense
                                 street by street, and check every card before you share.
                             </p>
@@ -219,7 +219,7 @@ function Studio() {
 
 function Stacks() {
     const points = [
-        ['Counted in one photo', 'Line up your stacks and take one picture. Poker Creator reads every chip and adds up the value.'],
+        ['Counted in one photo', 'Line up your stacks and take one picture. PokerCreator.ai reads every chip and adds up the value.'],
         ['Checked, not guessed', 'Chips that are hard to read are highlighted for you. Nothing you post is a silent guess.'],
         ['Tracked level by level', 'Every count lands on the event timeline: current stack, big blinds, your peak and the swings.'],
         ['Stories and posters', 'Turn any count into a stack story, or the whole day into a chart poster, in one tap.'],
@@ -231,7 +231,7 @@ function Stacks() {
                     <Overline>A tournament is a story, too</Overline>
                     <h2 className={styles.h2}>Snap the stack. <em>Show the climb.</em></h2>
                     <p className={styles.sectionLede}>
-                        Photograph your stack on every break and Poker Creator keeps the count, the chip set and the
+                        Photograph your stack on every break and PokerCreator.ai keeps the count, the chip set and the
                         graph from level to level. The climb, the comeback or the deep run is there when you want to
                         post it.
                     </p>
@@ -275,14 +275,14 @@ function Problem() {
                     <p className={styles.sectionLede}>
                         You don’t need a qualification to be a poker creator, just your phone and the all-in. What
                         stopped most players was the work: cutting the clip, typing in the cards, working out the
-                        equity, building the graphics. Poker Creator does that part, so posting takes minutes
+                        equity, building the graphics. PokerCreator.ai does that part, so posting takes minutes
                         instead of an evening.
                     </p>
                 </div>
-                <div className={`${styles.compare} ${styles.reveal}`} role="table" aria-label="Posting poker content, until now and with Poker Creator">
+                <div className={`${styles.compare} ${styles.reveal}`} role="table" aria-label="Posting poker content, until now and with PokerCreator.ai">
                     <div className={styles.compareHead} role="row">
                         <span role="columnheader">Until now</span>
-                        <span role="columnheader">With Poker Creator</span>
+                        <span role="columnheader">With PokerCreator.ai</span>
                     </div>
                     {rows.map(([before, after]) => (
                         <div key={before} className={styles.compareRow} role="row">
@@ -387,7 +387,7 @@ function Pricing() {
                     <Overline>Pricing</Overline>
                     <h2 className={styles.h2}>One plan. <em>Everything unlocked.</em></h2>
                     <p className={styles.sectionLede}>
-                        Poker Creator Pro is the whole studio. Pay monthly, or yearly and save a third.
+                        PokerCreator.ai Pro is the whole studio. Pay monthly, or yearly and save a third.
                     </p>
                 </div>
 
@@ -414,7 +414,7 @@ function Pricing() {
                 </div>
                 <div className={`${styles.priceCta} ${styles.reveal}`}>
                     <a href="#waitlist" className={styles.btnPrimary}>Join the waitlist</a>
-                    <span>Be first to try Pro when Poker Creator launches.</span>
+                    <span>Be first to try Pro when PokerCreator.ai launches.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
                     Pro is subscribed in the iPhone app. Prices in US dollars; the App Store shows your local price.
@@ -426,12 +426,12 @@ function Pricing() {
 
 function Faq() {
     const faqs = [
-        ['Who is Poker Creator for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
+        ['Who is PokerCreator.ai for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
         ['Do I need editing skills?', 'No. You capture, check the hand and pick the story. The formats are designed for you; making it yours is optional.'],
-        ['What does it cost?', `Poker Creator Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year in the US, with everything included. The App Store shows the price in your currency.`],
+        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year in the US, with everything included. The App Store shows the price in your currency.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
-        ['When can I get it?', 'Poker Creator is launching on iPhone. Join the waitlist and we’ll email you the day it’s out, and nothing else.'],
+        ['When can I get it?', 'PokerCreator.ai is launching on iPhone. Join the waitlist and we’ll email you the day it’s out, and nothing else.'],
         ['Do I need special chips?', 'No. Any chip set works. Photograph each denomination once and its colour and value are picked up for you.'],
     ];
     return (

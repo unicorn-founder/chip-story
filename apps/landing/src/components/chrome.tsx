@@ -21,9 +21,9 @@ export function Mark({ size = 22 }: { size?: number }) {
 
 export function Wordmark() {
     return (
-        <Link href="/" className={styles.wordmark} aria-label="Poker Creator home">
+        <Link href="/" className={styles.wordmark} aria-label="PokerCreator.ai home">
             <Mark />
-            <span>Poker Creator</span>
+            <span>PokerCreator.ai</span>
         </Link>
     );
 }
@@ -80,7 +80,7 @@ export function SiteFooter() {
             </div>
             <div className={styles.footerBase}>
                 <span>© {new Date().getFullYear()} Smaipa AI UG (haftungsbeschränkt)</span>
-                <span>Poker Creator is a content tool, not a gambling service. Play responsibly.</span>
+                <span>PokerCreator.ai is a content tool, not a gambling service. Play responsibly.</span>
             </div>
         </footer>
     );
