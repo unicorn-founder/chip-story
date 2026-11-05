@@ -31,6 +31,7 @@ import { Icon } from '@/components/cs/icon';
 import { Avatar } from '@/components/hand/reel-overlay';
 import { endCardOf } from '@/components/hand/end-card';
 import { useCreator } from '@/lib/hand/creator';
+import { unregisterPush } from '@/lib/push';
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 
@@ -80,6 +81,8 @@ export default function ProfileScreen() {
                 onPress: async () => {
                     analytics.reset();
                     setLoggingOut(true);
+                    // While still signed in: this phone stops getting this account's notifications.
+                    await unregisterPush();
                     await supabase.auth.signOut();
                     setLoggingOut(false);
                 },

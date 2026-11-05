@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navig
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import 'react-native-reanimated';
 
 import { useFonts } from 'expo-font';
@@ -22,7 +22,7 @@ import { GiphySDK } from '@giphy/react-native-sdk';
 import * as Notifications from 'expo-notifications';
 import { HandReadBanner } from '@/components/hand/read-banner';
 import { resumeReads } from '@/lib/hand/read';
-import { openDraft } from '@/lib/hand/store';
+import { draftRestored, openDraft } from '@/lib/hand/store';
 
 // Hold the native splash until auth has resolved and we are on the screen we
 // will stay on. Left to auto-hide, it dropped on the first JS frame — which
@@ -102,21 +102,34 @@ export default function RootLayout() {
         void resumeReads();
     }, []);
 
-    // A tapped "Your hand reel is ready" notification opens the reel, also from a cold start.
+    // A tapped "Your hand reel is ready" notification (local or pushed) opens the reel,
+    // also from a cold start: held until the user is in the app and the drafts are loaded.
+    const [tapped, setTapped] = useState<{ url: string; draftId: string | null } | null>(null);
     useEffect(() => {
-        const open = (r: Notifications.NotificationResponse | null) => {
+        const take = (r: Notifications.NotificationResponse | null) => {
             const data = r?.notification.request.content.data;
             if (typeof data?.url !== 'string' || !data.url.startsWith('/hand/')) return;
-            // The notification is about one draft: make it the one the flow shows.
-            if (typeof data.draftId === 'string' && !openDraft(data.draftId)) return;
-            router.push(data.url as never);
+            setTapped({ url: data.url, draftId: typeof data.draftId === 'string' ? data.draftId : null });
             // Handled once: the next cold start shouldn't open it again.
             void Notifications.clearLastNotificationResponseAsync();
         };
-        void Notifications.getLastNotificationResponseAsync().then(open);
-        const sub = Notifications.addNotificationResponseReceivedListener(open);
+        void Notifications.getLastNotificationResponseAsync().then(take);
+        const sub = Notifications.addNotificationResponseReceivedListener(take);
         return () => sub.remove();
-    }, [router]);
+    }, []);
+    const inApp = !isLoading && fontsReady && !!user && subscription === 'active';
+    useEffect(() => {
+        if (!tapped || !inApp) return;
+        let gone = false;
+        void draftRestored.then(() => {
+            if (gone) return;
+            setTapped(null);
+            // The notification is about one draft: make it the one the flow shows.
+            if (tapped.draftId && !openDraft(tapped.draftId)) return;
+            router.push(tapped.url as never);
+        });
+        return () => { gone = true; };
+    }, [tapped, inApp, router]);
 
     const userId = user?.id;
     useEffect(() => {

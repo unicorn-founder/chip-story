@@ -64,6 +64,8 @@ export interface ReadState {
     startedAt?: number;
     /** When the read reached the server: from then on it finishes there even if the app is suspended. */
     requestedAt?: number;
+    /** The server was asked to push when it's done (lib/push.ts); then no local notification. */
+    push?: boolean;
     frameCount?: number;
     error?: string;
     result?: RunoutResult;

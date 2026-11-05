@@ -5,7 +5,9 @@
 // overlay and composites the video on-device; this route never sees the video,
 // only a frame mosaic the client built from it (see app/lib/runout/read-runout).
 //
-//   POST { mosaicUrl, fps, cols, frameCount }
+//   POST { mosaicUrl, fps, cols, frameCount, jobId?, notify? }
+//   `notify`: the app has a push token and wants a push when the read is done
+//   (lib/push.ts) — it can't post its own once iOS has suspended it.
 //   With the eval key, also { model, overviewModel, zoomModel, zoom, effort } to
 //   A/B the reader without a restart.
 //
@@ -22,11 +24,12 @@
 // Auth: the app's Supabase session (Authorization: Bearer <access_token>), or
 // the eval secret in x-eval-key for scripts/runout-read.mjs.
 
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
 import { readRunout } from '@/app/lib/runout/read-runout';
 import { runout, CardCode } from '@/app/lib/runout/equity';
+import { pushToUser } from '@/app/lib/push';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -96,6 +99,20 @@ export async function POST(req: NextRequest) {
     const jobId = typeof body.jobId === 'string' && UUID.test(body.jobId) ? body.jobId : null;
     const fps = Number(body.fps), cols = Number(body.cols), frameCount = Number(body.frameCount);
 
+    // When the read is done, tell the user's devices: by then the app may be
+    // suspended or closed. Runs after the response, which ends early when the
+    // app goes away mid-read; it waits for the outcome either way.
+    let settle: (ok: boolean) => void = () => {};
+    const outcome = new Promise<boolean>((resolve) => { settle = resolve; });
+    if (body.notify === true && userId && jobId) {
+        after(async () => {
+            const ok = await outcome;
+            await pushToUser(userId, ok
+                ? { title: 'Your hand reel is ready', body: 'The cards are read. Check them and post it.', data: { url: '/hand/reading', draftId: jobId } }
+                : { title: 'We couldn’t read that clip', body: 'Open Poker Creator to try again or fill in the cards.', data: { url: '/hand/reading', draftId: jobId } });
+        });
+    }
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -152,12 +169,14 @@ export async function POST(req: NextRequest) {
                 await keep(jobId, userId, { result });
                 send(result);
                 close();
+                settle(true);
             } catch (e) {
                 console.error('[runout/read]', e);
                 const message = e instanceof Error ? e.message : 'Unknown error';
                 await keep(jobId, userId, { error: message });
                 send({ phase: 'error', error: message });
                 close();
+                settle(false);
             }
         },
         // The app went away mid-read: stop streaming, keep reading.
