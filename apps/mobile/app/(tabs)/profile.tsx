@@ -1,12 +1,14 @@
 // app/(tabs)/profile.tsx
 //
-// You (Figma "v2 · You"): lifetime numbers, appearance, subscription, legal
-// and account. Only reachable with an active subscription — the root layout
+// You (Figma "v2 · You"): lifetime numbers, your brand (the @handle, colours
+// and end card every hand reel is signed with), appearance, subscription,
+// legal and account. Only reachable with an active subscription — the root layout
 // routes everyone else to the paywall — so the account card always shows Pro.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
@@ -25,6 +27,10 @@ import { Card, Divider, LargeTitle, ListRow, Pill, SectionLabel, abbreviate } fr
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { DEMO_USER_EMAIL } from '@/services/screenshot-fixtures';
+import { Icon } from '@/components/cs/icon';
+import { Avatar } from '@/components/hand/reel-overlay';
+import { endCardOf } from '@/components/hand/end-card';
+import { useCreator } from '@/lib/hand/creator';
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 
@@ -125,6 +131,11 @@ export default function ProfileScreen() {
                     ) : null}
 
                     <View style={styles.section}>
+                        <SectionLabel label="Your brand" style={styles.sectionLabel} />
+                        <BrandCard />
+                    </View>
+
+                    <View style={styles.section}>
                         <SectionLabel label="Appearance" style={styles.sectionLabel} />
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                             {APPEARANCE.map((a) => (
@@ -203,6 +214,42 @@ export default function ProfileScreen() {
     );
 }
 
+/** The creator profile at a glance, or the nudge to set it up; opens You → Your brand. */
+function BrandCard() {
+    const { c: color, t: type } = useTheme();
+    const styles = useStyles(makeStyles);
+    const router = useRouter();
+    const creator = useCreator();
+    const open = () => { void Haptics.selectionAsync(); router.push('/creator' as Href); };
+    if (!creator) {
+        return (
+            <Card onPress={open} style={styles.brand}>
+                <View style={[styles.brandIcon, { backgroundColor: color.accentSoft }]}><Icon name="user" size={22} color={color.accentInk} /></View>
+                <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={type.labelL}>Sign your reels</Text>
+                    <Text style={[type.bodyS, { color: color.textSecondary }]}>Your Instagram, colours and end card on every hand reel</Text>
+                </View>
+                <Icon name="chevron-right" size={18} color={color.textTertiary} />
+            </Card>
+        );
+    }
+    return (
+        <Card onPress={open} style={styles.brand}>
+            <Avatar uri={creator.avatar} handle={creator.handle} size={48} />
+            <View style={{ flex: 1, gap: 4 }}>
+                <Text style={type.labelL} numberOfLines={1}>@{creator.handle}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {[creator.primary, creator.secondary].map((col, i) => (col
+                        ? <View key={i} style={[styles.dot, { backgroundColor: col, borderColor: color.borderSubtle }]} />
+                        : null))}
+                    <Text style={[type.bodyS, { color: color.textSecondary }]} numberOfLines={1}>{`End card · ${endCardOf(creator.outro).name}`}</Text>
+                </View>
+            </View>
+            <Icon name="chevron-right" size={18} color={color.textTertiary} />
+        </Card>
+    );
+}
+
 function Stat({ value, label, valueColor }: { value: string; label: string; valueColor?: string }) {
     const { c, t } = useTheme();
     return (
@@ -229,6 +276,9 @@ const makeStyles = (color: Palette) => StyleSheet.create({
         alignItems: 'center', justifyContent: 'center',
     },
     section: { gap: 10 },
+    brand: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+    brandIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+    dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1 },
     sectionLabel: { paddingHorizontal: 0 },
     rowDivider: { marginLeft: 62 },
     version: { color: color.textTertiary, textAlign: 'center', marginTop: 4 },

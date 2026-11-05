@@ -251,7 +251,7 @@ export function hookSuggestions(d: HandDraft, states: OverlayState[], madeHand?:
     const made = madeWord(madeHand, lang);
     // One pair is no story, and "A pair vs A9" reads as aces.
     if (made && vs) out.push(w.vs(made, vs));
-    if (start != null && start < 35 && endEq === 100) out.push(w.thenThe(start, d.reveals.river !== null ? 'river' : 'turn'));
+    if (start != null && start < 35 && endEq === 100) out.push(w.thenThe(start, swingStreet(states)));
     if (start != null && start <= 25 && endEq === 100) out.push(w.dominated);
     if (low != null && low < 20 && endEq === 100) out.push(w.downTo(low));
     if (start != null && start >= 75 && endEq === 0) out.push(w.knowHow(start));
@@ -261,6 +261,18 @@ export function hookSuggestions(d: HandDraft, states: OverlayState[], madeHand?:
     }
     out.push(w.called);
     return [...new Set(out)].slice(0, 5);
+}
+
+/** The street on which my equity rose the most: the one a comeback hook names. */
+function swingStreet(states: OverlayState[]): 'flop' | 'turn' | 'river' {
+    const eq = STREETS.map((st) => states.find((s) => s.street === st)?.rows.find((r) => r.me)?.equity ?? null);
+    let best: 'flop' | 'turn' | 'river' = 'river';
+    let gain = -Infinity;
+    (['flop', 'turn', 'river'] as const).forEach((st, i) => {
+        const before = eq[i], after = eq[i + 1];
+        if (before != null && after != null && after - before > gain) { gain = after - before; best = st; }
+    });
+    return best;
 }
 
 /** "Three of a kind" for my hand on the full board, or null. */

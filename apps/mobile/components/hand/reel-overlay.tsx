@@ -29,7 +29,6 @@ import { formatChips } from '@/lib/hand/hand';
 import type { OverlayRow, OverlayState } from '@/lib/hand/timeline';
 import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
-import type { CreatorProfile } from '@/lib/hand/creator';
 
 export const CANVAS_W = 360;
 export const CANVAS_H = 640;
@@ -128,7 +127,7 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                                         <Avatar uri={l.avatar} handle={l.handle} size={44} />
                                         <View style={{ gap: 1, flexShrink: 1 }}>
                                             <Text style={[styles.badgeHandle, TEXT_FAMILY[reelStyle.hook.font]]} numberOfLines={1}>@{l.handle}</Text>
-                                            {l.platforms ? <Text style={styles.badgeLine} numberOfLines={1}>{l.platforms.toUpperCase()}</Text> : null}
+                                            {l.platforms ? <Text style={[styles.badgeLine, l.accent ? { color: l.accent } : null]} numberOfLines={1}>{l.platforms.toUpperCase()}</Text> : null}
                                         </View>
                                     </View>
                                 </View>
@@ -198,48 +197,26 @@ function Card({ state, stampText, eventName, location, watermark, tk, stamp }: {
 /** Instagram's story ring around the avatar: what viewers read as "a creator". */
 const RING = ['#F9CE34', '#EE2A7B', '#6228D7'] as const;
 
-/** The creator's photo in the ring, or their initial when there is none. */
-export function Avatar({ uri, handle, size }: { uri: string | null; handle: string; size: number }) {
-    const ring = Math.max(2.5, size * 0.055);
+/** The creator's photo in a ring — the story ring, or `ring` in one colour — or their initial without one. */
+export function Avatar({ uri, handle, size, ring }: { uri: string | null; handle: string; size: number; ring?: string }) {
+    const width = Math.max(2.5, size * 0.055);
     const gap = Math.max(2, size * 0.045);
-    const inner = size - 2 * (ring + gap);
-    return (
-        <LinearGradient colors={RING} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={{ width: size, height: size, borderRadius: size / 2, padding: ring }}>
-            <View style={{ flex: 1, borderRadius: size / 2, backgroundColor: '#0A0A0A', padding: gap }}>
-                {uri
-                    ? <Image source={{ uri }} style={{ width: inner, height: inner, borderRadius: inner / 2 }} contentFit="cover" transition={0} />
-                    : (
-                        <View style={{ width: inner, height: inner, borderRadius: inner / 2, backgroundColor: '#2A2C3A', alignItems: 'center', justifyContent: 'center' }}>
-                            <Text style={{ fontFamily: font.display, fontSize: inner * 0.42, color: '#FFFFFF' }}>{(handle[0] ?? '?').toUpperCase()}</Text>
-                        </View>
-                    )}
-            </View>
-        </LinearGradient>
+    const inner = size - 2 * (width + gap);
+    const face = (
+        <View style={{ flex: 1, borderRadius: size / 2, backgroundColor: '#0A0A0A', padding: gap }}>
+            {uri
+                ? <Image source={{ uri }} style={{ width: inner, height: inner, borderRadius: inner / 2 }} contentFit="cover" transition={0} />
+                : (
+                    <View style={{ width: inner, height: inner, borderRadius: inner / 2, backgroundColor: '#2A2C3A', alignItems: 'center', justifyContent: 'center' }}>
+                        <Text style={{ fontFamily: font.display, fontSize: inner * 0.42, color: '#FFFFFF' }}>{(handle[0] ?? '?').toUpperCase()}</Text>
+                    </View>
+                )}
+        </View>
     );
-}
-
-/**
- * What the reel ends on: three seconds after the clip, over its last frame
- * (blurred and darkened by the export): the avatar, the @handle, the call to
- * action in the hook's box and the platforms. Fills the whole canvas.
- */
-export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style }: { creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle> }) {
-    const h = reelStyle.hook;
-    const box = h.bg ?? reelStyle.overlay.accent;
-    return (
-        <DarkTheme>
-            <View style={[styles.canvas, styles.endCard, style]} pointerEvents="none" collapsable={false}>
-                <Avatar uri={creator.avatar} handle={creator.handle} size={124} />
-                <Text style={[styles.endHandle, TEXT_FAMILY[h.font]]} numberOfLines={1} adjustsFontSizeToFit>@{creator.handle}</Text>
-                {creator.cta ? (
-                    <Text style={[styles.endCta, TEXT_FAMILY[h.font], { backgroundColor: box, color: onColor(box) }]} numberOfLines={2}>
-                        {creator.cta.toUpperCase()}
-                    </Text>
-                ) : null}
-                {creator.platforms ? <Text style={[styles.endLine, TEXT_FAMILY[h.font]]} numberOfLines={2}>{creator.platforms.toUpperCase()}</Text> : null}
-            </View>
-        </DarkTheme>
-    );
+    const box = { width: size, height: size, borderRadius: size / 2, padding: width };
+    return ring
+        ? <View style={[box, { backgroundColor: ring }]}>{face}</View>
+        : <LinearGradient colors={RING} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={box}>{face}</LinearGradient>;
 }
 
 function hookStyle(h: TextLook): StyleProp<TextStyle> {
@@ -386,8 +363,4 @@ const styles = StyleSheet.create({
     badge: { flexDirection: 'row', alignItems: 'center', gap: 9, maxWidth: PART_W.badge },
     badgeHandle: { fontFamily: font.display, fontSize: 19, color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     badgeLine: { fontFamily: font.monoMedium, fontSize: 9, letterSpacing: 0.6, color: '#F5C542', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
-    endCard: { backgroundColor: 'rgba(8,9,16,0.5)', alignItems: 'center', paddingTop: 0.27 * CANVAS_H, paddingHorizontal: 28, gap: 14 },
-    endHandle: { fontFamily: font.display, fontSize: 32, letterSpacing: -0.6, color: '#FFFFFF', marginTop: 6 },
-    endCta: { fontFamily: font.display, fontSize: 17, letterSpacing: 0.3, textAlign: 'center', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, overflow: 'hidden' },
-    endLine: { fontFamily: font.display, fontSize: 14, letterSpacing: 0.4, color: '#F5C542', textAlign: 'center', marginTop: 4 },
 });

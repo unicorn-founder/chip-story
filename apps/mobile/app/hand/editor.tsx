@@ -13,7 +13,9 @@
 // ✕ to delete; tapping a selected text edits it. Export renders one transparent PNG per stretch
 // in which nothing changes, composites them onto the clip with ffmpeg-kit —
 // GIFs on top, still moving, and added sounds mixed in — saves the reel to
-// Photos and opens "Ready to post" (Figma 61:1083).
+// Photos and opens "Ready to post" (Figma 61:1083). With a creator profile the
+// reel ends on an end card after the clip; the timeline runs on through it and
+// the preview plays it, as the export does.
 //
 // Opened while the read is still running, it shows the progress and fills in
 // as the result lands.
@@ -37,7 +39,8 @@ import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { ReadySheet } from '@/components/hand/ready-sheet';
 import { CreatorSheet } from '@/components/hand/creator-sheet';
-import { CANVAS_H, CANVAS_W, EndCard, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
+import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
+import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
 import { ReelTracks, TRACK_INSET, type SpanEdge, type Track } from '@/components/hand/reel-tracks';
@@ -94,6 +97,8 @@ interface ExportJob {
 
 /** Seconds the end card holds after the clip. */
 const OUTRO_HOLD = 3;
+/** How long the end card takes to fade in, as in the export (lib/hand/video.ts). */
+const OUTRO_FADE = 0.35;
 
 type ExportPhase = 'render' | 'compose' | 'save';
 const PHASE_LABEL: Record<ExportPhase, string> = {
@@ -199,6 +204,10 @@ function HandEditor() {
     const [, setTick] = useState(0);
     const canvas = useRef<View>(null);
     const duration = d?.clip.duration ?? 0;
+    // With a creator profile the reel ends on the end card: the timeline runs on past
+    // the clip for as long as the export holds it, and the preview plays it there.
+    const hold = d && creator && (d.outro ?? true) ? OUTRO_HOLD : 0;
+    const total = duration + hold;
     const readDone = d?.read.step === 'done';
     const reading0 = d ? d.read.step !== 'done' && d.read.step !== 'error' : true;
     const id = d?.id;
@@ -210,8 +219,10 @@ function HandEditor() {
         p.timeUpdateEventInterval = 1 / 15;
     });
     useEventListener(player, 'timeUpdate', ({ currentTime }) => { if (player.playing) setTime(Math.min(duration, currentTime)); });
-    useEventListener(player, 'playingChange', ({ isPlaying }) => setPlaying(isPlaying));
-    useEventListener(player, 'playToEnd', () => { setPlaying(false); setTime(duration); });
+    // The clip stopping at its end isn't the reel stopping when the end card follows.
+    const atClipEnd = () => hold > 0 && player.currentTime >= duration - 0.1;
+    useEventListener(player, 'playingChange', ({ isPlaying }) => { if (isPlaying || !atClipEnd()) setPlaying(isPlaying); });
+    useEventListener(player, 'playToEnd', () => { setTime(duration); if (!hold) setPlaying(false); });
     // A fade needs a smoother playhead than placing overlays does.
     const anyFade = (d?.layers ?? []).some((l) => l.kind !== 'audio' && hasFade(l));
     useEffect(() => { player.timeUpdateEventInterval = anyFade ? 1 / 30 : 1 / 15; }, [player, anyFade]);
@@ -225,20 +236,33 @@ function HandEditor() {
     timeRef.current = time;
     useEffect(() => {
         if (!canPlay) return;
-        // Picks up where the frames left off, if the video became ready mid-play.
-        if (playing && !player.playing) { player.currentTime = timeRef.current; player.play(); }
+        // Picks up where the frames left off, if the video became ready mid-play; past the
+        // clip's end the end card plays on its own (below).
+        if (playing && !player.playing && timeRef.current < duration - 0.05) { player.currentTime = timeRef.current; player.play(); }
         if (!playing && player.playing) player.pause();
-    }, [playing, player, canPlay]);
+    }, [playing, player, canPlay, duration]);
     const frameRate = d?.frames?.fps ?? 6;
     useEffect(() => {
         if (canPlay || !playing) return;
         const timer = setInterval(() => setTime((x) => {
+            if (x >= duration) return x;
             const next = Math.min(duration, x + 1 / frameRate);
-            if (next >= duration) setPlaying(false);
+            if (next >= duration && !hold) setPlaying(false);
             return next;
         }), 1000 / frameRate);
         return () => clearInterval(timer);
-    }, [canPlay, playing, frameRate, duration]);
+    }, [canPlay, playing, frameRate, duration, hold]);
+    // The end card: once the clip has played out, the playhead runs on through the hold.
+    useEffect(() => {
+        if (!playing || !hold) return;
+        const timer = setInterval(() => setTime((x) => {
+            if (x < duration - 0.05) return x;
+            const next = Math.min(total, Math.max(x, duration) + 1 / 30);
+            if (next >= total) setPlaying(false);
+            return next;
+        }), 1000 / 30);
+        return () => clearInterval(timer);
+    }, [playing, hold, duration, total]);
     const clipVolume = d?.soundVolume ?? 1;
     useEffect(() => {
         player.volume = clipVolume;
@@ -247,7 +271,7 @@ function HandEditor() {
     /** Moves the playhead and the player with it: a scrub, a jump to a layer, a nudge. */
     const seek = (at: number) => {
         setTime(at);
-        player.currentTime = at;
+        player.currentTime = Math.min(at, duration);
     };
 
     useEffect(() => {
@@ -292,6 +316,8 @@ function HandEditor() {
     // The playhead at the very end (the clip finished playing) still shows the last moment:
     // spans end exclusively, so look a hair before it.
     const viewT = Math.min(time, end - 0.01);
+    /** The playhead is on the end card, after the clip: no layers, the card instead. */
+    const inOutro = hold > 0 && time >= end;
     const state = stateAt(states, viewT);
     const unsure = problemSlots(draft).length;
     const reading = draft.read.step !== 'done' && draft.read.step !== 'error';
@@ -299,7 +325,7 @@ function HandEditor() {
     const layers = layersOf(draft);
     const sel = layers.find((l) => l.id === selected) ?? null;
     const stampSpan = stampSpanOf(draft, stampFrom(draft, states));
-    const stampNow = draft.stamp !== 'none' && shownAt(stampSpan, viewT) ? STAMP_LABEL[draft.stamp] : null;
+    const stampNow = !inOutro && draft.stamp !== 'none' && shownAt(stampSpan, viewT) ? STAMP_LABEL[draft.stamp] : null;
 
     /** A user edit: one undo step. */
     function edit(fn: (x: HandDraft) => HandDraft) {
@@ -395,7 +421,7 @@ function HandEditor() {
 
     function togglePlay() {
         if (running) { setPlaying(false); return; }
-        if (time >= duration - 0.05) seek(0);
+        if (time >= total - 0.05) seek(0);
         setPlaying(true);
     }
 
@@ -603,7 +629,7 @@ function HandEditor() {
                 : []));
             const out = await compositeAndSave(cur.clip.uri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
-                outro: outroUri ? { uri: outroUri, hold: OUTRO_HOLD } : undefined,
+                outro: outroUri && outro ? { uri: outroUri, hold: OUTRO_HOLD, blur: endCardOf(outro.outro).blur } : undefined,
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }));
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -632,6 +658,8 @@ function HandEditor() {
     };
     const soundVolume = draft.soundVolume ?? 1;
     const tracks: Track[] = [
+        // The end card, after the clip: tap it to edit or remove it.
+        ...(hold && creator ? [{ key: 'outro', icon: 'user' as const, color: '#D1497B', parts: [{ t0: end, t1: end + hold, label: `End card · ${endCardOf(creator.outro).name}` }] }] : []),
         // Top layer first, as in CapCut.
         ...layers.filter(isVisual).reverse().map(layerTrack),
         ...(streetPoints.length ? [{
@@ -656,6 +684,7 @@ function HandEditor() {
         // Bring the playhead into the layer, so it shows on the preview with its handles.
         if (l && !shownAt(l, time)) { setPlaying(false); seek(l.from); }
         if (key === 'stamp' && !shownAt(stampSpan, time)) { setPlaying(false); seek(stampSpan.from); }
+        if (key === 'outro' && time < end) { setPlaying(false); seek(end + 0.6); }
         // With Style open, tapping an element keeps the panel and shows that element's tab.
         if (panel === 'style' && (l?.kind === 'text' || l?.kind === 'runout' || key === 'stamp')) {
             setSelected(key);
@@ -693,7 +722,9 @@ function HandEditor() {
         const saved = getCreator()!;
         const has = layersOf(draft).some((l) => l.kind === 'badge');
         if (has) {
-            setLayers((ls) => ls.map((l) => (l.kind === 'badge' ? { ...l, handle: saved.handle, avatar: saved.avatar, platforms: saved.platforms } as BadgeLayer : l)));
+            setLayers((ls) => ls.map((l) => (l.kind === 'badge'
+                ? { ...l, handle: saved.handle, avatar: saved.avatar, platforms: saved.platforms, accent: saved.secondary ?? undefined } as BadgeLayer
+                : l)));
         } else if (first || creatorMode === 'export') {
             setLayers((ls) => [...ls, badgeLayer(saved, end)]);
         }
@@ -714,9 +745,9 @@ function HandEditor() {
         { key: 'gif', label: 'GIF', icon: 'sparkles' },
         { key: 'audio', label: 'Audio', icon: 'music', active: panel === 'audio' || panel === 'video' },
         { key: 'stamp', label: 'Stamp', icon: 'trophy', active: panel === 'stamp' },
+        { key: 'endcard', label: 'End card', icon: 'user', active: hold > 0 },
         { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
         { key: 'action', label: 'Action', icon: 'zap', disabled: reading },
-        { key: 'endcard', label: 'End card', icon: 'user', active: !!creator && (draft.outro ?? true) },
     ];
     const spanTools: ToolItem[] = [
         { key: 'split', label: 'Split', icon: 'scissors', disabled: !canSplit },
@@ -736,6 +767,7 @@ function HandEditor() {
         action: [{ key: 'action', label: 'Edit', icon: 'pencil' }],
         stamp: [{ key: 'stamp', label: 'Change', icon: 'trophy' }, { key: 'style-stamp', label: 'Style', icon: 'palette' }, { key: 'delete-stamp', label: 'Delete', icon: 'trash', danger: true }],
         sound: [{ key: 'volume', label: 'Volume', icon: 'volume' }, { key: 'mute', label: soundVolume === 0 ? 'Unmute' : 'Mute', icon: 'volume' }],
+        outro: [{ key: 'endcard', label: 'Edit', icon: 'pencil' }, { key: 'outro-off', label: 'Remove', icon: 'trash', danger: true }],
     };
     const selectedTools = sel ? layerTools(sel) : selected ? fixedTools[selected] ?? null : null;
 
@@ -761,6 +793,7 @@ function HandEditor() {
         if (key === 'reset' && sel && isVisual(sel)) return resetPlace(sel);
         if (key === 'variant' && sel?.kind === 'runout') return patchLayer(sel.id, { variant: sel.variant === 'strip' ? 'card' : 'strip', place: DEFAULT_LAYOUT[sel.variant === 'strip' ? 'card' : 'strip'] } as Partial<RunoutLayer>);
         if (key === 'delete-stamp') { edit((x) => ({ ...x, stamp: 'none' })); setSelected(null); return; }
+        if (key === 'outro-off') { edit((x) => ({ ...x, outro: false })); setSelected(null); if (time > end) seek(end); return; }
         if (key === 'cards' || key === 'overlay' || key === 'stamp' || key === 'audio' || key === 'photo') openPanel(key);
     }
 
@@ -837,7 +870,7 @@ function HandEditor() {
             : writing.text.trim()
                 ? [...layers, { id: NEW_TEXT, kind: 'text', text: writing.text, look: writing.look, place: newTextPlace(), from: 0, to: end }]
                 : layers;
-    const onScreen = visibleAt(dragging ? live.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : live, viewT);
+    const onScreen = inOutro ? [] : visibleAt(dragging ? live.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : live, viewT);
 
     const reel = (
         <ReelPreview
@@ -848,6 +881,8 @@ function HandEditor() {
             fallbackUri={draft.clip.thumbUri}
             t={time}
             duration={end}
+            // Past the clip: its last frame, blurred, under the end card fading in, as the export draws it.
+            outro={inOutro && creator ? { creator, alpha: Math.min(1, (time - end) / OUTRO_FADE), still: frameAt(draft.frames, end) ?? draft.clip.thumbUri ?? null } : null}
             state={state}
             layers={onScreen}
             stamp={stampNow}
@@ -927,7 +962,7 @@ function HandEditor() {
                     {writing ? null : (
                     <>
                     <PlaybackRow
-                        label={`${clock(time)} / ${clock(duration)}`}
+                        label={`${clock(time)} / ${clock(total)}`}
                         playing={running}
                         onPlay={togglePlay}
                         canUndo={past.current.length > 0}
@@ -1000,7 +1035,7 @@ function HandEditor() {
                                 ) : null}
                                 <View style={{ paddingHorizontal: TRACK_INSET, paddingTop: 4 }}>
                                     <TimelineStrip
-                                        duration={end}
+                                        duration={end + hold}
                                         t={time}
                                         frames={draft.frames}
                                         markers={markers}
@@ -1010,7 +1045,7 @@ function HandEditor() {
                                     />
                                 </View>
                                 <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-                                    <ReelTracks tracks={tracks} duration={end} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag} />
+                                    <ReelTracks tracks={tracks} duration={end + hold} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag} />
                                 </ScrollView>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />

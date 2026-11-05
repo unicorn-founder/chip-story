@@ -140,8 +140,8 @@ export interface CompositeExtras {
     sounds: SoundMix[];
     /** The clip's own sound, 0..1. */
     soundVolume: number;
-    /** An end card after the clip: a 1080×1920 PNG over the last frame, held `hold` seconds. */
-    outro?: { uri: string; hold: number };
+    /** An end card after the clip: a 1080×1920 PNG over the last frame, held `hold` seconds, blurred if `blur`. */
+    outro?: { uri: string; hold: number; blur: boolean };
 }
 
 /** How long the end card's PNG takes to fade in over the held frame. */
@@ -183,7 +183,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
     const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
     // gblur, not boxblur: ffmpeg-kit "min" is the LGPL build, which has no boxblur.
-    const blur = outro ? `,gblur=sigma=28:enable='gte(t,${duration.toFixed(3)})'` : '';
+    const blur = outro?.blur ? `,gblur=sigma=28:enable='gte(t,${duration.toFixed(3)})'` : '';
     const chain = [`[0:v]${hold}scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1${blur}[v0]`];
     let v = 0;
     layers.forEach((l, i) => {

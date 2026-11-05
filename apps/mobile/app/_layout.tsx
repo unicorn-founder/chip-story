@@ -205,6 +205,7 @@ export default function RootLayout() {
                 <Stack.Screen name="type-stack" options={{ presentation: 'modal', headerShown: false }} />
                 <Stack.Screen name="finish-event" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="event-switcher" options={{ presentation: 'transparentModal', headerShown: false, animation: 'fade' }} />
+                <Stack.Screen name="creator" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/pick" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/record" options={{ presentation: 'fullScreenModal', headerShown: false }} />
                 <Stack.Screen name="hand/reading" options={{ presentation: 'card', headerShown: false }} />

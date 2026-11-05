@@ -79,7 +79,7 @@ const STREET: Record<ReelLang, Record<'flop' | 'turn' | 'river', string>> = {
 export const PHRASES = {
     en: {
         vs: (a: string, b: string) => `${a} vs ${b}`,
-        thenThe: (pct: number, street: 'turn' | 'river') => `${pct}% … and then the ${STREET.en[street]}`,
+        thenThe: (pct: number, street: 'flop' | 'turn' | 'river') => `${pct}% … and then the ${STREET.en[street]}`,
         dominated: 'Dominated… until the flop',
         downTo: (pct: number) => `Down to ${pct}% and still won it`,
         knowHow: (pct: number) => `${pct}% to win. You know how this ends`,
@@ -96,7 +96,7 @@ export const PHRASES = {
     },
     de: {
         vs: (a: string, b: string) => `${a} gegen ${b}`,
-        thenThe: (pct: number, street: 'turn' | 'river') => `${pct}% … und dann der ${STREET.de[street]}`,
+        thenThe: (pct: number, street: 'flop' | 'turn' | 'river') => `${pct}% … und dann der ${STREET.de[street]}`,
         dominated: 'Dominiert… bis zum Flop',
         downTo: (pct: number) => `Nur noch ${pct}% und trotzdem gewonnen`,
         knowHow: (pct: number) => `${pct}% zum Sieg. Ihr wisst, wie das ausgeht`,

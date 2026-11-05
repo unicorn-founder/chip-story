@@ -125,7 +125,11 @@ type Media = Span & Fades & { uri: string; /** Width ÷ height. */ aspect: numbe
 export type ImageLayer = Media & { kind: 'image' };
 export type GifLayer = Media & { kind: 'gif' };
 /** The creator's avatar and @handle, with their platforms under it; a copy of the profile when it was placed. */
-export type BadgeLayer = Span & Fades & { kind: 'badge'; handle: string; avatar: string | null; platforms: string; place: Placement };
+export type BadgeLayer = Span & Fades & {
+    kind: 'badge'; handle: string; avatar: string | null; platforms: string; place: Placement;
+    /** The line under the handle: the creator's secondary colour. */
+    accent?: string;
+};
 export type AudioLayer = Span & {
     kind: 'audio';
     /** file:// URI of the extracted sound (m4a). */

@@ -6,7 +6,8 @@
 //
 //   hook      — the first hook suggestion, centred, until just before the flop;
 //               on from the first frame (no fade in), which is the default cover
-//   event     — the event's name in an orange box right under the hook
+//   event     — the event's name right under the hook, in the brand's
+//               secondary colour (orange without one); the hook takes the primary
 //   strip     — the runout strip at the bottom, from when both hands are face
 //               up to the end, never moved per scene
 //   caption   — one key moment in caps, from the equity street by street:
@@ -22,8 +23,8 @@ import { DEFAULT_LAYOUT, newLayerId, type BadgeLayer, type HandDraft, type ReelL
 import { hookSuggestions, madeHand, type OverlayState } from '@/lib/hand/timeline';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
 import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand/words';
-import type { ReelStyle } from '@/lib/hand/style';
-import type { CreatorProfile } from '@/lib/hand/creator';
+import { onColor, type ReelStyle } from '@/lib/hand/style';
+import { brandOf, type CreatorProfile } from '@/lib/hand/creator';
 
 /**
  * Instagram's safe area on the 9:16 canvas, as fractions: its header sits above
@@ -34,9 +35,6 @@ export const SAFE = { top: 0.13, bottom: 0.87, right: 0.11, caption: 0.78 } as c
 
 /** Fades for any text the user adds, and the hook's. */
 export const TEXT_FADES = { fadeIn: 0.25, fadeOut: 0.3 } as const;
-
-/** The orange box the event name and the key moment sit in. */
-export const MOMENT_BG = '#F26B1D';
 
 /** A text layer's width before scaling on the 360-wide canvas (reel-overlay's PART_W.hook). */
 const TEXT_W = 312;
@@ -86,14 +84,18 @@ export interface AutoEdit {
 export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator, lang = reelLang() }: AutoEditOptions): AutoEdit {
     const dur = d.clip.duration > 0 ? d.clip.duration : 1;
     const layers: ReelLayer[] = [];
-    const moment = { ...style.hook, color: '#FFFFFF', bg: MOMENT_BG, bgOpacity: 1 } satisfies TextLook;
+    // The creator's brand: the hook in the primary colour (else as the reel's style has it),
+    // the event and the key moment in the secondary.
+    const { secondary } = brandOf(creator, style);
+    const hookLook: TextLook | undefined = creator?.primary ? { ...style.hook, color: onColor(creator.primary), bg: creator.primary, bgOpacity: 1 } : undefined;
+    const moment = { ...style.hook, color: onColor(secondary), bg: secondary, bgOpacity: 1 } satisfies TextLook;
 
     // Hook: until just before the flop lands, and never past four seconds.
     const hook = hookSuggestions(d, states, madeHand(d), lang)[0] ?? null;
     const flop = d.reveals.flop;
     const hookEnd = Math.min(dur, flop !== null && flop > 0 ? Math.max(HOOK_MIN, Math.min(HOOK_MAX, flop - 0.2)) : HOOK_MAX);
     if (hook) {
-        layers.push({ id: newLayerId(), kind: 'text', text: hook, place: centred(HOOK_Y, 1), from: 0, to: hookEnd, fadeOut: TEXT_FADES.fadeOut });
+        layers.push({ id: newLayerId(), kind: 'text', text: hook, look: hookLook, place: centred(HOOK_Y, 1), from: 0, to: hookEnd, fadeOut: TEXT_FADES.fadeOut });
         // The event right under it, smaller, for as long.
         const event = d.event?.name.trim();
         if (event) {
@@ -129,7 +131,7 @@ export const BADGE_PLACE = { x: 14 / CANVAS_W, y: SAFE.top, scale: 1 } as const;
 export function badgeLayer(creator: CreatorProfile, dur: number): BadgeLayer {
     return {
         id: newLayerId(), kind: 'badge', handle: creator.handle, avatar: creator.avatar, platforms: creator.platforms,
-        place: BADGE_PLACE, from: 0, to: dur, fadeOut: 0.3,
+        accent: creator.secondary ?? undefined, place: BADGE_PLACE, from: 0, to: dur, fadeOut: 0.3,
     };
 }
 

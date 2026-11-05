@@ -3,7 +3,8 @@
 // The editor's video preview (Figma 53:481 / 66:2946): the clip as a 9:16
 // frame with the reel overlay on top, scaled from its 360×640 canvas. The clip
 // plays in a native video player, with its sound, when the editor passes one;
-// without one it shows the frame the read sampled at `t`.
+// without one it shows the frame the read sampled at `t`. Past the clip's end it
+// shows the end card over the last frame.
 
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -13,6 +14,8 @@ import { radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
+import { EndCard, endCardOf } from '@/components/hand/end-card';
+import type { CreatorProfile } from '@/lib/hand/creator';
 import type { FrameSet, VisualLayer } from '@/lib/hand/store';
 import type { ReelStyle } from '@/lib/hand/style';
 import type { OverlayState } from '@/lib/hand/timeline';
@@ -24,7 +27,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -33,6 +36,8 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, s
     t: number;
     /** The clip's length: with it, layers fade in and out as they do in the export. */
     duration?: number;
+    /** Past the clip's end: the end card over `still` (the last frame, blurred if the template wants); `alpha` while it fades in. */
+    outro?: { creator: CreatorProfile; alpha: number; still: string | null } | null;
     state: OverlayState | null;
     layers: VisualLayer[];
     stamp: string | null;
@@ -62,6 +67,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, s
             {player ? (
                 <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} pointerEvents="none" />
             ) : src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} cachePolicy="memory" /> : null}
+            {outro?.still ? <Image source={{ uri: outro.still }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} blurRadius={endCardOf(outro.creator.outro).blur ? 16 : 0} /> : null}
             <View
                 style={{
                     position: 'absolute', width: CANVAS_W, height: CANVAS_H,
@@ -69,7 +75,9 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, s
                     transform: [{ scale }],
                 }}
             >
-                <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} />
+                {outro
+                    ? <EndCard creator={outro.creator} reelStyle={reelStyle} style={{ opacity: outro.alpha }} />
+                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} />}
             </View>
             {children}
             {!playing && !bare ? (

@@ -1,10 +1,11 @@
 // lib/hand/creator.ts
 //
-// The creator behind the reels, entered once: the @handle, an avatar, the line
-// under the handle ("Twitch · YouTube") and the end card's call to action.
-// Auto edit puts a handle badge on every reel and an end card after it from
-// this; with no profile a reel has neither. It is asked for on the first
-// export, and only once — "Not now" is remembered too.
+// The creator behind the reels, set once — in You → Your brand, or when the
+// first export asks: the Instagram @handle, an avatar, the line under the
+// handle ("Twitch · YouTube"), two brand colours, the end card template and its
+// call to action. Auto edit puts a handle badge on every reel and the end card
+// after it from this, in the brand colours; with no profile a reel has neither.
+// The first export asks only once — "Not now" is remembered too.
 //
 // Kept on the phone (AsyncStorage); the avatar is a square JPEG copied into
 // the app's documents, since a Photos file may not be readable later.
@@ -13,6 +14,11 @@ import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import type { ReelStyle } from '@/lib/hand/style';
+import { reelLang } from '@/lib/hand/words';
+
+/** End card layouts; components/hand/end-card.tsx draws them. */
+export type OutroTemplate = 'spotlight' | 'black' | 'brand' | 'gradient' | 'card' | 'lower' | 'poster' | 'split' | 'neon';
 
 export interface CreatorProfile {
     /** Without the @. */
@@ -23,6 +29,31 @@ export interface CreatorProfile {
     platforms: string;
     /** The end card's call to action, e.g. "Follow for more poker". */
     cta: string;
+    /** The hook and the end card's button; null follows the reel's style. */
+    primary: string | null;
+    /** The event and key-moment boxes, the line under the handle; null is orange. */
+    secondary: string | null;
+    outro: OutroTemplate;
+}
+
+/** The key moment's box when no secondary colour is set. */
+export const DEFAULT_SECONDARY = '#F26B1D';
+
+/** Fills in fields a profile saved by an older version doesn't have. */
+function normalize(p: Partial<CreatorProfile> & { handle: string }): CreatorProfile {
+    return { avatar: null, platforms: '', cta: '', primary: null, secondary: null, outro: 'spotlight', ...p };
+}
+
+const CTA = { en: 'Follow for more poker', de: 'Folgen für mehr Poker' } as const;
+
+/** A profile to fill in: no handle yet, the call to action in the reel's language. */
+export function newCreator(): CreatorProfile {
+    return normalize({ handle: '', cta: CTA[reelLang()] });
+}
+
+/** The colours a reel is branded in: the creator's, else the reel style's hook box and orange. */
+export function brandOf(c: CreatorProfile | null, style: ReelStyle): { primary: string; secondary: string } {
+    return { primary: c?.primary ?? style.hook.bg ?? style.overlay.accent, secondary: c?.secondary ?? DEFAULT_SECONDARY };
 }
 
 const KEY = 'creator_profile_v1';
@@ -35,7 +66,7 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 export const creatorRestored: Promise<void> = AsyncStorage.multiGet([KEY, ASKED_KEY]).then(([[, p], [, a]]) => {
-    if (p) profile = JSON.parse(p) as CreatorProfile;
+    if (p) profile = normalize(JSON.parse(p) as CreatorProfile);
     asked = a === '1';
     emit();
 }).catch(() => {});
@@ -50,7 +81,7 @@ export function creatorAsked(): boolean {
 }
 
 export function setCreator(next: CreatorProfile | null) {
-    profile = next ? { ...next, handle: cleanHandle(next.handle) } : null;
+    profile = next ? normalize({ ...next, handle: cleanHandle(next.handle) }) : null;
     asked = true;
     void AsyncStorage.multiSet([[KEY, JSON.stringify(profile)], [ASKED_KEY, '1']]).catch(() => {});
     if (!profile) void AsyncStorage.removeItem(KEY).catch(() => {});
