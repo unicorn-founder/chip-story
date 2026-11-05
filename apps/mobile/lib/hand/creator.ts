@@ -16,6 +16,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ReelStyle } from '@/lib/hand/style';
 import { reelLang } from '@/lib/hand/words';
+import { rebaseFiles } from '@/lib/hand/store';
 
 /** End card layouts; components/hand/end-card.tsx draws them. */
 export type OutroTemplate = 'spotlight' | 'black' | 'brand' | 'gradient' | 'card' | 'lower' | 'poster' | 'split' | 'neon';
@@ -66,7 +67,8 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 export const creatorRestored: Promise<void> = AsyncStorage.multiGet([KEY, ASKED_KEY]).then(([[, p], [, a]]) => {
-    if (p) profile = normalize(JSON.parse(p) as CreatorProfile);
+    // The avatar is a file in the app's container, which moves on every update.
+    if (p) profile = normalize(JSON.parse(rebaseFiles(p)) as CreatorProfile);
     asked = a === '1';
     emit();
 }).catch(() => {});

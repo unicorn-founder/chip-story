@@ -127,7 +127,7 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     label: { fontFamily: font.monoMedium, fontSize: 10, letterSpacing: 0.8, height: LABEL_H, lineHeight: LABEL_H - 4 },
     line: { width: 2, height: STRIP_H },
     dot: { position: 'absolute', top: LABEL_H + STRIP_H - 13, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
-    playhead: { position: 'absolute', top: LABEL_H - 4, width: 2, height: STRIP_H + 8, borderRadius: 1 },
+    playhead: { position: 'absolute', top: LABEL_H - 4, width: 3, marginLeft: -1.5, height: STRIP_H + 8, borderRadius: 1.5 },
     tick: { position: 'absolute', bottom: 0, height: STRIP_H, flexDirection: 'row', alignItems: 'flex-end' },
     tickLine: { width: 1, height: 7, backgroundColor: 'rgba(255,255,255,0.85)' },
     tickText: {

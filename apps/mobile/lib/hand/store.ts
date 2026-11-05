@@ -314,6 +314,18 @@ function saveCurrent() {
 }
 
 /** The drafts saved by earlier runs, loaded once at start-up; drafts already in memory win. */
+/**
+ * File URIs in saved JSON, moved to this install's container. iOS gives an app a
+ * new container path on every update (and on a reinstall), so a draft's clip,
+ * frames, sounds and photos — saved as absolute file:// URIs — would point at a
+ * folder that no longer exists. The files themselves moved with the app.
+ */
+export function rebaseFiles(json: string): string {
+    const here = (FileSystem.documentDirectory ?? '').replace(/Documents\/$/, '');
+    if (!here) return json;
+    return json.replace(/file:\/\/[^"]*?\/Data\/Application\/[0-9A-Fa-f-]{36}\//g, here);
+}
+
 export const draftRestored: Promise<void> = (async () => {
     try {
         const legacy = await FileSystem.readAsStringAsync(LEGACY_FILE).catch(() => null);
@@ -329,7 +341,7 @@ export const draftRestored: Promise<void> = (async () => {
             if (!f.endsWith('.json')) continue;
             const id = f.slice(0, -5);
             if (drafts[id]) continue;
-            try { drafts[id] = JSON.parse(await FileSystem.readAsStringAsync(`${DRAFT_DIR}${f}`)) as HandDraft; } catch { /* a broken file is skipped */ }
+            try { drafts[id] = JSON.parse(rebaseFiles(await FileSystem.readAsStringAsync(`${DRAFT_DIR}${f}`))) as HandDraft; } catch { /* a broken file is skipped */ }
         }
         if (!currentId) {
             const id = await FileSystem.readAsStringAsync(CURRENT_FILE).catch(() => null);

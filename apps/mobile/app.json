@@ -106,7 +106,14 @@
           "deploymentTarget": "15.1"
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Chips Story uses the microphone to record voice-overs for your hand reels."
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

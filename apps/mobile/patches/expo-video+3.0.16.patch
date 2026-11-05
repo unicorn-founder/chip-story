@@ -1,0 +1,15 @@
+diff --git a/node_modules/expo-video/ios/VideoManager.swift b/node_modules/expo-video/ios/VideoManager.swift
+--- a/node_modules/expo-video/ios/VideoManager.swift
++++ b/node_modules/expo-video/ios/VideoManager.swift
+@@ -72,6 +72,11 @@
+ 
+   private func setAudioSession() {
+     let audioSession = AVAudioSession.sharedInstance()
++    // Chips Story: a recorder (the reel editor's voice-over) owns the session; switching it to
++    // .playback would stop the recording. Video plays fine under .playAndRecord.
++    if audioSession.category == .playAndRecord {
++      return
++    }
+     let audioMixingMode = findAudioMixingMode()
+     var audioSessionCategoryOptions: AVAudioSession.CategoryOptions = audioSession.categoryOptions
+ 

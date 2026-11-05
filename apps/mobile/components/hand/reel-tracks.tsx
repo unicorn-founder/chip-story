@@ -38,8 +38,10 @@ const SNAP_PX = 8;
 /** Same inset as the frame strip above, so bars line up with the clip. */
 export const TRACK_INSET = 16;
 
-export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, onDragging }: {
+export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, onDragging, adders = [] }: {
     tracks: Track[]; duration: number; t: number; selected: string | null; onSelect: (key: string) => void;
+    /** Rows above the tracks that say what else can go on the reel ("+ Add audio"), as in CapCut. */
+    adders?: { key: string; label: string; icon: IconName; onPress: () => void }[];
     /** A span being trimmed or moved, live; the editor clamps it. */
     onSpan: (key: string, from: number, to: number, edge: SpanEdge) => void;
     /** A trim or move starting and ending: the editor makes it one undo step. */
@@ -54,6 +56,13 @@ export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, on
     return (
         <View style={{ paddingHorizontal: TRACK_INSET, gap: 5, paddingTop: 6 }}>
             <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 5 }}>
+                {width > 0 ? adders.map((a) => (
+                    <Pressable key={a.key} onPress={() => { void Haptics.selectionAsync(); a.onPress(); }} accessibilityRole="button" accessibilityLabel={a.label}
+                        style={[s.adder, { borderColor: c.borderStrong, backgroundColor: c.raised }]}>
+                        <Icon name="plus" size={12} color={c.textSecondary} />
+                        <Text style={[s.adderText, { color: c.textSecondary }]} numberOfLines={1}>{a.label}</Text>
+                    </Pressable>
+                )) : null}
                 {width > 0 ? tracks.map((tr) => {
                     const on = selected === tr.key;
                     if (on && tr.span) {
@@ -174,5 +183,10 @@ const s = StyleSheet.create({
     warn: { width: 9, height: 9, borderRadius: 5, borderWidth: 1.5, borderColor: '#FFFFFF' },
     handle: { position: 'absolute', top: 0, width: HANDLE_W, height: ROW_H, alignItems: 'center', justifyContent: 'center' },
     grip: { width: 2, height: 10, borderRadius: 1 },
-    playhead: { position: 'absolute', top: -4, bottom: -4, width: 2, marginLeft: -1, borderRadius: 1 },
+    playhead: { position: 'absolute', top: -4, bottom: -4, width: 3, marginLeft: -1.5, borderRadius: 1.5 },
+    adder: {
+        height: ROW_H, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10,
+        borderRadius: 5, borderWidth: 1, borderStyle: 'dashed', alignSelf: 'stretch',
+    },
+    adderText: { fontFamily: font.sansMedium, fontSize: 11.5 },
 });

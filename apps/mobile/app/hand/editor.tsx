@@ -54,6 +54,10 @@ import { ZoomTimeline } from '@/components/hand/zoom-timeline';
 import { CenterGuides, LayerHandle, type Guides, type LayerBox, type LayerChange } from '@/components/editor/layer-handle';
 import { StylePanel, type StyleTab } from '@/components/hand/style-panel';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
+import { SfxPanel } from '@/components/hand/sfx-panel';
+import { RecordPanel } from '@/components/hand/record-panel';
+import { keepSoundEffect, type SoundEffect } from '@/lib/hand/sfx';
+import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { GifSheet } from '@/components/editor/sheets';
 import { TextComposer } from '@/components/editor/text-composer';
 import type { ReelStyle } from '@/lib/hand/style';
@@ -72,7 +76,7 @@ import {
     type AudioLayer, type BadgeLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
 } from '@/lib/hand/store';
 import type { ActionType } from '@/lib/hand/hand';
-import { REEL_H, REEL_W, extractSound, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
+import { REEL_H, REEL_W, extractSound, probeDuration, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
 
 export default function HandEditorRoute() {
     return (
@@ -85,7 +89,7 @@ export default function HandEditorRoute() {
 /** The id the preview gives a new text while it is being written. */
 const NEW_TEXT = 'new-text';
 
-type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade' | 'safe';
+type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade' | 'safe' | 'sfx' | 'record';
 
 /** The preview toggle's order: no platform UI, then each platform's. */
 const PREVIEW_CYCLE: (PlatformId | null)[] = [null, 'ig-reels', 'ig-stories', 'tiktok'];
@@ -290,11 +294,17 @@ function HandEditor() {
         }), 1000 / 30);
         return () => clearInterval(timer);
     }, [playing, hold, duration, total]);
+    // A voice-over being recorded: where it started. The clip and the other sounds play muted meanwhile.
+    const [voice, setVoice] = useState<{ from: number } | null>(null);
     const clipVolume = d?.soundVolume ?? 1;
+    const clipMuted = clipVolume === 0 || !!voice;
+    // Added sounds, voice-overs and effects heard in the preview, in step with the clip.
+    const soundLayers = (d?.layers ?? []).filter((l): l is AudioLayer => l.kind === 'audio');
+    useLayerSounds(soundLayers, time, playing, !!voice);
     useEffect(() => {
         player.volume = clipVolume;
-        player.muted = clipVolume === 0;
-    }, [player, clipVolume]);
+        player.muted = clipMuted;
+    }, [player, clipVolume, clipMuted]);
     /** Moves the playhead and the player with it: a scrub, a jump to a layer, a nudge. */
     const seek = (at: number) => {
         setTime(at);
@@ -589,6 +599,45 @@ function HandEditor() {
         }
     }
 
+    async function addSoundEffect(fx: SoundEffect) {
+        try {
+            const sid = newLayerId();
+            const uri = await keepSoundEffect(fx, `${workDir(draft.id)}sounds/`, sid);
+            const from = newSpan().from;
+            addLayer({ id: sid, kind: 'audio', uri, name: fx.name, offset: 0, length: fx.length, volume: 1, from, to: Math.min(end, from + fx.length) });
+        } catch (err) {
+            Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another one.');
+        }
+    }
+
+    /** A voice-over starts: the clip plays, muted, from the playhead. */
+    function startVoice() {
+        setSelected(null);
+        setVoice({ from: Math.round(time * 100) / 100 });
+        setPlaying(true);
+    }
+
+    /** A voice-over ends: it goes on the reel from where it started. */
+    async function stopVoice(recording: string | null) {
+        const from = voice?.from ?? 0;
+        setPlaying(false);
+        setVoice(null);
+        if (!recording) return;
+        try {
+            const sid = newLayerId();
+            const dir = `${workDir(draft.id)}sounds/`;
+            await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+            const uri = `${dir}${sid}.m4a`;
+            await FileSystem.copyAsync({ from: recording, to: uri });
+            const length = await probeDuration(uri);
+            const n = layers.filter((l) => l.kind === 'audio' && l.name.startsWith('Voice-over')).length;
+            addLayer({ id: sid, kind: 'audio', uri, name: n ? `Voice-over ${n + 1}` : 'Voice-over', offset: 0, length, volume: 1, from, to: Math.min(end, from + length) });
+            seek(from);
+        } catch (err) {
+            Alert.alert('Could not add the recording', err instanceof Error ? err.message : 'Try again.');
+        }
+    }
+
     /** `checked`: the coverage warning was seen and waved through (or fixed). */
     async function runExport(still = false, checked = false) {
         const cur = getHandDraft();
@@ -832,7 +881,7 @@ function HandEditor() {
         { key: 'overlay', label: 'Overlay', icon: 'layers', active: panel === 'overlay' },
         { key: 'photo', label: 'Photo', icon: 'image', active: panel === 'photo' },
         { key: 'gif', label: 'GIF', icon: 'sparkles' },
-        { key: 'audio', label: 'Audio', icon: 'music', active: panel === 'audio' || panel === 'video' },
+        { key: 'audio', label: 'Audio', icon: 'music', active: panel === 'audio' || panel === 'video' || panel === 'sfx' || panel === 'record' },
         { key: 'stamp', label: 'Stamp', icon: 'trophy', active: panel === 'stamp' },
         { key: 'endcard', label: 'End card', icon: 'user', active: hold > 0 },
         { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
@@ -1125,8 +1174,13 @@ function HandEditor() {
                         ) : panel === 'photo' ? (
                             <LibraryPanel kind="photo" title="Photo" hint="Tap a photo to put it on the reel." onDone={done}
                                 onPick={(a) => addImage('image', a.uri, a.width / a.height)} />
+                        ) : panel === 'sfx' ? (
+                            <SfxPanel onAdd={addSoundEffect} onDone={done} />
+                        ) : panel === 'record' ? (
+                            <RecordPanel startAt={voice?.from ?? time} atEnd={!!voice && time >= duration - 0.05}
+                                onStart={startVoice} onStop={stopVoice} onDone={done} />
                         ) : panel === 'video' ? (
-                            <LibraryPanel kind="video" title="Sound from a video" hint="Tap a video to add its sound. It plays in the export." onDone={done}
+                            <LibraryPanel kind="video" title="Sound from a video" hint="Tap a video to add its sound to the reel." onDone={done}
                                 onPick={addSound} />
                         ) : panel ? (
                             <HandPanel
@@ -1147,6 +1201,8 @@ function HandEditor() {
                                     : live ? updateHandDraft((x) => ({ ...x, soundVolume: v }), draft.id) : edit((x) => ({ ...x, soundVolume: v })))}
                                 onSlide={recordDrag}
                                 onAddSound={() => setPanel('video')}
+                                onSfx={() => setPanel('sfx')}
+                                onRecord={() => { setPlaying(false); setPanel('record'); }}
                                 fade={sel && isVisual(sel) ? { fadeIn: sel.fadeIn ?? 0, fadeOut: sel.fadeOut ?? 0, max: Math.max(0.1, Math.min(MAX_FADE, (Math.min(sel.to, end) - sel.from) / 2)) } : null}
                                 onFade={(which, v, live) => { if (sel) patchLayer(sel.id, { [which]: v > 0 ? v : undefined } as Partial<ReelLayer>, live); }}
                             />
@@ -1203,7 +1259,11 @@ function HandEditor() {
                                         </View>
                                     )}
                                 >
-                                    <ReelTracks tracks={tracks} duration={end + hold} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag} />
+                                    <ReelTracks tracks={tracks} duration={end + hold} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag}
+                                        adders={[
+                                            { key: 'add-audio', label: 'Add audio', icon: 'music', onPress: () => openPanel('audio') },
+                                            { key: 'add-text', label: 'Add text', icon: 'type', onPress: () => { setSelected(null); startWriting(); } },
+                                        ]} />
                                 </ZoomTimeline>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
@@ -1304,7 +1364,7 @@ function HandEditor() {
 /** Cards, Text, Overlay, Stamp, Audio and Volume as CapCut-style drawers in the bottom area. */
 function HandPanel({
     panel, onDone, draft, reading, unsure, slotView, onUnknown, onRunout,
-    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, fade, onFade,
+    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, onSfx, onRecord, fade, onFade,
 }: {
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
@@ -1314,12 +1374,14 @@ function HandPanel({
     soundVolume: number;
     volume: number; volumeLabel: string; onVolume: (v: number, live: boolean) => void; onSlide: (on: boolean) => void;
     onAddSound: () => void;
+    onSfx: () => void;
+    onRecord: () => void;
     /** The selected element's fades in seconds, and the most its span allows; null without one. */
     fade: { fadeIn: number; fadeOut: number; max: number } | null;
     onFade: (which: 'fadeIn' | 'fadeOut', seconds: number, live: boolean) => void;
 }) {
     const { c } = useTheme();
-    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade', safe: 'Safe area' }[panel];
+    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade', safe: 'Safe area', sfx: 'Sound FX', record: 'Voice-over' }[panel];
     const pct = (v: number) => `${Math.round(v * 100)}%`;
 
     return (
@@ -1374,12 +1436,14 @@ function HandPanel({
             {panel === 'audio' ? (
                 <View style={{ gap: 6 }}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
+                        <RoundTool icon="zap" label="Sound FX" on={false} onPress={onSfx} />
+                        <RoundTool icon="mic" label="Record" on={false} onPress={onRecord} />
                         <RoundTool icon="film" label="From a video" on={false} onPress={onAddSound} />
                         <RoundTool icon="volume" label={soundVolume === 0 ? 'Unmute clip' : 'Mute clip'} on={soundVolume === 0}
                             onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
                         <RoundTool icon="sparkles" label="AI voice · soon" on={false} onPress={() => {}} disabled />
                     </ScrollView>
-                    <Text style={[styles.hint, { color: c.textSecondary }]}>Add as many sounds as you like; each gets its own track to trim and move. Sounds play in the export.</Text>
+                    <Text style={[styles.hint, { color: c.textSecondary }]}>Add as many sounds as you like; each gets its own track to trim, move and set the volume of.</Text>
                 </View>
             ) : null}
 
