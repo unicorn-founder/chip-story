@@ -100,6 +100,8 @@ export interface OverlayRow {
     chip: string | null;
     chipTone: 'neutral' | 'accent' | 'win' | 'warn' | 'muted';
     equity: number | null;
+    /** While the equity animates to a new value: the value it comes from and how far along it is, 0..1, eased. */
+    change?: { from: number; p: number };
     folded: boolean;
 }
 
@@ -219,7 +221,72 @@ export function buildStates(d: HandDraft): OverlayState[] {
 }
 
 export function stateAt(states: OverlayState[], t: number): OverlayState | null {
-    return states.find((s) => t >= s.t0 && t < s.t1) ?? states[states.length - 1] ?? null;
+    return states[stateIndex(states, t)] ?? null;
+}
+
+function stateIndex(states: OverlayState[], t: number): number {
+    const i = states.findIndex((s) => t >= s.t0 && t < s.t1);
+    return i >= 0 ? i : states.length - 1;
+}
+
+// ── Animated equities ────────────────────────────────────────────────
+//
+// An equity doesn't just jump to its new value: it animates there over
+// EQUITY_ANIM seconds — from the last street's number when a card lands, from
+// 0 when the overlay first shows. How it animates (count, roll, pop, fade) is
+// the creator's choice (lib/hand/motion.ts); this only says, as a pure function
+// of time, which value it comes from and how far along it is, so the preview
+// and the export (which draws it in EQUITY_STEPS captures) show the same thing.
+
+/** How long an equity takes to animate to its new value, seconds. */
+export const EQUITY_ANIM = 0.6;
+/** Captures the export draws an animation in. */
+export const EQUITY_STEPS = 8;
+
+const easeOut = (p: number) => 1 - (1 - p) ** 3;
+
+/**
+ * The overlay state at `t`, with each equity that is animating carrying where
+ * it comes from and how far along it is. `appearAt`: when the overlay showing
+ * them appears; numbers animate up from 0 then if it appears after they were set.
+ */
+export function animatedState(states: OverlayState[], t: number, appearAt = 0): OverlayState | null {
+    const i = stateIndex(states, t);
+    const s = states[i];
+    if (!s) return null;
+    const appeared = appearAt > s.t0 + 0.001;
+    const start = appeared ? appearAt : s.t0;
+    const p = (t - start) / EQUITY_ANIM;
+    if (p >= 1 || p < 0) return s;
+    const prev = appeared ? null : states[i - 1] ?? null;
+    let moved = false;
+    const rows = s.rows.map((r) => {
+        if (r.equity === null) return r;
+        const from = prev?.rows.find((x) => x.seat === r.seat)?.equity ?? 0;
+        if (from === r.equity) return r;
+        moved = true;
+        return { ...r, change: { from, p: easeOut(p) } };
+    });
+    return moved ? { ...s, rows } : s;
+}
+
+/** When the equity numbers change: the start of each state whose numbers differ from the last. */
+export function equityChanges(states: OverlayState[]): number[] {
+    const eq = (s: OverlayState | undefined) => s?.rows.map((r) => r.equity).join() ?? '';
+    return states.filter((s, i) => s.rows.some((r) => r.equity !== null) && eq(s) !== eq(states[i - 1])).map((s) => s.t0);
+}
+
+/**
+ * Where the export cuts while equities animate: EQUITY_STEPS moments after each
+ * change of the numbers while a runout overlay shows (`spans`), and after each
+ * moment one appears.
+ */
+export function countCuts(states: OverlayState[], spans: { from: number; to: number }[]): number[] {
+    const starts = [
+        ...equityChanges(states).filter((t) => spans.some((sp) => t >= sp.from && t < sp.to)),
+        ...spans.map((sp) => sp.from).filter((a) => a > 0.05),
+    ];
+    return starts.flatMap((a) => Array.from({ length: EQUITY_STEPS }, (_, k) => a + ((k + 1) * EQUITY_ANIM) / EQUITY_STEPS));
 }
 
 const VERB: Record<Action['type'], string> = { post: 'post', check: 'check', bet: 'bet', call: 'call', raise: 'raise', allin: 'all-in', fold: 'fold' };

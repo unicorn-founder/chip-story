@@ -10,7 +10,8 @@
 // Every colour, font and visible part comes from the reel's style
 // (lib/hand/style.ts), so presets and a user's saved styles render the same
 // way; a text layer can carry its own look. Where each layer sits, and how big,
-// is its placement.
+// is its placement. Equity percentages animate as they appear and change, the
+// way the creator picked (lib/hand/motion.ts), when given the moment to draw.
 //
 // It is laid out on a fixed 360×640 canvas (9:16). The editor scales that
 // canvas down into its preview; the export captures it at 3× to 1080×1920, one
@@ -26,7 +27,8 @@ import { Icon } from '@/components/cs/icon';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { TEXT_FAMILY } from '@/components/editor/stickers';
 import { formatChips } from '@/lib/hand/hand';
-import type { OverlayRow, OverlayState } from '@/lib/hand/timeline';
+import { animatedState, type OverlayRow, type OverlayState } from '@/lib/hand/timeline';
+import type { EquityAnim } from '@/lib/hand/motion';
 import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 
@@ -68,7 +70,7 @@ function tokens(st: ReelStyle) {
 }
 type Tokens = ReturnType<typeof tokens>;
 
-export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, onMeasure, fadeAt, style }: {
+export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, onMeasure, fadeAt, counting, style }: {
     state: OverlayState | null;
     /** The layers showing right now, bottom first. */
     layers: VisualLayer[];
@@ -82,6 +84,8 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     onMeasure?: (id: string, rect: PartRect) => void;
     /** The preview's moment: layers fade in and out around it. The export leaves it out; ffmpeg fades there. */
     fadeAt?: { t: number; end: number };
+    /** The moment to draw, for animating equities: each runout layer works out its own from the states. */
+    counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
     style?: StyleProp<ViewStyle>;
 }) {
     const fade = (l: VisualLayer) => (fadeAt ? fadeAlpha(l, fadeAt.t, fadeAt.end) : 1);
@@ -136,13 +140,16 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                             </View>
                         );
                     }
-                    if (!state) return null;
+                    // Its equities animate from when it appears, or from each change after.
+                    const st = counting && counting.mode !== 'none' ? animatedState(counting.states, counting.t, l.from) ?? state : state;
+                    if (!st) return null;
+                    const mode = counting?.mode ?? 'none';
                     return (
                         <View key={l.id} style={[placed(l.place, PART_W[l.variant]), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
                             <View style={turned(l.place)}>
                                 {l.variant === 'strip'
-                                    ? <Strip state={state} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />
-                                    : <Card state={state} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />}
+                                    ? <Strip state={st} mode={mode} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />
+                                    : <Card state={st} mode={mode} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />}
                             </View>
                         </View>
                     );
@@ -152,8 +159,8 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     );
 }
 
-function Card({ state, stampText, eventName, location, watermark, tk, stamp, onStamp }: {
-    state: OverlayState; stampText: string | null; eventName: string | null; location: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
+function Card({ state, mode, stampText, eventName, location, watermark, tk, stamp, onStamp }: {
+    state: OverlayState; mode: EquityAnim; stampText: string | null; eventName: string | null; location: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
     onStamp?: (e: LayoutChangeEvent) => void;
 }) {
     return (
@@ -168,8 +175,8 @@ function Card({ state, stampText, eventName, location, watermark, tk, stamp, onS
                 ) : null}
 
                 {state.rows.map((r) => (
-                    <PlayerRow key={r.seat} row={r} tk={tk}
-                        leader={r.equity !== null && r.equity === Math.max(...state.rows.map((x) => x.equity ?? -1)) && r.equity > 0} />
+                    <PlayerRow key={r.seat} row={r} tk={tk} mode={mode}
+                        leader={r.equity !== null && shown(r, mode) === Math.max(...state.rows.map((x) => shown(x, mode))) && shown(r, mode) > 0} />
                 ))}
 
                 <View style={styles.boardRow}>
@@ -256,11 +263,11 @@ function Stamp({ text, stamp, style, small = false, onLayout }: { text: string; 
  * equity on one row. A hand that is drawing dead fades out; the leader's
  * number takes the win colour.
  */
-function Strip({ state, stampText, eventName, watermark, tk, stamp, onStamp }: {
-    state: OverlayState; stampText: string | null; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
+function Strip({ state, mode, stampText, eventName, watermark, tk, stamp, onStamp }: {
+    state: OverlayState; mode: EquityAnim; stampText: string | null; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
     onStamp?: (e: LayoutChangeEvent) => void;
 }) {
-    const best = Math.max(...state.rows.map((r) => r.equity ?? -1));
+    const best = Math.max(...state.rows.map((r) => shown(r, mode)));
     return (
         <View>
             {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -24, right: 8 }} small onLayout={onStamp} /> : null}
@@ -277,14 +284,16 @@ function Strip({ state, stampText, eventName, watermark, tk, stamp, onStamp }: {
                     </View>
                     {state.rows.map((r) => {
                         const out = r.folded || r.equity === 0;
-                        const lead = r.equity !== null && r.equity === best && r.equity > 0;
+                        const lead = r.equity !== null && shown(r, mode) === best && best > 0;
                         return (
                             <View key={r.seat} style={[styles.stripHand, out && { opacity: 0.4 }]}>
                                 <View style={{ flexDirection: 'row', gap: 2 }}>
                                     {r.cards.map((code, i) => <Slot key={i} code={r.hidden ? null : code} back={r.hidden} tk={tk} small />)}
                                 </View>
                                 <View style={{ gap: 1, minWidth: 30 }}>
-                                    <Text style={[styles.stripEquity, { color: lead ? tk.o.win : tk.o.text }]}>{r.equity !== null ? `${r.equity}%` : '—'}</Text>
+                                    {r.equity !== null
+                                        ? <Equity value={r.equity} change={r.change} mode={mode} style={styles.stripEquity} color={lead ? tk.o.win : tk.o.text} lineH={16} />
+                                        : <Text style={[styles.stripEquity, { color: tk.o.text }]}>—</Text>}
                                     <Text style={[styles.stripName, { color: tk.o.muted }]} numberOfLines={1}>{r.name}</Text>
                                 </View>
                             </View>
@@ -296,7 +305,7 @@ function Strip({ state, stampText, eventName, watermark, tk, stamp, onStamp }: {
     );
 }
 
-function PlayerRow({ row, leader, tk }: { row: OverlayRow; leader: boolean; tk: Tokens }) {
+function PlayerRow({ row, leader, tk, mode }: { row: OverlayRow; leader: boolean; tk: Tokens; mode: EquityAnim }) {
     const o = tk.o;
     const tone = {
         neutral: { bg: 'transparent', fg: o.text, border: tk.slot },
@@ -322,8 +331,51 @@ function PlayerRow({ row, leader, tk }: { row: OverlayRow; leader: boolean; tk: 
                 </View>
             ) : null}
             {row.equity !== null ? (
-                <Text style={[styles.equity, { color: leader ? o.win : o.text }]}>{row.equity}%</Text>
+                <Equity value={row.equity} change={row.change} mode={mode} style={styles.equity} color={leader ? o.win : o.text} lineH={23} />
             ) : null}
+        </View>
+    );
+}
+
+/** The equity a row shows right now, mid-animation too: the leader's colour follows it. */
+function shown(r: OverlayRow, mode: EquityAnim): number {
+    if (r.equity === null) return -1;
+    if (!r.change || mode === 'none') return r.equity;
+    const { from, p } = r.change;
+    return mode === 'count' ? Math.round(from + (r.equity - from) * p) : p < 0.5 ? from : r.equity;
+}
+
+/**
+ * An equity, animating from `change.from` while it changes: counting with a
+ * small pop, rolling like an odometer, popping in, or cross-fading.
+ */
+function Equity({ value, change, mode, style, color, lineH }: {
+    value: number; change?: OverlayRow['change']; mode: EquityAnim; style: StyleProp<TextStyle>; color: string; lineH: number;
+}) {
+    const base = [style, { color }];
+    if (!change || mode === 'none') return <Text style={base}>{value}%</Text>;
+    const { from, p } = change;
+    if (mode === 'count') {
+        return <Text style={[base, { transform: [{ scale: 1 + 0.18 * (1 - p) }] }]}>{Math.round(from + (value - from) * p)}%</Text>;
+    }
+    if (mode === 'pop') {
+        return <Text style={[base, { opacity: Math.min(1, 0.25 + p), transform: [{ scale: 1 + 0.4 * (1 - p) }] }]}>{value}%</Text>;
+    }
+    const line = { lineHeight: lineH };
+    if (mode === 'fade') {
+        return (
+            <View>
+                <Text style={[base, line, { opacity: p }]}>{value}%</Text>
+                <Text style={[base, line, styles.under, { opacity: 1 - p }]}>{from}%</Text>
+            </View>
+        );
+    }
+    // Roll: the old number slides up and out as the new one comes up from below.
+    const up = value >= from ? 1 : -1;
+    return (
+        <View style={{ height: lineH, overflow: 'hidden' }}>
+            <Text style={[base, line, { transform: [{ translateY: up * lineH * (1 - p) }] }]}>{value}%</Text>
+            <Text style={[base, line, styles.under, { transform: [{ translateY: -up * lineH * p }] }]}>{from}%</Text>
         </View>
     );
 }
@@ -366,6 +418,7 @@ const styles = StyleSheet.create({
     stripEquity: { fontFamily: font.monoMedium, fontSize: 13, letterSpacing: -0.3 },
     stripName: { fontFamily: font.sans, fontSize: 8.5, maxWidth: 52 },
     stripSlot: { width: 16, height: 22, borderRadius: 3, borderWidth: 1 },
+    under: { position: 'absolute', left: 0, right: 0, top: 0 },
     badge: { flexDirection: 'row', alignItems: 'center', gap: 9, maxWidth: PART_W.badge },
     badgeHandle: { fontFamily: font.display, fontSize: 19, color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     badgeLine: { fontFamily: font.monoMedium, fontSize: 9, letterSpacing: 0.6, color: '#F5C542', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },

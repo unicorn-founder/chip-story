@@ -18,6 +18,7 @@ import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/han
 import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { PlatformMock } from '@/components/hand/platform-mock';
 import type { PlatformId } from '@/lib/hand/platforms';
+import type { EquityAnim } from '@/lib/hand/motion';
 import type { CreatorProfile } from '@/lib/hand/creator';
 import type { FrameSet, VisualLayer } from '@/lib/hand/store';
 import type { ReelStyle } from '@/lib/hand/style';
@@ -30,7 +31,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -45,6 +46,8 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
     platform?: PlatformId | null;
     /** That platform's zones a layer runs into, tinted red. */
     hot?: string[];
+    /** The overlay states and the moment shown, so equities animate as in the export. */
+    counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
     state: OverlayState | null;
     layers: VisualLayer[];
     stamp: string | null;
@@ -84,7 +87,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
             >
                 {outro
                     ? <EndCard creator={outro.creator} reelStyle={reelStyle} style={{ opacity: outro.alpha }} />
-                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} />}
+                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>
             {children}

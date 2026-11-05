@@ -121,6 +121,13 @@ export interface OverlayLayer {
     fade?: { from: number; to: number; fadeIn: number; fadeOut: number };
 }
 
+/**
+ * Whether a faded element's PNG covers part of its fade in or out: only then does it
+ * need to loop into a stream to fade. The rest of its span is a still like any other.
+ */
+const fading = (l: OverlayLayer) => !!l.fade
+    && ((l.fade.fadeIn > 0 && l.from < l.fade.from + l.fade.fadeIn) || (l.fade.fadeOut > 0 && l.to > l.fade.to - l.fade.fadeOut));
+
 /** ffmpeg filters that fade a stream's alpha in from `from` and out before `to`. */
 function alphaFades(f: { from: number; to: number; fadeIn: number; fadeOut: number }): string {
     return (f.fadeIn > 0 ? `,fade=t=in:st=${f.from.toFixed(3)}:d=${f.fadeIn.toFixed(3)}:alpha=1` : '')
@@ -174,7 +181,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${Math.min(to, stop).toFixed(3)})'`;
     const inputs = [
         // A faded element's PNG loops into a stream (its alpha changes over time); the rest are stills.
-        ...layers.flatMap((l) => (l.fade ? ['-loop', '1', '-framerate', '30', '-t', l.to.toFixed(3), '-i', toPath(l.uri)] : ['-i', toPath(l.uri)])),
+        ...layers.flatMap((l) => (fading(l) ? ['-loop', '1', '-framerate', '30', '-t', l.to.toFixed(3), '-i', toPath(l.uri)] : ['-i', toPath(l.uri)])),
         // GIFs loop for as long as they show.
         ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
@@ -188,7 +195,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     let v = 0;
     layers.forEach((l, i) => {
         // Scaled in case the capture came out at another size (device pixel ratio).
-        chain.push(`[${i + 1}:v]scale=${REEL_W}:${REEL_H}${l.fade ? `,format=rgba${alphaFades(l.fade)}` : ''}[o${i + 1}]`);
+        chain.push(`[${i + 1}:v]scale=${REEL_W}:${REEL_H}${fading(l) && l.fade ? `,format=rgba${alphaFades(l.fade)}` : ''}[o${i + 1}]`);
         chain.push(`[v${v}][o${i + 1}]overlay=0:0:${between(l.from, l.to)}[v${v + 1}]`);
         v++;
     });

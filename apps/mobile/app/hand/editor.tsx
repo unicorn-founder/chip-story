@@ -45,6 +45,7 @@ import { CANVAS_H, CANVAS_W, ReelOverlay, STAMP_PART, type PartRect } from '@/co
 import { SafePanel } from '@/components/hand/safe-panel';
 import { getPostingTo, hitText, platformOf, safeFor, usePostingTo, type PlatformId } from '@/lib/hand/platforms';
 import { fixed, issuesOf, type Issue } from '@/lib/hand/coverage';
+import { getEquityAnim, useEquityAnim, type EquityAnim } from '@/lib/hand/motion';
 import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
@@ -63,7 +64,7 @@ import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit } from '@/lib/hand/autoedit';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
-    actionSummary, buildStates, clock, clockTenths, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
+    actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
     DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
@@ -102,6 +103,8 @@ interface ExportJob {
     background: string | null;
     /** Set to draw the end card instead of the layers. */
     endCard?: CreatorProfile;
+    /** The moment drawn, so equities show part of the way through animating. */
+    counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
 }
 
 /** Seconds the end card holds after the clip. */
@@ -212,6 +215,10 @@ function HandEditor() {
     const [zoom, setZoom] = useState(1);
     const timelineScroll = useRef(0);
     const [timelineDrag, setTimelineDrag] = useState(false);
+    // How equity percentages animate: the creator's preference, Count until they pick another.
+    const equityAnim = useEquityAnim();
+    /** The short play that shows a newly picked animation. */
+    const demo = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Where each layer's box measures, the placement being dragged right now, and the centre lines it sits on.
     const [rects, setRects] = useState<Record<string, PartRect>>({});
     const [dragging, setDragging] = useState<{ id: string; place: Placement } | null>(null);
@@ -242,9 +249,10 @@ function HandEditor() {
     const atClipEnd = () => hold > 0 && player.currentTime >= duration - 0.1;
     useEventListener(player, 'playingChange', ({ isPlaying }) => { if (isPlaying || !atClipEnd()) setPlaying(isPlaying); });
     useEventListener(player, 'playToEnd', () => { setTime(duration); if (!hold) setPlaying(false); });
-    // A fade needs a smoother playhead than placing overlays does.
+    // A fade or an animating equity needs a smoother playhead than placing overlays does.
     const anyFade = (d?.layers ?? []).some((l) => l.kind !== 'audio' && hasFade(l));
-    useEffect(() => { player.timeUpdateEventInterval = anyFade ? 1 / 30 : 1 / 15; }, [player, anyFade]);
+    const smooth = anyFade || equityAnim !== 'none';
+    useEffect(() => { player.timeUpdateEventInterval = smooth ? 1 / 30 : 1 / 15; }, [player, smooth]);
     const { status: playerStatus } = useEvent(player, 'statusChange', { status: player.status });
     // Until the player has the clip ready — and for good when it can't open it (an older
     // hand whose clip is still a Photos file the app may no longer read, which leaves the
@@ -621,8 +629,9 @@ function HandEditor() {
         // Faded elements are drawn on their own and faded by ffmpeg; the rest share one capture per stretch.
         const faded = ls.filter((l): l is VisualLayer => isVisual(l) && l.kind !== 'gif' && hasFade(l));
         const steady = still ? ls : ls.filter((l) => !faded.includes(l as VisualLayer));
+        const mode = getEquityAnim();
         const frameFor = (at: number, only?: VisualLayer): ExportJob => ({
-            ...base, state: stateAt(all, at), stamp: stampAt(at),
+            ...base, state: stateAt(all, at), stamp: stampAt(at), counting: { states: all, t: at, mode },
             layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
         });
         try {
@@ -646,7 +655,10 @@ function HandEditor() {
                 const ts = [...new Set([lo, hi, ...cuts].filter((x) => x >= lo && x <= hi).map((x) => Math.round(x * 100) / 100))].sort((a, b) => a - b);
                 return ts.slice(1).map((b, i) => [ts[i], b] as const).filter(([a, b]) => b - a >= 0.02);
             };
-            const changes = [...all.map((s) => s.t0), ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : [])];
+            // Equities animate as they appear and change: a capture per step of that too.
+            const runouts = ls.filter((l) => l.kind === 'runout');
+            const counts = mode !== 'none' && runouts.length ? countCuts(all, runouts) : [];
+            const changes = [...all.map((s) => s.t0), ...counts, ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : [])];
             const jobs = [
                 ...stretches([...changes, ...steady.filter((l) => isVisual(l) && l.kind !== 'gif').flatMap((l) => [l.from, l.to])], 0, dur)
                     .map(([a, b]) => ({ a, b, only: undefined as VisualLayer | undefined })),
@@ -796,6 +808,16 @@ function HandEditor() {
         }
         setCreatorOpen(false);
         if (creatorMode === 'export') setTimeout(() => void runExport(), 350);
+    }
+
+    /** Shows a newly picked equity animation: plays the next moment the numbers change (or the first). */
+    function showEquityAnim() {
+        const at = equityChanges(states).find((x) => x > time + 0.05) ?? equityChanges(states)[0];
+        if (at === undefined) return;
+        if (demo.current) clearTimeout(demo.current);
+        seek(Math.max(0, at - 0.25));
+        setPlaying(true);
+        demo.current = setTimeout(() => setPlaying(false), 1200);
     }
 
     function goToAction() {
@@ -956,6 +978,7 @@ function HandEditor() {
             duration={end}
             platform={platform}
             hot={hot}
+            counting={{ states, t: viewT, mode: equityAnim }}
             // Past the clip: its last frame, blurred, under the end card fading in, as the export draws it.
             outro={inOutro && creator ? { creator, alpha: Math.min(1, (time - end) / OUTRO_FADE), still: frameAt(draft.frames, end) ?? draft.clip.thumbUri ?? null } : null}
             state={state}
@@ -1022,7 +1045,7 @@ function HandEditor() {
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
                         ? <EndCard creator={job.endCard} reelStyle={job.style} />
-                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} />}
+                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} counting={job.counting} />}
                 </View>
             ) : null}
             {/* Every layer laid out once, off screen, so the coverage check knows each one's box. */}
@@ -1087,6 +1110,7 @@ function HandEditor() {
                                 }}
                                 onSlide={recordDrag}
                                 textScope={selText ? 'one' : 'all'}
+                                onEquityAnim={showEquityAnim}
                             />
                         ) : panel === 'safe' ? (
                             <SafePanel

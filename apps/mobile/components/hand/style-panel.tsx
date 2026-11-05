@@ -6,6 +6,8 @@
 // visible part. Text styles the selected text alone, or with none selected
 // the look every text without its own follows; the overlay and stamp looks
 // are shared by every runout overlay. Colours take a swatch or any hex code.
+// Overlay also picks how equity percentages animate — a preference for every
+// reel (lib/hand/motion.ts), not part of the style.
 // Changes apply live; each is one undo step in the editor.
 
 import React, { useMemo, useState } from 'react';
@@ -21,12 +23,13 @@ import {
     PRESETS, SWATCHES, deleteMyStyle, isHex, normalizeHex, saveMyStyle, setPreferredStyle, useMyStyles, withAlpha,
     type HookFont, type ReelStyle,
 } from '@/lib/hand/style';
+import { EQUITY_ANIMS, setEquityAnim, useEquityAnim, type EquityAnim } from '@/lib/hand/motion';
 
 export type StyleTab = 'presets' | 'hook' | 'overlay' | 'stamp';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOverlay, hookSize, overlaySize, onSize, onSlide, textScope }: {
+export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOverlay, hookSize, overlaySize, onSize, onSlide, textScope, onEquityAnim }: {
     tab: StyleTab; onTab: (t: StyleTab) => void; onDone: () => void;
     style: ReelStyle;
     /** One edit: recorded for undo, unless `live` (a slider mid-drag; onSlide brackets those). */
@@ -40,10 +43,13 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
     onSize: (part: 'hook' | 'overlay', scale: number, live?: boolean) => void;
     /** A slider drag starting and ending: the editor turns the drag into one undo step. */
     onSlide: (sliding: boolean) => void;
+    /** An equity animation picked: the editor shows it on the preview. */
+    onEquityAnim?: (a: EquityAnim) => void;
 }) {
     const { c } = useTheme();
     const s = useS();
     const mine = useMyStyles();
+    const equityAnim = useEquityAnim();
     const [name, setName] = useState('');
     const set = <K extends 'hook' | 'overlay' | 'stamp'>(k: K, patch: Partial<ReelStyle[K]>, live = false) =>
         onStyle((s) => ({ ...s, [k]: { ...s[k], ...patch } }), live);
@@ -131,6 +137,13 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
                             </Row>
                         ) : null}
                         {size('overlay', overlaySize)}
+                        <Row label="Equity animation · for every reel">
+                            {EQUITY_ANIMS.map((a) => (
+                                <Chip key={a.id} on={equityAnim === a.id} onPress={() => { setEquityAnim(a.id); onEquityAnim?.(a.id); }}>
+                                    <ChipText on={equityAnim === a.id}>{a.label}</ChipText>
+                                </Chip>
+                            ))}
+                        </Row>
                         <ColorRow label="Background" value={style.overlay.bg} onChange={(v) => set('overlay', { bg: v ?? '#000000' })} />
                         {opacity('Background opacity', style.overlay.opacity, (a) => set('overlay', { opacity: a }, true))}
                         {opacity('Overlay opacity · cards and text too', style.overlay.alpha, (a) => set('overlay', { alpha: a }, true))}
