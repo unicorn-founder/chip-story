@@ -244,7 +244,7 @@ function Brand({ tk, size }: { tk: Tokens; size: number }) {
     return (
         <View style={styles.brand}>
             <Icon name="sparkles" size={size + 1} color={tk.o.accent} />
-            <Text style={[styles.brandText, { fontSize: size, color: tk.o.text }]}>Poker Creator</Text>
+            <Text style={[styles.brandText, { fontSize: size, color: tk.o.text }]}>PokerCreator.ai</Text>
         </View>
     );
 }
