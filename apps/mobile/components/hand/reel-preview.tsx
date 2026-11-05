@@ -4,7 +4,8 @@
 // frame with the reel overlay on top, scaled from its 360×640 canvas. The clip
 // plays in a native video player, with its sound, when the editor passes one;
 // without one it shows the frame the read sampled at `t`. Past the clip's end it
-// shows the end card over the last frame.
+// shows the end card over the last frame. With a platform picked it draws that
+// platform's UI on top (components/hand/platform-mock).
 
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -15,6 +16,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
 import { EndCard, endCardOf } from '@/components/hand/end-card';
+import { PlatformMock } from '@/components/hand/platform-mock';
+import type { PlatformId } from '@/lib/hand/platforms';
 import type { CreatorProfile } from '@/lib/hand/creator';
 import type { FrameSet, VisualLayer } from '@/lib/hand/store';
 import type { ReelStyle } from '@/lib/hand/style';
@@ -27,7 +30,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -38,6 +41,10 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
     duration?: number;
     /** Past the clip's end: the end card over `still` (the last frame, blurred if the template wants); `alpha` while it fades in. */
     outro?: { creator: CreatorProfile; alpha: number; still: string | null } | null;
+    /** A platform's UI drawn over the reel, as it will look posted there; never exported. */
+    platform?: PlatformId | null;
+    /** That platform's zones a layer runs into, tinted red. */
+    hot?: string[];
     state: OverlayState | null;
     layers: VisualLayer[];
     stamp: string | null;
@@ -78,6 +85,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
                 {outro
                     ? <EndCard creator={outro.creator} reelStyle={reelStyle} style={{ opacity: outro.alpha }} />
                     : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} />}
+                {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>
             {children}
             {!playing && !bare ? (

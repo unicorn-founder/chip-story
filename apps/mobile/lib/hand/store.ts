@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 import { normalizeStyle, preferredStyle, type ReelStyle } from '@/lib/hand/style';
+import { SAFE } from '@/lib/hand/platforms';
 import type { CardCode } from '@/lib/hand/equity';
 import type { Action, Street } from '@/lib/hand/hand';
 
@@ -99,11 +100,24 @@ export interface ReelLayout {
     hook: Placement;
 }
 
+/** Box widths before scaling on the 360-wide canvas (components/hand/reel-overlay's PART_W), and the strip's height. */
+export const BOX = { hook: 312, card: 332, strip: 340, stripH: 64 } as const;
+const CW = 360, CH = 640;
+
+/** The scale at which a box `w` wide fits across the safe area (lib/hand/platforms). */
+export const fitSafe = (w: number, want = 1) => Math.min(want, ((SAFE.right - SAFE.left) * CW) / w);
+/** A box `w` wide at `scale`, centred across the safe area. */
+export const centredInSafe = (w: number, y: number, scale: number): Placement => ({ x: (SAFE.left + SAFE.right) / 2 - (w * scale) / CW / 2, y, scale });
+
+/**
+ * Where each part goes until moved: inside the area every platform's UI leaves
+ * clear — the strip on its lower edge, the card above it, new text near the top.
+ */
 export const DEFAULT_LAYOUT: ReelLayout = {
     overlay: 'card',
-    card: { x: 14 / 360, y: 0.47, scale: 1 },
-    strip: { x: 10 / 360, y: 0.77, scale: 1 },
-    hook: { x: 24 / 360, y: 0.1, scale: 1 },
+    card: { x: SAFE.left, y: 0.3, scale: fitSafe(BOX.card) },
+    strip: { x: SAFE.left, y: SAFE.bottom - (BOX.stripH * fitSafe(BOX.strip)) / CH, scale: fitSafe(BOX.strip) },
+    hook: centredInSafe(BOX.hook, SAFE.top + 0.08, fitSafe(BOX.hook)),
 };
 
 // ── Layers ────────────────────────────────────────────────────────────

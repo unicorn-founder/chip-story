@@ -76,11 +76,13 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
 
 // ── Playback row ──────────────────────────────────────────────────────
 
-export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscreen, playing, onPlay }: {
+export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscreen, playing, onPlay, extra }: {
     label: string; canUndo: boolean; canRedo: boolean;
     onUndo: () => void; onRedo: () => void; onFullscreen: () => void;
     /** A video editor: play/pause in the middle, the time beside fullscreen. */
     playing?: boolean; onPlay?: () => void;
+    /** One more control, before undo and redo. */
+    extra?: React.ReactNode;
 }) {
     const e = useEditorColors();
     const s = useS();
@@ -97,7 +99,8 @@ export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscr
                     <Icon name={playing ? 'pause' : 'play'} size={22} color={e.fg} />
                 </Pressable>
             ) : <Text style={s.playbackLabel}>{label}</Text>}
-            <View style={{ flexDirection: 'row', gap: 18 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+                {extra}
                 <Pressable onPress={onUndo} disabled={!canUndo} hitSlop={10} accessibilityLabel="Undo">
                     <Icon name="undo" size={20} color={canUndo ? e.fg : e.faint} />
                 </Pressable>

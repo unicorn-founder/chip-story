@@ -27,6 +27,8 @@ export interface Track {
     parts: { t0: number; t1?: number; label: string }[];
     /** Set when the bar can be trimmed and moved: its one span. */
     span?: { from: number; to: number };
+    /** Platform UI would cover it (lib/hand/coverage): a warning dot on the bar. */
+    warn?: boolean;
 }
 
 const ROW_H = 26;
@@ -77,6 +79,7 @@ export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, on
                                 const left = Math.min(x(p.t0), width - w);
                                 return (
                                     <View key={i} style={[s.bar, { left, width: w, backgroundColor: tr.color, opacity: on ? 1 : 0.82 }, on && [s.on, { borderColor: c.text }]]}>
+                                        {i === 0 && tr.warn ? <View style={[s.warn, { backgroundColor: c.amber }]} /> : null}
                                         {i === 0 ? <Icon name={tr.icon} size={11} color="#FFFFFF" /> : null}
                                         <Text style={s.barText} numberOfLines={1}>{p.label}</Text>
                                     </View>
@@ -145,6 +148,7 @@ function SpanBar({ track, width, duration, snaps, onSpan, onDragging }: {
         <View style={{ height: ROW_H }}>
             <View {...handlers.body.panHandlers} accessibilityLabel={`Move ${label}`}
                 style={[s.bar, { left, width: w, backgroundColor: track.color, paddingHorizontal: HANDLE_W + 5 }, s.on, { borderColor: c.text }]}>
+                {track.warn ? <View style={[s.warn, { backgroundColor: c.amber }]} /> : null}
                 <Icon name={track.icon} size={11} color="#FFFFFF" />
                 <Text style={s.barText} numberOfLines={1}>{label}</Text>
             </View>
@@ -166,6 +170,7 @@ const s = StyleSheet.create({
     point: { position: 'absolute', top: 3, height: ROW_H - 6, minWidth: 20, maxWidth: 44, paddingHorizontal: 5, borderRadius: 4, justifyContent: 'center' },
     pointText: { fontFamily: font.monoMedium, fontSize: 9, color: '#0A0A0A' },
     on: { borderWidth: 2 },
+    warn: { width: 9, height: 9, borderRadius: 5, borderWidth: 1.5, borderColor: '#FFFFFF' },
     handle: { position: 'absolute', top: 0, width: HANDLE_W, height: ROW_H, alignItems: 'center', justifyContent: 'center' },
     grip: { width: 2, height: 10, borderRadius: 1 },
     playhead: { position: 'absolute', top: -4, bottom: -4, width: 2, marginLeft: -1, borderRadius: 1 },

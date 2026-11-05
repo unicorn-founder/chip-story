@@ -34,6 +34,8 @@ export const CANVAS_W = 360;
 export const CANVAS_H = 640;
 /** Box widths before scaling; the editor's handles use the same numbers. */
 export const PART_W = { hook: 312, card: 332, strip: 340, badge: 240 } as const;
+/** onMeasure reports a runout layer's stamp as the layer's id with this after it. */
+export const STAMP_PART = '#stamp';
 
 /** A part's visible box inside its placed wrapper, before scaling. */
 export interface PartRect { x: number; y: number; w: number; h: number }
@@ -139,8 +141,8 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                         <View key={l.id} style={[placed(l.place, PART_W[l.variant]), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
                             <View style={turned(l.place)}>
                                 {l.variant === 'strip'
-                                    ? <Strip state={state} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} />
-                                    : <Card state={state} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} />}
+                                    ? <Strip state={state} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />
+                                    : <Card state={state} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />}
                             </View>
                         </View>
                     );
@@ -150,12 +152,13 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     );
 }
 
-function Card({ state, stampText, eventName, location, watermark, tk, stamp }: {
+function Card({ state, stampText, eventName, location, watermark, tk, stamp, onStamp }: {
     state: OverlayState; stampText: string | null; eventName: string | null; location: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
+    onStamp?: (e: LayoutChangeEvent) => void;
 }) {
     return (
         <>
-            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -26, right: 10 }} /> : null}
+            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -26, right: 10 }} onLayout={onStamp} /> : null}
             <View style={[styles.card, { backgroundColor: tk.bg, borderColor: tk.border, borderRadius: tk.o.radius }]}>
                 {watermark || eventName ? (
                     <View style={styles.head}>
@@ -239,10 +242,10 @@ function Brand({ tk, size }: { tk: Tokens; size: number }) {
     );
 }
 
-function Stamp({ text, stamp, style, small = false }: { text: string; stamp: ReelStyle['stamp']; style: ViewStyle; small?: boolean }) {
+function Stamp({ text, stamp, style, small = false, onLayout }: { text: string; stamp: ReelStyle['stamp']; style: ViewStyle; small?: boolean; onLayout?: (e: LayoutChangeEvent) => void }) {
     return (
         // The stamp sits on the overlay, so its opacity combines with the overlay's.
-        <View style={[styles.stamp, { backgroundColor: stamp.bg, opacity: stamp.alpha }, style]}>
+        <View style={[styles.stamp, { backgroundColor: stamp.bg, opacity: stamp.alpha }, style]} onLayout={onLayout}>
             <Text style={[styles.stampText, { color: stamp.color }, small && { fontSize: 15 }]}>{text}</Text>
         </View>
     );
@@ -253,11 +256,14 @@ function Stamp({ text, stamp, style, small = false }: { text: string; stamp: Ree
  * equity on one row. A hand that is drawing dead fades out; the leader's
  * number takes the win colour.
  */
-function Strip({ state, stampText, eventName, watermark, tk, stamp }: { state: OverlayState; stampText: string | null; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'] }) {
+function Strip({ state, stampText, eventName, watermark, tk, stamp, onStamp }: {
+    state: OverlayState; stampText: string | null; eventName: string | null; watermark: boolean; tk: Tokens; stamp: ReelStyle['stamp'];
+    onStamp?: (e: LayoutChangeEvent) => void;
+}) {
     const best = Math.max(...state.rows.map((r) => r.equity ?? -1));
     return (
         <View>
-            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -24, right: 8 }} small /> : null}
+            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -24, right: 8 }} small onLayout={onStamp} /> : null}
             <View style={[styles.strip, { backgroundColor: tk.bg, borderColor: tk.border, borderRadius: Math.min(tk.o.radius, 16) }]}>
                 {watermark || eventName ? (
                     <View style={styles.stripHead}>

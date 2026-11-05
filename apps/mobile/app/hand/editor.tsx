@@ -39,7 +39,10 @@ import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { ReadySheet } from '@/components/hand/ready-sheet';
 import { CreatorSheet } from '@/components/hand/creator-sheet';
-import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
+import { CANVAS_H, CANVAS_W, ReelOverlay, STAMP_PART, type PartRect } from '@/components/hand/reel-overlay';
+import { SafePanel } from '@/components/hand/safe-panel';
+import { getPostingTo, hitText, platformOf, safeFor, usePostingTo, type PlatformId } from '@/lib/hand/platforms';
+import { fixed, issuesOf, type Issue } from '@/lib/hand/coverage';
 import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { ReelPreview, frameAt } from '@/components/hand/reel-preview';
 import { TimelineStrip, type TimelineMarker } from '@/components/hand/timeline-strip';
@@ -78,7 +81,10 @@ export default function HandEditorRoute() {
 /** The id the preview gives a new text while it is being written. */
 const NEW_TEXT = 'new-text';
 
-type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade';
+type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade' | 'safe';
+
+/** The preview toggle's order: no platform UI, then each platform's. */
+const PREVIEW_CYCLE: (PlatformId | null)[] = [null, 'ig-reels', 'ig-stories', 'tiktok'];
 
 /** What the hidden export canvas is drawing right now. */
 interface ExportJob {
@@ -193,6 +199,11 @@ function HandEditor() {
     const [creatorMode, setCreatorMode] = useState<'export' | 'edit'>('edit');
     const openCreator = (mode: 'export' | 'edit') => { setCreatorMode(mode); setCreatorOpen(true); };
     const creator = useCreator();
+    // Platform UI: the one drawn over the preview (never exported), the ones the reel is
+    // checked for, and every layer's box as the hidden measuring canvas lays it out.
+    const [platform, setPlatform] = useState<PlatformId | null>(null);
+    const postingTo = usePostingTo();
+    const [measured, setMeasured] = useState<Record<string, PartRect>>({});
     // Where each layer's box measures, the placement being dragged right now, and the centre lines it sits on.
     const [rects, setRects] = useState<Record<string, PartRect>>({});
     const [dragging, setDragging] = useState<{ id: string; place: Placement } | null>(null);
@@ -326,6 +337,35 @@ function HandEditor() {
     const sel = layers.find((l) => l.id === selected) ?? null;
     const stampSpan = stampSpanOf(draft, stampFrom(draft, states));
     const stampNow = !inOutro && draft.stamp !== 'none' && shownAt(stampSpan, viewT) ? STAMP_LABEL[draft.stamp] : null;
+
+    // ── Platform UI ────────────────────────────────────────────────────
+    /** The layers these platforms' UI would cover (lib/hand/coverage), from the measured boxes. */
+    function coverageOf(x: HandDraft, ids: PlatformId[]): Issue[] {
+        const span = x.stamp === 'none' ? null : x === draft ? stampSpan : stampSpanOf(x, stampFrom(x, buildStates(x)));
+        return issuesOf(layersOf(x).filter(isVisual), measured, ids, span, STAMP_PART);
+    }
+    /** "Covered by TikTok caption · WIN stamp covered by Instagram Reels buttons" */
+    function noteOf(i: Issue, x: HandDraft = draft): string {
+        return [
+            i.hits.length ? `Covered by ${hitText(i.hits)}` : null,
+            i.stampHits.length ? `${STAMP_LABEL[x.stamp]} stamp covered by ${hitText(i.stampHits)}` : null,
+        ].filter(Boolean).join(' · ');
+    }
+    /** Moves each covered layer the least that brings it inside the safe area: one undo step. */
+    function fixIssues(list: Issue[]) {
+        const safe = safeFor(getPostingTo());
+        void Haptics.selectionAsync();
+        setLayers((ls) => ls.map((l) => {
+            const i = list.find((x) => x.id === l.id);
+            return i && isVisual(l) ? fixed(l, i, safe) : l;
+        }));
+    }
+    const issues = coverageOf(draft, postingTo);
+    const selIssue = issues.find((i) => i.id === selected) ?? null;
+    const cyclePlatform = () => {
+        void Haptics.selectionAsync();
+        setPlatform((p) => PREVIEW_CYCLE[(PREVIEW_CYCLE.indexOf(p) + 1) % PREVIEW_CYCLE.length]);
+    };
 
     /** A user edit: one undo step. */
     function edit(fn: (x: HandDraft) => HandDraft) {
@@ -471,7 +511,7 @@ function HandEditor() {
     /** Where a new text goes: the first where the hook goes, more down the upper half. */
     function newTextPlace(): Placement {
         const texts = layers.filter((l) => l.kind === 'text').length;
-        return texts ? { ...DEFAULT_LAYOUT.hook, y: Math.min(0.4, 0.1 + 0.08 * texts) } : DEFAULT_LAYOUT.hook;
+        return texts ? { ...DEFAULT_LAYOUT.hook, y: Math.min(0.55, DEFAULT_LAYOUT.hook.y + 0.08 * texts) } : DEFAULT_LAYOUT.hook;
     }
 
     /** Opens the composer on a text layer, or on a new text. */
@@ -532,7 +572,8 @@ function HandEditor() {
         }
     }
 
-    async function runExport(still = false) {
+    /** `checked`: the coverage warning was seen and waved through (or fixed). */
+    async function runExport(still = false, checked = false) {
         const cur = getHandDraft();
         if (!cur || phase) return;
         setPlaying(false);
@@ -541,6 +582,19 @@ function HandEditor() {
         // The first export asks for the creator profile behind the badge and the end card, once.
         await creatorRestored;
         if (!still && !creatorAsked()) { openCreator('export'); return; }
+        // Platform UI that would cover part of the reel: say so before saving it.
+        if (!still && !checked) {
+            const found = coverageOf(cur, getPostingTo());
+            if (found.length) {
+                const lines = found.map((i) => `${layerLabel(layersOf(cur).find((l) => l.id === i.id)!)}: ${noteOf(i, cur)}`).join('\n');
+                Alert.alert('Platform UI would cover part of the reel', lines, [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Export anyway', onPress: () => void runExport(false, true) },
+                    { text: 'Move into safe area', onPress: () => { fixIssues(found); setTimeout(() => void runExport(false, true), 350); } },
+                ]);
+                return;
+            }
+        }
         const profile = getCreator();
         const outro = !still && profile && (cur.outro ?? true) ? profile : null;
         const all = buildStates(cur);
@@ -654,7 +708,10 @@ function HandEditor() {
 
     const layerTrack = (l: ReelLayer): Track => {
         const to = Math.min(l.to, end);
-        return { key: l.id, icon: LAYER_ICON[l.kind], color: LAYER_COLOR[l.kind], parts: [{ t0: l.from, t1: to, label: layerLabel(l) }], span: { from: l.from, to } };
+        return {
+            key: l.id, icon: LAYER_ICON[l.kind], color: LAYER_COLOR[l.kind], parts: [{ t0: l.from, t1: to, label: layerLabel(l) }], span: { from: l.from, to },
+            warn: issues.some((i) => i.id === l.id),
+        };
     };
     const soundVolume = draft.soundVolume ?? 1;
     const tracks: Track[] = [
@@ -739,6 +796,7 @@ function HandEditor() {
     const tools: ToolItem[] = [
         { key: 'cards', label: unsure ? `Cards · ${unsure}` : 'Cards', icon: 'spade', active: panel === 'cards', disabled: reading },
         { key: 'auto', label: 'Auto layout', icon: 'wand', disabled: reading },
+        { key: 'safe', label: issues.length ? `Safe area · ${issues.length}` : 'Safe area', icon: issues.length ? 'alert' : 'shield', active: panel === 'safe' },
         { key: 'text', label: 'Text', icon: 'type' },
         { key: 'overlay', label: 'Overlay', icon: 'layers', active: panel === 'overlay' },
         { key: 'photo', label: 'Photo', icon: 'image', active: panel === 'photo' },
@@ -776,6 +834,7 @@ function HandEditor() {
         if (key === 'action') return goToAction();
         if (key === 'auto') return autoLayout();
         if (key === 'endcard') return openCreator('edit');
+        if (key === 'safe') return openPanel('safe');
         if (key === 'style') return openStyle(sel?.kind === 'text' ? 'hook' : sel?.kind === 'runout' ? 'overlay' : selected === 'stamp' ? 'stamp' : 'presets');
         if (key === 'style-text') return openStyle('hook');
         if (key === 'style-overlay') return openStyle('overlay');
@@ -871,6 +930,11 @@ function HandEditor() {
                 ? [...layers, { id: NEW_TEXT, kind: 'text', text: writing.text, look: writing.look, place: newTextPlace(), from: 0, to: end }]
                 : layers;
     const onScreen = inOutro ? [] : visibleAt(dragging ? live.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : live, viewT);
+    // The previewed platform's zones that what is on screen runs into — live, while dragging too.
+    const hot = platform
+        ? [...new Set(issuesOf(onScreen, measured, [platform], stampNow ? { from: viewT, to: viewT + 0.01 } : null, STAMP_PART)
+            .flatMap((i) => [...i.hits, ...i.stampHits].map((h) => h.zone.id)))]
+        : [];
 
     const reel = (
         <ReelPreview
@@ -881,6 +945,8 @@ function HandEditor() {
             fallbackUri={draft.clip.thumbUri}
             t={time}
             duration={end}
+            platform={platform}
+            hot={hot}
             // Past the clip: its last frame, blurred, under the end card fading in, as the export draws it.
             outro={inOutro && creator ? { creator, alpha: Math.min(1, (time - end) / OUTRO_FADE), still: frameAt(draft.frames, end) ?? draft.clip.thumbUri ?? null } : null}
             state={state}
@@ -950,10 +1016,25 @@ function HandEditor() {
                         : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} />}
                 </View>
             ) : null}
+            {/* Every layer laid out once, off screen, so the coverage check knows each one's box. */}
+            <View pointerEvents="none" style={styles.measure}>
+                <ReelOverlay state={states[states.length - 1] ?? null} layers={layers.filter(isVisual)} stamp={draft.stamp !== 'none' ? STAMP_LABEL[draft.stamp] : null}
+                    eventName={draft.event?.name ?? null} location={draft.event?.location ?? null} watermark={draft.watermark} reelStyle={reelStyle}
+                    onMeasure={(lid, r) => setMeasured((x) => (sameRect(x[lid], r) ? x : { ...x, [lid]: r }))} />
+            </View>
             <View style={[StyleSheet.absoluteFill, { backgroundColor: e.stage }]} />
 
             {preview ? (
-                <View style={styles.stage}>{reel}</View>
+                <View style={styles.stage}>
+                    {reel}
+                    <View style={styles.previewChip}>
+                        <Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Preview platform UI: ${platform ? platformOf(platform).name : 'off'}`}
+                            style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
+                            <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
+                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : 'App UI'}</Text>
+                        </Pressable>
+                    </View>
+                </View>
             ) : (
                 <>
                     <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} exportDisabled={!writing && (reading || !!phase)} />
@@ -970,6 +1051,11 @@ function HandEditor() {
                         onUndo={() => travel('undo')}
                         onRedo={() => travel('redo')}
                         onFullscreen={() => { setPlaying(false); setPreview(true); }}
+                        extra={<Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Preview platform UI: ${platform ? platformOf(platform).name : 'off'}`}
+                            style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
+                            <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
+                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : 'App UI'}</Text>
+                        </Pressable>}
                     />
 
                     {/* The deck runs to the screen's edge: its colour fills the safe area below the toolbar. */}
@@ -991,6 +1077,16 @@ function HandEditor() {
                                 }}
                                 onSlide={recordDrag}
                                 textScope={selText ? 'one' : 'all'}
+                            />
+                        ) : panel === 'safe' ? (
+                            <SafePanel
+                                preview={platform}
+                                onPreview={setPlatform}
+                                postingTo={postingTo}
+                                issues={issues.map((i) => ({ id: i.id, label: layerLabel(layers.find((l) => l.id === i.id)!), note: noteOf(i).replace(/^Covered by /, '') }))}
+                                onSelect={(lid) => select(lid)}
+                                onFixAll={() => fixIssues(issues)}
+                                onDone={done}
                             />
                         ) : panel === 'photo' ? (
                             <LibraryPanel kind="photo" title="Photo" hint="Tap a photo to put it on the reel." onDone={done}
@@ -1031,6 +1127,24 @@ function HandEditor() {
                                         {draft.read.step === 'error' ? (
                                             <Pressable onPress={() => startRead(draft.id)} hitSlop={8}><Text style={[styles.bannerText, { color: c.accentInk }]}>Retry</Text></Pressable>
                                         ) : null}
+                                    </View>
+                                ) : selIssue ? (
+                                    <View style={styles.banner}>
+                                        <Icon name="alert" size={14} color={c.amber} />
+                                        <Text style={[styles.bannerText, { color: c.textSecondary, flex: 1 }]} numberOfLines={1}>{noteOf(selIssue)}</Text>
+                                        <Pressable onPress={() => fixIssues([selIssue])} hitSlop={8} accessibilityRole="button">
+                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>Move into safe area</Text>
+                                        </Pressable>
+                                    </View>
+                                ) : !selected && issues.length ? (
+                                    <View style={styles.banner}>
+                                        <Icon name="alert" size={14} color={c.amber} />
+                                        <Text style={[styles.bannerText, { color: c.textSecondary, flex: 1 }]} numberOfLines={1}>
+                                            {issues.length === 1 ? noteOf(issues[0]) : `${issues.length} elements are covered by platform UI`}
+                                        </Text>
+                                        <Pressable onPress={() => openPanel('safe')} hitSlop={8} accessibilityRole="button">
+                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>Show</Text>
+                                        </Pressable>
                                     </View>
                                 ) : null}
                                 <View style={{ paddingHorizontal: TRACK_INSET, paddingTop: 4 }}>
@@ -1161,7 +1275,7 @@ function HandPanel({
     onFade: (which: 'fadeIn' | 'fadeOut', seconds: number, live: boolean) => void;
 }) {
     const { c } = useTheme();
-    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade' }[panel];
+    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade', safe: 'Safe area' }[panel];
     const pct = (v: number) => `${Math.round(v * 100)}%`;
 
     return (
@@ -1254,6 +1368,10 @@ function sameRect(a: PartRect | undefined, b: PartRect): boolean {
 const styles = StyleSheet.create({
     screen: { flex: 1 },
     canvas: { position: 'absolute', left: 0, top: 0, width: CANVAS_W, height: CANVAS_H, backgroundColor: 'transparent' },
+    measure: { position: 'absolute', left: -2 * CANVAS_W, top: 0, width: CANVAS_W, height: CANVAS_H, opacity: 0 },
+    uiChip: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 9, borderRadius: radius.full },
+    uiChipText: { fontFamily: font.sansSemiBold, fontSize: 11.5 },
+    previewChip: { position: 'absolute', top: 10, right: 16 },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: TRACK_INSET, paddingTop: 8 },
     bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12 },

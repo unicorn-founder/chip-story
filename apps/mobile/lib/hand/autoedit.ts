@@ -15,30 +15,23 @@
 //   badge     — the creator's avatar and @handle, top left, the whole clip
 //   stamp     — WIN when I win, unless the user picked a stamp
 //
-// Everything is placed inside Instagram's safe area and nothing depends on
-// seeing a face. Every piece is an ordinary layer the user can move, restyle,
+// Everything is placed inside the area that Instagram Reels, Stories and
+// TikTok all leave clear (lib/hand/platforms SAFE) — left of their button
+// columns, between their top and bottom bars — and nothing depends on seeing a
+// face. Every piece is an ordinary layer the user can move, restyle,
 // retime or delete. Pure: the draft and its overlay states in, layers out.
 
-import { DEFAULT_LAYOUT, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
+import { BOX, DEFAULT_LAYOUT, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
 import { hookSuggestions, madeHand, type OverlayState } from '@/lib/hand/timeline';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
 import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand/words';
 import { onColor, type ReelStyle } from '@/lib/hand/style';
 import { brandOf, type CreatorProfile } from '@/lib/hand/creator';
-
-/**
- * Instagram's safe area on the 9:16 canvas, as fractions: its header sits above
- * `top`, its buttons right of `1 - right`; anything that must stay readable
- * ends above `bottom`, and captions above `caption`.
- */
-export const SAFE = { top: 0.13, bottom: 0.87, right: 0.11, caption: 0.78 } as const;
+import { SAFE } from '@/lib/hand/platforms';
 
 /** Fades for any text the user adds, and the hook's. */
 export const TEXT_FADES = { fadeIn: 0.25, fadeOut: 0.3 } as const;
 
-/** A text layer's width before scaling on the 360-wide canvas (reel-overlay's PART_W.hook). */
-const TEXT_W = 312;
-const CANVAS_W = 360;
 const CANVAS_H = 640;
 /** The hook's box: 28 pt on a 32 pt line inside 6 pt of padding, at scale 1 (reel-overlay's hook style). */
 const LINE_H = 32;
@@ -47,8 +40,8 @@ const BOX_PAD = 12;
 const CHARS_PER_LINE = 17;
 
 const HOOK_Y = 0.37;
-/** Above the strip and the stamp that sits on it. */
-const CAPTION_Y = 0.655;
+/** How far the stamp reaches above the strip it sits on, canvas points before scaling (with its tilt). */
+const STAMP_ABOVE = 28;
 const HOOK_MAX = 4;
 const HOOK_MIN = 1.5;
 
@@ -58,8 +51,8 @@ const HOOK_MIN = 1.5;
  */
 const fadeInAt = (from: number, seconds: number) => (from > 0.05 ? seconds : undefined);
 
-/** Centred horizontally at `scale`. */
-const centred = (y: number, scale: number) => ({ x: (1 - (TEXT_W * scale) / CANVAS_W) / 2, y, scale });
+/** A text centred across the safe area at `scale`, or smaller if that's too wide for it. */
+const centred = (y: number, scale: number) => centredInSafe(BOX.hook, y, fitSafe(BOX.hook, scale));
 
 /** The hook's box height in canvas points, guessed from its length (it wraps at three lines). */
 function textHeight(text: string, scale: number): number {
@@ -99,21 +92,26 @@ export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator,
         // The event right under it, smaller, for as long.
         const event = d.event?.name.trim();
         if (event) {
-            const y = HOOK_Y + (textHeight(hook, 1) + 8) / CANVAS_H;
+            const y = HOOK_Y + (textHeight(hook, fitSafe(BOX.hook)) + 8) / CANVAS_H;
             layers.push({ id: newLayerId(), kind: 'text', text: event, look: moment, place: centred(y, 0.66), from: 0, to: hookEnd, fadeOut: TEXT_FADES.fadeOut });
         }
     }
 
-    // The strip: from the moment both hands are face up (from the start, if they were) to the end.
+    // The strip: from the moment both hands are face up (from the start, if they were) to the end,
+    // on the safe area's lower edge.
     const shown = d.farShownAt ?? d.reveals.flop ?? 0;
     const stripFrom = shown < 0.5 ? 0 : Math.min(shown, dur - 1);
-    layers.push({ id: newLayerId(), kind: 'runout', variant: 'strip', place: DEFAULT_LAYOUT.strip, from: stripFrom, to: dur, fadeIn: fadeInAt(stripFrom, 0.35) });
+    const strip = DEFAULT_LAYOUT.strip;
+    layers.push({ id: newLayerId(), kind: 'runout', variant: 'strip', place: strip, from: stripFrom, to: dur, fadeIn: fadeInAt(stripFrom, 0.35) });
 
     const key = keyMoment(d, states, lang);
     if (key) {
         const from = Math.min(key.at + 0.3, dur - 1);
+        // Right above the strip and the stamp on it.
+        const scale = fitSafe(BOX.hook, 0.9);
+        const y = strip.y - (STAMP_ABOVE * strip.scale + 6 + textHeight(key.text, scale)) / CANVAS_H;
         layers.push({
-            id: newLayerId(), kind: 'text', text: key.text, look: { ...moment, caps: true }, place: centred(CAPTION_Y, 0.9),
+            id: newLayerId(), kind: 'text', text: key.text, look: { ...moment, caps: true }, place: centred(y, scale),
             from, to: Math.min(dur, from + 3), fadeIn: 0.2, fadeOut: 0.25,
         } satisfies TextLayer);
     }
@@ -125,7 +123,7 @@ export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator,
 }
 
 /** Where the badge goes: top left, just inside the safe area. */
-export const BADGE_PLACE = { x: 14 / CANVAS_W, y: SAFE.top, scale: 1 } as const;
+export const BADGE_PLACE = { x: SAFE.left, y: SAFE.top, scale: 1 } as const;
 
 /** The creator's badge over the whole clip, fading out as the end card comes. */
 export function badgeLayer(creator: CreatorProfile, dur: number): BadgeLayer {
