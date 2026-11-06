@@ -56,7 +56,7 @@ import { StylePanel, type StyleTab } from '@/components/hand/style-panel';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
 import { SfxPanel } from '@/components/hand/sfx-panel';
 import { RecordPanel } from '@/components/hand/record-panel';
-import { ensureSfx, keepSoundEffect, type SoundEffect } from '@/lib/hand/sfx';
+import { ensureSfx, keepSoundEffect, type SoundChoice } from '@/lib/hand/sfx';
 import { SOUND_STOPS, presentSounds, roleOf, sameSounds, soundsLabel, soundsOf } from '@/lib/hand/autosound';
 import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { GifSheet } from '@/components/editor/sheets';
@@ -67,7 +67,7 @@ import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit, withAutoSounds } from '@/lib/hand/autoedit';
-import { kitById, useKit, type Kit } from '@/lib/hand/kits';
+import { ensureKitSounds, kitById, useKit, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
@@ -165,6 +165,11 @@ function layerLabel(l: ReelLayer): string {
 }
 
 const LAYER_ICON = { text: 'type', runout: 'layers', players: 'users', image: 'image', gif: 'sparkles', badge: 'user', audio: 'music' } as const;
+
+/** A style kit's sounds as Sound FX lists them. */
+const KIT_SOUND_NAME: Record<KitSoundSlot, string> = {
+    pop: 'Pop', whoosh: 'Whoosh', card: 'Card', 'card-2': 'Card slap', impact: 'Impact', riser: 'Riser', win: 'Win', lose: 'Lose',
+};
 
 /** No layer changed since the draft was made: auto edit may still lay it out. */
 const untouched = (x: HandDraft) => !x.layers || JSON.stringify(x.layers) === JSON.stringify(layersOf({ ...x, layers: undefined }));
@@ -328,6 +333,14 @@ function HandEditor() {
 
     const states = d ? buildStates(d) : [];
     const kit = useKit(d?.kitId);
+    // The style kit's own sounds, first in Sound FX.
+    const styleSounds = kit?.pieces.sounds ? {
+        name: kit.name,
+        sounds: (Object.keys(kit.pieces.sounds) as KitSoundSlot[]).flatMap((slot) => {
+            const uri = kit.soundFile(slot);
+            return uri ? [{ id: `kit:${slot}`, name: KIT_SOUND_NAME[slot], length: kit.pieces.sounds![slot]!.length, icon: 'sparkles' as const, source: { uri } }] : [];
+        }),
+    } : undefined;
     const suggestions = d ? hookSuggestions(d, states, madeHand(d)) : [];
 
     // Once the cards are read and confirmed, auto edit lays the reel out (lib/hand/autoedit.ts):
@@ -353,11 +366,13 @@ function HandEditor() {
     // (a street moved, the stamp changed, the loudness measured). Not an undo step of
     // its own: undo restores the hand, and the sounds follow it back.
     const soundKey = d ? JSON.stringify([d.reveals, d.board, d.stamp, d.stampSpan, d.farShownAt, d.hook, d.outro, d.clip.duration,
-        d.players.map((p) => p.cards), d.actions.length, d.loudness?.length ?? -1, !!creator]) : '';
+        d.players.map((p) => p.cards), d.actions.length, d.loudness?.length ?? -1, !!creator, kit?.id, Object.keys(kit?.pieces.sounds ?? {}).length]) : '';
+    // The style kit's own sounds play from the phone: Chipmon's are copied out of the app first.
+    useEffect(() => { void ensureKitSounds(kit).catch(() => {}); }, [kit]);
     useEffect(() => {
         if (!id || !confirmed || !d?.autoEdited) return;
         updateHandDraft((x) => {
-            const next = withAutoSounds(x, buildStates(x), { creator: getCreator() });
+            const next = withAutoSounds(x, buildStates(x), { creator: getCreator(), kit: kitById(x.kitId) });
             return sameSounds(x.layers ?? [], next.layers ?? []) ? x : next;
         }, id);
     }, [id, confirmed, d?.autoEdited, soundKey]);
@@ -629,18 +644,18 @@ function HandEditor() {
             const uri = `${dir}${sid}.m4a`;
             const length = await extractSound(a.uri, uri);
             const from = newSpan().from;
-            addLayer({ id: sid, kind: 'audio', uri, name: a.filename.replace(/\.[^.]+$/, ''), offset: 0, length, volume: 1, from, to: Math.min(end, from + length) });
+            addLayer({ id: sid, kind: 'audio', uri, name: a.filename.replace(/\.[^.]+$/, ''), offset: 0, length, volume: 1, from, to: Math.min(end, from + length), role: 'music' });
         } catch (err) {
             Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another video.');
         }
     }
 
-    async function addSoundEffect(fx: SoundEffect) {
+    async function addSoundEffect(fx: SoundChoice) {
         try {
             const sid = newLayerId();
             const uri = await keepSoundEffect(fx, `${workDir(draft.id)}sounds/`, sid);
             const from = newSpan().from;
-            addLayer({ id: sid, kind: 'audio', uri, name: fx.name, offset: 0, length: fx.length, volume: 1, from, to: Math.min(end, from + fx.length) });
+            addLayer({ id: sid, kind: 'audio', uri, name: fx.name, offset: 0, length: fx.length, volume: 1, from, to: Math.min(end, from + fx.length), role: 'fx' });
         } catch (err) {
             Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another one.');
         }
@@ -667,7 +682,7 @@ function HandEditor() {
             await FileSystem.copyAsync({ from: recording, to: uri });
             const length = await probeDuration(uri);
             const n = layers.filter((l) => l.kind === 'audio' && l.name.startsWith('Voice-over')).length;
-            addLayer({ id: sid, kind: 'audio', uri, name: n ? `Voice-over ${n + 1}` : 'Voice-over', offset: 0, length, volume: 1, from, to: Math.min(end, from + length) });
+            addLayer({ id: sid, kind: 'audio', uri, name: n ? `Voice-over ${n + 1}` : 'Voice-over', offset: 0, length, volume: 1, from, to: Math.min(end, from + length), role: 'voice' });
             seek(from);
         } catch (err) {
             Alert.alert('Could not add the recording', err instanceof Error ? err.message : 'Try again.');
@@ -788,7 +803,7 @@ function HandEditor() {
                 }]
                 : []));
             // Auto sounds may run on into the end card (its whoosh); what the user added stops with the clip.
-            if (ls.some((l) => l.kind === 'audio' && l.auto)) await ensureSfx();
+            if (ls.some((l) => l.kind === 'audio' && l.auto)) await Promise.all([ensureSfx(), ensureKitSounds(kitById(cur.kitId))]);
             const sounds: SoundMix[] = ls.flatMap((l) => (l.kind === 'audio'
                 ? [{ uri: l.uri, at: l.from, offset: l.offset, length: (l.auto ? l.to : Math.min(l.to, dur)) - l.from, volume: l.volume, role: roleOf(l) }]
                 : []));
@@ -1232,7 +1247,7 @@ function HandEditor() {
                             <LibraryPanel kind="photo" title="Photo" hint="Tap a photo to put it on the reel." onDone={done}
                                 onPick={(a) => addImage('image', a.uri, a.width / a.height)} />
                         ) : panel === 'sfx' ? (
-                            <SfxPanel onAdd={addSoundEffect} onDone={done} />
+                            <SfxPanel onAdd={addSoundEffect} onDone={done} style={styleSounds} />
                         ) : panel === 'record' ? (
                             <RecordPanel startAt={voice?.from ?? time} atEnd={!!voice && time >= duration - 0.05}
                                 onStart={startVoice} onStop={stopVoice} onDone={done} />

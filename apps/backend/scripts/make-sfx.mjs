@@ -70,6 +70,45 @@ const SOUNDS = [
     { id: 'crowd-ooh', seconds: 1.6, text: 'A small crowd gasping "ooh" in shock at once, short, no words.' },
     { id: 'sad-trombone', seconds: 2.4, text: 'A sad trombone: wah wah wah wahhh, comedic fail. No other instruments.' },
     { id: 'fail', seconds: 1.4, text: 'A short descending synth game-over sting, deflating. No vocals.' },
+
+    // Cards and chips
+    { id: 'card-shuffle', seconds: 1.6, text: `A deck of playing cards riffle-shuffled by a dealer, crisp and close. ${DRY}` },
+    { id: 'card-peel', seconds: 1.4, text: `A player slowly squeezing up the corner of a playing card on felt: a slow, tense paper peel. ${DRY}` },
+    { id: 'chip-riffle', seconds: 1.4, text: `Clay poker chips riffled between the fingers of one hand, a quick clicking shuffle. ${DRY}` },
+    { id: 'chip-splash', seconds: 1.2, text: `A handful of clay poker chips tossed into the pot, scattering and clattering on felt. ${DRY}` },
+    { id: 'table-knock', seconds: 0.6, text: `Two quick knuckle knocks on a padded poker table, a player checking. ${DRY}` },
+    // Transitions
+    { id: 'zoom-whoosh', seconds: 1, text: `A fast whoosh rising in pitch, like the camera zooming in. ${DRY}` },
+    { id: 'glitch', seconds: 0.8, text: `A short digital glitch: stuttering electronic noise and a quick data crackle. ${DRY}` },
+    { id: 'tape-stop', seconds: 1.2, text: 'A tape stop: a sound winding down in pitch until it stops. No vocals.' },
+    { id: 'record-scratch', seconds: 0.8, text: `A single vinyl record scratch, a sudden stop moment. ${DRY}` },
+    { id: 'shutter', seconds: 0.5, text: `A camera shutter click, a crisp single photo snap. ${DRY}` },
+    // Hits
+    { id: 'braam', seconds: 2.4, text: `A huge deep cinematic brass braam, like a movie trailer hit. ${DRY}` },
+    { id: 'punch', seconds: 0.6, text: `A single heavy punch hit, a meaty thump with a whoosh before it. ${DRY}` },
+    { id: 'meme-boom', seconds: 1.4, text: `A deep reverberant bass boom, the dramatic meme boom used in comedy edits. ${DRY}` },
+    { id: 'thunder', seconds: 2.4, text: 'A close, sharp thunder crack rolling into a rumble. No rain, no voices.' },
+    { id: 'clang', seconds: 1.2, text: `A heavy metal clang, like a steel door hit with a hammer, ringing out briefly. ${DRY}` },
+    // Tension
+    { id: 'riser-2', seconds: 2.4, text: `A shimmering cinematic riser: strings and noise building up fast, cutting off at the top. ${DRY}` },
+    { id: 'reverse-swell', seconds: 2, text: `A reversed cymbal swell rising into a sudden stop. ${DRY}` },
+    { id: 'tension-strings', seconds: 3, text: 'Short tense string tremolo, nervous and building, ending abruptly. No vocals.' },
+    { id: 'dramatic-sting', seconds: 1.8, text: 'A dramatic orchestral sting: dun, dun, DUNNN, low brass and timpani. No vocals.' },
+    // Win and lose
+    { id: 'fanfare', seconds: 2.2, text: 'A short royal trumpet fanfare, triumphant and bright, a big win. No vocals.' },
+    { id: 'cha-ching', seconds: 1.2, text: `An old cash register cha-ching with the drawer bell. ${DRY}` },
+    { id: 'coins', seconds: 1.6, text: `A shower of gold coins falling onto a pile, jingling. ${DRY}` },
+    { id: 'jackpot', seconds: 2.4, text: 'A slot machine jackpot: ringing bells and a cascade of coins. No vocals.' },
+    { id: 'level-up', seconds: 1.4, text: 'A bright video game level-up chime, rising arpeggio. No vocals.' },
+    { id: 'buzzer', seconds: 1, text: `A game show wrong-answer buzzer, a short harsh buzz. ${DRY}` },
+    { id: 'sad-violin', seconds: 2.6, text: 'A short sad solo violin phrase, melancholic and comedic. No other instruments.' },
+    // Crowd and memes
+    { id: 'applause', seconds: 2.4, text: 'A small room of people applauding, a short warm burst of clapping. No cheering words.' },
+    { id: 'crowd-aww', seconds: 1.6, text: 'A small crowd going "awww" in disappointment at once, short, no words.' },
+    { id: 'laugh', seconds: 2, text: 'A small group of people bursting out laughing together, short. No words.' },
+    { id: 'gasp', seconds: 0.8, text: 'One person gasping in shock, a sharp intake of breath. No words.' },
+    { id: 'crickets', seconds: 2.4, text: 'Crickets chirping in an awkward silence. Nothing else.' },
+    { id: 'airhorn', seconds: 1.4, text: `A loud airhorn blast, three quick honks, like at a party. ${DRY}` },
 ];
 
 const args = process.argv.slice(2);

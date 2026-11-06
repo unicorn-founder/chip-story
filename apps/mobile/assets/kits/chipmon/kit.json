@@ -168,6 +168,40 @@
     "endcard": {
       "w": 603,
       "h": 1080
+    },
+    "sounds": {
+      "pop": {
+        "url": "sound-pop.m4a",
+        "length": 0.16
+      },
+      "whoosh": {
+        "url": "sound-whoosh.m4a",
+        "length": 0.7
+      },
+      "card": {
+        "url": "sound-card.m4a",
+        "length": 0.29
+      },
+      "card-2": {
+        "url": "sound-card-2.m4a",
+        "length": 0.13
+      },
+      "impact": {
+        "url": "sound-impact.m4a",
+        "length": 0.71
+      },
+      "riser": {
+        "url": "sound-riser.m4a",
+        "length": 2.4
+      },
+      "win": {
+        "url": "sound-win.m4a",
+        "length": 0.74
+      },
+      "lose": {
+        "url": "sound-lose.m4a",
+        "length": 1.03
+      }
     }
   }
 }

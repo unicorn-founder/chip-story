@@ -37,7 +37,8 @@ export function useLayerSounds(layers: AudioLayer[], t: number, playing: boolean
         for (const l of layers) {
             const player = players.current.get(l.id)?.player;
             if (!player) continue;
-            player.volume = l.volume;
+            // Auto sounds may be turned up past 1 to sit with a loud clip; the player stops at 1, the export doesn't.
+            player.volume = Math.min(1, l.volume);
             if (playing && !muted && t >= l.from && t < l.to) {
                 const at = l.offset + (t - l.from);
                 if (!player.playing) { void player.seekTo(at); player.play(); }

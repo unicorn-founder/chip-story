@@ -12,10 +12,16 @@
 // The user's own kits are rows of `reel_kits` on the App project, their pieces
 // PNGs in storage; they're copied into the app's documents once, so the preview
 // and the export never wait on the network.
+//
+// A kit also has its own sound effects, one per moment auto sounds use (a pop,
+// a whoosh, two card reveals, an impact, a riser, a win and a lose sting;
+// lib/hand/autosound.ts), as WAVs (m4a for Chipmon). Kits drawn before sound
+// packs have none, and auto sounds use the built-in ones.
 
 import { useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Asset } from 'expo-asset';
 import { supabase } from '@/services/supabase';
 import { rebaseFiles } from '@/lib/hand/store';
 
@@ -24,6 +30,9 @@ export interface Box { x: number; y: number; w: number; h: number }
 
 export interface KitPiece { url: string; w: number; h: number }
 export type KitSticker = KitPiece & { name: string; role?: 'win' | 'lose' };
+export type KitSoundSlot = 'pop' | 'whoosh' | 'card' | 'card-2' | 'impact' | 'riser' | 'win' | 'lose';
+/** A sound in storage (a file name for Chipmon) and how long it plays, in seconds. */
+export interface KitSound { url: string; length: number }
 
 /** The kit as the backend stores it (`reel_kits`); apps/backend/src/app/lib/kits/types.ts is the same shape. */
 export interface KitDef {
@@ -44,10 +53,11 @@ export interface KitDef {
         cutaway: KitPiece & { title: Box; art: Box; body: Box };
         stickers: KitSticker[];
         endcard: KitPiece;
+        sounds?: Partial<Record<KitSoundSlot, KitSound>>;
     };
 }
 
-export type PieceKey = Exclude<keyof KitDef['pieces'], 'stickers'>;
+export type PieceKey = Exclude<keyof KitDef['pieces'], 'stickers' | 'sounds'>;
 export type BubbleKind = 'check' | 'bet' | 'allin';
 /** What an Image can draw: a bundled asset or a file. */
 export type PieceSource = number | { uri: string };
@@ -56,6 +66,8 @@ export type PieceSource = number | { uri: string };
 export interface Kit extends KitDef {
     source: (key: PieceKey) => PieceSource;
     stickerSource: (name: string) => PieceSource | null;
+    /** Where the kit's sound for `slot` is on the phone, or null without one; ensureKitSounds puts it there. */
+    soundFile: (slot: KitSoundSlot) => string | null;
 }
 
 // ── Geometry ─────────────────────────────────────────────────────────
@@ -93,22 +105,37 @@ const CHIPMON_STICKERS: Record<string, number> = {
     sparkle: require('@/assets/kits/chipmon/sticker-sparkle.png'),
 };
 
+const CHIPMON_SOUNDS: Record<KitSoundSlot, number> = {
+    pop: require('@/assets/kits/chipmon/sound-pop.m4a'),
+    whoosh: require('@/assets/kits/chipmon/sound-whoosh.m4a'),
+    card: require('@/assets/kits/chipmon/sound-card.m4a'),
+    'card-2': require('@/assets/kits/chipmon/sound-card-2.m4a'),
+    impact: require('@/assets/kits/chipmon/sound-impact.m4a'),
+    riser: require('@/assets/kits/chipmon/sound-riser.m4a'),
+    win: require('@/assets/kits/chipmon/sound-win.m4a'),
+    lose: require('@/assets/kits/chipmon/sound-lose.m4a'),
+};
+
 export const CHIPMON_ID = 'builtin:chipmon';
+
+const KITS_DIR = `${FileSystem.documentDirectory}kits/`;
+/** A kit's folder in documents; built-in ids have a colon, which stays out of paths. */
+const kitDir = (id: string) => `${KITS_DIR}${id.replace(/[^\w-]/g, '-')}/`;
 
 const CHIPMON: Kit = {
     ...(CHIPMON_DEF as unknown as KitDef),
     source: (key) => CHIPMON_FILES[key],
     stickerSource: (name) => CHIPMON_STICKERS[name] ?? null,
+    soundFile: (slot) => (CHIPMON_DEF.pieces as KitDef['pieces']).sounds?.[slot] ? `${kitDir(CHIPMON_ID)}sound-${slot}.m4a` : null,
 };
 
 export const BUILT_IN_KITS: Kit[] = [CHIPMON];
 
 // ── The user's own ───────────────────────────────────────────────────
 
-const KITS_DIR = `${FileSystem.documentDirectory}kits/`;
 const CACHE_KEY = 'reel_kits_v1';
 /** A piece's file in documents, named as stored: a redrawn piece is a new file, so it's fetched again. */
-const pieceFile = (id: string, url: string) => `${KITS_DIR}${id}/${url.split('/').pop()?.split('?')[0] ?? 'piece.png'}`;
+const pieceFile = (id: string, url: string) => `${kitDir(id)}${url.split('/').pop()?.split('?')[0] ?? 'piece.png'}`;
 
 /** A kit of the user's, drawn from the files copied into documents. */
 function local(def: KitDef): Kit {
@@ -118,6 +145,10 @@ function local(def: KitDef): Kit {
         stickerSource: (name) => {
             const s = def.pieces.stickers.find((x) => x.name === name);
             return s ? { uri: pieceFile(def.id, s.url) } : null;
+        },
+        soundFile: (slot) => {
+            const s = def.pieces.sounds?.[slot];
+            return s ? pieceFile(def.id, s.url) : null;
         },
     };
 }
@@ -134,15 +165,16 @@ export const kitsRestored: Promise<void> = AsyncStorage.getItem(CACHE_KEY).then(
 }).catch(() => {});
 
 function save() {
-    void AsyncStorage.setItem(CACHE_KEY, JSON.stringify(mine.map(({ source: _s, stickerSource: _t, ...def }) => def))).catch(() => {});
+    void AsyncStorage.setItem(CACHE_KEY, JSON.stringify(mine.map(({ source: _s, stickerSource: _t, soundFile: _f, ...def }) => def))).catch(() => {});
 }
 
 /** Copies a kit's pieces into documents; resolves once every file is there. */
 async function download(def: KitDef): Promise<void> {
-    await FileSystem.makeDirectoryAsync(`${KITS_DIR}${def.id}/`, { intermediates: true });
+    await FileSystem.makeDirectoryAsync(kitDir(def.id), { intermediates: true });
     const urls = [
-        ...(Object.keys(def.pieces) as (keyof KitDef['pieces'])[]).filter((k): k is PieceKey => k !== 'stickers').map((k) => def.pieces[k].url),
+        ...(Object.keys(def.pieces) as (keyof KitDef['pieces'])[]).filter((k): k is PieceKey => k !== 'stickers' && k !== 'sounds').map((k) => def.pieces[k].url),
         ...def.pieces.stickers.map((s) => s.url),
+        ...Object.values(def.pieces.sounds ?? {}).map((s) => s.url),
     ];
     await Promise.all(urls.map(async (url) => {
         const to = pieceFile(def.id, url);
@@ -164,6 +196,35 @@ export async function refreshKits(): Promise<void> {
     mine = defs.map(local);
     save();
     emit();
+}
+
+/**
+ * Makes sure the kit's sounds are on the phone before they play or go into an
+ * export: the user's kits came down with their pieces; Chipmon's are copied
+ * out of the app once.
+ */
+export async function ensureKitSounds(kit: Kit | null): Promise<void> {
+    if (kit?.id !== CHIPMON_ID) return;
+    await FileSystem.makeDirectoryAsync(kitDir(CHIPMON_ID), { intermediates: true });
+    await Promise.all((Object.keys(CHIPMON_SOUNDS) as KitSoundSlot[]).map(async (slot) => {
+        const to = kit.soundFile(slot);
+        if (!to || (await FileSystem.getInfoAsync(to)).exists) return;
+        const asset = Asset.fromModule(CHIPMON_SOUNDS[slot]);
+        await asset.downloadAsync();
+        if (asset.localUri) await FileSystem.copyAsync({ from: asset.localUri, to });
+    }));
+}
+
+/** The kit's sounds as auto sounds use them: each slot's file and length. */
+export function kitSounds(kit: Kit | null): { name: string; sounds: Partial<Record<KitSoundSlot, { uri: string; length: number }>> } | undefined {
+    const defs = kit?.pieces.sounds;
+    if (!kit || !defs) return undefined;
+    const sounds: Partial<Record<KitSoundSlot, { uri: string; length: number }>> = {};
+    for (const slot of Object.keys(defs) as KitSoundSlot[]) {
+        const uri = kit.soundFile(slot);
+        if (uri) sounds[slot] = { uri, length: defs[slot]!.length };
+    }
+    return { name: kit.name, sounds };
 }
 
 export function allKits(): Kit[] {

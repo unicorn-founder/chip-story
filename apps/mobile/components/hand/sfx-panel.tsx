@@ -1,8 +1,9 @@
 // components/hand/sfx-panel.tsx
 //
-// The reel editor's Sound FX drawer (Audio → Sound FX): the bundled effects
-// (lib/hand/sfx.ts) as a list. Tap one to hear it, + to put it on the reel at
-// the playhead, where it gets its own track to trim and move like any sound.
+// The reel editor's Sound FX drawer (Audio → Sound FX): the reel's style kit's
+// own sounds first, when it has some, then the bundled effects (lib/hand/sfx.ts)
+// by group. Tap one to hear it, + to put it on the reel at the playhead, where
+// it gets its own track to trim and move like any sound.
 
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -12,12 +13,14 @@ import { font, radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Panel, useEditorColors } from '@/components/editor/chrome';
-import { SOUND_EFFECTS, type SoundEffect } from '@/lib/hand/sfx';
+import { SOUND_EFFECTS, SOUND_GROUPS, type SoundChoice } from '@/lib/hand/sfx';
 
-export function SfxPanel({ onAdd, onDone }: {
+export function SfxPanel({ onAdd, onDone, style }: {
     /** Awaited: the row shows a spinner until the editor has added it. */
-    onAdd: (fx: SoundEffect) => Promise<void>;
+    onAdd: (fx: SoundChoice) => Promise<void>;
     onDone: () => void;
+    /** The reel's style kit's sounds, listed first under its name. */
+    style?: { name: string; sounds: SoundChoice[] };
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
@@ -29,14 +32,14 @@ export function SfxPanel({ onAdd, onDone }: {
     // The preview ends with the sound.
     useEffect(() => { if (status.didJustFinish) setHearing(null); }, [status.didJustFinish]);
 
-    const hear = (fx: SoundEffect) => {
+    const hear = (fx: SoundChoice) => {
         void Haptics.selectionAsync();
         if (hearing === fx.id) { player.pause(); setHearing(null); return; }
         player.replace(fx.source);
         player.play();
         setHearing(fx.id);
     };
-    const add = async (fx: SoundEffect) => {
+    const add = async (fx: SoundChoice) => {
         if (adding) return;
         player.pause();
         setHearing(null);
@@ -48,8 +51,14 @@ export function SfxPanel({ onAdd, onDone }: {
         <Panel tabs={[{ key: 'sfx', label: 'Sound FX' }]} tab="sfx" onTab={() => {}} onDone={onDone}>
             <ScrollView contentContainerStyle={{ paddingTop: 8, paddingBottom: 12, gap: 6 }} showsVerticalScrollIndicator={false}>
                 <Text style={[s.hint, { color: e.muted }]}>Tap to listen, + to add it at the playhead.</Text>
+                {[
+                    ...(style?.sounds.length ? [{ key: 'style', label: style.name, sounds: style.sounds }] : []),
+                    ...SOUND_GROUPS.map((g) => ({ key: g.key, label: g.label, sounds: SOUND_EFFECTS.filter((fx) => fx.group === g.key && !fx.variant) as SoundChoice[] })),
+                ].map((g) => (
+                <View key={g.key} style={{ gap: 6 }}>
+                <Text style={[s.group, { color: e.muted }]}>{g.label}</Text>
                 <View style={s.grid}>
-                    {SOUND_EFFECTS.filter((fx) => !fx.variant).map((fx) => {
+                    {g.sounds.map((fx) => {
                         const on = hearing === fx.id;
                         return (
                             <Pressable key={fx.id} onPress={() => hear(fx)} accessibilityRole="button" accessibilityLabel={`Listen to ${fx.name}`}
@@ -67,6 +76,8 @@ export function SfxPanel({ onAdd, onDone }: {
                         );
                     })}
                 </View>
+                </View>
+                ))}
             </ScrollView>
         </Panel>
     );
@@ -74,6 +85,7 @@ export function SfxPanel({ onAdd, onDone }: {
 
 const s = StyleSheet.create({
     hint: { fontFamily: font.sans, fontSize: 12 },
+    group: { fontFamily: font.sansSemiBold, fontSize: 11, letterSpacing: 0.4, textTransform: 'uppercase', marginTop: 8 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     row: {
         width: '48.8%', flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 11, paddingRight: 7, paddingVertical: 7,

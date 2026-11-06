@@ -21,9 +21,15 @@ export interface KitPieces {
     cutaway: KitPiece & { title: Box; art: Box; body: Box };
     stickers: KitSticker[];
     endcard: KitPiece;
+    /** The kit's own sound effects, one per moment of a hand (sounds.ts); unset on kits drawn before sound packs. */
+    sounds?: Partial<Record<SoundSlot, KitSound>>;
 }
 
-export type PieceId = Exclude<keyof KitPieces, 'stickers'> | 'stickers';
+export type SoundSlot = 'pop' | 'whoosh' | 'card' | 'card-2' | 'impact' | 'riser' | 'win' | 'lose';
+/** A WAV in storage and how long it plays, in seconds. */
+export interface KitSound { url: string; length: number }
+
+export type PieceId = Exclude<keyof KitPieces, 'stickers' | 'sounds'> | 'stickers';
 
 export interface KitRow {
     id: string;

@@ -7,27 +7,34 @@
 // more. Every finished piece is uploaded to storage and written to the row
 // straight away, so the app shows the kit filling in.
 //
-// Pieces live at chip-photos/kits/{userId}/{kitId}/{piece}-{version}.png: a
-// redrawn piece gets a new file, so nothing caches the old one.
+// Alongside the pieces, the kit's sound pack (sounds.ts): its own pop, whoosh,
+// card reveals, impact, riser and stings. A pack that fails leaves the kit
+// without it; the app then plays its built-in sounds.
+//
+// Pieces live at chip-photos/kits/{userId}/{kitId}/{piece}-{version}.png, sounds
+// at sound-{slot}-{version}.wav: a redrawn piece gets a new file, so nothing
+// caches the old one.
 
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { decode, keyOut, splitStickers, toPng, trim, type Rgba } from '@/app/lib/kits/cutout';
 import { KitRefused, drawImage } from '@/app/lib/kits/draw';
 import { MeasureFailed, measureBoard, measureBubble, measureCutaway, measureNameplate } from '@/app/lib/kits/measure';
 import { PIECES, piecePrompt, stickerPrompt, writeBrief, type Brief, type PieceSpec } from '@/app/lib/kits/prompts';
-import type { KitPiece, KitPieces, KitSticker } from '@/app/lib/kits/types';
+import { drawSoundPack } from '@/app/lib/kits/sounds';
+import type { KitPiece, KitPieces, KitSound, KitSticker, SoundSlot } from '@/app/lib/kits/types';
 
 const BUCKET = 'chip-photos';
-const TOTAL = PIECES.length;
+/** Every piece, and the sound pack as one more step. */
+const TOTAL = PIECES.length + 1;
 /** The sticker sheet's four, in reading order: the mascot cheering, a heartbreak, two extras. */
 const STICKERS: Pick<KitSticker, 'name' | 'role'>[] = [{ name: 'joy', role: 'win' }, { name: 'heartbreak', role: 'lose' }, { name: 'extra-1' }, { name: 'extra-2' }];
 
 interface Job { kitId: string; userId: string }
 
-async function upload(job: Job, name: string, png: Buffer): Promise<string> {
-    const path = `kits/${job.userId}/${job.kitId}/${name}-${Date.now().toString(36)}.png`;
+async function upload(job: Job, name: string, file: Buffer, type: 'png' | 'wav' = 'png'): Promise<string> {
+    const path = `kits/${job.userId}/${job.kitId}/${name}-${Date.now().toString(36)}.${type}`;
     const storage = getSupabaseAdmin().storage.from(BUCKET);
-    const { error } = await storage.upload(path, png, { contentType: 'image/png', upsert: false });
+    const { error } = await storage.upload(path, file, { contentType: type === 'png' ? 'image/png' : 'audio/wav', upsert: false });
     if (error) throw new Error(`Could not store ${name}: ${error.message}`);
     return storage.getPublicUrl(path).data.publicUrl;
 }
@@ -98,11 +105,17 @@ export async function buildKit(job: Job, description: string): Promise<{ ok: boo
         let done = 1;
         await save({ pieces, progress: { done, total: TOTAL } });
 
-        await Promise.all(rest.map(async (spec) => {
-            Object.assign(pieces, await drawPiece(job, spec, brief, mascotPng, spend));
-            done += 1;
-            await save({ pieces, progress: { done, total: TOTAL } });
-        }));
+        await Promise.all([
+            ...rest.map(async (spec) => {
+                Object.assign(pieces, await drawPiece(job, spec, brief, mascotPng, spend));
+                done += 1;
+                await save({ pieces, progress: { done, total: TOTAL } });
+            }),
+            drawSounds(job, brief, spend, (sounds) => { pieces.sounds = sounds; return save({ pieces }); }).then(async () => {
+                done += 1;
+                await save({ pieces, progress: { done, total: TOTAL } });
+            }),
+        ]);
         await save({ status: 'ready', pieces, progress: { done: TOTAL, total: TOTAL } });
         return { ok: true, cost };
     } catch (e) {
@@ -113,6 +126,23 @@ export async function buildKit(job: Job, description: string): Promise<{ ok: boo
         await save({ status: 'failed', error: message, pieces });
         return { ok: false, cost };
     }
+}
+
+/**
+ * The kit's sound pack, drawn and stored; `onSounds` gets the sounds so far
+ * each time one lands. Never throws: a sound that fails is left out.
+ */
+export async function drawSounds(
+    job: Job, brief: Pick<Brief, 'name' | 'style' | 'sound'>, spend: (usd: number) => void,
+    onSounds: (sounds: Partial<Record<SoundSlot, KitSound>>) => Promise<void>,
+    { keep = {}, only }: { keep?: Partial<Record<SoundSlot, KitSound>>; only?: SoundSlot[] } = {},
+): Promise<Partial<Record<SoundSlot, KitSound>>> {
+    const sounds: Partial<Record<SoundSlot, KitSound>> = { ...keep };
+    await drawSoundPack(brief, spend, async (slot, { wav, length }) => {
+        sounds[slot] = { url: await upload(job, `sound-${slot}`, wav, 'wav'), length };
+        await onSounds({ ...sounds });
+    }, only).catch((e) => console.warn('[kits] sound pack failed', e instanceof Error ? e.message : e));
+    return sounds;
 }
 
 /** Fetches a stored piece (the mascot, as the reference for a redraw or a sticker). */

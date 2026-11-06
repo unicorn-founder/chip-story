@@ -11,6 +11,10 @@
 //       brief, drawing, cutout, measuring) without the database or storage,
 //       and writes the cut-out pieces and kit.json to --out. --only board,nameplate
 //       draws just those pieces (after the mascot).
+//   node scripts/kit-draw.mjs "…" --local --sounds [--out dir]
+//       Just the brief and the kit's sound pack (app/lib/kits/sounds.ts), as
+//       WAVs and sounds.json in --out. About $0.05. --only riser,win redraws
+//       just those into an existing --out.
 //
 // Spends AI Gateway credit either way: about $0.70 a kit.
 // Reads EVAL_SECRET / REVIEW_SECRET (quote included, see CLAUDE.md), AI_GATEWAY_API_KEY
@@ -37,8 +41,33 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 
 const prompt = args.find((a, i) => !a.startsWith('--') && !['--user', '--out', '--base', '--only'].includes(args[i - 1]));
 if (!prompt) { console.error('Usage: kit-draw.mjs "<description>" (--user <uuid> | --local [--out dir])'); process.exit(1); }
 
-if (args.includes('--local')) await local(prompt, flag('--out') ?? path.join(root, 'data', 'kits', String(Date.now())));
+const out = flag('--out') ?? path.join(root, 'data', 'kits', String(Date.now()));
+if (args.includes('--local') && args.includes('--sounds')) await localSounds(prompt, out);
+else if (args.includes('--local')) await local(prompt, out);
 else await remote(prompt, flag('--user'), flag('--base') ?? 'http://localhost:3000');
+
+async function localSounds(description, out) {
+    const jiti = createJiti(import.meta.url, { alias: { '@': path.join(root, 'src') } });
+    const P = await jiti.import('@/app/lib/kits/prompts.ts');
+    const S = await jiti.import('@/app/lib/kits/sounds.ts');
+    fs.mkdirSync(out, { recursive: true });
+    const t0 = Date.now();
+    let cost = 0;
+    const { brief, cost: briefCost } = await P.writeBrief(description);
+    cost += briefCost;
+    console.log(`brief "${brief.name}" — sounds: ${brief.sound}`);
+    const sounds = {};
+    const only = flag('--only')?.split(',');
+    const had = only && fs.existsSync(path.join(out, 'sounds.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'sounds.json'), 'utf8')).sounds : {};
+    Object.assign(sounds, had);
+    await S.drawSoundPack(brief, (usd) => { cost += usd; }, async (slot, { wav, length }) => {
+        fs.writeFileSync(path.join(out, `sound-${slot}.wav`), wav);
+        sounds[slot] = { file: `sound-${slot}.wav`, length };
+        console.log(`${slot.padEnd(8)} ${length}s`);
+    }, only);
+    fs.writeFileSync(path.join(out, 'sounds.json'), JSON.stringify({ name: brief.name, sound: brief.sound, sounds }, null, 2));
+    console.log(`\n${out}\n${((Date.now() - t0) / 1000).toFixed(0)} s, $${cost.toFixed(3)}`);
+}
 
 async function local(description, out) {
     const jiti = createJiti(import.meta.url, { alias: { '@': path.join(root, 'src') } });

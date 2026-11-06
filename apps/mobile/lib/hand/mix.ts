@@ -4,9 +4,9 @@
 // runs it): the clip's own sound and every sound layer, mixed the way an
 // editor would:
 //
-//   - effects back off whenever someone speaks or shouts: the clip's sound and
-//     any voice-over drive a compressor on the effects (sidechain), so a sound
-//     can never bury the players' reaction or the creator's voice
+//   - effects back off a little whenever someone speaks or shouts: the clip's
+//     sound and any voice-over drive a compressor on the effects (sidechain), so
+//     a sound never buries the players' reaction or the creator's voice
 //   - the clip dips a little under each effect, so a hit still lands
 //   - music sits underneath, as it was added
 //   - with an end card, the clip and what was added fade out over its last
@@ -39,8 +39,11 @@ export interface MixInput {
     tail: number | null;
 }
 
-/** Effects back off once the voices pass about −20 dB, by a few dB on a shout: under them, never gone. */
-const DUCK_FX = 'threshold=0.1:ratio=2.5:attack=5:release=350';
+/**
+ * Effects back off a little once the voices pass about −20 dB: a safety net, as
+ * auto sounds are already set against the clip around them (lib/hand/autosound).
+ */
+const DUCK_FX = 'threshold=0.1:ratio=1.6:attack=5:release=350';
 /** The clip dips a few dB under each effect, so a hit lands. */
 const DIP_CLIP = 'threshold=0.06:ratio=3:attack=5:release=300';
 /** What Instagram and TikTok normalise to, give or take. */

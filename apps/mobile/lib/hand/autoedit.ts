@@ -24,7 +24,7 @@
 
 import { BOX, DEFAULT_LAYOUT, MEDIA_W, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
 import { formatChips } from '@/lib/hand/hand';
-import { KIT_W, PLATE_GAP, boardHeight, bubbleHeight, platesHeight, type BubbleKind, type Kit } from '@/lib/hand/kits';
+import { KIT_W, PLATE_GAP, boardHeight, bubbleHeight, kitSounds, platesHeight, type BubbleKind, type Kit } from '@/lib/hand/kits';
 import { hookSuggestions, madeHand, resultTime, type OverlayState } from '@/lib/hand/timeline';
 import { autoSounds, withSounds } from '@/lib/hand/autosound';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
@@ -281,15 +281,17 @@ export function withAutoEdit(d: HandDraft, states: OverlayState[], options: Auto
 /**
  * The draft with its auto sounds laid out again from the hand as it is now
  * (lib/hand/autosound.ts): the hook, the streets, the key moment, the result
- * and the end card. Sounds the user added stay.
+ * and the end card, in the style kit's own sounds where it has them. Sounds the
+ * user added stay.
  */
-export function withAutoSounds(d: HandDraft, states: OverlayState[], { creator, lang = reelLang() }: Pick<AutoEditOptions, 'creator' | 'lang'>): HandDraft {
+export function withAutoSounds(d: HandDraft, states: OverlayState[], { creator, lang = reelLang(), kit }: Pick<AutoEditOptions, 'creator' | 'lang' | 'kit'>): HandDraft {
     const dur = d.clip.duration > 0 ? d.clip.duration : 1;
     const key = keyMoment(d, states, lang);
     const resultAt = d.stampSpan?.from ?? resultTime(d) ?? states[states.length - 1]?.t0 ?? dur * 0.8;
     const hook = (d.layers ?? []).some((l) => l.kind === 'text' && l.from < 0.1 && !!d.hook && l.text === d.hook);
     const sounds = autoSounds(d, states, {
         hook, key: key && { at: key.at, kind: key.kind }, stamp: d.stamp, resultAt, endCard: !!creator && (d.outro ?? true),
+        kit: kitSounds(kit ?? null),
     });
     return withSounds(d, sounds);
 }

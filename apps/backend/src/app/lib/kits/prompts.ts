@@ -14,6 +14,7 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { gatewayCost } from '@/app/lib/gateway-cost';
+import type { SoundSlot } from '@/app/lib/kits/types';
 
 const BRIEF_MODEL = process.env.KIT_BRIEF_MODEL ?? 'anthropic/claude-sonnet-5.5';
 
@@ -27,6 +28,8 @@ export interface Brief {
     style: string;
     mascot: string;
     palette: string[];
+    /** How the style sounds, for its sound effects (sounds.ts). Unset on kits drawn before sound packs. */
+    sound?: string;
     /** One short flavour line per piece, in the kit's world (e.g. "a duel field", "a battle status box"). */
     flavor: Record<'board' | 'nameplate' | 'check' | 'bet' | 'allin' | 'cardBack' | 'cutaway' | 'stickers' | 'endcard', string>;
 }
@@ -36,6 +39,7 @@ const briefSchema = z.object({
     style: z.string().describe('One paragraph every piece shares: art style, rendering, outlines, colours, materials and motifs. No layout, no background, no text instructions.'),
     mascot: z.string().describe('The mascot or main character drawn first and used as the reference for every other piece: who or what it is and how it looks, full body.'),
     palette: z.array(z.string()).describe('Five hex colours of the style, lightest to darkest; the last is a dark ink colour for words on light parts.'),
+    sound: z.string().describe('How this world sounds, for its sound effects, in one sentence: the instruments, textures and character, e.g. "bright 8-bit chiptune blips and arcade synths" or "anime card-battle whooshes with magical shimmer and heavy taiko hits". Keep any game or franchise it is based on.'),
     flavor: z.object({
         board: z.string().describe('What the board plate holding five cards looks like in this world, e.g. "a duel field with gold trim".'),
         nameplate: z.string().describe('What a player\'s status box looks like in this world, e.g. "a battle status box".'),
@@ -59,7 +63,8 @@ export async function writeBrief(description: string): Promise<{ brief: Brief; c
             role: 'user',
             content: `A poker creator wants their hand reels drawn in this style:\n\n"${description}"\n\n`
                 + 'Write the brief an image model will draw the style\'s pieces from: a board plate for the five community cards, '
-                + 'player status plates, three callout bubbles, a card back, a cutaway card frame, stickers and an end screen. '
+                + 'player status plates, three callout bubbles, a card back, a cutaway card frame, stickers and an end screen, '
+                + 'and how its sound effects should sound. '
                 + 'Keep whatever games, characters or franchises the creator named, as they asked; describe them so the image model draws them faithfully. '
                 + 'Every piece is decoration only: cards, names, numbers and words are drawn by the app on top, so nothing in the art may contain text.',
         }],
@@ -138,4 +143,38 @@ export function piecePrompt(spec: PieceSpec, brief: Brief): string {
 /** A sticker in the kit's style, from a description (Ask's "draw a sticker"). */
 export function stickerPrompt(brief: Pick<Brief, 'style'>, description: string): string {
     return `STYLE: ${brief.style}\n\nMAKE: a single sticker of ${description}, with a thick outline and a white sticker rim. Isolated, centred.\n\n${NO_TEXT}\n\n${BACKGROUND}`;
+}
+
+/** A kit's sound for one moment of a hand (the app's auto sounds, apps/mobile/lib/hand/autosound.ts). */
+export interface SoundSpec {
+    id: SoundSlot;
+    /** What ElevenLabs is asked for; silence is trimmed after. */
+    seconds: number;
+    /** The longest it may play: a longer take is cut (a riser from its start, so its peak stays at the end). */
+    max: number;
+    what: string;
+    /** Has to get louder towards its end (a riser): a take that doesn't is drawn again. */
+    rising?: true;
+    /**
+     * Drawn as `what` and played backwards: the image model won't draw a build-up
+     * in most styles, but a long fading hit reversed is the classic riser.
+     */
+    reverse?: true;
+}
+
+export const SOUNDS: SoundSpec[] = [
+    { id: 'pop', seconds: 0.6, max: 0.6, what: 'a short, light pop as a caption appears on screen' },
+    { id: 'whoosh', seconds: 1, max: 1.2, what: 'a quick whoosh for a transition' },
+    { id: 'card', seconds: 0.8, max: 1, what: 'a single playing card being revealed, flipped face up' },
+    { id: 'card-2', seconds: 0.8, max: 1, what: 'a single playing card slapped down and revealed, a second, different take' },
+    { id: 'impact', seconds: 1.6, max: 2, what: 'a big, punchy impact hit for the card that turns the hand around' },
+    { id: 'riser', seconds: 2.4, max: 3, rising: true, reverse: true, what: 'a big, bright shimmering hit with a long tail that slowly fades out over its whole length' },
+    { id: 'win', seconds: 1.8, max: 2.5, what: 'a short victory sting for winning the hand' },
+    { id: 'lose', seconds: 1.8, max: 2.5, what: 'a short, comic defeat sting for losing the hand' },
+];
+
+/** The prompt for one of the kit's sounds. Kits drawn before sound packs have no `sound` line: their look stands in. */
+export function soundPrompt(spec: SoundSpec, brief: Pick<Brief, 'name' | 'style' | 'sound'>): string {
+    const how = brief.sound ?? `matching this look: ${brief.style.slice(0, 240)}`;
+    return `${spec.what[0].toUpperCase()}${spec.what.slice(1)}, in the style of "${brief.name}": ${how}. One single sound effect, clean and close. No voices, no speech, no long music.`;
 }
