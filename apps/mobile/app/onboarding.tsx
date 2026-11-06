@@ -35,6 +35,7 @@ import {
 } from '@/services/onboarding';
 import { analytics } from '@/services/mixpanel';
 import { purchasesAvailable } from '@/services/purchases';
+import { isTestFlight } from '@/modules/testflight';
 
 const STEPS = [
     'welcome', 'problem-count', 'problem-story',
@@ -98,8 +99,9 @@ export default function OnboardingScreen() {
         void saveOnboardingAnswers(answers);
         void analytics.track('onboarding_completed', { games: answers.games, tracking: answers.tracking, currency: answers.currency });
         markFreshFromOnboarding();
-        // Without a RevenueCat key (development) there is no paywall to show.
-        router.push(purchasesAvailable ? '/paywall' : { pathname: '/login', params: { mode: 'signup' } });
+        // Without a RevenueCat key (development) there is no paywall to show,
+        // and TestFlight builds skip it.
+        router.push(purchasesAvailable && !isTestFlight ? '/paywall' : { pathname: '/login', params: { mode: 'signup' } });
     }
 
     function toggleGame(g: GameType) {

@@ -3,6 +3,7 @@ import Purchases, { type CustomerInfo } from 'react-native-purchases';
 import {
     hasActiveSubscription, identifyAnonymousPurchaser, identifyPurchaser, purchasesAvailable,
 } from '@/services/purchases';
+import { isTestFlight } from '@/modules/testflight';
 
 export type SubscriptionStatus = 'loading' | 'active' | 'inactive';
 
@@ -23,7 +24,7 @@ export function useSubscription(userId: string | null, authReady: boolean): Subs
     const [state, setState] = useState<{ key: string; status: SubscriptionStatus } | null>(null);
 
     useEffect(() => {
-        if (!authReady || !purchasesAvailable) return;
+        if (!authReady || !purchasesAvailable || isTestFlight) return;
 
         let cancelled = false;
         const apply = (info: CustomerInfo) => {
@@ -49,6 +50,9 @@ export function useSubscription(userId: string | null, authReady: boolean): Subs
     }, [userId, authReady, key]);
 
     if (!authReady) return 'loading';
+    // TestFlight testers get the app without the paywall once signed in; a
+    // signed-out tester still goes through onboarding to sign-up.
+    if (isTestFlight) return userId ? 'active' : 'inactive';
     // No RevenueCat key: development skips the paywall once signed in, but a
     // signed-out user still goes through onboarding.
     if (!purchasesAvailable) return userId && __DEV__ ? 'active' : 'inactive';
