@@ -14,6 +14,7 @@ import { VideoView, type VideoPlayer } from 'expo-video';
 import { radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
+import type { Kit } from '@/lib/hand/kits';
 import { CANVAS_H, CANVAS_W, ReelOverlay, type PartRect } from '@/components/hand/reel-overlay';
 import { EndCard, endCardOf } from '@/components/hand/end-card';
 import { PlatformMock } from '@/components/hand/platform-mock';
@@ -31,7 +32,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -59,6 +60,8 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
     /** No frame or play disc: the CapCut-style editor draws its own play button. */
     bare?: boolean;
     reelStyle?: ReelStyle;
+    /** The style kit the reel is drawn in, if any. */
+    kit?: Kit | null;
     onMeasure?: (id: string, rect: PartRect) => void;
     /** Drawn over the overlay, in preview pixels: the editor's move and resize handles. */
     children?: React.ReactNode;
@@ -87,7 +90,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
             >
                 {outro
                     ? <EndCard creator={outro.creator} reelStyle={reelStyle} style={{ opacity: outro.alpha }} />
-                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
+                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>
             {children}

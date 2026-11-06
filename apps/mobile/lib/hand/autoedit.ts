@@ -21,7 +21,9 @@
 // face. Every piece is an ordinary layer the user can move, restyle,
 // retime or delete. Pure: the draft and its overlay states in, layers out.
 
-import { BOX, DEFAULT_LAYOUT, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
+import { BOX, DEFAULT_LAYOUT, MEDIA_W, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
+import { formatChips } from '@/lib/hand/hand';
+import { KIT_W, PLATE_GAP, boardHeight, bubbleHeight, platesHeight, type BubbleKind, type Kit } from '@/lib/hand/kits';
 import { hookSuggestions, madeHand, type OverlayState } from '@/lib/hand/timeline';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
 import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand/words';
@@ -42,6 +44,8 @@ const CHARS_PER_LINE = 17;
 const HOOK_Y = 0.37;
 /** How far the stamp reaches above the strip it sits on, canvas points before scaling (with its tilt). */
 const STAMP_ABOVE = 28;
+/** The strip's extra height when the hands get their own row (three or more players): an xs card row and the gap above it. */
+const STRIP_HANDS_ROW = 28;
 const HOOK_MAX = 4;
 const HOOK_MIN = 1.5;
 
@@ -65,6 +69,8 @@ export interface AutoEditOptions {
     /** The creator profile; without one the reel gets no badge. */
     creator: CreatorProfile | null;
     lang?: ReelLang;
+    /** The style kit the reel is drawn in: laid out as kitLayout does instead. */
+    kit?: Kit | null;
 }
 
 export interface AutoEdit {
@@ -74,7 +80,8 @@ export interface AutoEdit {
     hook: string | null;
 }
 
-export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator, lang = reelLang() }: AutoEditOptions): AutoEdit {
+export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator, lang = reelLang(), kit }: AutoEditOptions): AutoEdit {
+    if (kit) return kitLayout(d, states, kit, { style, creator, lang });
     const dur = d.clip.duration > 0 ? d.clip.duration : 1;
     const layers: ReelLayer[] = [];
     // The creator's brand: the hook in the primary colour (else as the reel's style has it),
@@ -101,7 +108,9 @@ export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator,
     // on the safe area's lower edge.
     const shown = d.farShownAt ?? d.reveals.flop ?? 0;
     const stripFrom = shown < 0.5 ? 0 : Math.min(shown, dur - 1);
-    const strip = DEFAULT_LAYOUT.strip;
+    // A multiway strip puts the hands on a second row (reel-overlay's Strip): raised by that row, so it still ends on the edge.
+    const base = DEFAULT_LAYOUT.strip;
+    const strip = d.players.length > 2 ? { ...base, y: base.y - (STRIP_HANDS_ROW * base.scale) / CANVAS_H } : base;
     layers.push({ id: newLayerId(), kind: 'runout', variant: 'strip', place: strip, from: stripFrom, to: dur, fadeIn: fadeInAt(stripFrom, 0.35) });
 
     const key = keyMoment(d, states, lang);
@@ -114,6 +123,128 @@ export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator,
             id: newLayerId(), kind: 'text', text: key.text, look: { ...moment, caps: true }, place: centred(y, scale),
             from, to: Math.min(dur, from + 3), fadeIn: 0.2, fadeOut: 0.25,
         } satisfies TextLayer);
+    }
+
+    if (creator?.handle) layers.push(badgeLayer(creator, dur));
+
+    const won = finalEquity(states) === 100;
+    return { layers, stamp: d.stamp === 'none' && won ? 'win' : d.stamp, hook };
+}
+
+// ── In a style kit ────────────────────────────────────────────────────
+//
+// The same reel drawn in a kit's art (Figma "Reel styles", Spec · How busy):
+// the players' plates stacked together at the top, under the badge, from when
+// both hands are face up; the board centred on the safe area's lower edge
+// (where the strip goes), card backs until the flop; the hook, the all-in and
+// the key moment in the kit's bubbles, in the space between; a winner's and a
+// loser's sticker by their plates once it's decided. Each piece has a priority
+// for How busy (lib/hand/density.ts) and grows from the point it's anchored at.
+
+const CW = 360;
+/** Room the badge takes at the top of the safe area before the plates start. */
+const BADGE_ROOM = 54;
+/** A sticker's width on the canvas at scale 1 (photos are MEDIA_W wide before scaling). */
+const STICKER_W = 54;
+/** The watermark line under a kit's board (kit-overlay's brand), canvas points. */
+const BRAND_H = 14;
+/** The size plates and board are at Balanced (lib/hand/density): bubbles are fitted between them there. */
+const BUBBLE_FIT_SIZE = 0.8;
+
+const PRIORITY = { board: 1, plates: 0.95, hook: 0.9, moment: 0.7, winSticker: 0.55, boardBacks: 0.4, allin: 0.35, loseSticker: 0.3 } as const;
+
+export function kitLayout(d: HandDraft, states: OverlayState[], kit: Kit, { style, creator, lang = reelLang() }: Omit<AutoEditOptions, 'kit'>): AutoEdit {
+    const dur = d.clip.duration > 0 ? d.clip.duration : 1;
+    const layers: ReelLayer[] = [];
+    const left = SAFE.left * CW, right = SAFE.right * CW, top = SAFE.top * CANVAS_H, bottom = SAFE.bottom * CANVAS_H;
+    const mid = (left + right) / 2;
+    const place = (x: number, y: number, scale = 1) => ({ x: x / CW, y: y / CANVAS_H, scale });
+
+    // When both hands are face up, and the street times.
+    const shown = d.farShownAt ?? d.reveals.flop ?? 0;
+    const from = shown < 0.5 ? 0 : Math.min(shown, dur - 1);
+    const flop = d.reveals.flop;
+    const result = d.reveals.river ?? d.reveals.turn ?? flop;
+
+    // Plates at the top, under the badge.
+    const rows = Math.max(1, states[states.length - 1]?.rows.length ?? d.players.length);
+    const pw = KIT_W.plate, ph = platesHeight(kit, rows);
+    const platesY = top + (creator?.handle ? BADGE_ROOM : 0);
+    layers.push({
+        id: newLayerId(), kind: 'players', kitPart: 'plates', place: place(mid - pw / 2, platesY), from, to: dur, fadeIn: fadeInAt(from, 0.35),
+        priority: PRIORITY.plates, grow: { w: pw, h: ph, ax: 0.5, ay: 0 },
+    });
+
+    // The board on the safe area's lower edge: card backs until the flop, then the streets.
+    const bw = KIT_W.board, bh = boardHeight(kit);
+    // The PokerCreator.ai line under the board stays inside the safe area too.
+    const boardPlace = place(mid - bw / 2, bottom - bh - (d.watermark ? BRAND_H : 0));
+    const grow = { w: bw, h: bh, ax: 0.5, ay: 1 };
+    const streets = flop !== null && flop > from + 0.5 ? flop : from;
+    if (streets > from) {
+        layers.push({ id: newLayerId(), kind: 'runout', variant: 'board', kitPart: 'board-backs', place: boardPlace, from, to: streets, fadeIn: fadeInAt(from, 0.35), priority: PRIORITY.boardBacks, grow });
+    }
+    layers.push({ id: newLayerId(), kind: 'runout', variant: 'board', kitPart: 'board', place: boardPlace, from: streets, to: dur, fadeIn: streets > from ? undefined : fadeInAt(from, 0.35), priority: PRIORITY.board, grow });
+
+    // Bubbles fit the space between the plates and the board as it is at Balanced (both
+    // shrink towards their edges as the reel gets calmer), and don't shrink themselves.
+    const s = BUBBLE_FIT_SIZE;
+    const roomTop = platesY + ph * s + 8, roomBottom = boardPlace.y * CANVAS_H + bh * (1 - s) - 8;
+    const bubble = (kind: BubbleKind, text: string, span: { from: number; to: number }, priority: number, kitPart: string, box: { top: number; bottom: number }, callout = true): TextLayer => {
+        const bhgt = bubbleHeight(kit, kind);
+        const scale = Math.min(1, (box.bottom - box.top) / bhgt);
+        const y = (box.top + box.bottom) / 2 - (bhgt * scale) / 2;
+        return {
+            id: newLayerId(), kind: 'text', text, bubble: kind, kitPart, look: { ...style.hook, caps: true }, place: place(mid - (KIT_W.bubble * scale) / 2, y, scale),
+            ...span, fadeIn: fadeInAt(span.from, 0.2), fadeOut: 0.25, priority, callout,
+        };
+    };
+
+    // The hook, at the top before the plates come.
+    const hook = hookSuggestions(d, states, madeHand(d), lang)[0] ?? null;
+    const hookEnd = Math.min(dur, flop !== null && flop > 0 ? Math.max(HOOK_MIN, Math.min(HOOK_MAX, flop - 0.2)) : HOOK_MAX, from >= HOOK_MIN ? from - 0.05 : HOOK_MAX);
+    if (hook) {
+        // Where the plates go, unless they're already up by then: the space under them.
+        const box = from >= hookEnd - 0.05 ? { top: platesY, bottom: platesY + bubbleHeight(kit, 'check') } : { top: roomTop, bottom: roomBottom };
+        layers.push({ ...bubble('check', hook, { from: 0, to: hookEnd }, PRIORITY.hook, 'hook', box, false), fadeIn: undefined });
+    }
+
+    // All in, before the hands are shown.
+    if (d.kind === 'allin' && from >= 1.5) {
+        const at = Math.min(1.2, from * 0.4);
+        const me = d.players.find((p) => p.me);
+        const text = me?.stack ? `All in ${formatChips(me.stack)}` : 'All in';
+        // Before the hands are shown there are no plates or board yet: the space under the hook.
+        layers.push(bubble('allin', text, { from: at, to: from - 0.05 }, PRIORITY.allin, 'allin', { top: platesY + bubbleHeight(kit, 'check') + 8, bottom: bottom - 8 }));
+    }
+
+    // The key moment.
+    const key = keyMoment(d, states, lang);
+    if (key) {
+        const at = Math.min(key.at + 0.3, dur - 1);
+        layers.push(bubble('check', key.text, { from: at, to: Math.min(dur, at + 3) }, PRIORITY.moment, 'moment', { top: roomTop, bottom: roomBottom }));
+    }
+
+    // Stickers by the winner's and the loser's plates, once it's decided.
+    const last = states[states.length - 1];
+    if (last && result !== null && result < dur - 0.5) {
+        const plateH = platesHeight(kit, 1);
+        const sticker = (role: 'win' | 'lose', seat: number, priority: number) => {
+            const s = kit.pieces.stickers.find((x) => x.role === role);
+            const row = last.rows.findIndex((r) => r.seat === seat);
+            if (!s || row < 0) return;
+            const scale = STICKER_W / MEDIA_W, h = (STICKER_W * s.h) / s.w;
+            const x = Math.min(right - STICKER_W, mid + pw / 2 - 8);
+            const y = platesY + row * (plateH + PLATE_GAP) + plateH / 2 - h / 2;
+            layers.push({
+                id: newLayerId(), kind: 'image', uri: '', sticker: s.name, aspect: s.w / s.h, kitPart: `${role}-sticker`, place: { ...place(x, y, scale), rotation: role === 'win' ? -6 : -10 },
+                from: result + 0.2, to: dur, fadeIn: 0.2, priority, grow: { w: MEDIA_W, h: MEDIA_W / (s.w / s.h), ax: 0, ay: 0.5 },
+            });
+        };
+        const winner = last.rows.find((r) => r.equity === 100);
+        const loser = last.rows.find((r) => r.equity === 0);
+        if (winner) sticker('win', winner.seat, PRIORITY.winSticker);
+        if (loser) sticker('lose', loser.seat, PRIORITY.loseSticker);
     }
 
     if (creator?.handle) layers.push(badgeLayer(creator, dur));
@@ -140,7 +271,8 @@ export function badgeLayer(creator: CreatorProfile, dur: number): BadgeLayer {
  */
 export function withAutoEdit(d: HandDraft, states: OverlayState[], options: AutoEditOptions): HandDraft {
     const { layers, stamp, hook } = autoEdit(d, states, options);
-    const kept = (d.layers ?? []).filter((l) => l.kind === 'image' || l.kind === 'gif' || l.kind === 'audio');
+    // A kit's stickers are its layout, not the user's: they're laid out again.
+    const kept = (d.layers ?? []).filter((l) => (l.kind === 'image' || l.kind === 'gif' || l.kind === 'audio') && !l.kitPart);
     return { ...d, layers: [...layers, ...kept], stamp, hook: hook ?? d.hook, autoEdited: true };
 }
 
@@ -177,7 +309,9 @@ function finalEquity(states: OverlayState[]): number | null {
 export function keyMoment(d: HandDraft, states: OverlayState[], lang: ReelLang): { text: string; at: number } | null {
     const w = PHRASES[lang];
     const me = d.players.find((p) => p.me);
-    const opp = d.players.find((p) => !p.me && !p.unknown);
+    // The opponent whose cards a losing caption names: in a multiway pot, the one who won it.
+    const winner = states[states.length - 1]?.rows.find((r) => !r.me && r.equity === 100)?.seat;
+    const opp = (winner != null ? d.players[winner] : null) ?? d.players.find((p) => !p.me && !p.unknown);
     if (!me || !opp || me.cards.some((c) => !c) || opp.cards.some((c) => !c)) return null;
     const eq = myEquity(states);
     const last = eq[eq.length - 1];

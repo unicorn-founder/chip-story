@@ -66,6 +66,8 @@ import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit } from '@/lib/hand/autoedit';
+import { kitById, useKit, type Kit } from '@/lib/hand/kits';
+import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
     actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
@@ -103,6 +105,7 @@ interface ExportJob {
     location: string | null;
     watermark: boolean;
     style: ReelStyle;
+    kit: Kit | null;
     /** Set for the still fallback: the frame under the overlay. */
     background: string | null;
     /** Set to draw the end card instead of the layers. */
@@ -125,7 +128,7 @@ const PHASE_LABEL: Record<ExportPhase, string> = {
 
 const STAMPS: StampKind[] = ['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'];
 const ACTION_SHORT: Record<ActionType, string> = { post: 'P', check: 'X', bet: 'B', call: 'C', raise: 'R', allin: 'AI', fold: 'F' };
-const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', image: '#2F80C9', gif: '#C2407A', badge: '#D1497B', audio: '#0E8A9C' };
+const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', players: '#4E6BF2', image: '#2F80C9', gif: '#C2407A', badge: '#D1497B', audio: '#0E8A9C' };
 const HISTORY = 50;
 const TOP_H = 52;
 const PLAYBACK_H = 40;
@@ -152,14 +155,15 @@ function stampFrom(d: HandDraft, states: OverlayState[]): number {
 
 function layerLabel(l: ReelLayer): string {
     if (l.kind === 'text') return l.text;
-    if (l.kind === 'runout') return l.variant === 'strip' ? 'Runout strip' : 'Runout card';
-    if (l.kind === 'image') return 'Photo';
+    if (l.kind === 'runout') return l.variant === 'strip' ? 'Runout strip' : l.variant === 'board' ? 'Board' : 'Runout card';
+    if (l.kind === 'players') return 'Players';
+    if (l.kind === 'image') return l.sticker ? 'Sticker' : 'Photo';
     if (l.kind === 'gif') return 'GIF';
     if (l.kind === 'badge') return `@${l.handle}`;
     return l.name;
 }
 
-const LAYER_ICON = { text: 'type', runout: 'layers', image: 'image', gif: 'sparkles', badge: 'user', audio: 'music' } as const;
+const LAYER_ICON = { text: 'type', runout: 'layers', players: 'users', image: 'image', gif: 'sparkles', badge: 'user', audio: 'music' } as const;
 
 /** No layer changed since the draft was made: auto edit may still lay it out. */
 const untouched = (x: HandDraft) => !x.layers || JSON.stringify(x.layers) === JSON.stringify(layersOf({ ...x, layers: undefined }));
@@ -196,7 +200,7 @@ function HandEditor() {
     const [writing, setWriting] = useState<{ id: string | null; text: string; look: TextLook } | null>(null);
     const [composerH, setComposerH] = useState(200);
     const [gifOpen, setGifOpen] = useState(false);
-    const [styleTab, setStyleTab] = useState<StyleTab>('presets');
+    const [styleTab, setStyleTab] = useState<StyleTab>('kit');
     const [preview, setPreview] = useState(false);
     const [slot, setSlotOpen] = useState<Slot | null>(null);
     const [kb, setKb] = useState(0);
@@ -318,6 +322,7 @@ function HandEditor() {
     }, []);
 
     const states = d ? buildStates(d) : [];
+    const kit = useKit(d?.kitId);
     const suggestions = d ? hookSuggestions(d, states, madeHand(d)) : [];
 
     // Once the cards are read and confirmed, auto edit lays the reel out (lib/hand/autoedit.ts):
@@ -326,7 +331,7 @@ function HandEditor() {
     useEffect(() => {
         if (!id || !confirmed) return;
         void creatorRestored.then(() => updateHandDraft((x) => (x.autoEdited || !untouched(x) ? x
-            : withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator() })), id));
+            : withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(x.kitId) })), id));
     }, [id, confirmed]);
 
     // Opening the editor on a finished read counts as having looked at it: the in-app banner stops.
@@ -359,6 +364,7 @@ function HandEditor() {
     const unsure = problemSlots(draft).length;
     const reading = draft.read.step !== 'done' && draft.read.step !== 'error';
     const reelStyle = styleOf(draft);
+    const density = densityOf(draft);
     const layers = layersOf(draft);
     const sel = layers.find((l) => l.id === selected) ?? null;
     const stampSpan = stampSpanOf(draft, stampFrom(draft, states));
@@ -530,7 +536,9 @@ function HandEditor() {
     }
 
     function resetPlace(l: VisualLayer) {
-        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant]
+        // A style kit's pieces have no default spot of their own: Auto layout puts them back.
+        if (l.kitPart && l.kind !== 'text') return;
+        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant === 'board' ? 'strip' : l.variant]
             : l.kind === 'badge' ? BADGE_PLACE : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
         patchLayer(l.id, { place });
     }
@@ -664,7 +672,8 @@ function HandEditor() {
         const profile = getCreator();
         const outro = !still && profile && (cur.outro ?? true) ? profile : null;
         const all = buildStates(cur);
-        const ls = layersOf(cur);
+        // As busy as the reel is set: what's hidden isn't drawn, what's smaller is captured smaller.
+        const ls = presentLayers(layersOf(cur), densityOf(cur));
         const dur = cur.clip.duration;
         const sSpan = stampSpanOf(cur, stampFrom(cur, all));
         const stampAt = (at: number) => (cur.stamp !== 'none' && shownAt(sSpan, at) ? STAMP_LABEL[cur.stamp] : null);
@@ -673,6 +682,7 @@ function HandEditor() {
             location: cur.event?.location ?? null,
             watermark: cur.watermark,
             style: styleOf(cur),
+            kit: kitById(cur.kitId),
             background: null,
         };
         // Faded elements are drawn on their own and faded by ffmpeg; the rest share one capture per stretch.
@@ -705,14 +715,15 @@ function HandEditor() {
                 return ts.slice(1).map((b, i) => [ts[i], b] as const).filter(([a, b]) => b - a >= 0.02);
             };
             // Equities animate as they appear and change: a capture per step of that too.
-            const runouts = ls.filter((l) => l.kind === 'runout');
+            // A style kit's player plates change with the streets too.
+            const runouts = ls.filter((l) => l.kind === 'runout' || l.kind === 'players');
             const counts = mode !== 'none' && runouts.length ? countCuts(all, runouts) : [];
             const changes = [...all.map((s) => s.t0), ...counts, ...(cur.stamp !== 'none' ? [sSpan.from, sSpan.to] : [])];
             const jobs = [
                 ...stretches([...changes, ...steady.filter((l) => isVisual(l) && l.kind !== 'gif').flatMap((l) => [l.from, l.to])], 0, dur)
                     .map(([a, b]) => ({ a, b, only: undefined as VisualLayer | undefined })),
-                // A faded element changes inside its span only when it's a runout (streets, the stamp).
-                ...faded.flatMap((l) => stretches(l.kind === 'runout' ? changes : [], l.from, Math.min(l.to, dur)).map(([a, b]) => ({ a, b, only: l }))),
+                // A faded element changes inside its span only when it shows the hand (streets, the stamp).
+                ...faded.flatMap((l) => stretches(l.kind === 'runout' || l.kind === 'players' ? changes : [], l.from, Math.min(l.to, dur)).map(([a, b]) => ({ a, b, only: l }))),
             ];
             const pngs: OverlayLayer[] = [];
             for (let i = 0; i < jobs.length; i++) {
@@ -722,7 +733,7 @@ function HandEditor() {
                     setJob(frame);
                     await nextPaint();
                     // Photos decode asynchronously; give them a moment before the capture.
-                    if (frame.layers.some((l) => l.kind === 'image')) await wait(250);
+                    if (frame.layers.some((l) => l.kind === 'image' || (frame.kit && (l.kind === 'players' || (l.kind === 'runout' && l.variant === 'board') || (l.kind === 'text' && l.bubble))))) await wait(250);
                     const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
                     const to = b >= dur ? dur + 1 : b;
                     pngs.push(only ? { uri, from: a, to, fade: { from: only.from, to: Math.min(only.to, dur), ...fadesOf(only, dur) } } : { uri, from: a, to });
@@ -836,7 +847,7 @@ function HandEditor() {
     /** Lays the reel out again as auto edit would: texts, overlays and badge replaced; photos, GIFs and sounds kept. */
     function autoLayout() {
         setSelected(null);
-        edit((x) => withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator() }));
+        edit((x) => withAutoEdit(x, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(x.kitId) }));
     }
 
     /**
@@ -1009,7 +1020,9 @@ function HandEditor() {
             : writing.text.trim()
                 ? [...layers, { id: NEW_TEXT, kind: 'text', text: writing.text, look: writing.look, place: newTextPlace(), from: 0, to: end }]
                 : layers;
-    const onScreen = inOutro ? [] : visibleAt(dragging ? live.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : live, viewT);
+    // As busy as the reel is set (lib/hand/density): the selected layer shows even when it would be hidden.
+    const present = presentLayers(live, density, selected);
+    const onScreen = inOutro ? [] : visibleAt(dragging ? present.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : present, viewT);
     // The previewed platform's zones that what is on screen runs into — live, while dragging too.
     const hot = platform
         ? [...new Set(issuesOf(onScreen, measured, [platform], stampNow ? { from: viewT, to: viewT + 0.01 } : null, STAMP_PART)
@@ -1040,6 +1053,7 @@ function HandEditor() {
             onTogglePlay={preview ? () => setPreview(false) : () => { if (selected) setSelected(null); else togglePlay(); }}
             bare
             reelStyle={reelStyle}
+            kit={kit}
             onMeasure={(lid, r) => setRects((x) => (sameRect(x[lid], r) ? x : { ...x, [lid]: r }))}
         >
             {preview ? null : (
@@ -1058,7 +1072,7 @@ function HandEditor() {
                                 select(l.id);
                             }}
                             onChange={(ch) => { setPlaying(false); setDragging({ id: l.id, place: placeOf(l, ch) }); }}
-                            onEnd={(ch) => { setDragging(null); patchLayer(l.id, { place: placeOf(l, ch) }); setSelected(l.id); }}
+                            onEnd={(ch) => { setDragging(null); patchLayer(l.id, { place: storedPlace(layers.find((x) => x.id === l.id) ?? l, placeOf(l, ch), density) }); setSelected(l.id); }}
                             onRemove={() => remove(l.id)}
                             onGuides={setGuides}
                         />
@@ -1094,13 +1108,13 @@ function HandEditor() {
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
                         ? <EndCard creator={job.endCard} reelStyle={job.style} />
-                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} counting={job.counting} />}
+                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting} />}
                 </View>
             ) : null}
             {/* Every layer laid out once, off screen, so the coverage check knows each one's box. */}
             <View pointerEvents="none" style={styles.measure}>
-                <ReelOverlay state={states[states.length - 1] ?? null} layers={layers.filter(isVisual)} stamp={draft.stamp !== 'none' ? STAMP_LABEL[draft.stamp] : null}
-                    eventName={draft.event?.name ?? null} location={draft.event?.location ?? null} watermark={draft.watermark} reelStyle={reelStyle}
+                <ReelOverlay state={states[states.length - 1] ?? null} layers={presentLayers(layers, density).filter(isVisual)} stamp={draft.stamp !== 'none' ? STAMP_LABEL[draft.stamp] : null}
+                    eventName={draft.event?.name ?? null} location={draft.event?.location ?? null} watermark={draft.watermark} reelStyle={reelStyle} kit={kit}
                     onMeasure={(lid, r) => setMeasured((x) => (sameRect(x[lid], r) ? x : { ...x, [lid]: r }))} />
             </View>
             <View style={[StyleSheet.absoluteFill, { backgroundColor: e.stage }]} />
@@ -1149,7 +1163,7 @@ function HandEditor() {
                                 onDone={done}
                                 style={panelStyle}
                                 onStyle={onStyle}
-                                overlay={selRunout?.variant ?? null}
+                                overlay={selRunout && selRunout.variant !== 'board' ? selRunout.variant : null}
                                 onOverlay={(v) => { if (selRunout) patchLayer(selRunout.id, { variant: v } as Partial<RunoutLayer>); }}
                                 hookSize={selText?.place.scale ?? null}
                                 overlaySize={selRunout?.place.scale ?? null}
@@ -1160,6 +1174,11 @@ function HandEditor() {
                                 onSlide={recordDrag}
                                 textScope={selText ? 'one' : 'all'}
                                 onEquityAnim={showEquityAnim}
+                                kitId={draft.kitId ?? null}
+                                onKit={(kid) => edit((x) => withAutoEdit({ ...x, kitId: kid }, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(kid) }))}
+                                density={density}
+                                onDensity={(v) => updateHandDraft((x) => ({ ...x, density: v }), draft.id)}
+                                pieces={{ total: layers.filter((l) => l.priority !== undefined).length, shown: presentLayers(layers.filter((l) => l.priority !== undefined), density).length }}
                             />
                         ) : panel === 'safe' ? (
                             <SafePanel

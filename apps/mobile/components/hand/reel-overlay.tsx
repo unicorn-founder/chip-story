@@ -25,17 +25,20 @@ import { font } from '@/constants/design';
 import { DarkTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { PlayingCard } from '@/components/hand/playing-card';
+import { Equity, shown } from '@/components/hand/equity-text';
+import { KitBoard, KitBubble, KitPlates } from '@/components/hand/kit-overlay';
 import { TEXT_FAMILY } from '@/components/editor/stickers';
 import { formatChips } from '@/lib/hand/hand';
 import { animatedState, type OverlayRow, type OverlayState } from '@/lib/hand/timeline';
 import type { EquityAnim } from '@/lib/hand/motion';
 import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
+import { KIT_W, type Kit } from '@/lib/hand/kits';
 
 export const CANVAS_W = 360;
 export const CANVAS_H = 640;
 /** Box widths before scaling; the editor's handles use the same numbers. */
-export const PART_W = { hook: 312, card: 332, strip: 340, badge: 240 } as const;
+export const PART_W = { hook: 312, card: 332, strip: 340, badge: 240, board: KIT_W.board, players: KIT_W.plate, bubble: KIT_W.bubble } as const;
 /** onMeasure reports a runout layer's stamp as the layer's id with this after it. */
 export const STAMP_PART = '#stamp';
 
@@ -70,7 +73,7 @@ function tokens(st: ReelStyle) {
 }
 type Tokens = ReturnType<typeof tokens>;
 
-export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, onMeasure, fadeAt, counting, style }: {
+export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, kit = null, onMeasure, fadeAt, counting, style }: {
     state: OverlayState | null;
     /** The layers showing right now, bottom first. */
     layers: VisualLayer[];
@@ -80,6 +83,8 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     location: string | null;
     watermark: boolean;
     reelStyle?: ReelStyle;
+    /** The style kit the reel is drawn in: its board, plates, bubbles and stickers are art. */
+    kit?: Kit | null;
     /** The editor's handles size themselves from this; the export leaves it out. */
     onMeasure?: (id: string, rect: PartRect) => void;
     /** The preview's moment: layers fade in and out around it. The export leaves it out; ffmpeg fades there. */
@@ -106,6 +111,13 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                 {layers.map((l) => {
                     if (l.kind === 'text') {
                         const look = l.look ?? reelStyle.hook;
+                        if (l.bubble && kit) {
+                            return (
+                                <View key={l.id} style={[placed(l.place, PART_W.bubble), { opacity: fade(l) }]} onLayout={measure(l.id, false)}>
+                                    <View style={turned(l.place)}><KitBubble kit={kit} kind={l.bubble} text={l.text} look={look} /></View>
+                                </View>
+                            );
+                        }
                         return (
                             <View key={l.id} style={[placed(l.place, PART_W.hook), { opacity: look.alpha * fade(l) }]}>
                                 <View style={[{ alignItems: 'center' }, turned(l.place)]}>
@@ -117,10 +129,11 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                         );
                     }
                     if (l.kind === 'image' || l.kind === 'gif') {
+                        const source = (l.kind === 'image' && l.sticker && kit?.stickerSource(l.sticker)) || { uri: l.uri };
                         return (
                             <View key={l.id} style={[placed(l.place, MEDIA_W), { opacity: fade(l) }]} onLayout={measure(l.id, false)}>
                                 <View style={turned(l.place)}>
-                                    <Image source={{ uri: l.uri }} style={{ width: MEDIA_W, height: MEDIA_W / l.aspect }} contentFit="contain" transition={0} />
+                                    <Image source={source} style={{ width: MEDIA_W, height: MEDIA_W / l.aspect }} contentFit="contain" transition={0} />
                                 </View>
                             </View>
                         );
@@ -144,10 +157,30 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                     const st = counting && counting.mode !== 'none' ? animatedState(counting.states, counting.t, l.from) ?? state : state;
                     if (!st) return null;
                     const mode = counting?.mode ?? 'none';
+                    if (l.kind === 'players') {
+                        if (!kit) return null;
+                        return (
+                            <View key={l.id} style={[placed(l.place, PART_W.players), { opacity: fade(l) }]} onLayout={measure(l.id, false)}>
+                                <View style={turned(l.place)}><KitPlates kit={kit} state={st} mode={mode} /></View>
+                            </View>
+                        );
+                    }
+                    if (l.variant === 'board' && kit) {
+                        return (
+                            <View key={l.id} style={[placed(l.place, PART_W.board), { opacity: fade(l) }]} onLayout={measure(l.id, false)}>
+                                <View style={turned(l.place)}>
+                                    {stamp ? <Stamp text={stamp} stamp={reelStyle.stamp} style={{ top: -28, right: 10 }} onLayout={measure(`${l.id}${STAMP_PART}`, true)} /> : null}
+                                    <KitBoard kit={kit} state={st} watermark={watermark} />
+                                </View>
+                            </View>
+                        );
+                    }
+                    // A kit's board without its kit: the strip, where the board was.
+                    const variant = l.variant === 'board' ? 'strip' : l.variant;
                     return (
-                        <View key={l.id} style={[placed(l.place, PART_W[l.variant]), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
+                        <View key={l.id} style={[placed(l.place, PART_W[variant]), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
                             <View style={turned(l.place)}>
-                                {l.variant === 'strip'
+                                {variant === 'strip'
                                     ? <Strip state={st} mode={mode} stampText={stamp} eventName={ev} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />
                                     : <Card state={st} mode={mode} stampText={stamp} eventName={ev} location={loc} watermark={watermark} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />}
                             </View>
@@ -278,10 +311,18 @@ function Strip({ state, mode, stampText, eventName, watermark, tk, stamp, onStam
                         {eventName ? <Text style={[styles.event, { fontSize: 8, maxWidth: 160, color: tk.o.muted }]} numberOfLines={1}>{eventName}</Text> : null}
                     </View>
                 ) : null}
-                <View style={styles.stripRow}>
+                {/* Board and two hands share one row; a multiway pot gives the hands a row of their own under the board. */}
+                {state.rows.length > 2 ? (
                     <View style={{ flexDirection: 'row', gap: 2 }}>
                         {state.board.map((code, i) => <Slot key={i} code={i < state.boardShown ? code : null} tk={tk} small />)}
                     </View>
+                ) : null}
+                <View style={styles.stripRow}>
+                    {state.rows.length > 2 ? null : (
+                        <View style={{ flexDirection: 'row', gap: 2 }}>
+                            {state.board.map((code, i) => <Slot key={i} code={i < state.boardShown ? code : null} tk={tk} small />)}
+                        </View>
+                    )}
                     {state.rows.map((r) => {
                         const out = r.folded || r.equity === 0;
                         const lead = r.equity !== null && shown(r, mode) === best && best > 0;
@@ -337,49 +378,6 @@ function PlayerRow({ row, leader, tk, mode }: { row: OverlayRow; leader: boolean
     );
 }
 
-/** The equity a row shows right now, mid-animation too: the leader's colour follows it. */
-function shown(r: OverlayRow, mode: EquityAnim): number {
-    if (r.equity === null) return -1;
-    if (!r.change || mode === 'none') return r.equity;
-    const { from, p } = r.change;
-    return mode === 'count' ? Math.round(from + (r.equity - from) * p) : p < 0.5 ? from : r.equity;
-}
-
-/**
- * An equity, animating from `change.from` while it changes: counting with a
- * small pop, rolling like an odometer, popping in, or cross-fading.
- */
-function Equity({ value, change, mode, style, color, lineH }: {
-    value: number; change?: OverlayRow['change']; mode: EquityAnim; style: StyleProp<TextStyle>; color: string; lineH: number;
-}) {
-    const base = [style, { color }];
-    if (!change || mode === 'none') return <Text style={base}>{value}%</Text>;
-    const { from, p } = change;
-    if (mode === 'count') {
-        return <Text style={[base, { transform: [{ scale: 1 + 0.18 * (1 - p) }] }]}>{Math.round(from + (value - from) * p)}%</Text>;
-    }
-    if (mode === 'pop') {
-        return <Text style={[base, { opacity: Math.min(1, 0.25 + p), transform: [{ scale: 1 + 0.4 * (1 - p) }] }]}>{value}%</Text>;
-    }
-    const line = { lineHeight: lineH };
-    if (mode === 'fade') {
-        return (
-            <View>
-                <Text style={[base, line, { opacity: p }]}>{value}%</Text>
-                <Text style={[base, line, styles.under, { opacity: 1 - p }]}>{from}%</Text>
-            </View>
-        );
-    }
-    // Roll: the old number slides up and out as the new one comes up from below.
-    const up = value >= from ? 1 : -1;
-    return (
-        <View style={{ height: lineH, overflow: 'hidden' }}>
-            <Text style={[base, line, { transform: [{ translateY: up * lineH * (1 - p) }] }]}>{value}%</Text>
-            <Text style={[base, line, styles.under, { transform: [{ translateY: -up * lineH * p }] }]}>{from}%</Text>
-        </View>
-    );
-}
-
 function Slot({ code, back = false, small = false, tk }: { code: string | null; back?: boolean; small?: boolean; tk: Tokens }) {
     if (code) return <PlayingCard code={code} size={small ? 'xs' : 's'} />;
     return (
@@ -418,7 +416,6 @@ const styles = StyleSheet.create({
     stripEquity: { fontFamily: font.monoMedium, fontSize: 13, letterSpacing: -0.3 },
     stripName: { fontFamily: font.sans, fontSize: 8.5, maxWidth: 52 },
     stripSlot: { width: 16, height: 22, borderRadius: 3, borderWidth: 1 },
-    under: { position: 'absolute', left: 0, right: 0, top: 0 },
     badge: { flexDirection: 'row', alignItems: 'center', gap: 9, maxWidth: PART_W.badge },
     badgeHandle: { fontFamily: font.display, fontSize: 19, color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     badgeLine: { fontFamily: font.monoMedium, fontSize: 9, letterSpacing: 0.6, color: '#F5C542', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },

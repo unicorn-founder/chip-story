@@ -310,11 +310,13 @@ export function actionSummary(d: HandDraft): string {
 export function hookSuggestions(d: HandDraft, states: OverlayState[], madeHand?: string | null, lang: ReelLang = reelLang()): string[] {
     const w = PHRASES[lang];
     const me = d.players.find((p) => p.me);
-    const opp = d.players.find((p) => !p.me && !p.unknown);
     const out: string[] = [];
     const mine = states.map((s) => s.rows.find((r) => r.me)?.equity).filter((x): x is number => x != null);
     const start = mine[0], low = mine.length ? Math.min(...mine) : null, endEq = mine[mine.length - 1];
-    const vs = opp ? handWord(opp.cards, lang) : null;
+    // Every shown hand against mine: "QJ vs pocket tens vs pocket eights" in a
+    // three-way pot. Only when all are known, so a hook never leaves one out.
+    const opps = d.players.filter((p) => !p.me && !p.unknown).map((p) => handWord(p.cards, lang));
+    const vs = opps.length && opps.every(Boolean) ? (opps as string[]).reduce((a, b) => w.vs(a, b)) : null;
     const made = madeWord(madeHand, lang);
     // One pair is no story, and "A pair vs A9" reads as aces.
     if (made && vs) out.push(w.vs(made, vs));

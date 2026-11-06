@@ -16,7 +16,7 @@ import { Icon } from '@/components/cs/icon';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { openDraft, updateHandDraft, useHandDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
 
-const STEP_LABEL = { sampling: 'Sampling the clip', uploading: 'Uploading', overview: 'Finding both hands', board: 'Reading the board' } as const;
+const STEP_LABEL = { sampling: 'Sampling the clip', uploading: 'Uploading', overview: 'Finding the hands', board: 'Reading the board' } as const;
 
 export function HandReadBanner() {
     return (

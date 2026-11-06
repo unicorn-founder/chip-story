@@ -1,0 +1,141 @@
+// app/lib/kits/prompts.ts
+//
+// What a kit's pieces are drawn from. Claude reads the user's description and
+// writes the style brief every piece shares (look, colours, mascot, a name for
+// the kit); each piece then adds the structure the app needs from it — plain
+// dark-navy card slots it can find and draw cards into, plain areas for names,
+// bars and words — and no text of its own. Named games and franchises are kept
+// as the user asked: what they ask for is their content, and their kits stay
+// private to them.
+//
+// The structure is what three test kits (an original one, Pokémon and
+// Yu-Gi-Oh) needed for the measuring in measure.ts to work.
+
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
+import { gatewayCost } from '@/app/lib/gateway-cost';
+
+const BRIEF_MODEL = process.env.KIT_BRIEF_MODEL ?? 'anthropic/claude-sonnet-5.5';
+
+/** The flat background every piece but the end card is drawn on, cut out in cutout.ts. */
+export const KEY = { hex: '#FF00FF', r: 255, g: 0, b: 255 } as const;
+/** The card slots' colour, found again in measure.ts. */
+export const SLOT = '#1B1F4B';
+
+export interface Brief {
+    name: string;
+    style: string;
+    mascot: string;
+    palette: string[];
+    /** One short flavour line per piece, in the kit's world (e.g. "a duel field", "a battle status box"). */
+    flavor: Record<'board' | 'nameplate' | 'check' | 'bet' | 'allin' | 'cardBack' | 'cutaway' | 'stickers' | 'endcard', string>;
+}
+
+const briefSchema = z.object({
+    name: z.string().describe('A short name for the style, 1–3 words, shown on its tile.'),
+    style: z.string().describe('One paragraph every piece shares: art style, rendering, outlines, colours, materials and motifs. No layout, no background, no text instructions.'),
+    mascot: z.string().describe('The mascot or main character drawn first and used as the reference for every other piece: who or what it is and how it looks, full body.'),
+    palette: z.array(z.string()).describe('Five hex colours of the style, lightest to darkest; the last is a dark ink colour for words on light parts.'),
+    flavor: z.object({
+        board: z.string().describe('What the board plate holding five cards looks like in this world, e.g. "a duel field with gold trim".'),
+        nameplate: z.string().describe('What a player\'s status box looks like in this world, e.g. "a battle status box".'),
+        check: z.string().describe('A calm speech bubble or dialogue box in this world.'),
+        bet: z.string().describe('An action burst for a bet in this world.'),
+        allin: z.string().describe('The most intense burst, for going all in, in this world.'),
+        cardBack: z.string().describe('The back of a playing card in this world.'),
+        cutaway: z.string().describe('A collectible card frame in this world, for a cutaway of the big moment.'),
+        stickers: z.string().describe('Two extra small stickers that fit this world (besides a cheering mascot and a heartbreak/defeat sticker).'),
+        endcard: z.string().describe('A vertical end-screen background scene in this world.'),
+    }),
+});
+
+/** The style brief for a user's description, written once per kit. */
+export async function writeBrief(description: string): Promise<{ brief: Brief; cost: number }> {
+    const res = await generateText({
+        model: BRIEF_MODEL,
+        abortSignal: AbortSignal.timeout(60_000),
+        output: Output.object({ schema: briefSchema }),
+        messages: [{
+            role: 'user',
+            content: `A poker creator wants their hand reels drawn in this style:\n\n"${description}"\n\n`
+                + 'Write the brief an image model will draw the style\'s pieces from: a board plate for the five community cards, '
+                + 'player status plates, three callout bubbles, a card back, a cutaway card frame, stickers and an end screen. '
+                + 'Keep whatever games, characters or franchises the creator named, as they asked; describe them so the image model draws them faithfully. '
+                + 'Every piece is decoration only: cards, names, numbers and words are drawn by the app on top, so nothing in the art may contain text.',
+        }],
+    });
+    return { brief: { ...res.output, palette: res.output.palette.slice(0, 5) }, cost: gatewayCost(res.providerMetadata) };
+}
+
+export interface PieceSpec {
+    id: 'mascot' | 'board' | 'nameplate' | 'check' | 'bet' | 'allin' | 'cardBack' | 'cutaway' | 'stickers' | 'endcard';
+    aspect: '1:1' | '21:9' | '4:3' | '2:3' | '9:16';
+    /** Drawn on the flat key colour and cut out (all but the end card). */
+    keyed: boolean;
+    prompt: (b: Brief) => string;
+}
+
+const BACKGROUND = `BACKGROUND: one perfectly flat solid magenta ${KEY.hex} filling everything outside the artwork, no gradient, no shadow on the background, and no magenta or hot pink anywhere inside the artwork itself.`;
+const NO_TEXT = 'NO text, letters, numbers, logos or symbols that read as words anywhere in the image.';
+/** For the pieces that are a frame, a panel or a bubble: the mascot reference must not turn them into a character scene. */
+const NO_CHARACTER = 'No characters, creatures or people in this piece: it is an object only.';
+
+export const PIECES: PieceSpec[] = [
+    {
+        id: 'mascot', aspect: '1:1', keyed: true,
+        prompt: (b) => `${b.mascot}. Full body, centred, confident, holding a single face-down playing card like a poker player. Isolated, with a thin white sticker rim.`,
+    },
+    {
+        id: 'board', aspect: '21:9', keyed: true,
+        prompt: (b) => `${b.flavor.board}, a wide horizontal frame seen straight-on. Inside it, exactly FIVE empty card slots in one evenly spaced row, well separated from each other and from the outer border, `
+            + `each slot a plain flat solid dark navy ${SLOT} rounded rectangle in portrait card proportions (5 wide by 7 tall), all the same size, nothing drawn inside the slots. The frame fills most of the image width.`,
+    },
+    {
+        id: 'nameplate', aspect: '21:9', keyed: true,
+        prompt: (b) => `${b.flavor.nameplate}: a compact horizontal status bar panel with a thick outline, seen straight-on, with no characters and no scene in it. `
+            + `On the left, two empty portrait card slots side by side filling most of the panel's height, well separated from the panel's edge, `
+            + `each a plain flat solid dark navy ${SLOT} rounded rectangle. On the right, a plain flat WHITE rounded bar for a name, and below it a plain flat LIGHT GREY rounded bar track, both clearly separated from the panel's colour and from each other.`,
+    },
+    {
+        id: 'check', aspect: '4:3', keyed: true,
+        prompt: (b) => `${b.flavor.check}: a rounded speech bubble or dialogue box with a tail. Its centre is a large plain empty light area for words to be added later. Isolated, centred.`,
+    },
+    {
+        id: 'bet', aspect: '4:3', keyed: true,
+        prompt: (b) => `${b.flavor.bet}: a spiky action burst sticker with a thick outline. Its centre is a large plain empty area of one dark colour for words to be added later. Isolated, centred.`,
+    },
+    {
+        id: 'allin', aspect: '4:3', keyed: true,
+        prompt: (b) => `${b.flavor.allin}: a huge explosive burst, the most intense of the set, thick outline. Its centre is a large plain empty area of one dark colour for words to be added later. Isolated, centred.`,
+    },
+    {
+        id: 'cardBack', aspect: '2:3', keyed: true,
+        prompt: (b) => `${b.flavor.cardBack}: the back of a playing card, flat, straight-on, rounded rim, the card filling the frame with a thin margin.`,
+    },
+    {
+        id: 'cutaway', aspect: '2:3', keyed: true,
+        prompt: (b) => `${b.flavor.cutaway}: a collectible card frame, straight-on, with a plain flat white empty title bar at the very top, a large plain flat white empty art window in the upper part, `
+            + 'and a plain flat white empty text box below it. Nothing drawn in the empty areas. The card fills the frame with a thin margin.',
+    },
+    {
+        id: 'stickers', aspect: '1:1', keyed: true,
+        prompt: (b) => `A sticker sheet of exactly four separate, well-spaced stickers in a 2 × 2 grid with clear gaps between them: `
+            + `top left, the mascot (${b.mascot}) cheering with joy; top right, a heartbreak or defeat sticker; bottom left and bottom right, ${b.flavor.stickers}. Each sticker has a thick outline and a white sticker rim.`,
+    },
+    {
+        id: 'endcard', aspect: '9:16', keyed: false,
+        prompt: (b) => `${b.flavor.endcard}: a vertical end-screen background with no magenta, the mascot peeking from the bottom right corner. `
+            + 'The middle third is a calm, plain, softly glowing empty area where a profile picture and a handle will be added later.',
+    },
+];
+
+/** The full prompt for one piece: the shared style, the piece, and the rules every piece follows. */
+export function piecePrompt(spec: PieceSpec, brief: Brief): string {
+    const object = ['board', 'nameplate', 'check', 'bet', 'allin', 'cardBack', 'cutaway'].includes(spec.id);
+    return `STYLE: ${brief.style}\n\nMAKE: ${spec.prompt(brief)}${object ? ` ${NO_CHARACTER}` : ''}\n\n${NO_TEXT}${spec.keyed ? `\n\n${BACKGROUND}` : ''}`;
+}
+
+/** A sticker in the kit's style, from a description (Ask's "draw a sticker"). */
+export function stickerPrompt(brief: Pick<Brief, 'style'>, description: string): string {
+    return `STYLE: ${brief.style}\n\nMAKE: a single sticker of ${description}, with a thick outline and a white sticker rim. Isolated, centred.\n\n${NO_TEXT}\n\n${BACKGROUND}`;
+}

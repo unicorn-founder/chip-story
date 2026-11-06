@@ -122,7 +122,7 @@ function HandRecord() {
             </View>
             <View style={[s.bottom, { paddingBottom: insets.bottom + 24 }]}>
                 <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.8)', textAlign: 'center' }]}>
-                    {recording ? 'Keep the board and both hands in frame' : mic?.granted === false ? 'Hold steady over the table · recording without sound' : 'Hold steady over the table, about 30 seconds'}
+                    {recording ? 'Keep the board and every hand in frame' : mic?.granted === false ? 'Hold steady over the table · recording without sound' : 'Hold steady over the table, about 30 seconds'}
                 </Text>
                 <Pressable
                     onPress={recording ? stop : start}

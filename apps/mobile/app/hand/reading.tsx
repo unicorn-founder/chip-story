@@ -46,7 +46,10 @@ function steps(d: HandDraft): { label: string; state: StepState }[] {
         // On a slow connection the upload is the long part; it gets its own line so it doesn't look stuck.
         { label: at >= 2 ? 'Sent to the reader' : 'Sending it to the reader', state: state(1) },
         {
-            label: result ? `Your hand found · ${far ? (far.t < 1 ? 'opponent face up from the start' : `opponent shows at ${clock(far.t)}`) : 'opponent never shown'}` : 'Finding both hands',
+            label: result
+                ? (result.others?.length ? `${result.others.length + 2} hands found · a ${result.others.length + 2}-way pot`
+                    : `Your hand found · ${far ? (far.t < 1 ? 'opponent face up from the start' : `opponent shows at ${clock(far.t)}`) : 'opponent never shown'}`)
+                : 'Finding the hands',
             state: at >= 3 ? 'done' : at >= 2 ? 'active' : 'todo',
         },
         {
@@ -90,7 +93,7 @@ function HandReading() {
 
     const done = d.read.step === 'done';
     const failed = d.read.step === 'error';
-    const me = d.players[0], opp = d.players[1];
+    const me = d.players[0], opps = d.players.slice(1);
     const hero = d.frames ? frameUri(d.frames.dir, Math.floor(d.frames.count / 2)) : d.clip.thumbUri;
     const problems = problemSlots(d).length;
 
@@ -121,9 +124,11 @@ function HandReading() {
                         <CardLine label="Me">
                             {me.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !me.sure[i]} tone={done ? 'needed' : 'pending'} />)}
                         </CardLine>
-                        <CardLine label="Opponent">
-                            {opp.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !opp.sure[i]} tone={done ? 'needed' : 'pending'} />)}
-                        </CardLine>
+                        {opps.map((opp, k) => (
+                            <CardLine key={k} label={opps.length > 1 ? opp.name : 'Opponent'}>
+                                {opp.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !opp.sure[i]} tone={done ? 'needed' : 'pending'} />)}
+                            </CardLine>
+                        ))}
                         <CardLine label="Board">
                             {d.board.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !d.boardSure[i]} tone={done ? 'needed' : 'pending'} />)}
                         </CardLine>

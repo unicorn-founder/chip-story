@@ -46,11 +46,13 @@ export interface RunoutResult {
     reveals: Record<'flop' | 'turn' | 'river', { frame: number; t: number } | null>;
     startStreet: Street;
     shown: { near: { frame: number; t: number } | null; far: { frame: number; t: number } | null };
+    /** Further face-up hands (a three-way all-in), seats 2 and up. Unset from a backend before multiway. */
+    others?: { cards: (CardCode | null)[]; sure: boolean[]; shown: { frame: number; t: number } | null }[];
     flags: string[];
     notes: string[];
     equity: {
-        streets: { street: Street; near: number; far: number }[];
-        winner: 'near' | 'far' | 'split';
+        streets: { street: Street; near: number; far: number; others?: number[] }[];
+        winner: 'near' | 'far' | 'split' | 'other';
         nearHand: string;
         farHand: string;
     } | null;
@@ -131,15 +133,41 @@ export const DEFAULT_LAYOUT: ReelLayout = {
 // and extra sounds. Later layers draw on top. A runout overlay that should
 // leave and come back is two runout layers (Split does that).
 
+/**
+ * How a layer grows and shrinks with How busy (lib/hand/density.ts): its box at
+ * scale 1 on the canvas, and the point of it that stays put, as fractions.
+ */
+export interface Grow { w: number; h: number; ax: number; ay: number }
+
 /** Seconds into the clip; `to` is exclusive. */
-interface Span { id: string; from: number; to: number }
+interface Span {
+    id: string; from: number; to: number;
+    /** 0..1: shown while How busy is at least 1 − priority. Unset always shows. */
+    priority?: number;
+    /** A one-off callout: on screen for less of its span the calmer the reel. */
+    callout?: boolean;
+    grow?: Grow;
+    /** The part of a style kit's layout this layer is (lib/hand/autoedit.ts); switching kits replaces these. */
+    kitPart?: string;
+}
 
 export type TextLook = ReelStyle['hook'];
 /** Seconds a layer takes to fade in after it appears and out before it goes; unset or 0 is no fade. */
 export interface Fades { fadeIn?: number; fadeOut?: number }
-export type TextLayer = Span & Fades & { kind: 'text'; text: string; place: Placement; /** Own look; unset follows the reel style. */ look?: TextLook };
-export type RunoutLayer = Span & Fades & { kind: 'runout'; variant: 'card' | 'strip'; place: Placement };
-type Media = Span & Fades & { uri: string; /** Width ÷ height. */ aspect: number; place: Placement };
+export type TextLayer = Span & Fades & {
+    kind: 'text'; text: string; place: Placement; /** Own look; unset follows the reel style. */ look?: TextLook;
+    /** With a style kit, drawn in the kit's callout bubble instead of a box. */
+    bubble?: 'check' | 'bet' | 'allin';
+};
+/** `board` is a style kit's board plate; without a kit it draws as the strip. */
+export type RunoutLayer = Span & Fades & { kind: 'runout'; variant: 'card' | 'strip' | 'board'; place: Placement };
+/** A style kit's player plates, one per player, stacked. */
+export type PlayersLayer = Span & Fades & { kind: 'players'; place: Placement };
+type Media = Span & Fades & {
+    uri: string; /** Width ÷ height. */ aspect: number; place: Placement;
+    /** A style kit's sticker by name, drawn from the reel's kit instead of `uri`. */
+    sticker?: string;
+};
 export type ImageLayer = Media & { kind: 'image' };
 export type GifLayer = Media & { kind: 'gif' };
 /** The creator's avatar and @handle, with their platforms under it; a copy of the profile when it was placed. */
@@ -159,7 +187,7 @@ export type AudioLayer = Span & {
     length: number;
     volume: number;
 };
-export type ReelLayer = TextLayer | RunoutLayer | ImageLayer | GifLayer | BadgeLayer | AudioLayer;
+export type ReelLayer = TextLayer | RunoutLayer | PlayersLayer | ImageLayer | GifLayer | BadgeLayer | AudioLayer;
 export type VisualLayer = Exclude<ReelLayer, AudioLayer>;
 
 /** Shortest span a layer can be trimmed to. */
@@ -269,6 +297,10 @@ export interface HandDraft {
     layout?: ReelLayout;
     /** A copy of the style the reel was made with; edits never change a saved style. */
     style?: ReelStyle;
+    /** The style kit the reel is drawn in (lib/hand/kits.ts); unset or null uses the style above. */
+    kitId?: string | null;
+    /** How busy, 0..1 (lib/hand/density.ts); unset uses the creator's default. */
+    density?: number;
     /** The live event the hand was filmed at; `id` is unset on drafts made before the timeline (matched by name then). */
     event: { id?: string; name: string; location: string | null; meStackAt: string | null } | null;
 }
@@ -470,11 +502,20 @@ export function applyResult(d: HandDraft, r: RunoutResult): HandDraft {
     // to fill it from board cards and call it sure. Leave it for the user instead.
     const farNeverShown = r.shown.far === null;
     const untimed = !r.reveals.flop && !r.reveals.turn && !r.reveals.river;
-    const players = d.players.map((p, i) => {
-        if (i > 1) return p;
-        if (i === 1 && farNeverShown) return { ...p, cards: [null, null] as [CardCode | null, CardCode | null], sure: [false, false] as [boolean, boolean] };
-        const cards = (i === 0 ? r.near : r.far).slice(0, 2) as [CardCode | null, CardCode | null];
-        const sure = (i === 0 ? r.sure.near : r.sure.far).slice(0, 2).map((s, k) => s && !!cards[k]) as [boolean, boolean];
+    // Seats 2 and up are the further hands the reader found, in its order; a
+    // seat it found no hand for keeps what the user gave it.
+    const read = [
+        { cards: r.near, sure: r.sure.near },
+        farNeverShown ? { cards: [null, null], sure: [false, false] } : { cards: r.far, sure: r.sure.far },
+        ...(r.others ?? []),
+    ];
+    const seats = Math.max(d.players.length, read.length);
+    const players = Array.from({ length: seats }, (_, i): HandPlayer => {
+        const p = d.players[i] ?? { name: `Player ${i + 1}`, stack: null, cards: [null, null], sure: [false, false], unknown: false, me: false };
+        const got = read[i];
+        if (!got) return p;
+        const cards = got.cards.slice(0, 2) as [CardCode | null, CardCode | null];
+        const sure = got.sure.slice(0, 2).map((s, k) => s && !!cards[k]) as [boolean, boolean];
         return { ...p, cards, sure };
     });
     const farShownAt = r.shown.far?.t ?? null;

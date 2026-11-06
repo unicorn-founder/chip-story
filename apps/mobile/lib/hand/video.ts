@@ -31,8 +31,14 @@ const MAX_FPS = 6;
  */
 const MAX_TILE_WIDTH = 720;
 const MIN_TILE_WIDTH = 320;
-/** Keeps the tiled frame ffmpeg holds in memory around 120 MB (yuv420). */
-const MOSAIC_PIXEL_BUDGET = 80e6;
+/**
+ * Caps the tiled frame. ffmpeg holds about 3.5 copies of it while tiling and
+ * encoding: measured on a Mac with the same tile filter, 80M pixels peaked at
+ * ~450 MB and 157M at ~810 MB. 160M lets a clip up to ~30 s keep 720px tiles,
+ * which a small third hand at the edge of the frame needs: at 524px the reader
+ * missed one twice; at 720 it found it twice. Long clips still shrink.
+ */
+const MOSAIC_PIXEL_BUDGET = 160e6;
 /** The route refuses mosaics past 20 MB. */
 const MAX_MOSAIC_BYTES = 18 * 1024 * 1024;
 

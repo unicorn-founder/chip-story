@@ -35,6 +35,10 @@ export interface CreatorProfile {
     /** The event and key-moment boxes, the line under the handle; null is orange. */
     secondary: string | null;
     outro: OutroTemplate;
+    /** The style kit new reels start in (lib/hand/kits.ts); null starts in the reel style. */
+    kitId?: string | null;
+    /** How busy new reels start, 0..1 (lib/hand/density.ts); unset is Balanced. */
+    density?: number;
 }
 
 /** The key moment's box when no secondary colour is set. */

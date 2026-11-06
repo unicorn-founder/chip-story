@@ -1,6 +1,7 @@
 // components/hand/style-panel.tsx
 //
-// The reel editor's Style drawer: Presets (built-in templates, your saved
+// The reel editor's Style drawer: Kit (a style kit's art for the whole reel,
+// or the built-in look below, and How busy), Presets (built-in templates, your saved
 // styles, and "save this look"), then one tab per kind of element — Text,
 // Overlay, Stamp — with every colour, font, size, opacity, corner radius and
 // visible part. Text styles the selected text alone, or with none selected
@@ -12,6 +13,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { font, radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
@@ -24,12 +26,14 @@ import {
     type HookFont, type ReelStyle,
 } from '@/lib/hand/style';
 import { EQUITY_ANIMS, setEquityAnim, useEquityAnim, type EquityAnim } from '@/lib/hand/motion';
+import { useKits, type Kit } from '@/lib/hand/kits';
+import { DENSITY_STOPS, densityLabel } from '@/lib/hand/density';
 
-export type StyleTab = 'presets' | 'hook' | 'overlay' | 'stamp';
+export type StyleTab = 'kit' | 'presets' | 'hook' | 'overlay' | 'stamp';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOverlay, hookSize, overlaySize, onSize, onSlide, textScope, onEquityAnim }: {
+export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOverlay, hookSize, overlaySize, onSize, onSlide, textScope, onEquityAnim, kitId, onKit, density, onDensity, pieces }: {
     tab: StyleTab; onTab: (t: StyleTab) => void; onDone: () => void;
     style: ReelStyle;
     /** One edit: recorded for undo, unless `live` (a slider mid-drag; onSlide brackets those). */
@@ -45,6 +49,12 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
     onSlide: (sliding: boolean) => void;
     /** An equity animation picked: the editor shows it on the preview. */
     onEquityAnim?: (a: EquityAnim) => void;
+    /** The reel's style kit, null for the built-in look; picking one lays the reel out again (one undo step). */
+    kitId: string | null; onKit: (id: string | null) => void;
+    /** How busy, 0..1: live while the slider moves (onSlide brackets it). */
+    density: number; onDensity: (v: number) => void;
+    /** How many of the kit's pieces show at this How busy. */
+    pieces: { shown: number; total: number };
 }) {
     const { c } = useTheme();
     const s = useS();
@@ -80,10 +90,14 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
 
     return (
         <Panel
-            tabs={[{ key: 'presets', label: 'Presets' }, { key: 'hook', label: 'Text' }, { key: 'overlay', label: 'Overlay' }, { key: 'stamp', label: 'Stamp' }]}
+            tabs={[{ key: 'kit', label: 'Kit' }, { key: 'presets', label: 'Presets' }, { key: 'hook', label: 'Text' }, { key: 'overlay', label: 'Overlay' }, { key: 'stamp', label: 'Stamp' }]}
             tab={tab} onTab={onTab} onDone={onDone}
         >
             <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 16, gap: 14 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                {tab === 'kit' ? (
+                    <KitTab kitId={kitId} onKit={onKit} density={density} onDensity={onDensity} onSlide={onSlide} pieces={pieces} styleName={style.name} />
+                ) : null}
+
                 {tab === 'presets' ? (
                     <>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
@@ -202,6 +216,76 @@ function PresetTile({ preset, on, onPress, onLongPress }: { preset: ReelStyle; o
     );
 }
 
+/** What each How busy level keeps, as the Figma spec says it. */
+function busyHint(v: number): string {
+    const label = densityLabel(v);
+    if (label === 'Clean') return 'Board and the hands. Callouts, stickers and extras stay off.';
+    if (label === 'Balanced') return 'Board, hands and the big moments. Extra bursts and stickers stay off.';
+    return 'Everything the style has: every callout, card backs and both stickers.';
+}
+
+function KitTab({ kitId, onKit, density, onDensity, onSlide, pieces, styleName }: {
+    kitId: string | null; onKit: (id: string | null) => void;
+    density: number; onDensity: (v: number) => void; onSlide: (sliding: boolean) => void;
+    pieces: { shown: number; total: number }; styleName: string;
+}) {
+    const s = useS();
+    const kits = useKits().filter((k) => k.status === 'ready');
+    const pick = (id: string | null) => {
+        if (id === kitId) return;
+        void Haptics.selectionAsync();
+        onKit(id);
+    };
+    return (
+        <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                <KitTile name={styleName} on={!kitId} onPress={() => pick(null)} />
+                {kits.map((k) => <KitTile key={k.id} kit={k} name={k.name} on={kitId === k.id} onPress={() => pick(k.id)} />)}
+                <KitTile name="New · Pro+" add onPress={() => Alert.alert('Create a style', 'Describing your own style is coming in the next update.')} />
+            </ScrollView>
+            {kitId ? (
+                <>
+                    <View style={s.busyHead}>
+                        <Text style={s.label}>How busy</Text>
+                        <Text style={s.count}>{`${pieces.shown} of ${pieces.total} pieces`}</Text>
+                    </View>
+                    <Slider value={density} min={0} max={1} step={0.05} format={pct} onChange={onDensity} onSlide={onSlide} />
+                    <View style={s.stops}>
+                        {DENSITY_STOPS.map((d) => {
+                            const on = densityLabel(density) === d.label;
+                            return (
+                                <Pressable key={d.label} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }}
+                                    onPress={() => { void Haptics.selectionAsync(); onSlide(true); onDensity(d.value); onSlide(false); }}>
+                                    <Text style={[s.stop, on && s.stopOn]}>{d.label}</Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                    <Text style={s.hint}>{busyHint(density)}</Text>
+                </>
+            ) : (
+                <Text style={s.hint}>A style kit draws the board, player plates, callouts and stickers in its own art. Picking one lays the reel out again; Undo brings yours back.</Text>
+            )}
+        </>
+    );
+}
+
+function KitTile({ kit, name, on = false, add = false, onPress }: { kit?: Kit; name: string; on?: boolean; add?: boolean; onPress: () => void }) {
+    const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
+    return (
+        <Pressable onPress={onPress} style={{ width: 84, gap: 6 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={add ? 'Create a style' : `${name} style`}>
+            <View style={[s.kitTile, { borderColor: on ? c.accentInk : e.line, borderWidth: on ? 2 : 1 }, add && { borderStyle: 'dashed', backgroundColor: 'transparent' }]}>
+                {kit ? <Image source={kit.source('mascot')} style={{ width: 70, height: 70 }} contentFit="contain" transition={0} />
+                    : add ? <Icon name="plus" size={24} color={c.accentInk} />
+                        : <Text style={s.kitBuiltIn}>All-in.</Text>}
+            </View>
+            <Text style={[s.tileName, { color: on ? e.fg : e.muted }]} numberOfLines={1}>{name}</Text>
+        </Pressable>
+    );
+}
+
 function SliderRow({ label, children }: { label: string; children: React.ReactNode }) {
     const s = useS();
     return (
@@ -299,6 +383,13 @@ const makeS = (e: EditorColors, accent: string, onAccent: string) => StyleSheet.
     tileRow: { height: 16, borderWidth: 1, borderRadius: 3, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: 3 },
     tileBar: { height: 5, borderRadius: 2 },
     tileName: { fontFamily: font.sansMedium, fontSize: 12, textAlign: 'center' },
+    kitTile: { height: 84, borderRadius: 14, backgroundColor: '#2A3B55', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+    kitBuiltIn: { fontFamily: font.display, fontSize: 13, color: '#FFFFFF' },
+    busyHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+    count: { fontFamily: font.monoMedium, fontSize: 11, color: e.muted },
+    stops: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -8, paddingRight: 60 },
+    stop: { fontFamily: font.sansMedium, fontSize: 12, color: e.muted },
+    stopOn: { fontFamily: font.sansSemiBold, color: accent },
     stampPreview: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 10, transform: [{ rotate: '-6deg' }], marginVertical: 4 },
     stampPreviewText: { fontFamily: font.display, fontSize: 18, letterSpacing: 0.5 },
 });
