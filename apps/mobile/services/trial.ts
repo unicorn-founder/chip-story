@@ -82,7 +82,7 @@ export async function scheduleTrialReminder(info: CustomerInfo, priceString?: st
         await Notifications.scheduleNotificationAsync({
             identifier: 'trial-ending-reminder',
             content: {
-                title: 'Your Chips Story trial ends in 2 days',
+                title: 'Your Poker Creator AI trial ends in 2 days',
                 body: priceString
                     ? `Your plan starts on ${endDay} at ${priceString}/year. Cancel any time before then in Settings.`
                     : `Your plan starts on ${endDay}. Cancel any time before then in Settings.`,

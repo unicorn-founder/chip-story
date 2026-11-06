@@ -152,7 +152,7 @@ export default function LoginScreen() {
                     )}
                     <View style={styles.logo}>
                         <BrandChip size={22} />
-                        <Text style={type.labelM}>Chips Story</Text>
+                        <Text style={type.labelM}>Poker Creator AI</Text>
                     </View>
                     <View style={{ width: 44 }} />
                 </View>

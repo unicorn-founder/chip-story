@@ -281,7 +281,7 @@ function Welcome({ onStart, onSignIn }: { onStart: () => void; onSignIn: () => v
             />
             <View style={[styles.logo, { paddingTop: insets.top + 8 }]}>
                 <BrandChip size={26} />
-                <Text style={type.labelL}>Chips Story</Text>
+                <Text style={type.labelL}>Poker Creator AI</Text>
             </View>
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: 24, paddingBottom: 28, gap: 16 }}>

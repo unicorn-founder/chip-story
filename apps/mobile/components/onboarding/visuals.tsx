@@ -99,7 +99,7 @@ const INSIGHT: Record<TrackingHabit, { label: string; icon: IconName; steps: str
 export const INSIGHT_COPY: Record<TrackingHabit, { title: string; italic: string; body: string }> = {
     hand: { title: 'Hand counts are slow —\nand they drift.', italic: 'they drift.', body: 'Every recount pulls your focus off the table. A photo gives you the count, then keeps it on your event timeline.' },
     notes: { title: 'Notes don’t draw\nthe curve.', italic: 'the curve.', body: 'A notes app keeps numbers, not the story. Every snapshot here lands on a chart — peaks, dips and all.' },
-    photos: { title: 'Your camera roll\ncan’t count.', italic: 'can’t count.', body: 'Those photos already hold the answer. Take them in Chips Story instead and get the count and value back.' },
+    photos: { title: 'Your camera roll\ncan’t count.', italic: 'can’t count.', body: 'Those photos already hold the answer. Take them in Poker Creator AI instead and get the count and value back.' },
     none: { title: 'Most players guess —\nand guess wrong.', italic: 'guess wrong.', body: 'Knowing your stack in big blinds changes how you play. One photo is all it takes.' },
 };
 
@@ -129,7 +129,7 @@ export function InsightVisual({ width, habit }: { width: number; habit: Tracking
                 <View style={{ flex: 1, gap: 4 }}>
                     <View style={styles.row}>
                         <Icon name="sparkles" size={14} color={color.accent} />
-                        <Text style={[type.overline, { color: color.accentInk }]}>With Chips Story</Text>
+                        <Text style={[type.overline, { color: color.accentInk }]}>With Poker Creator AI</Text>
                     </View>
                     <Text style={type.labelL}>One photo</Text>
                 </View>
@@ -274,7 +274,7 @@ export function ShareVisual({ width, height }: Stage) {
                     <Text style={[type.numS, { color: color.accentInk }]}>▲ 3,400  +7.6%</Text>
                 </View>
                 <View style={[glass, { position: 'absolute', right: 10, bottom: 10, borderRadius: radius.full, paddingHorizontal: 8, paddingVertical: 3 }]}>
-                    <Text style={[type.labelS, { color: color.accentInk }]}>Chips Story</Text>
+                    <Text style={[type.labelS, { color: color.accentInk }]}>Poker Creator AI</Text>
                 </View>
             </View>
             <View style={[styles.shareFab, { left: width * 0.08 + storyW + 6, top: storyH - 76 }]}>
@@ -309,7 +309,7 @@ export function SetupVisual({ width, answers }: { width: number; answers: Onboar
             <Glow width={240} height={160} opacity={0.25} style={{ right: -40, top: -70 }} />
             <View style={[styles.row, { gap: 10, paddingBottom: 10 }]}>
                 <BrandChip size={30} />
-                <Text style={[type.titleM, { flex: 1 }]}>Your Chips Story</Text>
+                <Text style={[type.titleM, { flex: 1 }]}>Your setup</Text>
                 <Badge label="Ready" dot />
             </View>
             {rows.map((r) => (
