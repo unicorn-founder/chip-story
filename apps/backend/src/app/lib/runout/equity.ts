@@ -174,6 +174,46 @@ export function equity(handA: CardCode[], handB: CardCode[], board: CardCode[]):
 }
 
 /**
+ * Equity for two or more hands. Heads-up callers can keep using equity(); this
+ * exists for multiway pots, which a hand with betting reaches far more often
+ * than an all-in clip does. A k-way tie gives each tied hand 1/k of the runout.
+ */
+export function equityMulti(hands: CardCode[][], board: CardCode[]): { pct: number[]; runouts: number } {
+    const hs = hands.map((h) => h.map(cardId));
+    const dealt = board.map(cardId);
+    const used = new Set([...hs.flat(), ...dealt]);
+    if (used.size !== hs.flat().length + dealt.length) throw new Error('Duplicate card in hands or board.');
+    if (hs.length < 2 || hs.some((h) => h.length !== 2) || dealt.length > 5) throw new Error('Need at least two hands of two cards and at most five board cards.');
+
+    const deck: number[] = [];
+    for (let id = 0; id < 52; id++) if (!used.has(id)) deck.push(id);
+    const need = 5 - dealt.length;
+    const share = new Array<number>(hs.length).fill(0);
+    const sevens = hs.map((h) => [...h, ...dealt, 0, 0, 0, 0, 0].slice(0, 7));
+    const base = 2 + dealt.length;
+    const pick = new Array<number>(need);
+    const scores = new Array<number>(hs.length);
+    let runouts = 0;
+
+    const settle = () => {
+        let best = -1, winners = 0;
+        for (let p = 0; p < hs.length; p++) {
+            for (let i = 0; i < need; i++) sevens[p][base + i] = pick[i];
+            scores[p] = eval7(sevens[p]);
+            if (scores[p] > best) { best = scores[p]; winners = 1; } else if (scores[p] === best) winners++;
+        }
+        for (let p = 0; p < hs.length; p++) if (scores[p] === best) share[p] += 1 / winners;
+        runouts++;
+    };
+    const walk = (from: number, depth: number) => {
+        if (depth === need) { settle(); return; }
+        for (let i = from; i <= deck.length - (need - depth); i++) { pick[depth] = deck[i]; walk(i + 1, depth + 1); }
+    };
+    walk(0, 0);
+    return { pct: share.map((s) => (s / runouts) * 100), runouts };
+}
+
+/**
  * Whole-number percentages that still add up to 100, for display. Plain
  * rounding can show 67% + 32% (or 50% + 51%) — largest remainder fixes that.
  */
@@ -208,5 +248,40 @@ export function runout(handA: CardCode[], handB: CardCode[], board: CardCode[]):
         winner: sa > sb ? 'a' : sb > sa ? 'b' : 'split',
         handA: handName(a),
         handB: handName(b),
+    };
+}
+
+/** displayPercents for any number of hands: whole numbers adding up to 100, largest remainder first. */
+export function displayPercentsN(pct: number[]): number[] {
+    const out = pct.map(Math.floor);
+    let left = 100 - out.reduce((s, x) => s + x, 0);
+    const order = pct.map((p, i) => i).sort((i, j) => (pct[j] - out[j]) - (pct[i] - out[i]));
+    for (const i of order) if (left > 0) { out[i]++; left--; }
+    return out;
+}
+
+export interface RunoutMulti {
+    streets: { street: 'preflop' | 'flop' | 'turn' | 'river'; board: CardCode[]; pct: number[]; display: number[] }[];
+    /** Index of every hand that wins on the full board; more than one is a split. */
+    winners: number[];
+    /** Each hand's best five on the full board, e.g. "Two pair". */
+    names: string[];
+}
+
+/** runout() for two or more hands — a three-way all-in, say. */
+export function runoutMulti(hands: CardCode[][], board: CardCode[]): RunoutMulti {
+    if (board.length !== 5) throw new Error('runoutMulti() needs all five board cards.');
+    const cut = { preflop: 0, flop: 3, turn: 4, river: 5 } as const;
+    const streets = (Object.keys(cut) as (keyof typeof cut)[]).map((street) => {
+        const { pct } = equityMulti(hands, board.slice(0, cut[street]));
+        return { street, board: board.slice(0, cut[street]), pct, display: displayPercentsN(pct) };
+    });
+    const sevens = hands.map((h) => [...h, ...board].map(cardId));
+    const scores = sevens.map(eval7);
+    const best = Math.max(...scores);
+    return {
+        streets,
+        winners: scores.flatMap((s, i) => (s === best ? [i] : [])),
+        names: sevens.map(handName),
     };
 }

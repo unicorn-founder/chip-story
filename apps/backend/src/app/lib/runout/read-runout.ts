@@ -40,6 +40,7 @@ import sharp from 'sharp';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { ALL_CARDS, CardCode } from '@/app/lib/runout/equity';
+import { gatewayCost } from '@/app/lib/gateway-cost';
 
 /** Gateway model string. Overridable for A/B runs without a deploy. */
 export const RUNOUT_MODEL = process.env.RUNOUT_MODEL ?? 'anthropic/claude-sonnet-5.5';
@@ -67,7 +68,25 @@ export interface ReadOptions {
     zoomModel?: string;
     zoom?: boolean;
     effort?: Effort;
+    verifyCrops?: boolean;
+    /** The caller's tally, so a read that fails after some calls still says what it spent. */
+    usage?: ReadUsage;
 }
+
+/** Verify on crops of the board and each hand instead of whole frames. Whole
+ *  frames are most of a read's tokens, and nearly all of each one is table,
+ *  chips and people. The overview locates the cards; frames it gave no box for
+ *  are still sent whole. RUNOUT_VERIFY_CROPS=1 turns it on. */
+const RUNOUT_VERIFY_CROPS = process.env.RUNOUT_VERIFY_CROPS === '1';
+/** Margin around an overview box, as a fraction of its size. Overview boxes
+ *  come from 320px frames and the camera moves between them, so they are
+ *  generous; the board's also has to leave room for cards still to come. */
+const CROP_MARGIN = { near: 0.35, far: 0.35, board: 0.5 } as const;
+/** A crop never covers less than this fraction of the frame on either axis. */
+const CROP_MIN_FRACTION = 0.3;
+/** Long edge of a verify crop: small crops are enlarged, which is what made
+ *  the zoom pass read the board, and none costs more than ~350 tokens. */
+const CROP_LONG_EDGE = 512;
 
 /** Board crops for the zoom pass: at most this many, enlarged to this long edge. */
 const MAX_ZOOM_CROPS = 5;
@@ -99,6 +118,9 @@ export interface MosaicSpec {
     frameCount: number;
 }
 
+/** Face-up hands beyond near and far the reader reports: up to a six-way pot. */
+const MAX_OTHERS = 4;
+
 const card = z.enum(ALL_CARDS as [CardCode, ...CardCode[]]);
 const maybeCard = card.nullable();
 const frameNo = z.number().int().nonnegative().nullable();
@@ -112,12 +134,44 @@ const overviewSchema = z.object({
     riverFrame: frameNo,
     nearClearestFrame: frameNo,
     farClearestFrame: frameNo,
-    boardClearestFrame: frameNo,
+    boardClearestFrame: frameNo.describe(
+        'The frame where the most board cards lie face up and still, even if they are too small to read here: '
+        + 'it is where they are read again. Null only if no board card is ever in view.',
+    ),
     nearShownFrame: frameNo.describe('First frame in which the near hand is face up. 0 if face up from the start.'),
     farShownFrame: frameNo.describe('First frame in which the far hand is face up, e.g. at showdown. Null if never shown.'),
-    notes: z.string().describe('Anything unusual: cards never shown, a mucked hand, a camera pan, more than two hands.'),
+    others: z.array(z.object({
+        cards: z.array(maybeCard).length(2),
+        shownFrame: frameNo.describe('First frame in which this hand is face up.'),
+        clearestFrame: frameNo,
+        where: z.string().describe('Where this hand lies, e.g. "top left, by the yellow wristband", so the next pass finds the same hand.'),
+    })).max(MAX_OTHERS).describe(
+        'Hole cards of every OTHER player whose hand is turned face up in the clip, beyond the near and far player: '
+        + 'a third or fourth player all in, or shown at showdown. Empty for a hand between two players.',
+    ),
+    notes: z.string().describe('Anything unusual: cards never shown, a mucked hand, a camera pan.'),
 });
 type Overview = z.infer<typeof overviewSchema>;
+
+const box = z.array(z.number().min(0).max(1)).length(4);
+/** 'other' is any further hand; the overview gives no box for it, so its frames go whole. */
+type Region = 'near' | 'far' | 'board' | 'other';
+type BoxedRegion = Exclude<Region, 'other'>;
+const overviewRegionsSchema = overviewSchema.extend({
+    regions: z.array(z.object({
+        frame: z.number().int().nonnegative(),
+        near: box.nullable(),
+        far: box.nullable(),
+        board: box.nullable(),
+    })).describe(
+        'For up to 10 of these frames spread over the clip (each street\'s first face-up frame, each clearest frame, '
+        + 'each hand\'s first face-up frame, the last frame, and any frame after the camera moves): boxes '
+        + '[left, top, right, bottom], as fractions of the frame width and height, around the near player\'s hole '
+        + 'cards, the far player\'s hole cards, and the board (where its cards lie or will be dealt). Null where those '
+        + 'cards are not in view.',
+    ),
+});
+type OverviewRegions = z.infer<typeof overviewRegionsSchema>;
 
 const readCard = z.object({ card: maybeCard, confidence: z.enum(['high', 'low']) });
 const verifySchema = z.object({
@@ -129,6 +183,10 @@ const verifySchema = z.object({
     riverFrame: frameNo,
     nearShownFrame: frameNo,
     farShownFrame: frameNo,
+    others: z.array(z.object({
+        cards: z.array(readCard).length(2),
+        shownFrame: frameNo,
+    })).max(MAX_OTHERS).describe('Every other face-up hand, in the same order as the first look listed them; add any it missed at the end.'),
     boardBoxes: z.array(z.object({
         frame: z.number().int().nonnegative(),
         cards: z.number().int().min(1).max(5).describe('How many board cards lie face up in this frame.'),
@@ -168,12 +226,20 @@ export interface RunoutRead {
      *  showdown the far hand appears only at the end; equity is shown from the
      *  start anyway, worked out afterwards from the cards revealed here. */
     shown: { near: { frame: number; t: number } | null; far: { frame: number; t: number } | null };
+    /** Hands beyond near and far that are turned face up (a three-way all-in), in
+     *  the order the reader found them. Empty between two players. */
+    others: { cards: (CardCode | null)[]; sure: boolean[]; shown: { frame: number; t: number } | null }[];
     /** Human-readable reasons the confirm screen should stop the user. */
     flags: string[];
     notes: string[];
     model: string;
-    usage: { inputTokens: number; outputTokens: number; calls: number; byModel: Record<string, { inputTokens: number; outputTokens: number }> };
+    usage: ReadUsage;
 }
+
+/** What a read spent: tokens per model, and the gateway's dollar cost of the calls that answered. */
+export interface ReadUsage { inputTokens: number; outputTokens: number; calls: number; costUsd: number; byModel: Record<string, { inputTokens: number; outputTokens: number }> }
+
+export const newReadUsage = (): ReadUsage => ({ inputTokens: 0, outputTokens: 0, calls: 0, costUsd: 0, byModel: {} });
 
 const RULES = `
 Card codes are rank then suit: ranks 2 3 4 5 6 7 8 9 T J Q K A (T = ten), suits
@@ -256,6 +322,7 @@ async function ask<T>(schema: z.ZodType<T>, content: Part[], usage: RunoutRead['
                 ...(effort ? { providerOptions: { anthropic: { effort } } } : {}),
             });
             usage.calls++;
+            usage.costUsd += gatewayCost(res.providerMetadata);
             usage.inputTokens += res.usage.inputTokens ?? 0;
             usage.outputTokens += res.usage.outputTokens ?? 0;
             const m = (usage.byModel[model] ??= { inputTokens: 0, outputTokens: 0 });
@@ -280,35 +347,118 @@ function overviewFrames(spec: MosaicSpec): number[] {
     return out;
 }
 
-function verifyFrames(o: Overview, spec: MosaicSpec): number[] {
-    const set = new Set<number>();
+/** The frames the verify pass looks at, each with the cards it is there for:
+ *  the board around each reveal and once it is complete, a hand where it is
+ *  clearest and where it is turned face up. */
+function verifyFrames(o: Overview, spec: MosaicSpec): Map<number, Set<Region>> {
+    const out = new Map<number, Set<Region>>();
     const clamp = (f: number) => Math.max(0, Math.min(spec.frameCount - 1, f));
+    const add = (f: number, r: Region) => {
+        const k = clamp(f);
+        if (!out.has(k)) out.set(k, new Set());
+        out.get(k)!.add(r);
+    };
     const step = Math.ceil(spec.frameCount / MAX_OVERVIEW_FRAMES);
     for (const f of [o.flopFrame, o.turnFrame, o.riverFrame]) {
         if (f === null) continue;
-        for (let d = -(VERIFY_BEFORE_STEPS * step + 2); d <= VERIFY_AFTER_STEPS * step + 1; d++) set.add(clamp(f + d));
+        for (let d = -(VERIFY_BEFORE_STEPS * step + 2); d <= VERIFY_AFTER_STEPS * step + 1; d++) add(f + d, 'board');
     }
-    for (const f of [o.nearClearestFrame, o.farClearestFrame, o.boardClearestFrame]) if (f !== null) set.add(clamp(f));
+    if (o.nearClearestFrame !== null) add(o.nearClearestFrame, 'near');
+    if (o.farClearestFrame !== null) add(o.farClearestFrame, 'far');
+    if (o.boardClearestFrame !== null) add(o.boardClearestFrame, 'board');
     // A hand turned over at showdown is in view for a few seconds at most, so
     // the frames around that moment are where its cards can be read at all.
-    for (const f of [o.nearShownFrame, o.farShownFrame]) {
+    const shownAt: [number | null, Region][] = [[o.nearShownFrame, 'near'], [o.farShownFrame, 'far'], ...o.others.map((x) => [x.shownFrame, 'other'] as [number | null, Region])];
+    for (const [f, r] of shownAt) {
         if (f === null || f === 0) continue;
-        for (let d = -1; d <= step + 2; d++) set.add(clamp(f + d));
+        for (let d = -1; d <= step + 2; d++) add(f + d, r);
     }
+    for (const x of o.others) if (x.clearestFrame !== null) add(x.clearestFrame, 'other');
     // The finished board almost always sits still at the end of the clip, and
     // that is where it is sharpest. The overview does not reliably pick it as
     // the clearest board frame, and without it the verify pass refused a board
     // that was perfectly legible.
     const last = spec.frameCount - 1;
-    for (const f of [last, last - Math.round(spec.fps / 2), last - Math.round(spec.fps)]) set.add(clamp(f));
+    for (const f of [last, last - Math.round(spec.fps / 2), last - Math.round(spec.fps)]) add(f, 'board');
     // But a clip can end on something else (the player's face after the hand),
     // and the river estimate can be seconds early. The board stays put while
     // the pot is pushed, so the few seconds after the river are where the zoom
     // pass finds a still, complete board.
     if (o.riverFrame !== null) {
-        for (let k = 1; k <= 8; k++) set.add(clamp(o.riverFrame + k * Math.round(spec.fps / 2)));
+        for (let k = 1; k <= 8; k++) add(o.riverFrame + k * Math.round(spec.fps / 2), 'board');
     }
-    return [...set].sort((a, b) => a - b);
+    return new Map([...out].sort((a, b) => a[0] - b[0]));
+}
+
+/** A crop rectangle, in fractions of the frame. */
+type Rect = [number, number, number, number];
+
+/** The overview box for region r nearest to frame f, widened by its margin. */
+function cropRect(regions: OverviewRegions['regions'], f: number, r: BoxedRegion): Rect | null {
+    let best: { frame: number; box: number[] } | null = null;
+    for (const g of regions) {
+        const b = g[r];
+        if (!b || !(b[2] > b[0] && b[3] > b[1])) continue;
+        if (!best || Math.abs(g.frame - f) < Math.abs(best.frame - f)) best = { frame: g.frame, box: b };
+    }
+    if (!best) return null;
+    const [l, t, rt, btm] = best.box;
+    const grow = (lo: number, hi: number): [number, number] => {
+        const m = (hi - lo) * CROP_MARGIN[r];
+        let a = lo - m, b = hi + m;
+        if (b - a < CROP_MIN_FRACTION) { const c = (a + b) / 2; a = c - CROP_MIN_FRACTION / 2; b = c + CROP_MIN_FRACTION / 2; }
+        // Slide back inside the frame rather than lose width at an edge.
+        if (a < 0) { b -= a; a = 0; }
+        if (b > 1) { a -= b - 1; b = 1; }
+        return [Math.max(0, a), Math.min(1, b)];
+    };
+    const [x0, x1] = grow(l, rt), [y0, y1] = grow(t, btm);
+    return [x0, y0, x1, y1];
+}
+
+async function regionCrop(tile: (i: number) => Promise<Buffer>, w: number, h: number, f: number, rect: Rect): Promise<Buffer> {
+    const left = Math.floor(rect[0] * w), top = Math.floor(rect[1] * h);
+    const width = Math.max(32, Math.min(w - left, Math.ceil((rect[2] - rect[0]) * w)));
+    const height = Math.max(32, Math.min(h - top, Math.ceil((rect[3] - rect[1]) * h)));
+    const scale = CROP_LONG_EDGE / Math.max(width, height);
+    return sharp(await tile(f))
+        .extract({ left, top, width, height })
+        .resize({ width: Math.round(width * scale), kernel: 'lanczos3' })
+        .jpeg({ quality: 85 })
+        .toBuffer();
+}
+
+const REGION_LABEL: Record<BoxedRegion, string> = { near: "near player's hole cards", far: "far player's hole cards", board: 'board' };
+
+/** Verify content in crop mode, and the board crop rect per frame, which the
+ *  zoom pass needs to map board boxes back onto the whole frame. */
+async function cropsContent(
+    frames: Map<number, Set<Region>>, regions: OverviewRegions['regions'], spec: MosaicSpec,
+    tile: (i: number) => Promise<Buffer>, w: number, h: number,
+): Promise<{ parts: Part[]; boardRects: Map<number, Rect>; whole: number }> {
+    const boardRects = new Map<number, Rect>();
+    const jobs: { label: string; img: Promise<Buffer> }[] = [];
+    let whole = 0;
+    for (const [f, want] of frames) {
+        const at = `Frame ${f} (t=${(f / spec.fps).toFixed(2)}s)`;
+        const rects = [...want].map((r) => [r, r === 'other' ? null : cropRect(regions, f, r)] as const);
+        if (rects.some(([, rect]) => rect === null)) {
+            // A set of cards the overview never boxed (any further hand among them): send the frame whole.
+            jobs.push({ label: `${at}, whole frame:`, img: tile(f) });
+            whole++;
+            continue;
+        }
+        for (const [r, rect] of rects) {
+            if (r === 'board') boardRects.set(f, rect!);
+            jobs.push({ label: `${at}, crop of the ${REGION_LABEL[r as BoxedRegion]}:`, img: regionCrop(tile, w, h, f, rect!) });
+        }
+    }
+    const images = await Promise.all(jobs.map((j) => j.img));
+    const parts = jobs.flatMap((j, k) => [
+        { type: 'text' as const, text: j.label },
+        { type: 'image' as const, image: images[k].toString('base64'), mediaType: 'image/jpeg' as const },
+    ]);
+    return { parts, boardRects, whole };
 }
 
 export async function readRunout(
@@ -318,43 +468,58 @@ export async function readRunout(
     opts: ReadOptions = {},
 ): Promise<RunoutRead> {
     const { tile, w, h } = await sliceTiles(mosaic, spec);
-    const usage: RunoutRead['usage'] = { inputTokens: 0, outputTokens: 0, calls: 0, byModel: {} };
+    const usage = opts.usage ?? newReadUsage();
     const model = opts.model ?? RUNOUT_MODEL;
     const overviewModel = opts.overviewModel ?? RUNOUT_OVERVIEW_MODEL ?? model;
     const zoomModel = opts.zoomModel ?? RUNOUT_ZOOM_MODEL ?? model;
     const effort = opts.effort ?? RUNOUT_EFFORT;
+    const crops = opts.verifyCrops ?? RUNOUT_VERIFY_CROPS;
 
     // ── Pass 1: overview ────────────────────────────────────────────────────
     const ovFrames = overviewFrames(spec);
-    const overview = await ask(overviewSchema, [
+    const overview: Overview & Partial<OverviewRegions> = await ask<Overview & Partial<OverviewRegions>>(crops ? overviewRegionsSchema : overviewSchema, [
         {
             type: 'text',
             text: `
 These ${ovFrames.length} frames are sampled at ${spec.fps / Math.ceil(spec.frameCount / MAX_OVERVIEW_FRAMES)} per second
-from a phone video of a heads-up poker hand: an all-in with both hands face up
-while the board is dealt, or a hand that is bet street by street and shown
-down at the end. The clip may start after the flop. Frames are small; read what
+from a phone video of a poker hand: an all-in with the hands face up while the
+board is dealt, or a hand that is bet street by street and shown down at the
+end. Usually two players, but three or more can be all in. The near player is
+the one closest to the camera, the far player an opponent; every further hand
+that is turned face up goes under "others". The clip may start after the flop.
+Frames are small; read what
 you can and pick the frames where each set of cards is clearest, so they can be
-looked at again in full resolution.
+looked at again in full resolution.${crops ? `
+Also say where the cards lie in the frame, so that only those parts need to be
+looked at again: boxes around each player's hole cards and around the board, on
+frames spread over the clip, and on a frame after each time the camera moves.` : ''}
 
 ${RULES}
             `.trim(),
         },
         ...(await framesContent(ovFrames, spec, (i) => tile(i, OVERVIEW_WIDTH))),
-        { type: 'text', text: 'Report the hole cards, the board, the first face-up frame of each street and of each hand, and the clearest frames.' },
+        { type: 'text', text: 'Report the hole cards (and any further face-up hands), the board, the first face-up frame of each street and of each hand, and the clearest frames.' },
     ], usage, overviewModel, effort);
     onPhase?.('overview', { frames: ovFrames.length, overview });
 
     // ── Pass 2: verify at full resolution ───────────────────────────────────
     const vFrames = verifyFrames(overview, spec);
+    const cropped = crops && overview.regions?.length
+        ? await cropsContent(vFrames, overview.regions, spec, (i) => tile(i), w, h)
+        : null;
     const verify: Verify = await ask(verifySchema, [
         {
             type: 'text',
             text: `
-These are full-resolution frames from a phone video of a heads-up poker hand,
+${cropped ? `These are full-resolution crops from a phone video of a poker hand,
+sampled at ${spec.fps} per second, each cut around the board or around one
+player's hole cards; a few may be whole frames. Each is labelled with its frame
+and what it shows. They are from the frames around each moment a street was
+dealt or a hand was turned face up, plus the frames where each player's hole
+cards are clearest.` : `These are full-resolution frames from a phone video of a poker hand,
 sampled at ${spec.fps} per second. They are the frames around each moment a
 street was dealt or a hand was turned face up, plus the frames where each
-player's hole cards are clearest.
+player's hole cards are clearest.`}
 
 A first look at smaller frames read:
   near player (closest to camera): ${fmt(overview.near)}
@@ -362,24 +527,37 @@ A first look at smaller frames read:
   board in deal order: ${fmt(overview.board)}
   flop / turn / river first face up at frames ${overview.flopFrame} / ${overview.turnFrame} / ${overview.riverFrame}
   near / far hand first face up at frames ${overview.nearShownFrame} / ${overview.farShownFrame}
+${overview.others.length ? overview.others.map((x, k) => `  other hand ${k + 1} (${x.where}): ${fmt(x.cards)}, first face up at frame ${x.shownFrame}`).join('\n') : '  no other face-up hands'}
 
-That first look may be wrong. Read every card again yourself from these frames,
+That first look may be wrong, and it often misses a third hand. Check every
+frame for face-up hole cards that belong to neither the near nor the far player:
+often a pair at the edge of the frame after the camera moves, or by another seat
+at showdown. Each such pair is a further player; list it under "others". Read every card again yourself from these frames,
 and give each a confidence: "high" only when rank AND suit are clearly legible
 in at least one frame here. Settle the exact first face-up frame of each street
 and of each hand.
 
 Also say where the board lies, so it can be enlarged and read again: for up to
 5 of these frames where the board is still and fully in view, give a box around
-all its face-up cards. Prefer the latest frames with all five cards, and where
+all its face-up cards${cropped ? ', as fractions of the width and height of the image shown for that frame (its board crop, or the whole frame)' : ''}. Prefer the latest frames with all five cards, and where
 the clip has them, one frame with only the flop and one with flop and turn, so
 the deal order can be checked.
 
 ${RULES}
             `.trim(),
         },
-        ...(await framesContent(vFrames, spec, (i) => tile(i))),
+        ...(cropped ? cropped.parts : await framesContent([...vFrames.keys()], spec, (i) => tile(i))),
     ], usage, model, effort);
-    onPhase?.('verify', { frames: vFrames.length });
+    if (cropped) {
+        // Board boxes on a crop come back in the crop's own coordinates.
+        for (const b of verify.boardBoxes) {
+            const r = cropped.boardRects.get(b.frame);
+            if (!r) continue;
+            const sx = r[2] - r[0], sy = r[3] - r[1];
+            b.box = [r[0] + b.box[0] * sx, r[1] + b.box[1] * sy, r[0] + b.box[2] * sx, r[1] + b.box[3] * sy];
+        }
+    }
+    onPhase?.('verify', { frames: vFrames.size, ...(cropped ? { wholeFrames: cropped.whole } : {}) });
 
     // ── Pass 3: board zoom ──────────────────────────────────────────────────
     let zoom: Zoom | null = null;
@@ -390,14 +568,14 @@ ${RULES}
             {
                 type: 'text',
                 text: `
-These are enlarged crops of the board from a phone video of a heads-up poker
-hand, cut from frames after each street was dealt. The board cards are small
-in the video, so the crops are blurry; read them as carefully as you can.
+These are enlarged crops of the board from a phone video of a poker hand, cut
+from frames after each street was dealt. The board cards are small in the
+video, so the crops are blurry; read them as carefully as you can.
 
 Earlier reads of the whole frames:
   near player: ${fmt(verify.near.map((c) => c.card))}
   far player: ${fmt(verify.far.map((c) => c.card))}
-  board in deal order: ${fmt(verify.board.map((c) => c.card))}
+${verify.others.map((x, k) => `  other player ${k + 1}: ${fmt(x.cards.map((c) => c.card))}\n`).join('')}  board in deal order: ${fmt(verify.board.map((c) => c.card))}
 Those hole cards cannot also be on the board. The board read may be wrong or
 missing; read every board card again from the crops. The crop with fewer cards
 shows which cards came first: the flop is the three cards already there in the
@@ -469,13 +647,19 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
     const near = slot('Near hand', o.near, v.near);
     const far = slot('Far hand', o.far, v.far);
     const board = z ? zoomSlot(v.board, z, flags) : slot('Board', o.board, v.board);
+    // Further face-up hands, matched to the first look by position. One the
+    // verify pass names but can't read a card of is noise, not a player.
+    const others = v.others
+        .map((x, k) => ({ x, k, first: o.others[k]?.cards ?? [null, null] }))
+        .filter(({ x, first }) => x.cards.some((c) => c.card !== null) || first.some((c) => c !== null))
+        .map(({ x, k, first }, n) => ({ ...slot(`Player ${n + 3} hand`, first, x.cards), shownFrame: x.shownFrame ?? o.others[k]?.shownFrame ?? null }));
 
-    const all = [...near.cards, ...far.cards, ...board.cards].filter((c): c is CardCode => c !== null);
+    const all = [...near.cards, ...far.cards, ...others.flatMap((x) => x.cards), ...board.cards].filter((c): c is CardCode => c !== null);
     const dupes = all.filter((c, i) => all.indexOf(c) !== i);
     if (dupes.length) {
         flags.push(`The same card was read twice: ${[...new Set(dupes)].join(', ')}.`);
         // A duplicate means at least one read is wrong and we cannot tell which.
-        for (const group of [near, far, board]) group.cards.forEach((c, i) => { if (c && dupes.includes(c)) group.sure[i] = false; });
+        for (const group of [near, far, ...others, board]) group.cards.forEach((c, i) => { if (c && dupes.includes(c)) group.sure[i] = false; });
     }
 
     const reveal = (street: Street, a: number | null, b: number | null) => {
@@ -498,9 +682,17 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
     // was never timed has no basis for its slot, however legible the card: on
     // an in-app read of a clean clip, no street was timed and the board came
     // back reversed with four of five cards marked sure.
+    // A street "timed" no later than the one before it wasn't seen landing on its
+    // own either: on a three-way clip whose deal was off camera, all three came
+    // back at one frame and four board cards were marked sure.
+    const seen: Record<Street, boolean> = {
+        flop: !!reveals.flop,
+        turn: !!reveals.turn && (!reveals.flop || reveals.turn.frame > reveals.flop.frame),
+        river: !!reveals.river && (!reveals.turn || reveals.river.frame > reveals.turn.frame),
+    };
     const streetOf: Street[] = ['flop', 'flop', 'flop', 'turn', 'river'];
     board.sure.forEach((s, i) => {
-        if (s && !reveals[streetOf[i]]) {
+        if (s && !seen[streetOf[i]]) {
             board.sure[i] = false;
             flags.push(`Board card ${i + 1} (${board.cards[i]}): the ${streetOf[i]} was not timed, so its place in the deal is unchecked.`);
         }
@@ -515,7 +707,9 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
     return {
         near: near.cards, far: far.cards, board: board.cards,
         sure: { near: near.sure, far: far.sure, board: board.sure },
-        reveals, startStreet, shown, flags,
+        reveals, startStreet, shown,
+        others: others.map((x) => ({ cards: x.cards, sure: x.sure, shown: at(x.shownFrame) })),
+        flags,
         notes: [o.notes, v.notes, z?.notes ?? ''].filter(Boolean),
         model, usage,
     };

@@ -8,8 +8,11 @@
 //   POST { mosaicUrl, fps, cols, frameCount, jobId?, notify? }
 //   `notify`: the app has a push token and wants a push when the read is done
 //   (lib/push.ts) — it can't post its own once iOS has suspended it.
-//   With the eval key, also { model, overviewModel, zoomModel, zoom, effort } to
-//   A/B the reader without a restart.
+//   With the eval key, also { model, overviewModel, zoomModel, zoom, effort,
+//   verifyCrops } to A/B the reader without a restart.
+//
+// Hands: `near`, `far`, and `others` for each further face-up hand (a
+// three-way all-in); equity covers all of them, in that order.
 //
 // Streams NDJSON, like /api/chips/scan:
 //   { phase:"frames", frameCount }
@@ -23,13 +26,18 @@
 //
 // Auth: the app's Supabase session (Authorization: Bearer <access_token>), or
 // the eval secret in x-eval-key for scripts/runout-read.mjs.
+//
+// A signed-in user's read is recorded in ai_usage (kind 'reel') as it starts
+// and its gateway cost filled in when it ends, failed reads included; a 429
+// only if LIMIT_REELS_PER_MONTH sets a limit. Eval-key reads aren't recorded.
 
 import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
-import { readRunout } from '@/app/lib/runout/read-runout';
-import { runout, CardCode } from '@/app/lib/runout/equity';
+import { newReadUsage, readRunout } from '@/app/lib/runout/read-runout';
+import { runoutMulti, CardCode } from '@/app/lib/runout/equity';
 import { pushToUser } from '@/app/lib/push';
+import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -101,6 +109,11 @@ export async function POST(req: NextRequest) {
     const jobId = typeof body.jobId === 'string' && UUID.test(body.jobId) ? body.jobId : null;
     const fps = Number(body.fps), cols = Number(body.cols), frameCount = Number(body.frameCount);
 
+    // Bookkeeping never stops a read: if usage can't be recorded, it's logged and the read goes ahead.
+    const use = userId ? await takeUsage(userId, 'reel').catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
+    if (use && !use.ok) return limitResponse(use, 'hand reels this month');
+    const usage = newReadUsage();
+
     // When the read is done, tell the user's devices: by then the app may be
     // suspended or closed. Runs after the response, which ends early when the
     // app goes away mid-read; it waits for the outcome either way.
@@ -146,26 +159,35 @@ export async function POST(req: NextRequest) {
                     zoomModel: typeof body.zoomModel === 'string' ? body.zoomModel : undefined,
                     zoom: typeof body.zoom === 'boolean' ? body.zoom : undefined,
                     effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : undefined,
-                } : {};
+                    verifyCrops: typeof body.verifyCrops === 'boolean' ? body.verifyCrops : undefined,
+                    usage,
+                } : { usage };
                 const read = await readRunout(mosaic, { fps, cols, frameCount }, (phase, detail) => {
                     if (phase === 'overview') send({ phase: 'overview', frames: detail?.frames });
                     if (phase === 'zoom') send({ phase: 'zoom', crops: detail?.crops });
                 }, opts);
 
                 const known = (cs: (CardCode | null)[]): cs is CardCode[] => cs.every((c) => c !== null);
-                const distinct = new Set([...read.near, ...read.far, ...read.board]).size === 9;
+                // Every face-up hand: near, far, then the others. A further hand
+                // with a card missing leaves equity to the app, like near or far.
+                const hands = [read.near, read.far, ...read.others.map((x) => x.cards)];
+                const cards = [...hands.flat(), ...read.board];
                 let equity = null;
-                if (known(read.near) && known(read.far) && known(read.board) && distinct) {
-                    // near = a, far = b. The app maps near to "me" by default.
-                    const r = runout(read.near, read.far, read.board);
+                if (hands.every(known) && known(read.board) && new Set(cards).size === cards.length) {
+                    // Index 0 = near, 1 = far, 2+ = others. The app maps near to "me" by default.
+                    const r = runoutMulti(hands as CardCode[][], read.board);
+                    const name = (i: number) => (i === 0 ? 'near' : i === 1 ? 'far' : 'other');
                     equity = {
                         streets: r.streets.map((s) => ({
-                            street: s.street, near: s.display[0], far: s.display[1],
-                            exact: { near: s.equity.a, far: s.equity.b },
+                            street: s.street, near: s.display[0], far: s.display[1], others: s.display.slice(2),
+                            exact: { near: s.pct[0], far: s.pct[1], others: s.pct.slice(2) },
                         })),
-                        winner: r.winner === 'a' ? 'near' : r.winner === 'b' ? 'far' : 'split',
-                        nearHand: r.handA,
-                        farHand: r.handB,
+                        // 'other' when a further hand wins alone; `winners` says which.
+                        winner: r.winners.length > 1 ? 'split' : name(r.winners[0]),
+                        winners: r.winners,
+                        nearHand: r.names[0],
+                        farHand: r.names[1],
+                        otherHands: r.names.slice(2),
                     };
                 }
 
@@ -181,6 +203,8 @@ export async function POST(req: NextRequest) {
                 send({ phase: 'error', error: message });
                 close();
                 settle(false);
+            } finally {
+                if (use?.ok) await costUsage(use.id, usage.costUsd);
             }
         },
         // The app went away mid-read: stop streaming, keep reading.

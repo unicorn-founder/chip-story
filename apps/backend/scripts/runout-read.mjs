@@ -15,6 +15,7 @@
 //   --model ID       gateway model for this run (default: the server's RUNOUT_MODEL)
 //   --overview-model ID / --zoom-model ID   a different model for just that pass
 //   --no-zoom        skip the board-zoom pass, to A/B it
+//   --verify-crops   verify on crops of the board and hands, not whole frames
 //   --effort LEVEL   low | medium | high for every call (default: the model's own)
 //   --labels FILE    JSON { "<file name>": { "near": "Ah 5c", "far": "As 9c",
 //                    "board": "2s 7c 5d Ts 8d", "times": [8.0, 11.27, 14.33] } }
@@ -71,6 +72,7 @@ const OVERVIEW_MODEL = flag('overview-model');
 const ZOOM_MODEL = flag('zoom-model');
 const EFFORT = flag('effort');
 const ZOOM = !argv.includes('--no-zoom');
+const VERIFY_CROPS = argv.includes('--verify-crops') || undefined;
 const COLS = 10;
 const MAX_FRAMES = 300;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -78,7 +80,7 @@ const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const EVAL_KEY = process.env.EVAL_SECRET ?? process.env.REVIEW_SECRET;
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 // List price per million tokens, by model; only for the printed estimate.
-const PRICES = { 'anthropic/claude-sonnet-5.5': { in: 2, out: 10 }, 'anthropic/claude-opus-5.5': { in: 4, out: 20 }, 'anthropic/claude-haiku-5.5': { in: 0.1, out: 0.5 } };
+const PRICES = { 'anthropic/claude-sonnet-5.5': { in: 2, out: 10 }, 'anthropic/claude-opus-5.5': { in: 4, out: 20 }, 'anthropic/claude-haiku-5.5': { in: 0.1, out: 0.5 }, 'google/gemini-3.8-flash': { in: 0.75, out: 3.75 }, 'google/gemini-3.5-flash-lite': { in: 0.3, out: 2.5 } };
 
 if (!inputs.length) {
     console.error('Usage: npm run runout:read -- <video or folder> [...] [--labels labels.json] [--fps 6] [--base URL]');
@@ -193,7 +195,7 @@ for (const video of videos) {
         console.log(`  · mosaic: ${m.frameCount} frames at ${m.fps} fps, ${m.tile} each, ${(m.mosaic.byteLength / 1e6).toFixed(1)} MB`);
         const slug = name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 60);
         const url = await upload(`dev/runouts/${runId}/${slug}.jpg`, m.mosaic);
-        const r = await callRoute({ mosaicUrl: url, fps: m.fps, cols: COLS, frameCount: m.frameCount, model: MODEL ?? undefined, overviewModel: OVERVIEW_MODEL ?? undefined, zoomModel: ZOOM_MODEL ?? undefined, zoom: ZOOM, effort: EFFORT ?? undefined });
+        const r = await callRoute({ mosaicUrl: url, fps: m.fps, cols: COLS, frameCount: m.frameCount, model: MODEL ?? undefined, overviewModel: OVERVIEW_MODEL ?? undefined, zoomModel: ZOOM_MODEL ?? undefined, zoom: ZOOM, effort: EFFORT ?? undefined, verifyCrops: VERIFY_CROPS });
         const secs = ((Date.now() - t0) / 1000).toFixed(1);
         const cost = Object.entries(r.usage.byModel).reduce((sum, [m, u]) => {
             const price = PRICES[m] ?? PRICES['anthropic/claude-sonnet-5.5'];
@@ -202,12 +204,14 @@ for (const video of videos) {
 
         console.log(`  near  ${show(r.near, r.sure.near)}`);
         console.log(`  far   ${show(r.far, r.sure.far)}`);
+        (r.others ?? []).forEach((x, k) => console.log(`  p${k + 3}    ${show(x.cards, x.sure)}   face up ${x.shown ? x.shown.t + 's' : 'never'}`));
         console.log(`  board ${show(r.board, r.sure.board)}      (? = flagged for the user)`);
         console.log(`  reveals  flop ${r.reveals.flop?.t ?? '—'}s · turn ${r.reveals.turn?.t ?? '—'}s · river ${r.reveals.river?.t ?? '—'}s · clip starts ${r.startStreet}`);
         console.log(`  hands face up  near ${r.shown.near ? r.shown.near.t + 's' : 'never'} · far ${r.shown.far ? r.shown.far.t + 's' : 'never'}`);
         if (r.equity) {
-            console.log(`  equity (near / far)  ${r.equity.streets.map((s) => `${s.street} ${s.near}/${s.far}`).join(' · ')}`);
-            console.log(`  winner ${r.equity.winner}: ${r.equity.nearHand} vs ${r.equity.farHand}`);
+            const others = (s) => (s.others?.length ? '/' + s.others.join('/') : '');
+            console.log(`  equity (near / far${r.others?.length ? ' / others' : ''})  ${r.equity.streets.map((s) => `${s.street} ${s.near}/${s.far}${others(s)}`).join(' · ')}`);
+            console.log(`  winner ${r.equity.winner}: ${[r.equity.nearHand, r.equity.farHand, ...(r.equity.otherHands ?? [])].join(' vs ')}`);
         }
         for (const f of r.flags) console.log(`  ! ${f}`);
         for (const n of r.notes) console.log(`  note: ${n}`);
