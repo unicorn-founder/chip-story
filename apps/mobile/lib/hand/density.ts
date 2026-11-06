@@ -44,9 +44,10 @@ const lingerAt = (density: number) => 0.4 + 0.6 * density;
 /** The layers as they show at `density`: some gone, some smaller, callouts shorter. */
 export function presentLayers(layers: ReelLayer[], density: number, keep?: string | null): ReelLayer[] {
     const s = sizeAt(density);
-    return layers.filter((l) => l.id === keep || keeps(l.priority, density)).map((l) => {
-        if (l.priority === undefined) return l;
-        let out = l;
+    // Sounds go by the Sounds level instead (lib/hand/autosound presentSounds).
+    return layers.filter((l) => l.id === keep || l.kind === 'audio' || keeps(l.priority, density)).map((l) => {
+        if (l.priority === undefined || l.kind === 'audio') return l;
+        let out: ReelLayer = l;
         if (l.callout) out = { ...out, to: l.from + (l.to - l.from) * lingerAt(density) };
         if (l.grow && 'place' in l) out = { ...out, place: shrunk(l.place, l.grow, s) } as ReelLayer;
         return out;

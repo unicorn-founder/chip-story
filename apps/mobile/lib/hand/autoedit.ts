@@ -14,6 +14,7 @@
 //               "Ace on the flop!", "Tens hold!", "Ace on the river…"
 //   badge     — the creator's avatar and @handle, top left, the whole clip
 //   stamp     — WIN when I win, unless the user picked a stamp
+//   sounds    — a sound effect on each of those moments (lib/hand/autosound.ts)
 //
 // Everything is placed inside the area that Instagram Reels, Stories and
 // TikTok all leave clear (lib/hand/platforms SAFE) — left of their button
@@ -24,7 +25,8 @@
 import { BOX, DEFAULT_LAYOUT, MEDIA_W, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
 import { formatChips } from '@/lib/hand/hand';
 import { KIT_W, PLATE_GAP, boardHeight, bubbleHeight, platesHeight, type BubbleKind, type Kit } from '@/lib/hand/kits';
-import { hookSuggestions, madeHand, type OverlayState } from '@/lib/hand/timeline';
+import { hookSuggestions, madeHand, resultTime, type OverlayState } from '@/lib/hand/timeline';
+import { autoSounds, withSounds } from '@/lib/hand/autosound';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
 import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand/words';
 import { onColor, type ReelStyle } from '@/lib/hand/style';
@@ -273,7 +275,23 @@ export function withAutoEdit(d: HandDraft, states: OverlayState[], options: Auto
     const { layers, stamp, hook } = autoEdit(d, states, options);
     // A kit's stickers are its layout, not the user's: they're laid out again.
     const kept = (d.layers ?? []).filter((l) => (l.kind === 'image' || l.kind === 'gif' || l.kind === 'audio') && !l.kitPart);
-    return { ...d, layers: [...layers, ...kept], stamp, hook: hook ?? d.hook, autoEdited: true };
+    return withAutoSounds({ ...d, layers: [...layers, ...kept], stamp, hook: hook ?? d.hook, autoEdited: true }, states, options);
+}
+
+/**
+ * The draft with its auto sounds laid out again from the hand as it is now
+ * (lib/hand/autosound.ts): the hook, the streets, the key moment, the result
+ * and the end card. Sounds the user added stay.
+ */
+export function withAutoSounds(d: HandDraft, states: OverlayState[], { creator, lang = reelLang() }: Pick<AutoEditOptions, 'creator' | 'lang'>): HandDraft {
+    const dur = d.clip.duration > 0 ? d.clip.duration : 1;
+    const key = keyMoment(d, states, lang);
+    const resultAt = d.stampSpan?.from ?? resultTime(d) ?? states[states.length - 1]?.t0 ?? dur * 0.8;
+    const hook = (d.layers ?? []).some((l) => l.kind === 'text' && l.from < 0.1 && !!d.hook && l.text === d.hook);
+    const sounds = autoSounds(d, states, {
+        hook, key: key && { at: key.at, kind: key.kind }, stamp: d.stamp, resultAt, endCard: !!creator && (d.outro ?? true),
+    });
+    return withSounds(d, sounds);
 }
 
 // ── The key moment ────────────────────────────────────────────────────
@@ -306,7 +324,7 @@ function finalEquity(states: OverlayState[]): number | null {
  *   - lost after being 70% or more: the card that took it ("Ace on the river…")
  *   - lost while behind all the way, or split: nothing
  */
-export function keyMoment(d: HandDraft, states: OverlayState[], lang: ReelLang): { text: string; at: number } | null {
+export function keyMoment(d: HandDraft, states: OverlayState[], lang: ReelLang): { text: string; at: number; kind: 'hit' | 'hold' | 'beat' } | null {
     const w = PHRASES[lang];
     const me = d.players.find((p) => p.me);
     // The opponent whose cards a losing caption names: in a multiway pot, the one who won it.
@@ -321,9 +339,9 @@ export function keyMoment(d: HandDraft, states: OverlayState[], lang: ReelLang):
 
     if (last.eq === 100) {
         const swing = steps.filter((s) => s.delta >= 30 && at(s.street) !== null).sort((a, b) => b.delta - a.delta)[0];
-        if (swing) return { text: hitText(me.cards as CardCode[], d.board, swing.street, lang, 'hit'), at: at(swing.street)! };
+        if (swing) return { text: hitText(me.cards as CardCode[], d.board, swing.street, lang, 'hit'), at: at(swing.street)!, kind: 'hit' };
         const river = at('river') ?? at('turn') ?? at('flop');
-        if (eq[0].eq >= 55 && river !== null) return { text: w.hold(me.cards as CardCode[]), at: river };
+        if (eq[0].eq >= 55 && river !== null) return { text: w.hold(me.cards as CardCode[]), at: river, kind: 'hold' };
         return null;
     }
     // Lost: the street it went away on, after having been 70% or more.
@@ -331,7 +349,7 @@ export function keyMoment(d: HandDraft, states: OverlayState[], lang: ReelLang):
     if (peak < 0) return null;
     const fall = steps.slice(peak).filter((s) => s.delta < 0 && at(s.street) !== null).sort((a, b) => a.delta - b.delta)[0];
     if (!fall) return null;
-    return { text: hitText(opp.cards as CardCode[], d.board, fall.street, lang, 'beat'), at: at(fall.street)! };
+    return { text: hitText(opp.cards as CardCode[], d.board, fall.street, lang, 'beat'), at: at(fall.street)!, kind: 'beat' };
 }
 
 /** "Ace on the flop!" / "Ace on the river…": the card a street brought for `hole`. */

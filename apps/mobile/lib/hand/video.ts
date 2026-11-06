@@ -11,8 +11,10 @@
 //                 transparent overlay PNG per stretch of time in which nothing
 //                 changes, each switched on with enable='between(t,a,b)'; GIFs
 //                 on top, still moving; the clip's sound at its volume, mixed
-//                 with any added sounds; then, with an end card, the last frame
-//                 held, blurred, under it
+//                 with the sound layers as lib/hand/mix does it; then, with an
+//                 end card, the last frame held, blurred, under it
+//   analyzeLoudness — the clip's level every 0.1 s, for auto sounds to keep
+//                 off the players' reactions
 //   extractSound — the sound of a video from Photos, as an m4a to add as a layer
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
@@ -20,6 +22,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { FFmpegKit, FFprobeKit, ReturnCode } from 'ffmpeg-kit-react-native';
+import { mixGraph, type MixSound } from '@/lib/hand/mix';
 
 export const COLS = 10;
 const MAX_FRAMES = 300;
@@ -144,7 +147,8 @@ function alphaFades(f: { from: number; to: number; fadeIn: number; fadeOut: numb
 export interface GifOverlay { uri: string; cx: number; cy: number; w: number; h: number; rotation: number; from: number; to: number; fadeIn: number; fadeOut: number }
 
 /** An added sound: `offset` seconds into the file play from `at` seconds into the reel for `length`. */
-export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number }
+/** A sound layer as the export mixes it; `role` as in lib/hand/mix. */
+export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number; role: MixSound['role'] }
 
 export interface CompositeExtras {
     /** The clip's length; the reel is cut to it, whatever the sounds run to. */
@@ -160,7 +164,7 @@ export interface CompositeExtras {
 /** How long the end card's PNG takes to fade in over the held frame. */
 const OUTRO_FADE = 0.35;
 /** The clip's sound fades out over its last moment when an end card follows, rather than cutting off. */
-const SOUND_TAIL = 0.4;
+const SOUND_TAIL = 0.8;
 
 async function hasSound(uri: string): Promise<boolean> {
     const session = await FFprobeKit.getMediaInformation(toPath(uri));
@@ -225,31 +229,18 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     chain.push(`[v${v}]format=yuv420p[out]`);
 
     // Sound: the clip's own as it is, unless its volume changed, sounds were added
-    // or an end card follows (silence under it, after a short fade).
+    // or an end card follows; then mixed as lib/hand/mix describes (effects under
+    // voices, silence under the end card, evened out to the platforms' loudness).
     let audioMap = ['-map', '0:a?'];
     if (sounds.length || soundVolume !== 1 || outro) {
-        const parts: string[] = [];
-        if (soundVolume > 0 && await hasSound(clipUri)) {
-            chain.push(`[0:a]volume=${soundVolume.toFixed(2)}[a0]`);
-            parts.push('[a0]');
-        }
-        sounds.forEach((s, j) => {
-            const input = 1 + layers.length + gifs.length + j;
-            const ms = Math.round(Math.max(0, s.at) * 1000);
-            chain.push(`[${input}:a]atrim=start=${s.offset.toFixed(3)}:end=${(s.offset + s.length).toFixed(3)},asetpts=PTS-STARTPTS,volume=${s.volume.toFixed(2)},adelay=delays=${ms}:all=1[s${j}]`);
-            parts.push(`[s${j}]`);
+        const first = 1 + layers.length + gifs.length;
+        const { chain: audio, out } = mixGraph({
+            clip: soundVolume > 0 && await hasSound(clipUri), clipVolume: soundVolume,
+            sounds: sounds.map((s, j) => ({ ...s, input: first + j })),
+            duration, tail: outro ? SOUND_TAIL : null,
         });
-        let mixed = parts[0] ?? null;
-        if (parts.length > 1) {
-            chain.push(`${parts.join('')}amix=inputs=${parts.length}:duration=longest:dropout_transition=0:normalize=0[mix]`);
-            mixed = '[mix]';
-        }
-        if (mixed && outro) {
-            const tail = Math.min(SOUND_TAIL, duration / 2);
-            chain.push(`${mixed}afade=t=out:st=${(duration - tail).toFixed(3)}:d=${tail.toFixed(3)},apad[aout]`);
-            mixed = '[aout]';
-        }
-        audioMap = mixed ? ['-map', mixed] : ['-an'];
+        chain.push(...audio);
+        audioMap = out ? ['-map', out] : ['-an'];
     }
     const total = duration + (outro?.hold ?? 0);
     const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', total.toFixed(3)];
@@ -259,6 +250,28 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     } catch {
         await run([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
     }
+}
+
+/**
+ * The clip's loudness every 0.1 s, in dB RMS: on these clips, its loud moments
+ * are the players and the rail reacting, which auto sounds keep clear of
+ * (lib/hand/autosound). Empty for a clip without sound. `scratch` is a file
+ * ffmpeg writes the levels to.
+ */
+export async function analyzeLoudness(uri: string, scratch: string): Promise<number[]> {
+    if (!(await hasSound(uri))) return [];
+    await FileSystem.deleteAsync(scratch, { idempotent: true });
+    await run([
+        '-v', 'error', '-i', toPath(uri), '-vn',
+        '-af', `aresample=8000,asetnsamples=n=800:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file='${toPath(scratch)}'`,
+        '-f', 'null', '-',
+    ]);
+    const text = await FileSystem.readAsStringAsync(scratch);
+    await FileSystem.deleteAsync(scratch, { idempotent: true });
+    return text.split('\n').filter((l) => l.startsWith('lavfi.')).map((l) => {
+        const v = Number(l.split('=')[1]);
+        return Number.isFinite(v) ? Math.round(v) : -90;
+    });
 }
 
 /** One JPEG from the exported reel, for the "Ready to post" sheet. */

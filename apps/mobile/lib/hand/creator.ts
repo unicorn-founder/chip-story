@@ -39,6 +39,8 @@ export interface CreatorProfile {
     kitId?: string | null;
     /** How busy new reels start, 0..1 (lib/hand/density.ts); unset is Balanced. */
     density?: number;
+    /** How many sound effects new reels start with, 0..1 (lib/hand/autosound.ts); unset is Balanced. */
+    sounds?: number;
 }
 
 /** The key moment's box when no secondary colour is set. */

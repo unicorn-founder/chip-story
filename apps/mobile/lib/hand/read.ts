@@ -25,7 +25,7 @@ import {
     CLIP_DIR, allDrafts, applyResult, draftRestored, getDraft, newDraft, setHandDraft, updateHandDraft, workDir, type Clip, type RunoutResult,
 } from '@/lib/hand/store';
 import { prefillFromLive } from '@/lib/hand/live';
-import { COLS, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
+import { COLS, analyzeLoudness, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
 import { pushReady, registerPush } from '@/lib/push';
 
 const READ_PATH = '/api/runout/read';
@@ -93,6 +93,9 @@ async function runRead(id: string) {
             frames = { dir, fps, count };
             const fs = frames;
             set((x) => ({ ...x, clip: { ...x.clip, duration }, frames: fs }));
+            // The clip's loudness, while the original is at hand: where the players react,
+            // which auto sounds keep clear of (lib/hand/autosound). Never holds the read up.
+            void analyzeLoudness(clipUri, `${workDir(id)}loudness.txt`).then((loudness) => set((x) => ({ ...x, loudness })), () => {});
         }
         set((x) => ({ ...x, read: { ...x.read, step: 'uploading', frameCount: frames.count } }));
 

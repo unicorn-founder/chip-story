@@ -186,6 +186,18 @@ export type AudioLayer = Span & {
     /** The sound's full length, which bounds trimming. */
     length: number;
     volume: number;
+    /**
+     * Placed by auto edit for this moment of the hand (lib/hand/autosound.ts):
+     * 'flop', 'swing', 'result'… Laid out again whenever the hand changes, and
+     * played as the reel's Sounds level allows (its `priority`).
+     */
+    auto?: string;
+    /**
+     * How the export mixes it (lib/hand/video composite): an effect backs off
+     * under the clip's voices, a voice-over is a voice, music sits underneath.
+     * Unset on sounds added before roles; see roleOf.
+     */
+    role?: 'fx' | 'voice' | 'music';
 };
 export type ReelLayer = TextLayer | RunoutLayer | PlayersLayer | ImageLayer | GifLayer | BadgeLayer | AudioLayer;
 export type VisualLayer = Exclude<ReelLayer, AudioLayer>;
@@ -301,6 +313,14 @@ export interface HandDraft {
     kitId?: string | null;
     /** How busy, 0..1 (lib/hand/density.ts); unset uses the creator's default. */
     density?: number;
+    /** How many sound effects play, 0..1 (lib/hand/autosound.ts); unset uses the creator's default. */
+    sounds?: number;
+    /**
+     * The clip's loudness every 0.1 s, in dB (lib/hand/video analyzeLoudness):
+     * where the players shout or cheer, which auto sounds keep clear of. Empty
+     * for a clip without sound; unset until measured.
+     */
+    loudness?: number[];
     /** The live event the hand was filmed at; `id` is unset on drafts made before the timeline (matched by name then). */
     event: { id?: string; name: string; location: string | null; meStackAt: string | null } | null;
 }

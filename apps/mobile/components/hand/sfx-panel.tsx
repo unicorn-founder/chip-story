@@ -49,7 +49,7 @@ export function SfxPanel({ onAdd, onDone }: {
             <ScrollView contentContainerStyle={{ paddingTop: 8, paddingBottom: 12, gap: 6 }} showsVerticalScrollIndicator={false}>
                 <Text style={[s.hint, { color: e.muted }]}>Tap to listen, + to add it at the playhead.</Text>
                 <View style={s.grid}>
-                    {SOUND_EFFECTS.map((fx) => {
+                    {SOUND_EFFECTS.filter((fx) => !fx.variant).map((fx) => {
                         const on = hearing === fx.id;
                         return (
                             <Pressable key={fx.id} onPress={() => hear(fx)} accessibilityRole="button" accessibilityLabel={`Listen to ${fx.name}`}
