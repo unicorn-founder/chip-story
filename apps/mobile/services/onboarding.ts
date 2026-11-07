@@ -4,11 +4,15 @@
 // carries a new user from onboarding through the paywall and sign-up.
 //
 // Answers are asked before there is an account, so they live on the device
-// first. Once the user signs in they are sent to analytics (once per user), and
-// the currency answer keeps pre-filling new events.
+// first. Once the user signs in they are sent to analytics (once per user). The
+// games answer and the currency (from the phone's region, not asked) keep
+// pre-filling new events; the handle and photo go to the creator profile
+// (lib/hand/creator.ts) as soon as the user confirms them.
 
+import { NativeModules, Platform as RNPlatform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { analytics } from '@/services/mixpanel';
+import type { Platform } from '@/services/profile-photo';
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'CAD', 'AUD', 'JPY'] as const;
 export type Currency = (typeof CURRENCIES)[number];
@@ -18,15 +22,37 @@ export const CURRENCY_SYMBOL: Record<Currency, string> = {
 };
 
 export type GameType = 'tournaments' | 'cash' | 'home';
-export type TrackingHabit = 'hand' | 'notes' | 'photos' | 'none';
+/** "What stops you posting?" */
+export type Blocker = 'editing' | 'details' | 'ideas' | 'busy';
 
 export type OnboardingAnswers = {
+    blockers: Blocker[];
     games: GameType[];
-    tracking: TrackingHabit | null;
+    /** Where they post; null for "I don't post yet". */
+    platform: Platform | null;
+    /** Without the @; empty for "I don't post yet". */
+    handle: string;
     currency: Currency;
 };
 
-export const DEFAULT_ANSWERS: OnboardingAnswers = { games: [], tracking: null, currency: 'USD' };
+const EURO_REGIONS = new Set(['AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK']);
+const REGION_CURRENCY: Record<string, Currency> = { US: 'USD', GB: 'GBP', CH: 'CHF', LI: 'CHF', CA: 'CAD', AU: 'AUD', JP: 'JPY' };
+
+/** The currency of the phone's region; USD when it can't tell. New event lets the user change it. */
+export function regionCurrency(): Currency {
+    let locale = '';
+    try {
+        locale = RNPlatform.OS === 'ios'
+            ? NativeModules.SettingsManager?.settings?.AppleLocale ?? NativeModules.SettingsManager?.settings?.AppleLanguages?.[0] ?? ''
+            : Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {
+        // Fall through to USD.
+    }
+    const region = String(locale).split(/[-_@]/).find((part, i) => i > 0 && /^[A-Z]{2}$/.test(part)) ?? '';
+    return EURO_REGIONS.has(region) ? 'EUR' : REGION_CURRENCY[region] ?? 'USD';
+}
+
+export const DEFAULT_ANSWERS: OnboardingAnswers = { blockers: [], games: [], platform: null, handle: '', currency: 'USD' };
 
 const ANSWERS_KEY = 'onboarding_answers_v1';
 const syncedKey = (userId: string) => `onboarding_answers_synced_${userId}`;
@@ -55,8 +81,10 @@ export async function syncOnboardingAnswers(userId: string): Promise<void> {
         const answers = await getOnboardingAnswers();
         if (!answers) return;
         await analytics.track('onboarding_answers', {
+            blockers: answers.blockers,
             games: answers.games,
-            tracking: answers.tracking,
+            platform: answers.platform,
+            has_handle: !!answers.handle,
             currency: answers.currency,
         });
         await AsyncStorage.setItem(syncedKey(userId), '1');

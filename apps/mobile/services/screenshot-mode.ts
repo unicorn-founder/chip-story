@@ -7,8 +7,7 @@
 // Screens can then be captured on a device without tapping:
 //
 //   First run
-//   chipstory://onboarding?step=count        any onboarding step (see STEPS)
-//   chipstory://onboarding?step=insight&tracking=notes
+//   chipstory://onboarding?step=formats      any onboarding step (see STEPS), with sample answers
 //   chipstory://login?mode=signup
 //   chipstory://login?mode=signup&after=purchase   sign-up after subscribing without an account
 //   chipstory://paywall?stage=intro           trial explainer (needs a store trial)

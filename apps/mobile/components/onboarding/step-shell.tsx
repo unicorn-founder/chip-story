@@ -1,38 +1,50 @@
 // components/onboarding/step-shell.tsx
 //
 // The frame every onboarding step shares: back / progress / skip on top, the
-// step's content in the middle, and the call to action pinned to the bottom.
+// step's content in the middle, and the call to action (plus an optional
+// second, quieter one) pinned to the bottom, above the keyboard.
+//
+// Everything here reads the palette through useTheme(): onboarding follows the
+// phone's light/dark setting, and the screens that render outside a theme
+// provider (login, paywall, "You're in") get the dark palette as before.
 
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, font, type } from '@/constants/design';
+import { font } from '@/constants/design';
+import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Button } from '@/components/cs/controls';
 
-export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, onNext, children }: {
+export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoading, onNext, secondary, children }: {
     /** 0–1, or null to hide the progress row entirely. */
     progress: number | null;
     onBack?: () => void;
     onSkip?: () => void;
     cta: string;
     ctaDisabled?: boolean;
+    ctaLoading?: boolean;
     onNext: () => void;
+    /** A ghost button under the call to action, e.g. "Not now". */
+    secondary?: { label: string; onPress: () => void; disabled?: boolean };
     children: React.ReactNode;
 }) {
     const insets = useSafeAreaInsets();
+    const { c, t } = useTheme();
+    const styles = useStyles(makeStyles);
     return (
-        <View style={[styles.root, { paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
+            <View style={{ flex: 1, paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, 16) }}>
             {progress !== null && (
                 <View style={styles.progressRow}>
                     <Pressable onPress={onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
-                        <Icon name="chevron-left" size={24} color={color.textSecondary} />
+                        <Icon name="chevron-left" size={22} color={c.text} />
                     </Pressable>
                     <View style={styles.track}>
                         <View style={[styles.fill, { width: `${Math.max(3, progress * 100)}%` }]} />
                     </View>
                     <Pressable onPress={onSkip} disabled={!onSkip} hitSlop={10} accessibilityRole="button">
-                        <Text style={[type.labelM, { color: color.textTertiary, opacity: onSkip ? 1 : 0 }]}>Skip</Text>
+                        <Text style={[t.labelM, { color: c.textTertiary, opacity: onSkip ? 1 : 0 }]}>Skip</Text>
                     </Pressable>
                 </View>
             )}
@@ -40,31 +52,35 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, onNext, 
                 style={{ flex: 1 }}
                 contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}
                 showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
                 bounces={false}
             >
                 {children}
             </ScrollView>
             <View style={styles.footer}>
-                <Button label={cta} onPress={onNext} disabled={ctaDisabled} />
+                <Button label={cta} onPress={onNext} disabled={ctaDisabled} loading={ctaLoading} />
+                {secondary ? <Button label={secondary.label} variant="ghost" onPress={secondary.onPress} disabled={secondary.disabled} /> : null}
             </View>
-        </View>
+            </View>
+        </KeyboardAvoidingView>
     );
 }
 
-/** A headline with one phrase set in the italic serif, coloured. */
-export function Headline({ text, italic, accent = color.accentInk, style }: {
+/** A headline with one phrase set apart in the accent colour. */
+export function Headline({ text, italic, accent, style }: {
     text: string;
-    italic: string;
+    italic?: string;
     accent?: string;
     style?: TextStyle;
 }) {
-    const i = text.lastIndexOf(italic);
+    const { c, t } = useTheme();
+    const i = italic ? text.lastIndexOf(italic) : -1;
     return (
-        <Text style={[type.displayL, style]} accessibilityRole="header">
-            {i < 0 ? text : (
+        <Text style={[t.displayL, style]} accessibilityRole="header">
+            {i < 0 || !italic ? text : (
                 <>
                     {text.slice(0, i)}
-                    <Text style={{ fontFamily: font.serifItalic, color: accent }}>{italic}</Text>
+                    <Text style={{ fontFamily: font.serifItalic, color: accent ?? c.accentInk }}>{italic}</Text>
                     {text.slice(i + italic.length)}
                 </>
             )}
@@ -73,29 +89,34 @@ export function Headline({ text, italic, accent = color.accentInk, style }: {
 }
 
 /** Overline + headline + body, as on every content step. */
-export function StepCopy({ overline, overlineColor = color.accentInk, title, italic, accent, body }: {
+export function StepCopy({ overline, overlineColor, title, body }: {
     overline: string;
     overlineColor?: string;
     title: string;
-    italic: string;
-    accent?: string;
     body?: string;
 }) {
+    const { c, t } = useTheme();
     return (
-        <View style={styles.copy}>
-            <Text style={[type.overline, { color: overlineColor }]}>{overline}</Text>
-            <Headline text={title} italic={italic} accent={accent} />
-            {body ? <Text style={[type.bodyM, { color: color.textSecondary }]}>{body}</Text> : null}
+        <View style={copyStyles.copy}>
+            <Text style={[t.overline, { color: overlineColor ?? c.accentInk }]}>{overline}</Text>
+            <Headline text={title} style={t.displayM} />
+            {body ? <Text style={[t.bodyM, { color: c.textSecondary }]}>{body}</Text> : null}
         </View>
     );
 }
 
-const styles = StyleSheet.create({
-    root: { flex: 1, backgroundColor: color.canvas },
-    progressRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12, paddingRight: 24, paddingBottom: 10 },
-    back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-    track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: color.borderStrong, overflow: 'hidden' },
-    fill: { height: 6, borderRadius: 3, backgroundColor: color.accent },
-    copy: { gap: 12, paddingHorizontal: 24, paddingTop: 28 },
-    footer: { paddingHorizontal: 24, paddingTop: 8 },
+const copyStyles = StyleSheet.create({
+    copy: { gap: 12, paddingHorizontal: 24, paddingTop: 18, paddingBottom: 20 },
+});
+
+const makeStyles = (c: ReturnType<typeof useTheme>['c']) => StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.canvas },
+    progressRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16, paddingRight: 24, paddingBottom: 6 },
+    back: {
+        width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle,
+    },
+    track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: c.sunken, overflow: 'hidden' },
+    fill: { height: 6, borderRadius: 3, backgroundColor: c.accent },
+    footer: { paddingHorizontal: 24, paddingTop: 8, gap: 6 },
 });

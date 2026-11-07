@@ -61,7 +61,7 @@ function std(xs: number[]): number {
 
 // Minimal base64 -> bytes (no Buffer/atob dependency, Hermes-safe).
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function base64ToBytes(b64: string): Uint8Array {
+export function base64ToBytes(b64: string): Uint8Array {
     const clean = b64.replace(/[^A-Za-z0-9+/]/g, '');
     const len = clean.length;
     const bytes = new Uint8Array((len * 3) >> 2);

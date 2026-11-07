@@ -35,7 +35,7 @@ export default function TrialStartedScreen() {
             ends.setMonth(ends.getMonth() + 1);
             setTrialEnds(ends);
             setReminderOn(true);
-            setAnswers({ games: ['tournaments', 'home'], tracking: 'hand', currency: 'USD' });
+            setAnswers({ blockers: ['editing'], games: ['tournaments', 'home'], platform: 'instagram', handle: 'riverrat', currency: 'USD' });
             return;
         }
         Purchases.getCustomerInfo()
