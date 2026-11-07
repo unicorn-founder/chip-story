@@ -17,7 +17,7 @@
 // phone's region instead of asked.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -93,8 +93,7 @@ function OnboardingScreen() {
     const [lookup, setLookup] = useState<Lookup>({ state: linkedStep >= 0 ? 'missing' : 'loading', photo: null });
     const [busy, setBusy] = useState(false);
     const lookupId = useRef(0);
-    const enter = useRef(new Animated.Value(1)).current;
-    const direction = useRef(1);
+    const direction = useRef<1 | -1>(1);
 
     const id: StepId = STEPS[step];
     const stageW = width - 48;
@@ -103,9 +102,7 @@ function OnboardingScreen() {
 
     useEffect(() => {
         void analytics.track('onboarding_step_viewed', { step: id, index: step });
-        enter.setValue(0);
-        Animated.timing(enter, { toValue: 1, duration: 320, useNativeDriver: true }).start();
-    }, [step, id, enter]);
+    }, [step, id]);
 
     function go(to: number) {
         direction.current = to >= step ? 1 : -1;
@@ -197,11 +194,8 @@ function OnboardingScreen() {
         progress: step / LAST,
         onBack: back,
         onSkip: step >= at('q-blockers') && step < at('q-games') ? skip : undefined,
-    };
-    const animated = {
-        flex: 1,
-        opacity: enter,
-        transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [24 * direction.current, 0] }) }],
+        stepKey: id,
+        direction: direction.current,
     };
     const stage = (children: React.ReactNode) => <View style={styles.stage}>{children}</View>;
 
@@ -350,7 +344,7 @@ function OnboardingScreen() {
             break;
     }
 
-    return <Animated.View style={[{ backgroundColor: c.canvas }, animated]}>{content}</Animated.View>;
+    return <View style={{ flex: 1, backgroundColor: c.canvas }}>{content}</View>;
 }
 
 function HandleForm({ platform, handle, onPlatform, onHandle, onSubmit }: {

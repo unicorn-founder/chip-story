@@ -4,19 +4,23 @@
 // step's content in the middle, and the call to action (plus an optional
 // second, quieter one) pinned to the bottom, above the keyboard.
 //
+// Moving between steps only the content changes: the header and the buttons
+// stay put, and each step's content fades and slides in from its first frame
+// (it mounts at opacity 0, so nothing flashes before the animation starts).
+//
 // Everything here reads the palette through useTheme(): onboarding follows the
 // phone's light/dark setting, and the screens that render outside a theme
 // provider (login, paywall, "You're in") get the dark palette as before.
 
-import React from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { font } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Button } from '@/components/cs/controls';
 
-export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoading, onNext, secondary, children }: {
+export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoading, onNext, secondary, stepKey, direction = 1, children }: {
     /** 0–1, or null to hide the progress row entirely. */
     progress: number | null;
     onBack?: () => void;
@@ -27,6 +31,10 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoadi
     onNext: () => void;
     /** A ghost button under the call to action, e.g. "Not now". */
     secondary?: { label: string; onPress: () => void; disabled?: boolean };
+    /** Changes with the step; the content animates in whenever it does. */
+    stepKey?: string;
+    /** 1 slides the new content in from the right (forward), -1 from the left. */
+    direction?: 1 | -1;
     children: React.ReactNode;
 }) {
     const insets = useSafeAreaInsets();
@@ -49,13 +57,14 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoadi
                 </View>
             )}
             <ScrollView
+                key={stepKey}
                 style={{ flex: 1 }}
                 contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 bounces={false}
             >
-                {children}
+                {stepKey ? <StepEnter from={direction}>{children}</StepEnter> : children}
             </ScrollView>
             <View style={styles.footer}>
                 <Button label={cta} onPress={onNext} disabled={ctaDisabled} loading={ctaLoading} />
@@ -64,6 +73,15 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoadi
             </View>
         </KeyboardAvoidingView>
     );
+}
+
+function StepEnter({ from, children }: { from: 1 | -1; children: React.ReactNode }) {
+    const enter = useRef(new Animated.Value(0)).current;
+    useEffect(() => {
+        Animated.timing(enter, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    }, [enter]);
+    const translateX = enter.interpolate({ inputRange: [0, 1], outputRange: [16 * from, 0] });
+    return <Animated.View style={{ flexGrow: 1, opacity: enter, transform: [{ translateX }] }}>{children}</Animated.View>;
 }
 
 /** A headline with one phrase set apart in the accent colour. */
