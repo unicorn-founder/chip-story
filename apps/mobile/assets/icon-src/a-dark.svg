@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1A1538"/><stop offset="1" stop-color="#0A0A14"/></linearGradient>
+    <radialGradient id="glow" cx="50%" cy="54%" r="50%"><stop offset="0" stop-color="#7C5CFF" stop-opacity="0.55"/><stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="chip" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#8A6CFF"/><stop offset="1" stop-color="#4B29D9"/></linearGradient>
+    <linearGradient id="inlay" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#5A3BEA"/><stop offset="1" stop-color="#3517B8"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="26" stdDeviation="30" flood-color="#000" flood-opacity="0.5"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="540" r="470" fill="url(#glow)"/>
+  <g filter="url(#shadow)">
+    <circle cx="512" cy="512" r="340" fill="url(#chip)"/>
+    <circle cx="512" cy="512" r="300" fill="none" stroke="#F4F2FF" stroke-width="74" stroke-dasharray="150 164.16" transform="rotate(-105 512 512)"/>
+    <circle cx="512" cy="512" r="232" fill="url(#inlay)"/>
+    <circle cx="512" cy="512" r="250" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="7" stroke-dasharray="18 18"/>
+    <path d="M462 410 Q462 386 483 398 L628 492 Q648 505 628 518 L483 612 Q462 624 462 600 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="22" stroke-linejoin="round"/>
+    <ellipse cx="512" cy="330" rx="230" ry="80" fill="#FFFFFF" opacity="0.08"/>
+  </g>
+</svg>
