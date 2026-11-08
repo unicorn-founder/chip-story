@@ -23,7 +23,7 @@
 // as the result lands.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Keyboard, Modal, PanResponder, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer } from 'expo-video';
@@ -135,6 +135,10 @@ const TOP_H = 52;
 const PLAYBACK_H = 40;
 /** Frame strip, tracks and toolbar, or a panel: one height, so the preview never jumps. */
 const BOTTOM_H = 268;
+/** The grip between the preview and the deck: drag it up for a taller timeline. */
+const HANDLE_H = 16;
+/** The least the preview shrinks to when the deck is dragged up. */
+const MIN_STAGE_H = 180;
 
 /** view-shot sizes in points on iOS (rendered at screen scale) and pixels on Android. */
 const shotSize = () => (Platform.OS === 'ios'
@@ -208,6 +212,8 @@ function HandEditor() {
     const [gifOpen, setGifOpen] = useState(false);
     const [styleTab, setStyleTab] = useState<StyleTab>('kit');
     const [preview, setPreview] = useState(false);
+    /** The deck's height, dragged taller with the handle above the playback row; never below BOTTOM_H. */
+    const [bottomH, setBottomH] = useState(BOTTOM_H);
     const [slot, setSlotOpen] = useState<Slot | null>(null);
     const [kb, setKb] = useState(0);
     const [phase, setPhase] = useState<{ step: ExportPhase; progress: number } | null>(null);
@@ -1038,7 +1044,7 @@ function HandEditor() {
     const stageH = preview ? SH - insets.top - bottomSafe
         // Writing: the preview fits between the top bar and the composer, above the keyboard.
         : writing ? SH - insets.top - TOP_H - composerH - textBottom - 12
-            : SH - insets.top - TOP_H - PLAYBACK_H - BOTTOM_H - bottomSafe;
+            : SH - insets.top - TOP_H - HANDLE_H - PLAYBACK_H - bottomH - bottomSafe;
     const previewW = Math.min(SW, Math.floor((stageH * 9) / 16));
     const previewH = Math.round((previewW * 16) / 9);
 
@@ -1190,6 +1196,11 @@ function HandEditor() {
                     <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>{reel}</View>
                     {writing ? null : (
                     <>
+                    <DeckHandle
+                        height={bottomH}
+                        max={Math.max(BOTTOM_H, SH - insets.top - TOP_H - HANDLE_H - PLAYBACK_H - bottomSafe - MIN_STAGE_H)}
+                        onHeight={setBottomH}
+                    />
                     <PlaybackRow
                         // Zoomed in, the time to the tenth of a second.
                         label={zoom >= 3 ? `${clockTenths(time)} / ${clock(total)}` : `${clock(time)} / ${clock(total)}`}
@@ -1208,7 +1219,7 @@ function HandEditor() {
                     />
 
                     {/* The deck runs to the screen's edge: its colour fills the safe area below the toolbar. */}
-                    <View style={{ height: BOTTOM_H + bottomSafe, paddingBottom: bottomSafe, backgroundColor: e.deck, transform: [{ translateY: kb ? -(kb - bottomSafe) : 0 }] }}>
+                    <View style={{ height: bottomH + bottomSafe, paddingBottom: bottomSafe, backgroundColor: e.deck, transform: [{ translateY: kb ? -(kb - bottomSafe) : 0 }] }}>
                         {panel === 'style' ? (
                             <StylePanel
                                 tab={styleTab}
@@ -1566,11 +1577,47 @@ function HandPanel({
     );
 }
 
+/** A grip where the preview meets the deck: drag up to grow the deck, down to shrink it back; a double tap resets it. */
+function DeckHandle({ height, max, onHeight }: { height: number; max: number; onHeight: (h: number) => void }) {
+    const e = useEditorColors();
+    const [active, setActive] = useState(false);
+    const live = useRef({ height, max, onHeight });
+    live.current = { height, max, onHeight };
+    const start = useRef(height);
+    const lastTap = useRef(0);
+    const clamp = (h: number) => Math.round(Math.max(BOTTOM_H, Math.min(live.current.max, h)));
+    const responder = useRef(PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: () => {
+            start.current = live.current.height;
+            setActive(true);
+            const now = Date.now();
+            if (now - lastTap.current < 300) live.current.onHeight(BOTTOM_H);
+            lastTap.current = now;
+        },
+        onPanResponderMove: (_, gs) => live.current.onHeight(clamp(start.current - gs.dy)),
+        onPanResponderRelease: () => setActive(false),
+        onPanResponderTerminate: () => setActive(false),
+    })).current;
+    return (
+        <View {...responder.panHandlers} hitSlop={{ top: 8, bottom: 4 }} style={styles.handle}
+            accessibilityRole="adjustable" accessibilityLabel="Timeline height"
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={(ev) => onHeight(clamp(height + (ev.nativeEvent.actionName === 'increment' ? 60 : -60)))}>
+            <View style={[styles.grip, { backgroundColor: active ? e.fg : e.faint }]} />
+        </View>
+    );
+}
+
 function sameRect(a: PartRect | undefined, b: PartRect): boolean {
     return !!a && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
 }
 
 const styles = StyleSheet.create({
+    handle: { height: HANDLE_H, alignItems: 'center', justifyContent: 'center' },
+    grip: { width: 36, height: 4, borderRadius: 2 },
     screen: { flex: 1 },
     canvas: { position: 'absolute', left: 0, top: 0, width: CANVAS_W, height: CANVAS_H, backgroundColor: 'transparent' },
     measure: { position: 'absolute', left: -2 * CANVAS_W, top: 0, width: CANVAS_W, height: CANVAS_H, opacity: 0 },
