@@ -64,7 +64,8 @@ export function ChipRow({ chip, onChange, onRemove, onCommit, grouped = false, l
     const s = useStyles(makeStyles);
     const [editing, setEditing] = useState(false);
     const unread = !chip.analyzing && chip.error !== null;
-    const open = editing || unread;
+    // A typed-in chip starts with no value and opens straight into its fields.
+    const open = editing || unread || chip.value === null;
     const valid = chip.value !== null && chip.value > 0 && !!chip.colorName?.trim();
     const frame = [s.row, grouped ? [s.grouped, !last && s.divider] : s.card, unread && !grouped && { borderColor: chip.error === 'error' ? c.negative : c.amber }];
 

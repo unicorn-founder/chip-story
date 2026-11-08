@@ -186,6 +186,7 @@ function EventChips() {
                 )}
                 <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
                     <Button label="Photograph a chip" icon="camera" onPress={openCamera} />
+                    <Button label="Type a chip in" icon="pencil" variant="ghost" onPress={capture.addManual} />
                 </View>
             </View>
         </KeyboardAvoidingView>

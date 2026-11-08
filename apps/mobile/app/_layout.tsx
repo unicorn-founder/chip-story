@@ -217,6 +217,7 @@ export default function RootLayout() {
                 />
                 <Stack.Screen name="type-stack" options={{ presentation: 'modal', headerShown: false }} />
                 <Stack.Screen name="add-moment" options={{ presentation: 'modal', headerShown: false }} />
+                <Stack.Screen name="share-timeline" options={{ presentation: 'modal', headerShown: false }} />
                 <Stack.Screen name="profile" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="finish-event" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="event-switcher" options={{ presentation: 'transparentModal', headerShown: false, animation: 'fade' }} />

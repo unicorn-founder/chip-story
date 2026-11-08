@@ -8,8 +8,8 @@
 // same fields, prefilled, plus Delete. Snapshots used to be delete-only.
 // Without `eventId` it first asks which running event the stack belongs to.
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -47,6 +47,9 @@ function TypeStack() {
     const [bigBlind, setBigBlind] = useState('');
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
+    // The system keyboard is up for players, big blind or the note. The stack keypad
+    // hides meanwhile; it used to sit under the system keyboard with its top row showing.
+    const [kb, setKb] = useState(0);
     const editing = params.snapshotId ? event?.stack_snapshots.find((x) => x.id === params.snapshotId) ?? null : null;
 
     useEffect(() => {
@@ -58,6 +61,13 @@ function TypeStack() {
             else setChoices(open);
         }).catch(() => setChoices([]));
     }, [eventId]);
+
+    useEffect(() => {
+        const ios = Platform.OS === 'ios';
+        const a = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setKb(e.endCoordinates.height));
+        const b = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(0));
+        return () => { a.remove(); b.remove(); };
+    }, []);
 
     useEffect(() => {
         if (!eventId) return;
@@ -162,9 +172,11 @@ function TypeStack() {
     }
 
     return (
-        <View style={[styles.container, { backgroundColor: c.canvas, paddingTop: 8, paddingBottom: insets.bottom + 12 }]}>
+        // Android resizes the window for the keyboard itself; iOS needs the room made here.
+        <View style={[styles.container, { backgroundColor: c.canvas, paddingTop: 8, paddingBottom: (kb && Platform.OS === 'ios' ? kb : insets.bottom) + 12 }]}>
             <NavBar title={editing ? 'Edit stack' : 'Type stack'} subtitle={event?.name} onBack={() => router.back()} backIcon="close" />
-            <View style={styles.amount}>
+            {/* Tapping the stack puts the keyboard away and brings the keypad back. */}
+            <Pressable style={styles.amount} onPress={Keyboard.dismiss} accessible={false}>
                 <Text style={[t.overline, { color: c.textTertiary }]}>Stack</Text>
                 <View style={styles.amountRow}>
                     <Text style={[t.numXL, { fontSize: 52, lineHeight: 58, color: digits ? c.text : c.textTertiary }]} adjustsFontSizeToFit numberOfLines={1}>
@@ -181,10 +193,10 @@ function TypeStack() {
                         />
                     ) : null}
                 </View>
-            </View>
+            </Pressable>
 
             <View style={styles.fields}>
-                <Field icon="users" label="Players left" value={players} onChange={setPlayers} suffix={field ? ` / ${formatNumber(Number(field))}` : undefined} />
+                <Field icon="users" label="Players left" value={players} onChange={setPlayers} outOf={field} onOutOfChange={setField} />
                 <Field icon="clock" label="Big blind" value={bigBlind} onChange={setBigBlind} />
             </View>
             <View style={[styles.note, { backgroundColor: c.surface, borderColor: c.borderSubtle }]}>
@@ -200,7 +212,7 @@ function TypeStack() {
 
             {/* Explicit rows: percentage widths in a wrapping row resolve against the padded width and wrap to two columns. */}
             <View style={styles.keypad}>
-                {KEY_ROWS.map((row) => (
+                {kb ? null : KEY_ROWS.map((row) => (
                     <View key={row.join()} style={styles.keyRow}>
                         {row.map((k) => (
                             <Pressable
@@ -220,34 +232,53 @@ function TypeStack() {
 
             <View style={{ paddingHorizontal: 20, gap: 4 }}>
                 <Button label={editing ? 'Save changes' : 'Save stack'} icon="check" onPress={save} loading={saving} disabled={!event || !digits} />
-                {editing ? <Button label="Delete this stack" variant="ghost" onPress={remove} /> : null}
+                {editing && !kb ? <Button label="Delete this stack" variant="ghost" onPress={remove} /> : null}
             </View>
         </View>
     );
 }
 
-function Field({ icon, label, value, onChange, suffix }: {
-    icon: IconName; label: string; value: string; onChange: (v: string) => void; suffix?: string;
+/** A number field; with `onOutOfChange` a second, dimmer "/ total" number sits after it (players left of the field). */
+function Field({ icon, label, value, onChange, outOf, onOutOfChange }: {
+    icon: IconName; label: string; value: string; onChange: (v: string) => void; outOf?: string; onOutOfChange?: (v: string) => void;
 }) {
     const { c, t } = useTheme();
+    const ref = useRef<TextInput>(null);
+    const input = [t.numM, { padding: 0, minWidth: 40 }];
     return (
-        <View style={[styles.field, { backgroundColor: c.surface, borderColor: c.borderSubtle }]}>
+        // The whole card focuses the number: the input alone was a 40pt strip around the "—".
+        <Pressable onPress={() => ref.current?.focus()} accessible={false} style={[styles.field, { backgroundColor: c.surface, borderColor: c.borderSubtle }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name={icon} size={14} color={c.textTertiary} />
                 <Text style={[t.overline, { color: c.textTertiary }]}>{label}</Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
                 <TextInput
+                    ref={ref}
+                    accessibilityLabel={label}
                     value={value}
                     onChangeText={(v) => onChange(v.replace(/\D/g, ''))}
                     keyboardType="number-pad"
                     placeholder="—"
                     placeholderTextColor={c.textTertiary}
-                    style={[t.numM, { padding: 0, minWidth: 40 }]}
+                    style={[input, !onOutOfChange && { flex: 1 }]}
                 />
-                {suffix ? <Text style={[t.numM, { color: c.textTertiary }]}>{suffix}</Text> : null}
+                {onOutOfChange ? (
+                    <>
+                        <Text style={[t.numM, { color: c.textTertiary }]}> / </Text>
+                        <TextInput
+                            value={outOf}
+                            onChangeText={(v) => onOutOfChange(v.replace(/\D/g, ''))}
+                            keyboardType="number-pad"
+                            placeholder="total"
+                            placeholderTextColor={c.textTertiary}
+                            accessibilityLabel={`${label}, total`}
+                            style={[input, { flex: 1, color: c.textSecondary }]}
+                        />
+                    </>
+                ) : null}
             </View>
-        </View>
+        </Pressable>
     );
 }
 

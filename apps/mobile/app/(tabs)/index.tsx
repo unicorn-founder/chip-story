@@ -6,7 +6,9 @@
 // starting stack — then big blinds, the average stack and the field, and what
 // is on the timeline so far. Timeline is every stack, photo, hand reel and note
 // of the event, newest first. Nothing is added here: the + in the tab bar is
-// the one way in. With nothing running it offers to start or repeat an event.
+// the one way in, except chips — the Stats card opens the event's chips, since
+// new denominations come into play mid-tournament. With nothing running it
+// offers to start or repeat an event.
 
 import React, { useCallback, useMemo, useState } from 'react';
 import {
@@ -18,8 +20,9 @@ import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
+import { IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
-import { StatePanel, abbreviate, formatNumber } from '@/components/cs/layout';
+import { ChipStackRow, StatePanel, abbreviate, formatNumber } from '@/components/cs/layout';
 import { FilterPills, Segmented } from '@/components/cs/segmented';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { AmbientGlow } from '@/components/live/ambient-glow';
@@ -125,7 +128,7 @@ export default function LiveScreen() {
                 refreshControl={refresh}
                 showsVerticalScrollIndicator={false}
             >
-                <LiveHeader event={live} onSwitch={openSwitcher} />
+                <LiveHeader event={live} onSwitch={openSwitcher} onShare={() => router.push({ pathname: '/share-timeline', params: { eventId: live.id } })} />
                 <View style={s.side}>
                     <Segmented
                         options={[{ key: 'stats', label: 'Stats' }, { key: 'timeline', label: 'Timeline', count: counts.all }]}
@@ -156,7 +159,7 @@ export default function LiveScreen() {
     );
 }
 
-function LiveHeader({ event, onSwitch }: { event: EventWithSnapshots; onSwitch: () => void }) {
+function LiveHeader({ event, onSwitch, onShare }: { event: EventWithSnapshots; onSwitch: () => void; onShare: () => void }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const bb = latestSnapshot(event)?.big_blind ?? null;
@@ -173,6 +176,7 @@ function LiveHeader({ event, onSwitch }: { event: EventWithSnapshots; onSwitch: 
                     <Text style={[t.caption, { color: c.textSecondary }]} numberOfLines={1}>{meta}</Text>
                 </View>
             </Pressable>
+            <IconButton icon="share" onPress={onShare} size={40} accessibilityLabel="Share the timeline so far" />
             <ProfileButton />
         </View>
     );
@@ -199,6 +203,7 @@ function LiveStats({ event, counts, onTimeline }: {
     const delta = last && prev ? last.total_value - prev.total_value : null;
     const since = [prev ? `since ${timeOf(prev.created_at)}` : null, bb ? `${(stack / bb).toFixed(1)} BB` : null].filter(Boolean).join('  ·  ');
     const firstAt = snaps[0]?.created_at ?? event.created_at;
+    const chips = [...(event.event_chips ?? [])].sort((a, b) => a.value - b.value);
 
     return (
         <View>
@@ -249,6 +254,22 @@ function LiveStats({ event, counts, onTimeline }: {
                     <Mini value={String(counts.reels)} label="Reels" />
                     <Mini value={String(counts.notes)} label="Notes" />
                     <Icon name="chevron-right" size={16} color={c.textTertiary} />
+                </Pressable>
+                {/* New denominations come into play as the blinds go up; this is where to add them. */}
+                <Pressable
+                    onPress={() => router.push({ pathname: '/event-chips', params: { eventId: event.id } })}
+                    accessibilityRole="button"
+                    accessibilityLabel={chips.length ? 'Add or edit chips' : 'Add chips'}
+                    style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
+                >
+                    {chips.length ? <ChipStackRow colors={chips.map((x) => x.color)} size={22} max={5} /> : <Icon name="layers" size={20} color={c.textTertiary} />}
+                    <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={t.labelM}>{chips.length ? `${chips.length} chip${chips.length === 1 ? '' : 's'}` : 'No chips yet'}</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]} numberOfLines={1}>
+                            {chips.length ? `Up to ${formatNumber(chips[chips.length - 1].value)} · add one that came into play` : 'Add them so scans can read values'}
+                        </Text>
+                    </View>
+                    <Icon name="plus" size={18} color={c.accentInk} />
                 </Pressable>
                 <Pressable
                     onPress={() => router.push({ pathname: '/finish-event', params: { eventId: event.id } })}

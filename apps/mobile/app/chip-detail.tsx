@@ -11,7 +11,7 @@
 // to the confirmed counts (ai_total, ai_chip_counts, count_correct,
 // corrections) so mistakes can be measured; `source` keeps its 'scan' default.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     View, Text, TextInput, Pressable, ScrollView,
     StyleSheet, KeyboardAvoidingView,
@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
 import { analytics } from '@/services/mixpanel';
@@ -168,6 +169,11 @@ function ChipDetailScreen() {
     const pendingSnapshotId = useRef<string | null>(null);
     const aiAppliedRef = useRef(false); // apply the AI total once; never fight the user
     const totalInputRef = useRef<TextInput>(null);
+    // "Chip missing?" opens the event's chips; coming back reloads them and keeps
+    // the counts already on screen, so a denomination that came into play mid-event
+    // joins the breakdown at 0.
+    const chipsOpened = useRef(false);
+    const keepCounts = useRef(false);
 
     const eventHasChips = selectedEvent !== null && selectedEvent.event_chips.length > 0;
     const needsChipSetup = selectedEvent !== null && selectedEvent.event_chips.length === 0;
@@ -289,22 +295,43 @@ function ChipDetailScreen() {
     useEffect(() => {
         if (!selectedEvent) return;
         const applyAi = !editing && selectedEvent.id === eventId && aiDenoms.length > 0;
+        const keep = keepCounts.current;
+        keepCounts.current = false;
         if (selectedEvent.event_chips.length > 0) {
-            setChips(
-                [...selectedEvent.event_chips]
+            setChips(prev => {
+                const shown = new Map(prev.map(p => [p.id, p.count]));
+                return [...selectedEvent.event_chips]
                     .sort((a, b) => a.value - b.value)
                     .map(c => ({
                         id: c.id,
                         denomination: c.value,
-                        count: baseline.get(c.value) ?? 0,
+                        count: (keep ? shown.get(c.id) : undefined) ?? baseline.get(c.value) ?? 0,
                         color: c.color,
                         needsReview: applyAi ? aiDenoms.find(d => d.value === c.value)?.needsReview ?? false : false,
-                    }))
-            );
+                    }));
+            });
         } else {
             setChips(DEFAULT_CHIP_DENOMS.map(d => ({ id: String(d), denomination: d, count: baseline.get(d) ?? 0, color: null })));
         }
     }, [selectedEvent, eventId, aiDenoms, baseline, editing]);
+
+    const selectedEventId = selectedEvent?.id;
+    useFocusEffect(useCallback(() => {
+        if (!chipsOpened.current || !selectedEventId || SCREENSHOT_MODE) return;
+        chipsOpened.current = false;
+        void supabase.from('events').select(EVENT_SELECT).eq('id', selectedEventId).single().then(({ data, error }) => {
+            if (error || !data) return;
+            keepCounts.current = true;
+            setSelectedEvent(data);
+            setEvents(prev => prev.map(e => (e.id === data.id ? data : e)));
+        });
+    }, [selectedEventId]));
+
+    function openChips() {
+        if (!selectedEvent) return;
+        chipsOpened.current = true;
+        router.push({ pathname: '/event-chips', params: { eventId: selectedEvent.id } });
+    }
 
     // Pre-fill the total from the AI count (once).
     useEffect(() => {
@@ -804,6 +831,15 @@ function ChipDetailScreen() {
                                         );
                                     })}
                                 </View>
+                                <Pressable
+                                    onPress={openChips}
+                                    accessibilityRole="button"
+                                    hitSlop={8}
+                                    style={({ pressed }) => [styles.inlineRow, pressed && { opacity: 0.6 }]}
+                                >
+                                    <Icon name="plus" size={16} color={color.accentInk} />
+                                    <Text style={[type.labelM, { color: color.accentInk }]}>Chip missing? Add it to this event</Text>
+                                </Pressable>
                             </View>
                         ) : null
                     )}

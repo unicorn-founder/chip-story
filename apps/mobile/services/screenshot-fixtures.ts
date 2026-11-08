@@ -204,6 +204,7 @@ export function demoEventsWithSnapshots(): EventWithSnapshots[] {
             players_remaining: x.players_remaining, total_players: x.total_players, notes: x.notes,
             photo_url: x.photo_url, source: 'scan' as const, created_at: x.created_at,
         })),
+        event_chips: e.event_chips.map((c) => ({ value: c.value, color: c.color })),
     })).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 

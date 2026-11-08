@@ -178,6 +178,12 @@ export function useChipCapture({ initial = [], onRead }: {
         }
     }
 
+    /** An empty chip to type in, for one the camera will not take (a plaque, an odd shape) or that is not to hand. */
+    function addManual() {
+        void Haptics.selectionAsync();
+        setChips((prev) => [...prev, { id: `${batchId()}-typed`, uri: '', value: null, color: null, colorName: null, analyzing: false, error: null }]);
+    }
+
     function update(id: string, patch: Partial<ChipDraft>) {
         setChips((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
     }
@@ -188,7 +194,7 @@ export function useChipCapture({ initial = [], onRead }: {
     }
 
     return {
-        chips, setChips, update, remove,
+        chips, setChips, addManual, update, remove,
         cameraRef, cameraOpen, openCamera, closeCamera, capture, capturing, status,
         /** Every chip read or filled in, nothing still analysing. */
         ready: chips.every(chipComplete),

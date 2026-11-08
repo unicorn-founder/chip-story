@@ -7,6 +7,7 @@
 
 import React from 'react';
 import { View } from 'react-native';
+import { Button } from '@/components/cs/controls';
 import { SectionLabel } from '@/components/cs/layout';
 import { chipComplete, chipLabel, type ChipCapture } from '@/components/event/chip-capture';
 import { ChipFaceCamera } from '@/components/event/chip-camera';
@@ -38,6 +39,7 @@ export function ChipsSetup({ capture, sets, appliedSet, onUseSet }: {
                 label={capture.chips.length > 0 ? 'Photograph next chip' : 'Photograph first chip'}
                 onPress={() => void capture.openCamera()}
             />
+            <Button label="Type a chip in" icon="pencil" variant="ghost" onPress={capture.addManual} />
         </View>
     );
 }

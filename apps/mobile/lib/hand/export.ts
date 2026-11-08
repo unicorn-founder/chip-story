@@ -2,7 +2,8 @@
 //
 // The last two steps of exporting a hand reel, after the editor has captured
 // one transparent PNG per stretch of time in which nothing changes: composite them onto the clip with
-// ffmpeg, then save the result to Photos. Also the fallback when compositing
+// ffmpeg, then save the result to Photos — or, for Save, only keep it in the
+// draft's export folder, where Share on Live picks it up. Also the fallback when compositing
 // fails — a still of the final state saved as an image.
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -28,12 +29,14 @@ async function saveToPhotos(uri: string): Promise<void> {
     await MediaLibrary.saveToLibraryAsync(uri);
 }
 
-export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], extras: CompositeExtras, dir: string, onPhase: (p: 'compose' | 'save') => void): Promise<ExportedReel> {
+export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], extras: CompositeExtras, dir: string, onPhase: (p: 'compose' | 'save') => void, toPhotos = true): Promise<ExportedReel> {
     onPhase('compose');
     const out = toUri(`${dir}reel-${Date.now()}.mp4`);
     await composite(clipUri, layers, out, extras);
-    onPhase('save');
-    await saveToPhotos(out);
+    if (toPhotos) {
+        onPhase('save');
+        await saveToPhotos(out);
+    }
     const poster = `${dir}poster.jpg`;
     const at = Math.max(0, layers[Math.floor(layers.length / 2)]?.from ?? 0);
     const ok = await posterFrame(out, at, poster).then(() => true).catch(() => false);

@@ -49,17 +49,20 @@ export interface EventRow {
 
 export interface EventWithSnapshots extends EventRow {
     stack_snapshots: Snapshot[];
+    /** The event's denominations, for Live's chips card. */
+    event_chips?: { value: number; color: string | null }[];
 }
 
 const EVENT_COLUMNS = 'id, name, location, date, buy_in, starting_stack, currency, created_at, game_type, field_size, result, finish_place, payout, finished_at';
 const SNAPSHOT_COLUMNS = 'id, event_id, total_value, big_blind, players_remaining, total_players, notes, photo_url, source, created_at';
+const CHIP_COLUMNS = 'value, color';
 
 /** All of the user's events, newest first, each with its snapshots oldest → newest. */
 export async function fetchEventsWithSnapshots(): Promise<EventWithSnapshots[]> {
     if (SCREENSHOT_MODE) return demoEventsWithSnapshots();
     const { data, error } = await supabase
         .from('events')
-        .select(`${EVENT_COLUMNS}, stack_snapshots(${SNAPSHOT_COLUMNS})`)
+        .select(`${EVENT_COLUMNS}, stack_snapshots(${SNAPSHOT_COLUMNS}), event_chips(${CHIP_COLUMNS})`)
         .is('archived_at', null)
         .order('created_at', { ascending: false })
         .order('created_at', { referencedTable: 'stack_snapshots', ascending: true });

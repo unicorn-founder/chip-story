@@ -47,10 +47,12 @@ function useS() {
 
 // ── Top bar ───────────────────────────────────────────────────────────
 
-export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport }: {
+export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport, onSave }: {
     /** Omit for a fixed-format editor (the 9:16 hand reel). */
     format?: Format; textOpen?: boolean; exportDisabled?: boolean;
     onClose: () => void; onFormat?: () => void; onExport: () => void;
+    /** A quieter Save before Export (the hand reel: render it into the app without Photos). */
+    onSave?: () => void;
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
@@ -65,6 +67,11 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
                 <Pressable onPress={onFormat} style={s.formatPill} accessibilityLabel="Format">
                     <Text style={s.formatText}>{FORMAT_RATIO[format]}</Text>
                     <Icon name="chevron-down" size={12} color={e.fg} />
+                </Pressable>
+            ) : null}
+            {onSave && !textOpen ? (
+                <Pressable onPress={onSave} disabled={exportDisabled} style={[s.export, { backgroundColor: e.track, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
+                    <Text style={[s.exportText, { color: e.fg }]}>Save</Text>
                 </Pressable>
             ) : null}
             <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">

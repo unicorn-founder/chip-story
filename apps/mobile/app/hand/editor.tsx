@@ -695,8 +695,12 @@ function HandEditor() {
         }
     }
 
-    /** `checked`: the coverage warning was seen and waved through (or fixed). */
-    async function runExport(still = false, checked = false) {
+    /**
+     * `checked`: the coverage warning was seen and waved through (or fixed).
+     * `inApp`: Save — render the reel into the draft's export folder only, for
+     * Share on Live, without Photos, the creator prompt or "Ready to post".
+     */
+    async function runExport(still = false, checked = false, inApp = false) {
         const cur = getHandDraft();
         if (!cur || phase) return;
         setPlaying(false);
@@ -704,9 +708,9 @@ function HandEditor() {
         setPanel(null);
         // The first export asks for the creator profile behind the badge and the end card, once.
         await creatorRestored;
-        if (!still && !creatorAsked()) { openCreator('export'); return; }
+        if (!still && !inApp && !creatorAsked()) { openCreator('export'); return; }
         // Platform UI that would cover part of the reel: say so before saving it.
-        if (!still && !checked) {
+        if (!still && !checked && !inApp) {
             const found = coverageOf(cur, getPostingTo());
             if (found.length) {
                 const lines = found.map((i) => `${layerLabel(layersOf(cur).find((l) => l.id === i.id)!)}: ${noteOf(i, cur)}`).join('\n');
@@ -817,9 +821,16 @@ function HandEditor() {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
                 outro: outroUri && outro ? { uri: outroUri, hold: OUTRO_HOLD, blur: endCardOf(outro.outro).blur } : undefined,
             }, dir,
-                (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }));
+                (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setExported(out);
+            if (inApp) {
+                Alert.alert('Reel saved', 'Share it from Live with the rest of the event, or Export to put it in Photos.', [
+                    { text: 'Keep editing', style: 'cancel' },
+                    { text: 'Done', onPress: () => router.dismissAll() },
+                ]);
+                return;
+            }
             setReady(true);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Something went wrong.';
@@ -1191,7 +1202,7 @@ function HandEditor() {
                 </View>
             ) : (
                 <>
-                    <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} exportDisabled={!writing && (reading || !!phase)} />
+                    <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} onSave={() => void runExport(false, false, true)} exportDisabled={!writing && (reading || !!phase)} />
                     {/* Writing: the stage ends where the composer starts, so the reel stays in view. */}
                     <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>{reel}</View>
                     {writing ? null : (
