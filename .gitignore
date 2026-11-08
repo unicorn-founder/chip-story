@@ -6,6 +6,7 @@
 *.swp
 .buildlog/
 .history
+.DS_Store
 
 
 
@@ -130,3 +131,6 @@ app.*.symbols
 # Uncropped demo photo originals — contain identifiable people.
 # Kept locally for reference; must never be committed or served.
 /.sample-originals/
+
+# Supabase CLI state written by `supabase link`: project ref, pooler URL, versions.
+/supabase/.temp/
