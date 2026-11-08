@@ -6,7 +6,8 @@
 import React from 'react';
 import { View, type ViewStyle, type StyleProp } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
-import { chipColor, color } from '@/constants/design';
+import { chipColor, palettes } from '@/constants/design';
+import { useTheme } from '@/hooks/use-theme';
 
 /** A top-down poker chip: base colour, six edge spots, a dashed inlay ring. */
 export function PokerChip({ size = 40, base = chipColor.red, spots = '#F2F1EA', style }: {
@@ -37,27 +38,29 @@ export function PokerChip({ size = 40, base = chipColor.red, spots = '#F2F1EA', 
     );
 }
 
-/** The brand chip: dark felt with lime spots, as on the app icon. */
+/** The brand chip: dark felt with lime spots, as on the app icon — the same in light mode. */
 export function BrandChip({ size = 24, style }: { size?: number; style?: StyleProp<ViewStyle> }) {
-    return <PokerChip size={size} base={color.raised} spots={color.accent} style={style} />;
+    return <PokerChip size={size} base={palettes.dark.raised} spots={palettes.dark.accent} style={style} />;
 }
 
 /** A soft radial glow — the table-lamp light behind headlines and cards. */
-export function Glow({ width, height, tint = color.amber, opacity = 0.3, style }: {
+export function Glow({ width, height, tint, opacity = 0.3, style }: {
     width: number;
     height: number;
     tint?: string;
     opacity?: number;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c } = useTheme();
+    const color = tint ?? c.amber;
     return (
         <View pointerEvents="none" style={[{ position: 'absolute', width, height }, style]}>
             <Svg width={width} height={height}>
                 <Defs>
                     <RadialGradient id="glow" cx="50%" cy="50%" rx="50%" ry="50%">
-                        <Stop offset="0" stopColor={tint} stopOpacity={opacity} />
-                        <Stop offset="0.55" stopColor={tint} stopOpacity={opacity * 0.35} />
-                        <Stop offset="1" stopColor={tint} stopOpacity={0} />
+                        <Stop offset="0" stopColor={color} stopOpacity={opacity} />
+                        <Stop offset="0.55" stopColor={color} stopOpacity={opacity * 0.35} />
+                        <Stop offset="1" stopColor={color} stopOpacity={0} />
                     </RadialGradient>
                 </Defs>
                 <Ellipse cx={width / 2} cy={height / 2} rx={width / 2} ry={height / 2} fill="url(#glow)" />
@@ -67,7 +70,7 @@ export function Glow({ width, height, tint = color.amber, opacity = 0.3, style }
 }
 
 /** Rounded corner brackets that frame a subject, as in the camera guides. */
-export function FrameBrackets({ width, height, tint = color.accentInk, arm = 24, stroke = 3, style }: {
+export function FrameBrackets({ width, height, tint, arm = 24, stroke = 3, style }: {
     width: number;
     height: number;
     tint?: string;
@@ -75,6 +78,8 @@ export function FrameBrackets({ width, height, tint = color.accentInk, arm = 24,
     stroke?: number;
     style?: StyleProp<ViewStyle>;
 }) {
+    const { c } = useTheme();
+    const color = tint ?? c.accentInk;
     const s = stroke / 2;
     const r = 8;
     const w = width - s;
@@ -88,7 +93,7 @@ export function FrameBrackets({ width, height, tint = color.accentInk, arm = 24,
     return (
         <View pointerEvents="none" style={[{ width, height }, style]}>
             <Svg width={width} height={height}>
-                {d.map((p) => <Path key={p} d={p} stroke={tint} strokeWidth={stroke} strokeLinecap="round" fill="none" />)}
+                {d.map((p) => <Path key={p} d={p} stroke={color} strokeWidth={stroke} strokeLinecap="round" fill="none" />)}
             </Svg>
         </View>
     );

@@ -5,20 +5,23 @@
 
 import React, { forwardRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
-import { color, font, radius, type } from '@/constants/design';
+import { font, radius, type Palette } from '@/constants/design';
+import { useStyles, useTheme } from '@/hooks/use-theme';
 
 type Props = TextInputProps & { label: string; error?: string | null; mono?: boolean };
 
 export const TextField = forwardRef<TextInput, Props>(function TextField({ label, error, mono, style, onFocus, onBlur, ...input }, ref) {
+    const { c, t } = useTheme();
+    const styles = useStyles(makeStyles);
     const [focused, setFocused] = useState(false);
-    const border = error ? color.negative : focused ? color.accent : color.borderStrong;
+    const border = error ? c.negative : focused ? c.accent : c.borderStrong;
     return (
         <View style={styles.wrap}>
-            <Text style={[type.overline, { color: color.textTertiary }]}>{label}</Text>
+            <Text style={[t.overline, { color: c.textTertiary }]}>{label}</Text>
             <TextInput
                 ref={ref}
-                placeholderTextColor={color.textTertiary}
-                selectionColor={color.accentInk}
+                placeholderTextColor={c.textTertiary}
+                selectionColor={c.accentInk}
                 onFocus={(e) => { setFocused(true); onFocus?.(e); }}
                 onBlur={(e) => { setFocused(false); onBlur?.(e); }}
                 style={[
@@ -28,15 +31,15 @@ export const TextField = forwardRef<TextInput, Props>(function TextField({ label
                 ]}
                 {...input}
             />
-            {error ? <Text style={[type.bodyS, { color: color.negative }]}>{error}</Text> : null}
+            {error ? <Text style={[t.bodyS, { color: c.negative }]}>{error}</Text> : null}
         </View>
     );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (c: Palette) => StyleSheet.create({
     wrap: { gap: 8 },
     input: {
         height: 54, borderRadius: radius.md, paddingHorizontal: 16,
-        backgroundColor: color.sunken, color: color.text, fontSize: 17,
+        backgroundColor: c.sunken, color: c.text, fontSize: 17,
     },
 });

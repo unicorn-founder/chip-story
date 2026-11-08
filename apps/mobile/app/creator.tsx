@@ -12,7 +12,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { type Palette } from '@/constants/design';
-import { useStyles, useTheme } from '@/hooks/use-theme';
+import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Button } from '@/components/cs/controls';
 import { NavBar, SIDE } from '@/components/cs/layout';
 import { CreatorForm } from '@/components/hand/creator-form';
@@ -21,6 +21,14 @@ import { cleanHandle, getCreator, newCreator, setCreator, type CreatorProfile } 
 import { allDrafts, styleOf } from '@/lib/hand/store';
 
 export default function CreatorScreen() {
+    return (
+        <AppThemeProvider>
+            <Creator />
+        </AppThemeProvider>
+    );
+}
+
+function Creator() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();

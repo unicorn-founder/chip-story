@@ -20,7 +20,8 @@ import * as Haptics from 'expo-haptics';
 import * as AuthSession from 'expo-auth-session';
 import { supabase } from '@/services/supabase';
 import { TERMS_URL, PRIVACY_URL } from '@/services/config';
-import { color, font, type } from '@/constants/design';
+import { font, type Palette, type TypeScale } from '@/constants/design';
+import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { BrandChip, Glow } from '@/components/cs/art';
 import { Icon } from '@/components/cs/icon';
@@ -30,6 +31,16 @@ import { Headline } from '@/components/onboarding/step-shell';
 WebBrowser.maybeCompleteAuthSession();
 
 export default function LoginScreen() {
+    return (
+        <AppThemeProvider>
+            <Login />
+        </AppThemeProvider>
+    );
+}
+
+function Login() {
+    const { c, t } = useTheme();
+    const styles = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const params = useLocalSearchParams<{ mode?: string; after?: string }>();
@@ -134,7 +145,7 @@ export default function LoginScreen() {
 
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <Glow width={320} height={220} tint={color.accentInk} opacity={0.1} style={{ right: -60, top: -60 }} />
+            <Glow width={320} height={220} tint={c.accentInk} opacity={0.1} style={{ right: -60, top: -60 }} />
             <ScrollView
                 contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, 16) }]}
                 keyboardShouldPersistTaps="handled"
@@ -152,7 +163,7 @@ export default function LoginScreen() {
                     )}
                     <View style={styles.logo}>
                         <BrandChip size={22} />
-                        <Text style={type.labelM}>Poker Creator AI</Text>
+                        <Text style={t.labelM}>Poker Creator AI</Text>
                     </View>
                     <View style={{ width: 44 }} />
                 </View>
@@ -164,7 +175,7 @@ export default function LoginScreen() {
                     ) : (
                         <Headline text={signup ? 'Create your\naccount.' : 'Welcome\nback.'} italic={signup ? 'account.' : 'back.'} />
                     )}
-                    <Text style={[type.bodyL, { color: color.textSecondary }]}>
+                    <Text style={[t.bodyL, { color: c.textSecondary }]}>
                         {afterPurchase
                             ? signup
                                 ? 'Your subscription is active. Create an account so your events and stacks are saved and on every device.'
@@ -178,7 +189,7 @@ export default function LoginScreen() {
                         <Button
                             label="Continue with Apple"
                             variant="light"
-                            iconNode={<Icon name="apple" size={20} color={color.onAccent} />}
+                            iconNode={<Icon name="apple" size={20} color={c.canvas} />}
                             onPress={handleAppleLogin}
                         />
                     )}
@@ -191,7 +202,7 @@ export default function LoginScreen() {
 
                     <View style={styles.orRow}>
                         <View style={styles.orLine} />
-                        <Text style={[type.overline, { color: color.textTertiary }]}>or with email</Text>
+                        <Text style={[t.overline, { color: c.textTertiary }]}>or with email</Text>
                         <View style={styles.orLine} />
                     </View>
 
@@ -222,9 +233,9 @@ export default function LoginScreen() {
                     <View style={{ gap: 14, paddingTop: 6, alignItems: 'center' }}>
                         <Button label={signup ? 'Create account' : 'Sign in'} onPress={handleEmailAuth} loading={loading} disabled={loading} />
                         <Pressable onPress={() => { setError(''); setMode((m) => (m === 'login' ? 'signup' : 'login')); }} hitSlop={8}>
-                            <Text style={[type.bodyM, { color: color.textSecondary }]}>
+                            <Text style={[t.bodyM, { color: c.textSecondary }]}>
                                 {signup ? 'Already have an account? ' : "Don't have an account? "}
-                                <Text style={{ fontFamily: font.sansSemiBold, color: color.accentInk }}>{signup ? 'Sign in' : 'Sign up'}</Text>
+                                <Text style={{ fontFamily: font.sansSemiBold, color: c.accentInk }}>{signup ? 'Sign in' : 'Sign up'}</Text>
                             </Text>
                         </Pressable>
                     </View>
@@ -232,7 +243,7 @@ export default function LoginScreen() {
 
                 <View style={{ flex: 1, minHeight: 24 }} />
 
-                <Text style={[type.bodyS, styles.legal]}>
+                <Text style={[t.bodyS, styles.legal]}>
                     By continuing, you agree to our{' '}
                     <Text style={styles.legalLink} onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}>Terms of Service</Text>
                     {' '}and{' '}
@@ -243,15 +254,15 @@ export default function LoginScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: color.canvas, overflow: 'hidden' },
+const makeStyles = (c: Palette, _t: TypeScale) => StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.canvas, overflow: 'hidden' },
     scroll: { flexGrow: 1 },
     nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
     logo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     header: { gap: 10, paddingHorizontal: 24, paddingTop: 16, paddingBottom: 24 },
     form: { gap: 12, paddingHorizontal: 24 },
     orRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
-    orLine: { flex: 1, height: 1, backgroundColor: color.borderStrong },
-    legal: { color: color.textTertiary, textAlign: 'center', paddingHorizontal: 40 },
-    legalLink: { color: color.textSecondary, textDecorationLine: 'underline' },
+    orLine: { flex: 1, height: 1, backgroundColor: c.borderStrong },
+    legal: { color: c.textTertiary, textAlign: 'center', paddingHorizontal: 40 },
+    legalLink: { color: c.textSecondary, textDecorationLine: 'underline' },
 });
