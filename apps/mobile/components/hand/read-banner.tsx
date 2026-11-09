@@ -1,9 +1,11 @@
 // components/hand/read-banner.tsx
 //
 // The hand read, everywhere else in the app: after "Leave it running" a pill
-// floats at the top of every screen outside the hand flow while the cards are
-// read, then says the reel is ready (or that the read failed) until the result
-// has been opened. Tapping it goes back into the flow.
+// floats above the bottom bar of every screen outside the hand flow while the
+// cards are read, then says the reel is ready (or that the read failed) until
+// the result has been opened. Tapping it goes back into the flow. Not at the
+// top: there it sat on every screen's back, share and more buttons, and on
+// Live's event switcher and avatar, for as long as the read ran.
 
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -29,6 +31,9 @@ export function HandReadBanner() {
         </AppThemeProvider>
     );
 }
+
+/** Above the tab bar's capsule and the bottom buttons screens pin over their content (event detail's, 56 high). */
+const BAR_CLEARANCE = 84;
 
 /** Waiting on, or not yet looked at: what the banner is about. */
 const pending = (x: HandDraft) => (x.read.step !== 'done' && x.read.step !== 'error') || x.readSeen === false;
@@ -58,7 +63,7 @@ function Banner() {
     const detail = busy ? STEP_LABEL[step] : step === 'error' ? t.hand.banner.tapRetry : t.hand.banner.tapCheck;
 
     return (
-        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { top: insets.top + 6, bottom: undefined }]}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { top: undefined, bottom: Math.max(insets.bottom, 16) + BAR_CLEARANCE }]}>
             <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${title}. ${detail}`}
                 style={[s.pill, { backgroundColor: c.surface, borderColor: c.borderSubtle, shadowColor: '#0F1222' }]}>
                 <View style={[s.badge, { backgroundColor: step === 'error' ? c.negativeSoft : c.accentSoft }]}>
