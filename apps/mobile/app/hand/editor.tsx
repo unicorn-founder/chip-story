@@ -39,6 +39,9 @@ import { Icon } from '@/components/cs/icon';
 import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
+import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
+import { LinearGradient } from 'expo-linear-gradient';
+import { applyOps } from '@/lib/hand/chat';
 import { ReadySheet } from '@/components/hand/ready-sheet';
 import { featureDefault, recordFeature } from '@/lib/hand/clip-upload';
 import { CreatorSheet } from '@/components/hand/creator-sheet';
@@ -64,7 +67,7 @@ import { GifSheet } from '@/components/editor/sheets';
 import { TextComposer } from '@/components/editor/text-composer';
 import type { ReelStyle } from '@/lib/hand/style';
 import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, useEditorColors } from '@/components/editor/chrome';
-import { HAND_ROUTES } from '@/lib/hand/routes';
+import { HAND_ROUTES, PLAYERS_THEN_BETTING } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit, withAutoSounds } from '@/lib/hand/autoedit';
@@ -72,7 +75,7 @@ import { ensureKitSounds, kitById, useKit, type Kit, type KitSoundSlot } from '@
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
-    actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
+    actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hasStacks, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
     DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
@@ -222,6 +225,7 @@ function HandEditor() {
     const [ready, setReady] = useState(false);
     /** The creator profile sheet: asked before the first export, or opened from End card. */
     const [creatorOpen, setCreatorOpen] = useState(false);
+    const [chatOpen, setChatOpen] = useState(false);
     const [creatorMode, setCreatorMode] = useState<'export' | 'edit'>('edit');
     const openCreator = (mode: 'export' | 'edit') => { setCreatorMode(mode); setCreatorOpen(true); };
     const creator = useCreator();
@@ -958,7 +962,7 @@ function HandEditor() {
     }
 
     function goToAction() {
-        router.push(draft.actions.length || draft.players.every((p) => p.stack) ? HAND_ROUTES.betting : HAND_ROUTES.players);
+        router.push(draft.actions.length || hasStacks(draft) ? HAND_ROUTES.betting : PLAYERS_THEN_BETTING);
     }
 
     const names = tr.hand.editor.tools;
@@ -974,6 +978,7 @@ function HandEditor() {
         { key: 'stamp', label: names.stamp, icon: 'trophy', active: panel === 'stamp' },
         { key: 'endcard', label: names.endCard, icon: 'user', active: hold > 0 },
         { key: 'style', label: names.style, icon: 'palette', active: panel === 'style' },
+        { key: 'players', label: tr.hand.editor.players, icon: 'users', disabled: reading },
         { key: 'action', label: names.action, icon: 'zap', disabled: reading },
     ];
     const spanTools: ToolItem[] = [
@@ -1002,6 +1007,7 @@ function HandEditor() {
     function onTool(key: string) {
         void Haptics.selectionAsync();
         if (key === 'action') return goToAction();
+        if (key === 'players') return router.push(HAND_ROUTES.players);
         if (key === 'auto') return autoLayout();
         if (key === 'endcard') return openCreator('edit');
         if (key === 'safe') return openPanel('safe');
@@ -1373,7 +1379,12 @@ function HandEditor() {
                                 </ZoomTimeline>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
-                                    : <Toolbar items={tools} onPress={onTool} />}
+                                    : (
+                                        <>
+                                            <ChatBar onPress={() => { setPlaying(false); setChatOpen(true); }} />
+                                            <Toolbar items={tools} onPress={onTool} />
+                                        </>
+                                    )}
                             </View>
                         )}
                     </View>
@@ -1381,6 +1392,13 @@ function HandEditor() {
                     )}
                 </>
             )}
+
+            <HandChatSheet
+                visible={chatOpen}
+                draftId={draft.id}
+                onApply={(ops) => edit((x) => applyOps(x, ops).next)}
+                onClose={() => setChatOpen(false)}
+            />
 
             <CardPickerSheet
                 visible={!!slot}
@@ -1599,6 +1617,26 @@ function HandPanel({
 }
 
 /** A grip where the preview meets the deck: drag up to grow the deck, down to shrink it back; a double tap resets it. */
+/**
+ * The hand chat's way in: not a tool among the others but its own bar above
+ * them, since telling the hand in a sentence is the quickest way to fill in
+ * players, stacks, blinds and the betting.
+ */
+function ChatBar({ onPress }: { onPress: () => void }) {
+    const w = tr.hand.chat;
+    return (
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={w.entry} accessibilityHint={w.entryHint} style={({ pressed }) => [styles.chatBar, pressed && { opacity: 0.85 }]}>
+            <LinearGradient colors={['#6A4BF0', '#B24BDB']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+            <Icon name="sparkles" size={18} color="#FFFFFF" />
+            <View style={{ flex: 1 }}>
+                <Text style={styles.chatTitle} numberOfLines={1}>{w.entry}</Text>
+                <Text style={styles.chatHint} numberOfLines={1}>{w.entryHint}</Text>
+            </View>
+            <Icon name="mic" size={18} color="rgba(255,255,255,0.85)" />
+        </Pressable>
+    );
+}
+
 function DeckHandle({ height, max, onHeight }: { height: number; max: number; onHeight: (h: number) => void }) {
     const e = useEditorColors();
     const [active, setActive] = useState(false);
@@ -1647,6 +1685,12 @@ const styles = StyleSheet.create({
     previewChip: { position: 'absolute', top: 10, right: 16 },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: TRACK_INSET, paddingTop: 8 },
+    chatBar: {
+        flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, marginHorizontal: TRACK_INSET, marginTop: 6,
+        paddingHorizontal: 14, borderRadius: radius.full, overflow: 'hidden',
+    },
+    chatTitle: { fontFamily: font.sansSemiBold, fontSize: 14, color: '#FFFFFF' },
+    chatHint: { fontFamily: font.sans, fontSize: 11, color: 'rgba(255,255,255,0.78)' },
     bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12 },
     flag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hint: { fontFamily: font.sans, fontSize: 12 },

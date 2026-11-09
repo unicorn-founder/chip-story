@@ -431,4 +431,18 @@ export const de: HandMessages = {
         in: 'Timeline hineinzoomen',
         fit: 'Ganzen Clip zeigen',
     },
+    chat: {
+        entry: 'Erzähl uns von der Hand',
+        entryHint: 'Blinds, Stacks, wer was gesetzt hat. Tippen oder diktieren.',
+        intro: 'Erzähl es wie einem Freund: Blinds, Stacks, wer dabei war und wer was gesetzt hat. „Blinds 25k/50k. Ich hatte 2,1M, der Big Blind ging all-in und ich habe gecallt.“',
+        placeholder: 'Was ist passiert?',
+        send: 'Senden',
+        apply: 'Übernehmen',
+        applied: 'Übernommen',
+        thinking: 'Wird ausgewertet…',
+        failed: 'Keine Antwort vom Chat. Versuch es noch mal.',
+        refused: 'Das geht noch nicht auf, also hat sich nichts geändert:',
+        whileReading: 'Während wir die Karten lesen',
+        whileReadingBody: 'Gib jetzt Blinds, Stacks und Einsätze an, dann hat das Reel sie, sobald die Karten da sind.',
+    },
 };

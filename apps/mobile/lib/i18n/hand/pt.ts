@@ -430,4 +430,18 @@ export const pt: HandMessages = {
         in: 'Aumentar o zoom da linha do tempo',
         fit: 'Mostrar o clipe inteiro',
     },
+    chat: {
+        entry: 'Conte como foi a mão',
+        entryHint: 'Blinds, stacks, quem apostou o quê. Digite ou dite.',
+        intro: 'Conte como contaria a um amigo: blinds, stacks, quem estava na mão e quem apostou o quê. “Blinds 25k/50k. Eu tinha 2,1M, o big blind foi all-in e eu paguei.”',
+        placeholder: 'O que aconteceu?',
+        send: 'Enviar',
+        apply: 'Aplicar',
+        applied: 'Aplicado',
+        thinking: 'Pensando…',
+        failed: 'O chat não respondeu. Tente de novo.',
+        refused: 'Isso ainda não fecha, então nada mudou:',
+        whileReading: 'Enquanto lemos as cartas',
+        whileReadingBody: 'Conte já os blinds, os stacks e as apostas, e o reel terá tudo quando as cartas chegarem.',
+    },
 };

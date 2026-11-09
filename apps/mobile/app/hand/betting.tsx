@@ -96,9 +96,12 @@ function HandBetting() {
     const pot = editState.pot;
     const stack = editState.stacks[seat] ?? 0;
     const inFront = editState.streetIn[seat] ?? 0;
-    const types: { key: ActionType; label: string }[] = facing > 0
+    // A stack nobody entered covers the table (timeline.ts): there is no all-in to size.
+    const stackKnown = !!d.players[seat]?.stack;
+    const offered: { key: ActionType; label: string }[] = facing > 0
         ? [{ key: 'call', label: poker.call }, { key: 'raise', label: tr.hand.betting.raise }, { key: 'allin', label: poker.allIn }, { key: 'fold', label: poker.fold }]
         : [{ key: 'check', label: poker.check }, { key: 'bet', label: poker.bet }, { key: 'allin', label: poker.allIn }, { key: 'fold', label: poker.fold }];
+    const types = offered.filter((x) => stackKnown || x.key !== 'allin');
     const chosen = type && types.some((x) => x.key === type) ? type : editing?.type ?? (facing > 0 ? 'call' : 'bet');
     const sizing = chosen === 'bet' || chosen === 'raise';
     const defaultTo = chosen === 'raise' ? tidy(max + (pot + facing) * 0.75, bb) : tidy(inFront + pot * 0.5, bb);
@@ -136,7 +139,6 @@ function HandBetting() {
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
             <NavBar
                 title={tr.hand.betting.title}
-                subtitle={tr.hand.betting.subtitle}
                 onBack={() => router.back()}
                 right={<Pressable onPress={() => router.dismissTo(HAND_ROUTES.editor)} hitSlop={10}><Text style={[t.labelM, { color: c.accentInk }]}>{d.actions.length ? tr.common.done : tr.common.skip}</Text></Pressable>}
             />
@@ -167,7 +169,7 @@ function HandBetting() {
                         </Text>
                     ) : view.acts.map((x) => {
                         const p = d.players[x.action.seat];
-                        const sub = x.action.type === 'bet' || x.action.type === 'raise' || x.action.type === 'allin'
+                        const sub = (x.action.type === 'bet' || x.action.type === 'raise' || x.action.type === 'allin') && p?.stack
                             ? tr.hand.betting.leaves(formatBB(x.after.streetIn[x.action.seat], bb), formatChips(x.after.stacks[x.action.seat]))
                             : tr.hand.betting.pot(formatChips(x.after.pot));
                         const on = editIndex === x.index;

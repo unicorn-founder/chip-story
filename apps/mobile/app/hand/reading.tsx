@@ -8,7 +8,7 @@
 // missing, else to the players (a bet hand) or straight to the editor.
 
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -18,6 +18,8 @@ import { Button, IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { Card, StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
+import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
+import { applyOps } from '@/lib/hand/chat';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { askToNotify, startRead } from '@/lib/hand/read';
 import { problemSlots, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
@@ -84,6 +86,7 @@ function HandReading() {
     }, [id, finished]);
     // A clock while it reads, so a long read visibly keeps going.
     const [now, setNow] = useState(() => Date.now());
+    const [chatOpen, setChatOpen] = useState(false);
     useEffect(() => {
         if (finished) return;
         const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -128,14 +131,24 @@ function HandReading() {
                     </View>
 
                     <Card style={s.cards}>
-                        <CardLine label={me.me ? tr.hand.me : playerName(me.name)}>
-                            {me.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !me.sure[i]} tone={done ? 'needed' : 'pending'} />)}
-                        </CardLine>
-                        {opps.map((opp, k) => (
-                            <CardLine key={k} label={opps.length > 1 || !me.me ? playerName(opp.name) : tr.hand.opponent}>
-                                {opp.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !opp.sure[i]} tone={done ? 'needed' : 'pending'} />)}
+                        {done ? (
+                            <>
+                                <CardLine label={me.me ? tr.hand.me : playerName(me.name)}>
+                                    {me.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={!!code && !me.sure[i]} tone="needed" />)}
+                                </CardLine>
+                                {opps.map((opp, k) => (
+                                    <CardLine key={k} label={opps.length > 1 || !me.me ? playerName(opp.name) : tr.hand.opponent}>
+                                        {opp.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={!!code && !opp.sure[i]} tone="needed" />)}
+                                    </CardLine>
+                                ))}
+                            </>
+                        ) : !failed ? (
+                            // How many hands there are is part of what the read finds out (a
+                            // three-way all-in is three), so no seats are drawn until it has.
+                            <CardLine label={tr.hand.editor.players}>
+                                <Text style={[t.bodyM, { color: c.textSecondary }]}>{tr.hand.findingHands}</Text>
                             </CardLine>
-                        ))}
+                        ) : null}
                         <CardLine label={tr.hand.board}>
                             {d.board.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !d.boardSure[i]} tone={done ? 'needed' : 'pending'} />)}
                         </CardLine>
@@ -153,12 +166,31 @@ function HandReading() {
                             ))}
                         </View>
                     ) : null}
+
+                    {!done && !failed ? (
+                        // The read takes a minute or two: time to tell the hand, so the reel has the betting when the cards land.
+                        <Pressable onPress={() => setChatOpen(true)} style={({ pressed }) => [s.chat, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={tr.hand.chat.whileReading}>
+                            <View style={s.chatIcon}><Icon name="sparkles" size={18} color={c.onAccent} /></View>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={t.labelL}>{tr.hand.chat.whileReading}</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.chat.whileReadingBody}</Text>
+                            </View>
+                            <Icon name="chevron-right" size={18} color={c.accentInk} />
+                        </Pressable>
+                    ) : null}
                 </View>
             </ScrollView>
 
+            <HandChatSheet
+                visible={chatOpen}
+                draftId={d.id}
+                onApply={(ops) => updateHandDraft((x) => applyOps(x, ops).next, d.id)}
+                onClose={() => setChatOpen(false)}
+            />
+
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
                 {done ? (
-                    <Button label={problems ? tr.hand.reading.checkCards(problems) : d.kind === 'betting' ? tr.hand.next(tr.hand.reading.whoWasIn) : tr.hand.makeReel} onPress={() => router.replace(nextAfterCards(d))} />
+                    <Button label={problems ? tr.hand.reading.checkCards(problems) : tr.hand.makeReel} onPress={() => router.replace(nextAfterCards(d))} />
                 ) : failed ? (
                     <>
                         <Button label={tr.common.tryAgain} icon="rotate" onPress={() => startRead(d.id)} />
@@ -187,6 +219,11 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     hero: { height: 300, backgroundColor: c.sunken },
     body: { paddingHorizontal: 20, paddingTop: 20, gap: 20 },
     cards: { padding: 16, gap: 12, borderRadius: radius.lg },
+    chat: {
+        flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.lg,
+        backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.accent,
+    },
+    chatIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent },
     step: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     stepDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: c.borderStrong, alignItems: 'center', justifyContent: 'center' },
     footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 12, gap: 4, backgroundColor: c.canvas },

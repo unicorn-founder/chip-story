@@ -458,6 +458,21 @@ export const en = {
         in: 'Zoom into the timeline',
         fit: 'Show the whole clip',
     },
+    // ── The hand chat (lib/hand/chat.ts) ───────────────────────────────
+    chat: {
+        entry: 'Tell us about the hand',
+        entryHint: 'Blinds, stacks, who bet what. Type or dictate.',
+        intro: 'Say it like you’d tell a friend: blinds, stacks, who was in and who bet what. “Blinds 25k/50k. I had 2.1M, the big blind shoved and I called.”',
+        placeholder: 'What happened?',
+        send: 'Send',
+        apply: 'Apply',
+        applied: 'Applied',
+        thinking: 'Working it out…',
+        failed: 'No answer from the chat. Try again.',
+        refused: 'That doesn’t add up yet, so nothing changed:',
+        whileReading: 'While we read the cards',
+        whileReadingBody: 'Tell us the blinds, stacks and betting now, and the reel has them when the cards are in.',
+    },
 };
 
 export type HandMessages = typeof en;

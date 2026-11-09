@@ -140,10 +140,10 @@ function HandFix() {
                 {problems.length ? (
                     <>
                         <Button label={tr.hand.fix.fillIn(problems.length)} onPress={() => setQueue(problems)} />
-                        <Button label={tr.hand.fix.continueWithout} variant="ghost" onPress={() => router.replace(afterCardsFixed(d))} />
+                        <Button label={tr.hand.fix.continueWithout} variant="ghost" onPress={() => router.replace(afterCardsFixed())} />
                     </>
                 ) : (
-                    <Button label={tr.common.continue} icon="check" onPress={() => router.replace(afterCardsFixed(d))} />
+                    <Button label={tr.common.continue} icon="check" onPress={() => router.replace(afterCardsFixed())} />
                 )}
             </View>
 

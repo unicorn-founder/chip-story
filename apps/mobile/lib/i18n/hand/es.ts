@@ -430,4 +430,18 @@ export const es: HandMessages = {
         in: 'Acercar la cronología',
         fit: 'Ver el clip entero',
     },
+    chat: {
+        entry: 'Cuéntanos la mano',
+        entryHint: 'Ciegas, stacks, quién apostó qué. Escribe o dicta.',
+        intro: 'Cuéntalo como a un amigo: ciegas, stacks, quién estaba en la mano y quién apostó qué. «Ciegas 25k/50k. Tenía 2,1M, la ciega grande fue all-in y pagué.»',
+        placeholder: '¿Qué pasó?',
+        send: 'Enviar',
+        apply: 'Aplicar',
+        applied: 'Aplicado',
+        thinking: 'Pensando…',
+        failed: 'El chat no respondió. Inténtalo de nuevo.',
+        refused: 'Eso aún no cuadra, así que no cambió nada:',
+        whileReading: 'Mientras leemos las cartas',
+        whileReadingBody: 'Cuéntanos ya las ciegas, los stacks y las apuestas, y el reel los tendrá cuando estén las cartas.',
+    },
 };

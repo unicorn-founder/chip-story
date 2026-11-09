@@ -434,4 +434,18 @@ export const fr: HandMessages = {
         in: 'Zoomer sur la chronologie',
         fit: 'Afficher tout le clip',
     },
+    chat: {
+        entry: 'Raconte-nous la main',
+        entryHint: 'Blindes, stacks, qui a misé quoi. Écris ou dicte.',
+        intro: 'Raconte-la comme à un ami : blindes, stacks, qui était dans le coup et qui a misé quoi. « Blindes 25k/50k. J’avais 2,1M, la grosse blinde a fait tapis et j’ai payé. »',
+        placeholder: 'Que s’est-il passé ?',
+        send: 'Envoyer',
+        apply: 'Appliquer',
+        applied: 'Appliqué',
+        thinking: 'Je réfléchis…',
+        failed: 'Pas de réponse du chat. Réessaie.',
+        refused: 'Ça ne colle pas encore, donc rien n’a changé :',
+        whileReading: 'Pendant qu’on lit les cartes',
+        whileReadingBody: 'Donne-nous déjà les blindes, les stacks et les mises : le reel les aura dès que les cartes seront lues.',
+    },
 };

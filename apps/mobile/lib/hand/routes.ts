@@ -20,12 +20,17 @@ export const HAND_ROUTES = {
 /** Entry point for the Add sheet's "Hand reel" tile. */
 export const HAND_REEL_ROUTE = HAND_ROUTES.pick;
 
-/** Where the flow goes once the cards are read: fix-up, players (a bet hand) or the editor. */
+/** Where the flow goes once the cards are read: fix-up, or the editor. */
 export function nextAfterCards(d: HandDraft): Href {
     if (problemSlots(d).length) return HAND_ROUTES.fix;
-    return afterCardsFixed(d);
+    return afterCardsFixed();
 }
 
-export function afterCardsFixed(d: HandDraft): Href {
-    return d.kind === 'betting' && d.actions.length === 0 ? HAND_ROUTES.players : HAND_ROUTES.editor;
+/** Straight to the editor: stacks, blinds and the betting are its Players and
+ *  Action tools, never steps in the way of a first reel. */
+export function afterCardsFixed(): Href {
+    return HAND_ROUTES.editor;
 }
+
+/** The Players screen opened from the editor's Action tool: it carries on to the betting. */
+export const PLAYERS_THEN_BETTING = '/hand/players?then=betting' as Href;

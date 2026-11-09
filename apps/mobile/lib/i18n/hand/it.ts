@@ -430,4 +430,18 @@ export const it: HandMessages = {
         in: 'Ingrandisci la cronologia',
         fit: 'Mostra tutta la clip',
     },
+    chat: {
+        entry: 'Raccontaci la mano',
+        entryHint: 'Bui, stack, chi ha puntato cosa. Scrivi o detta.',
+        intro: 'Raccontala come a un amico: bui, stack, chi era in mano e chi ha puntato cosa. «Bui 25k/50k. Avevo 2,1M, il big blind è andato all-in e ho chiamato.»',
+        placeholder: 'Cos’è successo?',
+        send: 'Invia',
+        apply: 'Applica',
+        applied: 'Applicato',
+        thinking: 'Ci sto pensando…',
+        failed: 'Nessuna risposta dalla chat. Riprova.',
+        refused: 'Così non torna ancora, quindi non è cambiato nulla:',
+        whileReading: 'Mentre leggiamo le carte',
+        whileReadingBody: 'Dicci ora bui, stack e puntate: il reel li avrà appena arrivano le carte.',
+    },
 };

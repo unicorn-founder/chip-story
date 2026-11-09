@@ -51,18 +51,30 @@ export function flopShare(d: HandDraft): number {
     return d.flopPot / d.players.length;
 }
 
+/**
+ * The chips that stand in for a stack nobody entered: deeper than anyone at
+ * the table, so that player covers every bet and is never all in or
+ * eliminated. Only your own stack is needed to replay the betting; an
+ * opponent's is often unknown. Never shown (see `stack` in buildStates).
+ */
+function coverStack(d: HandDraft): number {
+    return Math.max(d.blinds.bigBlind ?? 0, ...d.players.map((p) => p.stack ?? 0), 1) * 1000;
+}
+
 export function setupOf(d: HandDraft): HandSetup {
     const share = flopShare(d);
+    const cover = coverStack(d);
     return {
-        seats: d.players.map((p) => ({ name: p.name, stack: (p.stack ?? 0) + (p.stack ? share : 0) })),
+        seats: d.players.map((p) => ({ name: p.name, stack: p.stack ? p.stack + share : cover })),
         bigBlind: d.blinds.bigBlind || 1,
         ante: share ? undefined : d.blinds.ante ?? undefined,
     };
 }
 
-/** True when stacks are known well enough to replay betting. */
+/** True when stacks are known well enough to replay betting: one is enough,
+ *  and the rest cover it. */
 export function hasStacks(d: HandDraft): boolean {
-    return d.players.every((p) => (p.stack ?? 0) > 0);
+    return d.players.some((p) => (p.stack ?? 0) > 0);
 }
 
 /** The user's actions, with the flop pot as preflop posts when it stands in for them. */
@@ -153,7 +165,9 @@ export function resultTime(d: HandDraft): number | null {
 
 export function buildStates(d: HandDraft): OverlayState[] {
     const actions = effectiveActions(d);
-    const betting = hasStacks(d) && (actions.length > 0 || d.kind === 'betting');
+    // Stacks alone, with no betting entered, only show once every one is known:
+    // your stack from Live is no reason for a pot of 0 on the reel.
+    const betting = hasStacks(d) && (actions.length > 0 || (d.kind === 'betting' && d.players.every((p) => (p.stack ?? 0) > 0)));
     const setup = setupOf(d);
     const { snapshots } = betting ? playHand(setup, actions) : { snapshots: [] as Snapshot[] };
     const end = resultTime(d);
@@ -190,7 +204,8 @@ export function buildStates(d: HandDraft): OverlayState[] {
             const carried = snap?.labels[seat] ?? '';
             const label = final && finalLabels ? finalLabels[seat]
                 : streetMoved && carried !== 'All-in' && carried !== 'Fold' ? '' : carried;
-            const stack = final && finalStacks ? finalStacks[seat] : snap ? snap.stacks[seat] : p.stack;
+            // A stack nobody entered replays as a cover stack, which is not a number to show.
+            const stack = !p.stack ? null : final && finalStacks ? finalStacks[seat] : snap ? snap.stacks[seat] : p.stack;
             return {
                 seat,
                 name: seatName(p),

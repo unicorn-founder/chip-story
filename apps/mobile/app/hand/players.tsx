@@ -9,7 +9,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { radius, type Palette } from '@/constants/design';
@@ -43,6 +43,7 @@ const chipsText = (n: number | null) => (n ? formatChips(n) : '—');
 
 function HandPlayers() {
     const router = useRouter();
+    const { then } = useLocalSearchParams<{ then?: string }>();
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -65,7 +66,11 @@ function HandPlayers() {
     }
 
     const bb = d.blinds.bigBlind;
-    const ready = !!bb && d.players.every((p) => (p.stack ?? 0) > 0);
+    // Opened from the editor: nothing here is required. The Action tool sends
+    // the user here first when no stack is known, since replaying the betting
+    // needs one (anyone else's unknown stack covers it; lib/hand/timeline).
+    const toBetting = then === 'betting';
+    const ready = !toBetting || d.players.some((p) => (p.stack ?? 0) > 0);
     const update = (fn: Parameters<typeof updateHandDraft>[0]) => updateHandDraft(fn, d.id);
     const setPlayer = (seat: number, patch: Partial<HandPlayer>) =>
         update((x) => ({ ...x, players: x.players.map((p, i) => (i === seat ? { ...p, ...patch } : p)) }));
@@ -82,7 +87,7 @@ function HandPlayers() {
 
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title={tr.hand.title} subtitle={tr.hand.players.subtitle} onBack={() => router.back()} />
+            <NavBar title={tr.hand.title} onBack={() => router.back()} />
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 120 }]} keyboardShouldPersistTaps="handled">
                 <View style={{ gap: 8 }}>
                     <Text style={t.displayM}>{tr.hand.players.title}</Text>
@@ -169,7 +174,9 @@ function HandPlayers() {
             </ScrollView>
 
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
-                <Button label={ready ? tr.hand.players.nextBetting : tr.hand.players.addBlindsStacks} onPress={() => router.push(HAND_ROUTES.betting)} disabled={!ready} />
+                {toBetting
+                    ? <Button label={ready ? tr.hand.players.nextBetting : tr.hand.players.addBlindsStacks} onPress={() => router.replace(HAND_ROUTES.betting)} disabled={!ready} />
+                    : <Button label={tr.common.done} onPress={() => router.back()} />}
             </View>
 
             <PlayerSheet
