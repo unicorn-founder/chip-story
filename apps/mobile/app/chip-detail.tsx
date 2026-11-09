@@ -32,6 +32,7 @@ import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { ChipSwatch, SectionLabel, SheetGrabber, SIDE } from '@/components/cs/layout';
 import { Icon } from '@/components/cs/icon';
+import { SheetModal } from '@/components/cs/sheet-modal';
 import { PhotoWithBoxes, decodeStacks } from '@/components/scan/stack-boxes';
 import { deleteSnapshot } from '@/services/events';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
@@ -876,43 +877,36 @@ function ChipDetailScreen() {
             </View>
 
             {/* Event picker sheet */}
-            <Modal
-                visible={showEventPicker}
-                transparent
-                animationType="slide"
-                onRequestClose={() => setShowEventPicker(false)}
-            >
-                <Pressable style={styles.scrim} onPress={() => setShowEventPicker(false)}>
-                    <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
-                        <SheetGrabber />
-                        <Text style={type.titleM}>{copy.selectEvent}</Text>
-                        <ScrollView showsVerticalScrollIndicator={false} style={{ alignSelf: 'stretch' }}>
-                            <View style={styles.sheetList}>
-                                {events.map((event, i) => {
-                                    const selected = selectedEvent?.id === event.id;
-                                    return (
-                                        <Pressable
-                                            key={event.id}
-                                            style={({ pressed }) => [styles.sheetRow, i > 0 && styles.sheetRowBorder, pressed && { backgroundColor: color.surface }]}
-                                            onPress={() => {
-                                                Haptics.selectionAsync();
-                                                setSelectedEvent(event);
-                                                setShowEventPicker(false);
-                                            }}
-                                        >
-                                            <View style={{ flex: 1, gap: 2 }}>
-                                                <Text style={[type.labelL, selected && { color: color.accentInk }]} numberOfLines={1}>{event.name}</Text>
-                                                <Text style={[type.numS, { color: color.textTertiary }]}>{eventDate(event.date)}</Text>
-                                            </View>
-                                            {selected && <Icon name="check" size={20} color={color.accentInk} />}
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-                        </ScrollView>
-                    </View>
-                </Pressable>
-            </Modal>
+            <SheetModal visible={showEventPicker} onClose={() => setShowEventPicker(false)}>
+                <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+                    <SheetGrabber />
+                    <Text style={type.titleM}>{copy.selectEvent}</Text>
+                    <ScrollView showsVerticalScrollIndicator={false} style={{ alignSelf: 'stretch' }}>
+                        <View style={styles.sheetList}>
+                            {events.map((event, i) => {
+                                const selected = selectedEvent?.id === event.id;
+                                return (
+                                    <Pressable
+                                        key={event.id}
+                                        style={({ pressed }) => [styles.sheetRow, i > 0 && styles.sheetRowBorder, pressed && { backgroundColor: color.surface }]}
+                                        onPress={() => {
+                                            Haptics.selectionAsync();
+                                            setSelectedEvent(event);
+                                            setShowEventPicker(false);
+                                        }}
+                                    >
+                                        <View style={{ flex: 1, gap: 2 }}>
+                                            <Text style={[type.labelL, selected && { color: color.accentInk }]} numberOfLines={1}>{event.name}</Text>
+                                            <Text style={[type.numS, { color: color.textTertiary }]}>{eventDate(event.date)}</Text>
+                                        </View>
+                                        {selected && <Icon name="check" size={20} color={color.accentInk} />}
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                    </ScrollView>
+                </View>
+            </SheetModal>
 
             {/* Feedback modal */}
             <Modal
@@ -1181,7 +1175,6 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     },
 
     // ── Event picker sheet ──
-    scrim: { flex: 1, backgroundColor: c.overlay, justifyContent: 'flex-end' },
     sheet: {
         alignItems: 'center', gap: 12, maxHeight: '70%',
         paddingTop: 10, paddingHorizontal: 16,

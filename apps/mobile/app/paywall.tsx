@@ -17,7 +17,7 @@
 //   - a retry state when the offering cannot be loaded.
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -35,6 +35,7 @@ import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Button, IconButton } from '@/components/cs/controls';
 import { Glow } from '@/components/cs/art';
 import { Icon, type IconName } from '@/components/cs/icon';
+import { SheetModal } from '@/components/cs/sheet-modal';
 import { Headline } from '@/components/onboarding/step-shell';
 import { t as i18n } from '@/lib/i18n';
 
@@ -274,8 +275,7 @@ function AccountSheet({ visible, onClose }: { visible: boolean; onClose: () => v
     }
 
     return (
-        <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={i18n.common.close} />
+        <SheetModal visible={visible} onClose={onClose}>
             <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
                 <View style={styles.handle} />
                 <View style={{ alignItems: 'center', gap: 4 }}>
@@ -296,7 +296,7 @@ function AccountSheet({ visible, onClose }: { visible: boolean; onClose: () => v
                 <Text style={[t.bodyS, { color: c.textTertiary, textAlign: 'center' }]}>{copy.sheet.subscriptionNote(STORE_NAME)}</Text>
                 <Button label={i18n.common.cancel} variant="secondary" onPress={onClose} />
             </View>
-        </Modal>
+        </SheetModal>
     );
 }
 
@@ -328,7 +328,6 @@ const makeStyles = (c: Palette, _t: TypeScale) => StyleSheet.create({
         position: 'absolute', left: 16, height: 44, paddingHorizontal: 16, justifyContent: 'center',
         borderRadius: radius.full, backgroundColor: c.glass, borderWidth: 1, borderColor: c.borderStrong,
     },
-    scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: c.overlay },
     sheet: {
         position: 'absolute', left: 0, right: 0, bottom: 0, gap: 14, paddingHorizontal: 16, paddingTop: 10,
         backgroundColor: c.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,

@@ -8,7 +8,7 @@
 //   RenderingOverlay — "— exporting video": progress ring over the canvas
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Dimensions, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as MediaLibrary from 'expo-media-library';
@@ -34,12 +34,16 @@ export function Sheet({ title, onClose, children, height }: { title?: string; on
     const insets = useSafeAreaInsets();
     const y = useRef(new Animated.Value(H)).current;
     useEffect(() => {
-        Animated.spring(y, { toValue: 0, useNativeDriver: true, speed: 22, bounciness: 4 }).start();
+        Animated.timing(y, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     }, [y]);
-    const close = () => Animated.timing(y, { toValue: H, duration: 200, useNativeDriver: true }).start(onClose);
+    const close = () => Animated.timing(y, { toValue: H, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(onClose);
+    // The backdrop fades with the slide rather than appearing whole ahead of the sheet (cs/sheet-modal).
+    const dim = y.interpolate({ inputRange: [0, H], outputRange: [1, 0], extrapolate: 'clamp' });
     return (
         <View style={StyleSheet.absoluteFill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, opacity: dim }]}>
+                <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+            </Animated.View>
             <Animated.View style={[s.sheet, { paddingBottom: insets.bottom + 16, height, transform: [{ translateY: y }] }]}>
                 <SheetGrabber style={{ marginBottom: 10 }} />
                 {title ? (

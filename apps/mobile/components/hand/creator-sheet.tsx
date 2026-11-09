@@ -7,12 +7,13 @@
 // so they go on every reel.
 
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Button } from '@/components/cs/controls';
 import { SheetGrabber } from '@/components/cs/layout';
+import { SheetModal } from '@/components/cs/sheet-modal';
 import { CreatorForm } from '@/components/hand/creator-form';
 import { cleanHandle, newCreator, type CreatorProfile } from '@/lib/hand/creator';
 import type { ReelStyle } from '@/lib/hand/style';
@@ -45,38 +46,35 @@ export function CreatorSheet({ visible, mode, initial, background, reelStyle, ou
 
     const valid = cleanHandle(draft.handle).length > 0;
     return (
-        <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
-                <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-                    <SheetGrabber />
-                    <ScrollView contentContainerStyle={{ gap: 20, paddingTop: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                        <View style={{ gap: 6 }}>
-                            <Text style={t.titleL}>{mode === 'export' ? tr.hand.creator.signTitle : tr.hand.creator.brandTitle}</Text>
-                            <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                                {mode === 'export' ? tr.hand.creator.signBody : tr.hand.creator.brandBody}
-                            </Text>
+        <SheetModal visible={visible} onClose={onClose} avoidKeyboard>
+            <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+                <SheetGrabber />
+                <ScrollView contentContainerStyle={{ gap: 20, paddingTop: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                    <View style={{ gap: 6 }}>
+                        <Text style={t.titleL}>{mode === 'export' ? tr.hand.creator.signTitle : tr.hand.creator.brandTitle}</Text>
+                        <Text style={[t.bodyS, { color: c.textSecondary }]}>
+                            {mode === 'export' ? tr.hand.creator.signBody : tr.hand.creator.brandBody}
+                        </Text>
+                    </View>
+
+                    <CreatorForm value={draft} onChange={setDraft} background={background} reelStyle={reelStyle} autoFocus={mode === 'export' && !initial} />
+
+                    {mode === 'edit' ? (
+                        <View style={s.rows}>
+                            <Pressable onPress={() => onOutro(!outro)} style={s.row} accessibilityRole="switch" accessibilityState={{ checked: outro }}>
+                                <Text style={[t.bodyM, { flex: 1 }]}>{tr.hand.creator.endOnCard}</Text>
+                                <Text style={[t.labelM, { color: outro ? c.accentInk : c.textTertiary }]}>{outro ? tr.common.on : tr.common.off}</Text>
+                            </Pressable>
                         </View>
+                    ) : null}
 
-                        <CreatorForm value={draft} onChange={setDraft} background={background} reelStyle={reelStyle} autoFocus={mode === 'export' && !initial} />
-
-                        {mode === 'edit' ? (
-                            <View style={s.rows}>
-                                <Pressable onPress={() => onOutro(!outro)} style={s.row} accessibilityRole="switch" accessibilityState={{ checked: outro }}>
-                                    <Text style={[t.bodyM, { flex: 1 }]}>{tr.hand.creator.endOnCard}</Text>
-                                    <Text style={[t.labelM, { color: outro ? c.accentInk : c.textTertiary }]}>{outro ? tr.common.on : tr.common.off}</Text>
-                                </Pressable>
-                            </View>
-                        ) : null}
-
-                        <View style={{ gap: 10 }}>
-                            <Button label={mode === 'export' ? tr.hand.creator.saveExport : tr.common.save} disabled={!valid} onPress={() => onSave(draft)} />
-                            <Button label={mode === 'export' ? tr.common.notNow : tr.common.cancel} variant="ghost" onPress={mode === 'export' ? onSkip : onClose} />
-                        </View>
-                    </ScrollView>
-                </View>
-            </KeyboardAvoidingView>
-        </Modal>
+                    <View style={{ gap: 10 }}>
+                        <Button label={mode === 'export' ? tr.hand.creator.saveExport : tr.common.save} disabled={!valid} onPress={() => onSave(draft)} />
+                        <Button label={mode === 'export' ? tr.common.notNow : tr.common.cancel} variant="ghost" onPress={mode === 'export' ? onSkip : onClose} />
+                    </View>
+                </ScrollView>
+            </View>
+        </SheetModal>
     );
 }
 

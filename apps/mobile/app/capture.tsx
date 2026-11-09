@@ -8,7 +8,7 @@
 // event first when there is neither, and a photo or note needs one.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -40,13 +40,14 @@ function AddSheet() {
     const slide = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
-        Animated.spring(slide, { toValue: 0, useNativeDriver: true, speed: 18, bounciness: 4 }).start();
+        Animated.timing(slide, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
         fetchEventsWithSnapshots()
             .then((all) => setTarget(all.find((e) => e.id === eventId) ?? pickLiveEvent(all)))
             .catch(() => {});
     }, [slide, eventId]);
 
-    const close = () => router.back();
+    // Slides down and fades the backdrop before the screen goes, like every sheet (cs/sheet-modal).
+    const close = () => Animated.timing(slide, { toValue: 1, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => router.back());
     const go = (path: Href) => {
         void Haptics.selectionAsync();
         router.replace(path);
@@ -55,7 +56,9 @@ function AddSheet() {
 
     return (
         <View style={StyleSheet.absoluteFill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel={i18n.common.close} />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
+                <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={i18n.common.close} />
+            </Animated.View>
             <Animated.View
                 style={[
                     styles.sheet,

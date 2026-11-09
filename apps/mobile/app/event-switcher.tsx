@@ -11,7 +11,7 @@
 // backdrop just go back, leaving Live's params as they were.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -46,7 +46,7 @@ function EventSwitcher() {
     const slide = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
-        Animated.spring(slide, { toValue: 0, useNativeDriver: true, speed: 18, bounciness: 4 }).start();
+        Animated.timing(slide, { toValue: 0, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
         fetchEventsWithSnapshots().then((all) => {
             const open = all.filter((e) => !e.result);
             // Live first, then the rest; most recently active first within each.
@@ -56,7 +56,8 @@ function EventSwitcher() {
         }).catch(() => setEvents([]));
     }, [slide, eventId]);
 
-    const close = () => router.back();
+    // Slides down and fades the backdrop before the screen goes, like every sheet (cs/sheet-modal).
+    const close = () => Animated.timing(slide, { toValue: 1, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => router.back());
 
     function pick(e: EventWithSnapshots) {
         void Haptics.selectionAsync();
@@ -65,7 +66,9 @@ function EventSwitcher() {
 
     return (
         <View style={StyleSheet.absoluteFill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel={i18n.common.close} />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
+                <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={i18n.common.close} />
+            </Animated.View>
             <Animated.View
                 style={[
                     s.sheet,

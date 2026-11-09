@@ -8,7 +8,7 @@
 // typed instead.
 
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -17,6 +17,7 @@ import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { Card, Divider, NavBar, SheetGrabber, StatePanel } from '@/components/cs/layout';
+import { SheetModal } from '@/components/cs/sheet-modal';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { ChipsInput } from '@/components/hand/chips-input';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
@@ -213,23 +214,20 @@ function HandPlayers() {
 }
 
 function SheetFrame({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
-    const { c, t } = useTheme();
+    const { t } = useTheme();
     const s = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
     return (
-        <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
-                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
-                <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-                    <SheetGrabber />
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <Text style={[t.titleL, { flex: 1 }]}>{title}</Text>
-                        <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
-                    </View>
-                    {children}
+        <SheetModal visible={visible} onClose={onClose} avoidKeyboard>
+            <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+                <SheetGrabber />
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={[t.titleL, { flex: 1 }]}>{title}</Text>
+                    <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
                 </View>
-            </KeyboardAvoidingView>
-        </Modal>
+                {children}
+            </View>
+        </SheetModal>
     );
 }
 
