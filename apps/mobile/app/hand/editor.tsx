@@ -40,7 +40,6 @@ import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
-import { LinearGradient } from 'expo-linear-gradient';
 import { applyOps } from '@/lib/hand/chat';
 import { ReadySheet } from '@/components/hand/ready-sheet';
 import { featureDefault, recordFeature } from '@/lib/hand/clip-upload';
@@ -1219,7 +1218,10 @@ function HandEditor() {
                 <>
                     <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} onSave={() => void runExport(false, false, true)} exportDisabled={!writing && (reading || !!phase)} />
                     {/* Writing: the stage ends where the composer starts, so the reel stays in view. */}
-                    <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>{reel}</View>
+                    <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>
+                        {reel}
+                        {writing || selected ? null : <ChatButton onPress={() => { setPlaying(false); setChatOpen(true); }} />}
+                    </View>
                     {writing ? null : (
                     <>
                     <DeckHandle
@@ -1379,12 +1381,7 @@ function HandEditor() {
                                 </ZoomTimeline>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
-                                    : (
-                                        <>
-                                            <ChatBar onPress={() => { setPlaying(false); setChatOpen(true); }} />
-                                            <Toolbar items={tools} onPress={onTool} />
-                                        </>
-                                    )}
+                                    : <Toolbar items={tools} onPress={onTool} />}
                             </View>
                         )}
                     </View>
@@ -1397,6 +1394,7 @@ function HandEditor() {
                 visible={chatOpen}
                 draftId={draft.id}
                 onApply={(ops) => edit((x) => applyOps(x, ops).next)}
+                onRestore={(before) => edit(() => before)}
                 onClose={() => setChatOpen(false)}
             />
 
@@ -1618,21 +1616,21 @@ function HandPanel({
 
 /** A grip where the preview meets the deck: drag up to grow the deck, down to shrink it back; a double tap resets it. */
 /**
- * The hand chat's way in: not a tool among the others but its own bar above
- * them, since telling the hand in a sentence is the quickest way to fill in
- * players, stacks, blinds and the betting.
+ * The hand chat's way in (Figma HC 2): not a tool among the others but a button
+ * on the stage, since telling the hand in a sentence is the quickest way to
+ * fill in the players, stacks, blinds and betting the reel shows.
  */
-function ChatBar({ onPress }: { onPress: () => void }) {
+function ChatButton({ onPress }: { onPress: () => void }) {
+    const { c } = useTheme();
     const w = tr.hand.chat;
     return (
-        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={w.entry} accessibilityHint={w.entryHint} style={({ pressed }) => [styles.chatBar, pressed && { opacity: 0.85 }]}>
-            <LinearGradient colors={['#6A4BF0', '#B24BDB']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
-            <Icon name="sparkles" size={18} color="#FFFFFF" />
-            <View style={{ flex: 1 }}>
-                <Text style={styles.chatTitle} numberOfLines={1}>{w.entry}</Text>
-                <Text style={styles.chatHint} numberOfLines={1}>{w.entryHint}</Text>
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={w.entry} accessibilityHint={w.entryHint}
+            style={({ pressed }) => [styles.chatButton, { backgroundColor: c.accent }, pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] }]}>
+            <Icon name="sparkles" size={18} color={c.onAccent} />
+            <View>
+                <Text style={[styles.chatTitle, { color: c.onAccent }]} numberOfLines={1}>{w.entry}</Text>
+                <Text style={[styles.chatHint, { color: c.onAccent }]} numberOfLines={1}>{w.entryHint}</Text>
             </View>
-            <Icon name="mic" size={18} color="rgba(255,255,255,0.85)" />
         </Pressable>
     );
 }
@@ -1685,12 +1683,13 @@ const styles = StyleSheet.create({
     previewChip: { position: 'absolute', top: 10, right: 16 },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: TRACK_INSET, paddingTop: 8 },
-    chatBar: {
-        flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, marginHorizontal: TRACK_INSET, marginTop: 6,
-        paddingHorizontal: 14, borderRadius: radius.full, overflow: 'hidden',
+    chatButton: {
+        position: 'absolute', right: 14, bottom: 14, flexDirection: 'row', alignItems: 'center', gap: 8,
+        paddingLeft: 14, paddingRight: 18, paddingVertical: 8, borderRadius: radius.full,
+        shadowColor: '#5D3BE7', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
     },
-    chatTitle: { fontFamily: font.sansSemiBold, fontSize: 14, color: '#FFFFFF' },
-    chatHint: { fontFamily: font.sans, fontSize: 11, color: 'rgba(255,255,255,0.78)' },
+    chatTitle: { fontFamily: font.sansSemiBold, fontSize: 14, lineHeight: 17 },
+    chatHint: { fontFamily: font.sansMedium, fontSize: 12, lineHeight: 15, opacity: 0.78 },
     bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12 },
     flag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hint: { fontFamily: font.sans, fontSize: 12 },

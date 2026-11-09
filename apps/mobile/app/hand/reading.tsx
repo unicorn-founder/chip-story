@@ -130,6 +130,24 @@ function HandReading() {
                         </Text>
                     </View>
 
+                    {!done && !failed ? (
+                        // The read takes a minute or two: time to tell the hand, so the reel has the betting when the cards land.
+                        <View style={s.chat}>
+                            <View style={s.chatHead}>
+                                <View style={s.chatIcon}><Icon name="sparkles" size={18} color={c.onAccent} /></View>
+                                <View style={{ flex: 1, gap: 2 }}>
+                                    <Text style={t.labelL}>{tr.hand.chat.whileReading}</Text>
+                                    <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.chat.whileReadingBody}</Text>
+                                </View>
+                            </View>
+                            {/* Looks like the chat's own field, and opens it. */}
+                            <Pressable onPress={() => setChatOpen(true)} style={({ pressed }) => [s.chatField, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={tr.hand.chat.whileReading}>
+                                <Text style={[t.bodyM, { flex: 1, color: c.textTertiary }]} numberOfLines={1}>{tr.hand.chat.placeholder}</Text>
+                                <View style={s.chatSend}><Icon name="send" size={16} color={c.onAccent} /></View>
+                            </Pressable>
+                        </View>
+                    ) : null}
+
                     <Card style={s.cards}>
                         {done ? (
                             <>
@@ -166,18 +184,6 @@ function HandReading() {
                             ))}
                         </View>
                     ) : null}
-
-                    {!done && !failed ? (
-                        // The read takes a minute or two: time to tell the hand, so the reel has the betting when the cards land.
-                        <Pressable onPress={() => setChatOpen(true)} style={({ pressed }) => [s.chat, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={tr.hand.chat.whileReading}>
-                            <View style={s.chatIcon}><Icon name="sparkles" size={18} color={c.onAccent} /></View>
-                            <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={t.labelL}>{tr.hand.chat.whileReading}</Text>
-                                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.chat.whileReadingBody}</Text>
-                            </View>
-                            <Icon name="chevron-right" size={18} color={c.accentInk} />
-                        </Pressable>
-                    ) : null}
                 </View>
             </ScrollView>
 
@@ -185,6 +191,7 @@ function HandReading() {
                 visible={chatOpen}
                 draftId={d.id}
                 onApply={(ops) => updateHandDraft((x) => applyOps(x, ops).next, d.id)}
+                onRestore={(before) => updateHandDraft(() => before, d.id)}
                 onClose={() => setChatOpen(false)}
             />
 
@@ -219,10 +226,10 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     hero: { height: 300, backgroundColor: c.sunken },
     body: { paddingHorizontal: 20, paddingTop: 20, gap: 20 },
     cards: { padding: 16, gap: 12, borderRadius: radius.lg },
-    chat: {
-        flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.lg,
-        backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.accent,
-    },
+    chat: { gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: c.accentSoft, borderWidth: 1, borderColor: `${c.accent}40` },
+    chatHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    chatField: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6, paddingLeft: 14, borderRadius: radius.full, backgroundColor: c.surface },
+    chatSend: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent },
     chatIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent },
     step: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     stepDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: c.borderStrong, alignItems: 'center', justifyContent: 'center' },

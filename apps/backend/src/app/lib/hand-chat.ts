@@ -4,8 +4,8 @@
 // 25k/50k, I had 2.1M, the BB shoved and I called") into edits on the app's
 // hand draft. The app sends a summary of the draft and the conversation; this
 // returns edit operations, never a whole draft. The app replays them through
-// its own betting engine (lib/hand/hand.ts) and shows them before applying
-// anything, so a wrong parse is caught or confirmed, never trusted.
+// its own betting engine (lib/hand/hand.ts) before applying anything, so a
+// wrong parse is caught, never trusted, and the player can undo what went in.
 //
 // Operations are one flat object with every field optional rather than a
 // union per kind: structured output keeps to a flat schema reliably, and the
@@ -53,6 +53,9 @@ const replySchema = z.object({
     ops: z.array(opSchema).max(60),
     reply: z.string().describe('One or two short sentences to the player: what you changed, or your one question.'),
     question: z.boolean().describe('True when the reply asks the player something.'),
+    headline: z.string().optional().describe('With a question only: what does not add up, in two to five words ("Tom only had 120k").'),
+    choices: z.array(z.string()).max(3).describe('With a question: two or three short answers the player can tap ("Yes, all-in", "It was a call"). Empty otherwise.'),
+    suggestions: z.array(z.string()).max(3).describe('Up to three short things the player could tell next to fill in what the hand still lacks, written as they would say them ("The big blind is Tom", "On the flop I bet 300k"). Empty when nothing is missing or with a question.'),
 });
 export type HandChatReply = z.infer<typeof replySchema>;
 
@@ -77,8 +80,10 @@ You help a poker player fill in a hand for a short video of it: who was in the
 hand, the blinds, the stacks, the hole cards and the betting. The app already
 read the cards from the video where it could. Turn what the player tells you
 into edit operations on the hand below, and say back in one or two short
-sentences what you changed. If something you need is unclear or contradicts
-the hand, change only what is clear and ask one short question.
+sentences what you changed. If part of it is unclear, change what is clear and
+ask one short question about the rest. If what they tell you cannot be played
+as told (a raise bigger than the stack, a fold out of turn), change nothing for
+it and ask, with a headline and the likely answers as choices.
 
 - Amounts are chips, as plain numbers: "2.1M" is 2100000, "50k" is 50000, "25
   BB" or "25 bigs" is 25 times the big blind.

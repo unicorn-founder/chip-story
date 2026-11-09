@@ -5,7 +5,7 @@
 // and the betting.
 //
 //   POST { draft, turns: [{ role, text }], lang?, problems? }
-//   → { ops, reply, question }
+//   → { ops, reply, question, headline?, choices, suggestions }
 //
 // `draft` is the app's summary of the hand (HandChatDraft), `turns` the
 // conversation so far ending with the player's message, `problems` the app's

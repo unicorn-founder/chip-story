@@ -6,13 +6,16 @@
 //
 // Nothing the server sends is applied blind. The operations are applied to a
 // copy and its betting replayed with hand.ts; when the replay refuses them the
-// server is asked once to correct itself, and only a clean result is offered
-// to the user, who applies it with one tap (and can undo it in the editor).
+// server is asked once to correct itself, and only a clean result goes into
+// the draft, listed as change rows the player can undo in one tap.
 
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
-import { playHand, type Action, type ActionType, type Street } from '@/lib/hand/hand';
+import { formatChips, playHand, type Action, type ActionType, type Street } from '@/lib/hand/hand';
+import { rankLabel, suitSymbol } from '@/lib/hand/cards';
+import { playerName } from '@/lib/i18n/hand/names';
+import { poker } from '@/lib/i18n/poker';
 import { insertAction } from '@/lib/hand/betting';
 import { STREETS, effectiveActions, setupOf } from '@/lib/hand/timeline';
 import type { CardCode } from '@/lib/hand/equity';
@@ -49,6 +52,12 @@ export interface ChatTurn { role: 'user' | 'assistant'; text: string }
 export interface ChatAnswer {
     reply: string;
     question: boolean;
+    /** With a question: what doesn't add up, in a few words. */
+    headline?: string;
+    /** With a question: the likely answers, each sent as the player's reply when tapped. */
+    choices: string[];
+    /** What the player could tell next; a tap puts one in the field to finish. */
+    suggestions: string[];
     /** Edits that replay cleanly; null when there are none or they were refused. Applied
      *  with applyOps to the draft as it is then: a card read may land in between. */
     ops: ChatOp[] | null;
@@ -189,7 +198,9 @@ export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; proble
     return { next: x, problems };
 }
 
-async function ask(d: HandDraft, turns: ChatTurn[], problems: string[]): Promise<{ ops: ChatOp[]; reply: string; question: boolean }> {
+type Reply = { ops: ChatOp[]; reply: string; question: boolean; headline?: string; choices?: string[]; suggestions?: string[] };
+
+async function ask(d: HandDraft, turns: ChatTurn[], problems: string[]): Promise<Reply> {
     const { data: { session } } = await supabase.auth.getSession();
     const res = await fetch(`${API_BASE_URL}${CHAT_PATH}`, {
         method: 'POST',
@@ -211,5 +222,114 @@ export async function sendChat(d: HandDraft, turns: ChatTurn[]): Promise<ChatAns
         tried = answer.ops.length ? applyOps(d, answer.ops) : null;
     }
     const clean = !!tried && tried.problems.length === 0;
-    return { reply: answer.reply, question: answer.question, ops: clean ? answer.ops : null, problems: tried?.problems ?? [] };
+    return {
+        reply: answer.reply,
+        question: answer.question,
+        headline: answer.headline || undefined,
+        choices: answer.question ? answer.choices ?? [] : [],
+        suggestions: answer.suggestions ?? [],
+        ops: clean ? answer.ops : null,
+        problems: tried?.problems ?? [],
+    };
+}
+
+/** One line of what a message changed: "Stacks" · "You 2.1M · Tom 1.4M". */
+export interface ChatChange { title: string; detail: string }
+
+// U+FE0E keeps ♥ and ♦ from turning into emoji.
+const cardText = (c: CardCode) => `${rankLabel(c)}${suitSymbol(c)}\uFE0E`;
+
+/** What `ops` changed, as the rows under the chat's answer; `after` is the draft with them applied. */
+export function changesOf(before: HandDraft, after: HandDraft, ops: ChatOp[]): ChatChange[] {
+    const w = t.hand.chat.changes;
+    const who = (seat: number) => {
+        const p = after.players[seat];
+        return p?.me ? poker.you : p ? playerName(p.name) : '?';
+    };
+    const chips = (n: number | null | undefined) => (n ? formatChips(n) : '?');
+    const rows: ChatChange[] = [];
+    const stacks = new Set<number>();
+    const cards = new Set<number>();
+    const named = new Set<number>();
+    const added: string[] = [];
+    const removed: string[] = [];
+    const board = new Set<number>();
+    const streets = new Map<Street, ChatOp[]>();
+    const cleared = new Set<Street | 'all'>();
+    // Seats as the operations number them: an added player takes the next one.
+    let n = before.players.length;
+    for (const o of ops) {
+        switch (o.op) {
+            case 'add-player':
+                if (o.stack) stacks.add(n);
+                if (o.cards?.some(Boolean)) cards.add(n);
+                added.push(o.name || `${n + 1}`);
+                n++;
+                break;
+            case 'player':
+                if (o.seat === undefined) break;
+                if (o.stack !== undefined) stacks.add(o.seat);
+                if (o.cards?.some(Boolean)) cards.add(o.seat);
+                if (o.name || o.me) named.add(o.seat);
+                break;
+            case 'remove-player':
+                if (o.seat !== undefined) removed.push(before.players[o.seat]?.name ?? `${o.seat + 1}`);
+                n--;
+                break;
+            case 'action':
+                if (o.street) streets.set(o.street, [...(streets.get(o.street) ?? []), o]);
+                break;
+            case 'clear-actions':
+                cleared.add(o.street ?? 'all');
+                break;
+            case 'board':
+                if (o.index !== undefined) board.add(o.index);
+                break;
+        }
+    }
+    if (ops.some((o) => o.op === 'blinds')) {
+        const b = after.blinds;
+        rows.push({
+            title: w.blinds(chips(b.smallBlind), chips(b.bigBlind)),
+            detail: [b.ante ? w.ante(formatChips(b.ante)) : null, b.level ? w.level(b.level) : null].filter(Boolean).join(' · '),
+        });
+    }
+    if (added.length || removed.length || named.size) {
+        rows.push({
+            title: w.players,
+            detail: [
+                added.length ? w.added(added.join(', ')) : null,
+                removed.length ? w.removed(removed.join(', ')) : null,
+                named.size ? [...named].map(who).join(', ') : null,
+            ].filter(Boolean).join(' · '),
+        });
+    }
+    if (stacks.size) rows.push({ title: w.stacks, detail: [...stacks].map((s) => `${who(s)} ${chips(after.players[s]?.stack)}`).join(' · ') });
+    if (cards.size) {
+        rows.push({
+            title: w.cards,
+            detail: [...cards].map((s) => `${who(s)} ${(after.players[s]?.cards ?? []).map((c) => (c ? cardText(c) : '?')).join(' ')}`).join(' · '),
+        });
+    }
+    if (board.size) rows.push({ title: w.board, detail: [...board].sort().map((i) => after.board[i]).filter((c): c is CardCode => !!c).map(cardText).join(' ') });
+    const flop = ops.find((o) => o.op === 'flop-start');
+    if (flop) rows.push({ title: flop.value === false ? w.startsPreflop : w.startsOnFlop, detail: after.flopPot ? w.potThen(formatChips(after.flopPot)) : '' });
+    const act = (o: ChatOp) => {
+        switch (o.type) {
+            case 'bet': return `${poker.bet} ${chips(o.to)}`;
+            case 'raise': return `${poker.raiseTo} ${chips(o.to)}`;
+            case 'post': return w.posts(chips(o.to));
+            case 'allin': return poker.allIn;
+            case 'call': return poker.call;
+            case 'check': return poker.check;
+            default: return poker.fold;
+        }
+    };
+    for (const street of STREETS) {
+        const list = streets.get(street);
+        if (list?.length) rows.push({ title: poker[street], detail: list.map((o) => `${who(o.seat ?? -1)}: ${act(o)}`).join(' · ') });
+        else if (cleared.has(street)) rows.push({ title: poker[street], detail: w.cleared });
+    }
+    if (cleared.has('all') && !streets.size) rows.push({ title: w.betting, detail: w.cleared });
+    return rows;
 }

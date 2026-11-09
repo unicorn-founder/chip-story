@@ -501,6 +501,11 @@ export function useHandDraft(): HandDraft | null {
     return useSyncExternalStore(subscribe, getHandDraft, getHandDraft);
 }
 
+/** One draft by id, re-rendering on every change. */
+export function useDraft(id: string): HandDraft | null {
+    return useSyncExternalStore(subscribe, () => getDraft(id), () => getDraft(id));
+}
+
 /** Every saved draft, most recently changed first. */
 export function useHandDrafts(): HandDraft[] {
     return useSyncExternalStore(subscribe, () => listCache, () => listCache);
