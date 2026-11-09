@@ -21,6 +21,7 @@ import { Accelerometer } from 'expo-sensors';
 import { Image } from 'expo-image';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isImageBlurry } from '@/lib/blur-detection';
+import { t as i18n } from '@/lib/i18n';
 import { palettes, radius, type Palette } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/services/supabase';
@@ -140,7 +141,7 @@ function StackCamera({ eventId, demo, incomingRetakeReason, lastUri, onType }: {
         if (!demo) return;
         setTiltAngle(demo === 'badAngle' ? 12 : 30);
         setShowTip(demo === 'tip');
-        if (demo === 'badAngle') setRetakeReason('Some stacks look closer than others. Line them up at the same distance and retake.');
+        if (demo === 'badAngle') setRetakeReason(i18n.events.stackCamera.retakeAngle);
     }, [demo]);
 
     // Event name for the top pill, and the event's last stack photo for the thumbnail.
@@ -246,7 +247,7 @@ function StackCamera({ eventId, demo, incomingRetakeReason, lastUri, onType }: {
             // Cheap local pre-filter: reject an obviously blurry shot before we upload
             // it. Framing validation + counting happen server-side in the next screen.
             if (await isImageBlurry(photo.uri)) {
-                rejectWithRetake('It came out blurry. Hold the phone still and retake.', photo.uri);
+                rejectWithRetake(i18n.events.stackCamera.blurry, photo.uri);
                 return;
             }
 
@@ -298,14 +299,14 @@ function StackCamera({ eventId, demo, incomingRetakeReason, lastUri, onType }: {
             <View style={[s.layout, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 12 }]} pointerEvents="box-none">
                 {/* Top bar: close, event, flash */}
                 <View style={s.topBar}>
-                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel="Close" />
+                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel={i18n.common.close} />
                     <EventPill name={eventName} onPress={demo ? undefined : changeEvent} />
                     <IconButton
                         icon="zap"
                         variant="glass"
                         iconColor={flash === 'on' ? c.accent : c.text}
                         onPress={toggleFlash}
-                        accessibilityLabel={flash === 'on' ? 'Flash on' : 'Flash off'}
+                        accessibilityLabel={flash === 'on' ? i18n.events.stackCamera.flashOn : i18n.events.stackCamera.flashOff}
                     />
                 </View>
 
@@ -317,7 +318,7 @@ function StackCamera({ eventId, demo, incomingRetakeReason, lastUri, onType }: {
                 <View style={s.viewfinder} pointerEvents="none">
                     <AngleBadge angle={tiltAngle} ok={isAngleOk} opacity={anglePulse} />
                     <FrameBrackets width={slotWidth} height={slotHeight} tint={bracketTint} arm={34} stroke={4} />
-                    <HintPill text="Lay your stacks in one row, side by side" />
+                    <HintPill text={i18n.events.stackCamera.hint} />
                 </View>
 
                 <View style={s.bottom}>
@@ -332,7 +333,7 @@ function StackCamera({ eventId, demo, incomingRetakeReason, lastUri, onType }: {
                         </View>
                         <Shutter ready={isAngleOk} busy={captured} onPress={handleShutter} scale={shutterScale} />
                         <View style={[s.side, { alignItems: 'flex-end' }]}>
-                            <IconButton icon="rotate" variant="glass" size={48} onPress={handleFlip} accessibilityLabel="Flip camera" />
+                            <IconButton icon="rotate" variant="glass" size={48} onPress={handleFlip} accessibilityLabel={i18n.events.stackCamera.flip} />
                         </View>
                     </View>
                 </View>
@@ -356,19 +357,17 @@ function PermissionNeeded({ canAsk, onAllow, onType, onClose }: {
     return (
         <View style={[s.container, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 16 }]}>
             <View style={s.top}>
-                <IconButton icon="close" onPress={onClose} accessibilityLabel="Close" />
+                <IconButton icon="close" onPress={onClose} accessibilityLabel={i18n.common.close} />
             </View>
             <View style={s.body}>
                 <View style={s.tile}>
                     <Icon name="camera" size={26} color={c.accentInk} />
                 </View>
-                <Text style={t.displayM}>Poker Creator needs your camera</Text>
-                <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                    Photos of your stacks are counted on our server and stored with your event. Nothing is posted anywhere unless you share it.
-                </Text>
+                <Text style={t.displayM}>{i18n.events.stackCamera.permTitle}</Text>
+                <Text style={[t.bodyM, { color: c.textSecondary }]}>{i18n.events.stackCamera.permBody}</Text>
                 <View style={s.actions}>
-                    <Button label={canAsk ? 'Allow camera' : 'Open Settings'} onPress={onAllow} />
-                    <Button label="Type your stack instead" variant="ghost" onPress={onType} />
+                    <Button label={canAsk ? i18n.events.stackCamera.allowCamera : i18n.common.openSettings} onPress={onAllow} />
+                    <Button label={i18n.events.stackCamera.typeInstead} variant="ghost" onPress={onType} />
                 </View>
             </View>
         </View>

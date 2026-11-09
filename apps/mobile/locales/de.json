@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Damit fotografierst du deinen Chipstack.",
+    "NSPhotoLibraryUsageDescription": "Nötig, um Bilder auf Instagram und in anderen Apps zu teilen.",
+    "NSPhotoLibraryAddUsageDescription": "Nötig, um Bilder zu speichern und auf Instagram und in anderen Apps zu teilen.",
+    "NSLocationWhenInUseUsageDescription": "Damit wird der Ort des Events vorausgefüllt.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Erlaube Poker Creator AI den Zugriff auf deinen Standort.",
+    "NSLocationAlwaysUsageDescription": "Erlaube Poker Creator AI den Zugriff auf deinen Standort.",
+    "NSMicrophoneUsageDescription": "Poker Creator AI nutzt das Mikrofon, um Voice-overs für deine Hand-Reels aufzunehmen.",
+    "NSMotionUsageDescription": "Erlaube Poker Creator AI den Zugriff auf die Bewegungsdaten deines Geräts."
+  }
+}

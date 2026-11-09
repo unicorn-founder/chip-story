@@ -38,8 +38,9 @@ import { Timeline } from '@/components/timeline/timeline';
 import { buildTimeline, eventCover, timelineCounts } from '@/components/timeline/build';
 import { confirmDeleteHandDraft, openHandDraft } from '@/components/hand/drafts-row';
 import { useHandDrafts } from '@/lib/hand/store';
+import { formatDate, formatNumber as formatDecimal, t as i18n } from '@/lib/i18n';
 import type { SavedChip } from '@/components/event/chip-capture';
-import { formatChipValue } from '@/components/event/chip-capture';
+import { colorLabel, formatChipValue } from '@/components/event/chip-capture';
 import { ChipThumb } from '@/components/event/chip-row';
 
 const STACKS_PHOTO = require('@/assets/images/stacks-header.jpg');
@@ -61,12 +62,12 @@ function localDate(ymd: string): Date {
     return new Date(y, m - 1, d);
 }
 
-/** "Oct 24", "Oct 24 – 25", "Oct 30 – Nov 2". */
+/** "Oct 24", "Oct 24 – 25", "Oct 30 – Nov 2", in the app's language. */
 function dateRange(from: Date, to: Date): string {
-    const md = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const md = (d: Date) => formatDate(d, { month: 'short', day: 'numeric' });
     if (from.toDateString() === to.toDateString() || to < from) return md(from);
     return from.getMonth() === to.getMonth() && from.getFullYear() === to.getFullYear()
-        ? `${md(from)} – ${to.getDate()}`
+        ? i18n.events.format.sameMonth({ from: md(from), to: md(to), fromDay: from.getDate(), toDay: to.getDate() })
         : `${md(from)} – ${md(to)}`;
 }
 
@@ -112,12 +113,12 @@ function EventDetail() {
                 fetchMoments([id]),
             ]);
             if (chipsRes.error) throw chipsRes.error;
-            if (!e) throw new Error('Event not found.');
+            if (!e) throw new Error('Event not found.'); // matched below, never shown
             setEvent(e);
             setChips((chipsRes.data ?? []) as SavedChip[]);
             setMoments(ms);
         } catch (e) {
-            setError(e instanceof Error && e.message === 'Event not found.' ? e.message : 'Failed to load event.');
+            setError(e instanceof Error && e.message === 'Event not found.' ? i18n.events.detail.notFound : i18n.events.detail.loadFailed);
         } finally {
             setLoaded(true);
         }
@@ -134,9 +135,9 @@ function EventDetail() {
     if (error || !event) {
         return (
             <View style={[s.fill, { paddingTop: insets.top }]}>
-                <View style={s.nav}><IconButton icon="chevron-left" onPress={() => router.back()} accessibilityLabel="Back" /></View>
+                <View style={s.nav}><IconButton icon="chevron-left" onPress={() => router.back()} accessibilityLabel={i18n.common.back} /></View>
                 <View style={s.centered}>
-                    <StatePanel kind="error" title="Something went wrong" body={error ?? 'Event not found.'} actionLabel="Try again" actionIcon="rotate" onAction={() => void load()} />
+                    <StatePanel kind="error" title={i18n.events.shared.errorTitle} body={error ?? i18n.events.detail.notFound} actionLabel={i18n.common.tryAgain} actionIcon="rotate" onAction={() => void load()} />
                 </View>
             </View>
         );
@@ -149,7 +150,7 @@ function EventDetail() {
     const finished = !!ev.result;
     const start = ev.date ? localDate(ev.date) : new Date(ev.created_at);
     const end = ev.finished_at ? new Date(ev.finished_at) : last ? new Date(last.created_at) : start;
-    const subtitle = [dateRange(start, end), ev.location, ev.buy_in != null ? `${money(ev.buy_in, ev.currency)} buy-in` : null].filter(Boolean).join('  ·  ');
+    const subtitle = [dateRange(start, end), ev.location, ev.buy_in != null ? i18n.events.shared.buyIn(money(ev.buy_in, ev.currency)) : null].filter(Boolean).join('  ·  ');
     const cover = eventCover(ev, moments);
     const values = [ev.starting_stack ?? snaps[0]?.total_value ?? 0, ...snaps.map((x) => x.total_value)];
     const peak = snaps.length ? Math.max(...snaps.map((x) => x.total_value)) : null;
@@ -160,20 +161,23 @@ function EventDetail() {
     const openFinish = () => router.push({ pathname: '/finish-event', params: { eventId: ev.id } });
     const openChips = () => router.push({ pathname: '/event-chips', params: { eventId: ev.id } });
     const removeMoment = (m: Moment) => {
-        Alert.alert(m.kind === 'photo' ? 'Delete this photo?' : 'Delete this note?', undefined, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => void deleteMoment(m.id).then(load).catch(() => Alert.alert('Could not delete it', 'Please try again.')) },
+        Alert.alert(m.kind === 'photo' ? i18n.events.shared.deletePhoto : i18n.events.shared.deleteNote, undefined, [
+            { text: i18n.common.cancel, style: 'cancel' },
+            {
+                text: i18n.common.delete, style: 'destructive',
+                onPress: () => void deleteMoment(m.id).then(load).catch(() => Alert.alert(i18n.events.shared.couldNotDelete, i18n.events.shared.pleaseTryAgain)),
+            },
         ]);
     };
 
     function archive() {
         Alert.alert(
-            'Delete event?',
-            `"${ev.name}" will be removed from your events list. Your ${snaps.length} snapshot${snaps.length === 1 ? '' : 's'} will be preserved in case you want to restore it later.`,
+            i18n.events.detail.deleteTitle,
+            i18n.events.detail.deleteBody(ev.name, snaps.length),
             [
-                { text: 'Cancel', style: 'cancel' },
+                { text: i18n.common.cancel, style: 'cancel' },
                 {
-                    text: 'Delete', style: 'destructive', onPress: async () => {
+                    text: i18n.common.delete, style: 'destructive', onPress: async () => {
                         if (SCREENSHOT_MODE || archiving) return;
                         setArchiving(true);
                         try {
@@ -185,7 +189,7 @@ function EventDetail() {
                             router.back();
                         } catch (e) {
                             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-                            Alert.alert('Delete failed', e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+                            Alert.alert(i18n.events.detail.deleteFailed, e instanceof Error ? e.message : i18n.common.somethingWentWrongRetry);
                             setArchiving(false);
                         }
                     },
@@ -196,25 +200,31 @@ function EventDetail() {
 
     function more() {
         Alert.alert(ev.name, undefined, [
-            { text: 'Manage chips', onPress: openChips },
-            { text: finished ? 'Edit result' : 'Finish event', onPress: openFinish },
-            { text: 'Delete event', style: 'destructive', onPress: archive },
-            { text: 'Cancel', style: 'cancel' },
+            { text: i18n.events.shared.manageChips, onPress: openChips },
+            { text: finished ? i18n.events.detail.editResult : i18n.events.shared.finishEvent, onPress: openFinish },
+            { text: i18n.events.detail.deleteEvent, style: 'destructive', onPress: archive },
+            { text: i18n.common.cancel, style: 'cancel' },
         ]);
     }
 
-    const recapLabel = ev.result === 'busted' ? 'Make a bust recap' : ev.result === 'won' ? 'Make a win recap' : 'Make a cash recap';
-    const place = ev.finish_place ? ordinal(ev.finish_place) : ev.result === 'busted' ? 'Busted' : ev.result === 'won' ? 'Won' : 'Cashed';
+    const copy = i18n.events.detail;
+    const recapLabel = ev.result === 'busted' ? copy.bustRecap : ev.result === 'won' ? copy.winRecap : copy.cashRecap;
+    const place = ev.finish_place
+        ? ordinal(ev.finish_place)
+        : ev.result === 'busted' ? i18n.events.result.busted : ev.result === 'won' ? i18n.events.result.won : i18n.events.result.cashed;
     const results: { value: string; label: string; color?: string }[] = finished
         ? [
-            { value: place, label: ev.field_size ? `of ${formatNumber(ev.field_size)} players` : 'place' },
-            { value: net != null ? money(net, ev.currency, true) : '—', label: 'net', color: net == null ? undefined : net >= 0 ? c.positive : c.negative },
-            { value: ev.payout != null ? money(ev.payout, ev.currency) : '—', label: 'prize' },
+            { value: place, label: ev.field_size ? copy.ofPlayers(formatNumber(ev.field_size)) : copy.place },
+            { value: net != null ? money(net, ev.currency, true) : '—', label: copy.net, color: net == null ? undefined : net >= 0 ? c.positive : c.negative },
+            { value: ev.payout != null ? money(ev.payout, ev.currency) : '—', label: copy.prize },
         ]
         : [
-            { value: last ? formatNumber(last.total_value) : '—', label: 'stack' },
-            { value: last?.big_blind ? (last.total_value / last.big_blind).toFixed(1) : '—', label: 'big blinds' },
-            { value: last?.players_remaining ? formatNumber(last.players_remaining) : '—', label: last?.total_players ? `left of ${formatNumber(last.total_players)}` : 'players left' },
+            { value: last ? formatNumber(last.total_value) : '—', label: copy.stack },
+            {
+                value: last?.big_blind ? formatDecimal(last.total_value / last.big_blind, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—',
+                label: copy.bigBlinds,
+            },
+            { value: last?.players_remaining ? formatNumber(last.players_remaining) : '—', label: last?.total_players ? copy.leftOf(formatNumber(last.total_players)) : copy.playersLeft },
         ];
 
     return (
@@ -246,7 +256,7 @@ function EventDetail() {
 
                 <View style={s.side}>
                     <Segmented
-                        options={[{ key: 'stats', label: 'Stats' }, { key: 'timeline', label: 'Timeline', count: timelineCounts(entries).all }]}
+                        options={[{ key: 'stats', label: i18n.events.shared.stats }, { key: 'timeline', label: i18n.events.shared.timeline, count: timelineCounts(entries).all }]}
                         value={tab}
                         onChange={setTab}
                     />
@@ -257,7 +267,7 @@ function EventDetail() {
                         <Timeline
                             entries={entries}
                             event={ev}
-                            empty="Every stack, photo, hand reel and note from this event lands here."
+                            empty={copy.timelineEmpty}
                             onStack={(x) => (x.photo_url ? openSnapshot(x) : editSnapshot(x))}
                             onReel={(d) => openHandDraft(router, d)}
                             onReelLongPress={confirmDeleteHandDraft}
@@ -269,48 +279,48 @@ function EventDetail() {
                         {snaps.length ? (
                             <View>
                                 <View style={[s.side, s.chartHead]}>
-                                    <Text style={[t.labelS, { color: c.textTertiary }]}>Stack</Text>
-                                    {peak != null ? <Text style={[t.caption, { color: c.textTertiary }]}>{`Peak ${formatNumber(peak)}`}</Text> : null}
+                                    <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.stackLabel}</Text>
+                                    {peak != null ? <Text style={[t.caption, { color: c.textTertiary }]}>{copy.peak(formatNumber(peak))}</Text> : null}
                                 </View>
                                 <StackAreaChart values={values} start={ev.starting_stack} width={width} />
                             </View>
                         ) : (
                             <View style={[s.side, s.chartEmpty]}>
                                 <Icon name="chart-line" size={24} color={c.textTertiary} />
-                                <Text style={t.titleM}>No stacks yet</Text>
-                                <Text style={[t.bodyS, { color: c.textSecondary, textAlign: 'center' }]}>Scan or type your stack to start the chart.</Text>
+                                <Text style={t.titleM}>{i18n.events.shared.noStacksYet}</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary, textAlign: 'center' }]}>{copy.chartEmpty}</Text>
                             </View>
                         )}
                         <View style={[s.side, { gap: 10 }]}>
-                            <Text style={[t.labelS, { color: c.textTertiary }]}>Chips</Text>
+                            <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.chipsLabel}</Text>
                             {chips.length === 0 ? (
-                                <Text style={[t.bodyM, { color: c.textTertiary }]}>No chips yet. Photograph each denomination once, so scans can read values.</Text>
+                                <Text style={[t.bodyM, { color: c.textTertiary }]}>{`${i18n.events.shared.noChipsYet}. ${i18n.events.shared.chipsWhy}`}</Text>
                             ) : (
                                 <View style={[s.group, { backgroundColor: c.surface }]}>
                                     {chips.map((chip, i) => (
                                         <View key={chip.id} style={[s.chipRow, i < chips.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.hairline }]}>
                                             <ChipThumb uri={chip.photo_url} hex={chip.color} size={36} />
                                             <Text style={[t.numM, { flex: 1 }]}>{formatChipValue(chip.value)}</Text>
-                                            <Text style={[t.bodyS, { color: c.textTertiary }]}>{chip.color_name ?? '—'}</Text>
+                                            <Text style={[t.bodyS, { color: c.textTertiary }]}>{colorLabel(chip.color_name) ?? '—'}</Text>
                                         </View>
                                     ))}
                                 </View>
                             )}
-                            <Button label={chips.length ? 'Manage chips' : 'Add chips'} icon={chips.length ? 'layers' : 'camera'} variant="secondary" size="sm" onPress={openChips} style={{ alignSelf: 'flex-start' }} />
+                            <Button label={chips.length ? i18n.events.shared.manageChips : i18n.events.shared.addChips} icon={chips.length ? 'layers' : 'camera'} variant="secondary" size="sm" onPress={openChips} style={{ alignSelf: 'flex-start' }} />
                         </View>
                     </View>
                 )}
             </ScrollView>
 
             <View style={[s.nav, { top: insets.top + 4 }]}>
-                <GlassButton icon="chevron-left" label="Back" onPress={() => { if (!archiving) router.back(); }} />
+                <GlassButton icon="chevron-left" label={i18n.common.back} onPress={() => { if (!archiving) router.back(); }} />
                 <View style={{ flex: 1 }} />
                 {archiving ? (
                     <ActivityIndicator color="#FFFFFF" style={{ width: 38 }} />
                 ) : (
                     <>
-                        <GlassButton icon="share" label="Share chart" onPress={() => router.push({ pathname: '/event-chart-share', params: { id: ev.id } })} />
-                        <GlassButton icon="more" label="More" onPress={more} />
+                        <GlassButton icon="share" label={copy.shareChart} onPress={() => router.push({ pathname: '/event-chart-share', params: { id: ev.id } })} />
+                        <GlassButton icon="more" label={copy.more} onPress={more} />
                     </>
                 )}
             </View>
@@ -320,8 +330,8 @@ function EventDetail() {
                     <Button label={recapLabel} icon="sparkles" onPress={() => router.push({ pathname: '/busto-share', params: { eventId: ev.id } })} />
                 ) : (
                     <View style={s.barRow}>
-                        <Button label="Add to timeline" icon="plus" onPress={() => router.push({ pathname: '/capture', params: { eventId: ev.id } } as Href)} style={{ flex: 1 }} />
-                        <IconButton icon="trophy" size={56} onPress={openFinish} accessibilityLabel="Finish event" />
+                        <Button label={copy.addToTimeline} icon="plus" onPress={() => router.push({ pathname: '/capture', params: { eventId: ev.id } } as Href)} style={{ flex: 1 }} />
+                        <IconButton icon="trophy" size={56} onPress={openFinish} accessibilityLabel={i18n.events.shared.finishEvent} />
                     </View>
                 )}
             </LinearGradient>

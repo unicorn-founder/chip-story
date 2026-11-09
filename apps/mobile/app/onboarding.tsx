@@ -42,6 +42,9 @@ import { requestReminderPermission } from '@/services/trial';
 import { analytics } from '@/services/mixpanel';
 import { purchasesAvailable } from '@/services/purchases';
 import { isTestFlight } from '@/modules/testflight';
+import { t as i18n } from '@/lib/i18n';
+
+const copy = i18n.account.onboarding;
 
 const STEPS = [
     'welcome', 'problem', 'q-blockers', 'insight',
@@ -56,17 +59,8 @@ const at = (id: StepId) => STEPS.indexOf(id);
 // Shown when a screenshot build opens a step by deep link (services/screenshot-mode.ts).
 const SAMPLE_ANSWERS: OnboardingAnswers = { blockers: ['editing', 'details'], games: ['tournaments', 'home'], platform: 'instagram', handle: 'riverrat', currency: 'USD' };
 
-const SAID: Record<Blocker, string> = {
-    editing: 'editing',
-    details: 'getting the details right',
-    ideas: 'not knowing what to post',
-    busy: 'having no time while you play',
-};
-
 function insightBody(blockers: Blocker[]): string {
-    const said = blockers.map((b) => SAID[b]);
-    const list = said.length < 2 ? said[0] ?? '' : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
-    return `You said ${list}. Poker Creator AI reads the cards, counts the chips and cuts the post. You check it and share.`;
+    return copy.insight.body(blockers.map((b) => copy.insight.said[b]));
 }
 
 type Lookup = { state: ConfirmState; photo: ProfilePhoto | null };
@@ -206,12 +200,8 @@ function OnboardingScreen() {
 
         case 'problem':
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next}>
-                    <StepCopy
-                        overline="The problem" overlineColor={c.amber}
-                        title={'Great moments.\nNone of them posted.'}
-                        body="The double-up, the cooler, the deep run. By the time you’re home the hand has gone cold, and the clip is buried in your camera roll."
-                    />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next}>
+                    <StepCopy overline={copy.problem.overline} overlineColor={c.amber} title={copy.problem.title} body={copy.problem.body} />
                     {stage(<ProblemMoments />)}
                 </StepShell>
             );
@@ -219,18 +209,13 @@ function OnboardingScreen() {
 
         case 'q-blockers': {
             const pick = (b: Blocker) => setAnswers((a) => ({ ...a, blockers: toggle(a.blockers, b) }));
-            const options: [Blocker, IconName, string, string][] = [
-                ['editing', 'clock', 'Editing takes too long', 'Cutting, captions, graphics'],
-                ['details', 'spade', 'Getting the details right', 'Cards, chip counts, the equity'],
-                ['ideas', 'sparkles', 'Not sure what to post', 'What’s worth sharing from a day'],
-                ['busy', 'zap', 'I’m busy playing', 'No time between levels'],
-            ];
+            const options: [Blocker, IconName][] = [['editing', 'clock'], ['details', 'spade'], ['ideas', 'sparkles'], ['busy', 'zap']];
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next} ctaDisabled={answers.blockers.length === 0}>
-                    <StepCopy overline="1 of 3 · What stops you" title={'What stops you\nposting?'} body="Pick all that apply. We’ll show you how each one goes away." />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next} ctaDisabled={answers.blockers.length === 0}>
+                    <StepCopy overline={copy.blockers.overline} title={copy.blockers.title} body={copy.blockers.body} />
                     <View style={styles.options}>
-                        {options.map(([b, icon, title, subtitle]) => (
-                            <OptionCard key={b} icon={icon} title={title} subtitle={subtitle} selected={answers.blockers.includes(b)} onPress={() => pick(b)} />
+                        {options.map(([b, icon]) => (
+                            <OptionCard key={b} icon={icon} title={copy.blockers[b].title} subtitle={copy.blockers[b].subtitle} selected={answers.blockers.includes(b)} onPress={() => pick(b)} />
                         ))}
                     </View>
                 </StepShell>
@@ -240,8 +225,8 @@ function OnboardingScreen() {
 
         case 'insight':
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next}>
-                    <StepCopy overline="Good news" title={'That’s the part\nwe do for you.'} body={insightBody(answers.blockers)} />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next}>
+                    <StepCopy overline={copy.insight.overline} title={copy.insight.title} body={insightBody(answers.blockers)} />
                     {stage(<InsightVisual blockers={answers.blockers} />)}
                 </StepShell>
             );
@@ -249,8 +234,8 @@ function OnboardingScreen() {
 
         case 'formats':
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next}>
-                    <StepCopy overline="What you can make" title={'Every kind of\npoker post.'} body="From a 20-second all-in to the story of the whole day. Pick a format; the app knows what goes in it." />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next}>
+                    <StepCopy overline={copy.formats.overline} title={copy.formats.title} body={copy.formats.body} />
                     {stage(<FormatsGrid width={stageW} />)}
                 </StepShell>
             );
@@ -258,8 +243,8 @@ function OnboardingScreen() {
 
         case 'read':
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next}>
-                    <StepCopy overline="AI does the poker part" title={'We read the cards\nand count the chips.'} body="AI reads the hands, the board and the equity from your clip, and counts every chip from one photo. You just check." />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next}>
+                    <StepCopy overline={copy.read.overline} title={copy.read.title} body={copy.read.body} />
                     {stage(<ReadVisual />)}
                 </StepShell>
             );
@@ -267,8 +252,8 @@ function OnboardingScreen() {
 
         case 'timeline':
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next}>
-                    <StepCopy overline="Live events" title={'Your tournament\nbuilds itself.'} body="Every hand, stack and photo lands on the event’s timeline as you play. At the end of the day, it’s a recap in one tap." />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next}>
+                    <StepCopy overline={copy.timeline.overline} title={copy.timeline.title} body={copy.timeline.body} />
                     {stage(<TimelineVisual />)}
                 </StepShell>
             );
@@ -277,12 +262,12 @@ function OnboardingScreen() {
         case 'q-games': {
             const pick = (g: GameType) => setAnswers((a) => ({ ...a, games: toggle(a.games, g) }));
             content = (
-                <StepShell {...shell} cta="Continue" onNext={next} ctaDisabled={answers.games.length === 0}>
-                    <StepCopy overline="2 of 3 · Your game" title="What do you play?" body="Pick all that apply. We set up your events to match." />
+                <StepShell {...shell} cta={i18n.common.continue} onNext={next} ctaDisabled={answers.games.length === 0}>
+                    <StepCopy overline={copy.games.overline} title={copy.games.title} body={copy.games.body} />
                     <View style={styles.options}>
-                        <OptionCard icon="trophy" title="Tournaments" subtitle="Live events, from local to the WSOP" selected={answers.games.includes('tournaments')} onPress={() => pick('tournaments')} />
-                        <OptionCard icon="spade" title="Cash games" subtitle="Sessions at the casino or card room" selected={answers.games.includes('cash')} onPress={() => pick('cash')} />
-                        <OptionCard icon="users" title="Home games" subtitle="Friends, your chips, your rules" selected={answers.games.includes('home')} onPress={() => pick('home')} />
+                        <OptionCard icon="trophy" title={copy.games.tournaments.title} subtitle={copy.games.tournaments.subtitle} selected={answers.games.includes('tournaments')} onPress={() => pick('tournaments')} />
+                        <OptionCard icon="spade" title={copy.games.cash.title} subtitle={copy.games.cash.subtitle} selected={answers.games.includes('cash')} onPress={() => pick('cash')} />
+                        <OptionCard icon="users" title={copy.games.home.title} subtitle={copy.games.home.subtitle} selected={answers.games.includes('home')} onPress={() => pick('home')} />
                     </View>
                 </StepShell>
             );
@@ -293,10 +278,10 @@ function OnboardingScreen() {
             content = (
                 <StepShell
                     {...shell}
-                    cta="Continue" onNext={() => void findProfile()} ctaDisabled={!handle}
-                    secondary={{ label: 'I don’t post yet', onPress: noHandle }}
+                    cta={i18n.common.continue} onNext={() => void findProfile()} ctaDisabled={!handle}
+                    secondary={{ label: copy.handle.noHandle, onPress: noHandle }}
                 >
-                    <StepCopy overline="3 of 3 · Your channel" title={'Where can people\nfind you?'} body="Pick where you post and enter your handle. We grab your profile photo and take your colours from it." />
+                    <StepCopy overline={copy.handle.overline} title={copy.handle.title} body={copy.handle.body} />
                     <HandleForm
                         platform={platform}
                         handle={answers.handle}
@@ -315,18 +300,18 @@ function OnboardingScreen() {
             content = (
                 <StepShell
                     {...shell}
-                    cta={found ? 'Yes, that’s me' : state === 'missing' ? 'Pick a photo' : 'Yes, that’s me'}
+                    cta={state === 'missing' ? copy.confirm.pickPhoto : copy.confirm.yes}
                     ctaDisabled={state === 'loading'}
                     ctaLoading={busy}
                     onNext={() => (found ? confirmProfile(photo) : void choosePhoto())}
                     secondary={state === 'loading' ? undefined : found
-                        ? { label: 'Change photo', onPress: () => void choosePhoto(), disabled: busy }
-                        : { label: 'Use the default look', onPress: () => confirmProfile(null) }}
+                        ? { label: copy.confirm.changePhoto, onPress: () => void choosePhoto(), disabled: busy }
+                        : { label: copy.confirm.useDefault, onPress: () => confirmProfile(null) }}
                 >
                     {found || state === 'loading' ? (
-                        <StepCopy overline="Found you" title="Is this you?" body="We sign your posts with this and give them a look from the colours in your photo. Change it any time in Your brand." />
+                        <StepCopy overline={copy.confirm.foundOverline} title={copy.confirm.foundTitle} body={copy.confirm.foundBody} />
                     ) : (
-                        <StepCopy overline="Almost there" title="Add your photo" body={`We couldn’t get your photo from ${PLATFORM_NAME[platform]}. Pick it from your camera roll and we’ll take your colours from it.`} />
+                        <StepCopy overline={copy.confirm.missingOverline} title={copy.confirm.missingTitle} body={copy.confirm.missingBody(PLATFORM_NAME[platform])} />
                     )}
                     {stage(<ConfirmVisual state={state} handle={handle} platformName={PLATFORM_NAME[platform]} avatar={photo?.avatar ?? null} colors={colors} />)}
                 </StepShell>
@@ -336,8 +321,8 @@ function OnboardingScreen() {
 
         case 'notifications':
             content = (
-                <StepShell {...shell} cta="Turn on notifications" onNext={() => void allowNotifications()} secondary={{ label: 'Not now', onPress: finish }}>
-                    <StepCopy overline="One last thing" title={'Get a ping when\nit’s ready to post.'} body="Hand reels finish in the background. Put your phone away and play; we’ll tell you when they’re ready to post." />
+                <StepShell {...shell} cta={copy.notifications.cta} onNext={() => void allowNotifications()} secondary={{ label: i18n.common.notNow, onPress: finish }}>
+                    <StepCopy overline={copy.notifications.overline} title={copy.notifications.title} body={copy.notifications.body} />
                     {stage(<LockScreenVisual width={stageW} />)}
                 </StepShell>
             );
@@ -378,7 +363,7 @@ function HandleForm({ platform, handle, onPlatform, onHandle, onSubmit }: {
                 })}
             </View>
             <View style={{ gap: 8 }}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>{`Your ${PLATFORM_NAME[platform]} handle`}</Text>
+                <Text style={[t.overline, { color: c.textTertiary }]}>{copy.handle.label(PLATFORM_NAME[platform])}</Text>
                 <View style={[styles.field, focused && { borderColor: c.accent, borderWidth: 1.5 }]}>
                     <Text style={[t.labelL, { fontFamily: font.sansMedium, color: c.textTertiary }]}>@</Text>
                     <TextInput
@@ -387,7 +372,7 @@ function HandleForm({ platform, handle, onPlatform, onHandle, onSubmit }: {
                         onFocus={() => setFocused(true)}
                         onBlur={() => setFocused(false)}
                         onSubmitEditing={onSubmit}
-                        placeholder="yourname"
+                        placeholder={copy.handle.placeholder}
                         placeholderTextColor={c.textTertiary}
                         selectionColor={c.accentInk}
                         autoCapitalize="none"
@@ -401,7 +386,7 @@ function HandleForm({ platform, handle, onPlatform, onHandle, onSubmit }: {
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Icon name="shield" size={16} color={c.textTertiary} />
-                <Text style={[t.bodyS, { flex: 1, color: c.textTertiary }]}>We only look up your public profile photo. We never post for you.</Text>
+                <Text style={[t.bodyS, { flex: 1, color: c.textTertiary }]}>{copy.handle.privacy}</Text>
             </View>
         </View>
     );
@@ -422,15 +407,13 @@ function Welcome({ width, onStart, onSignIn }: { width: number; onStart: () => v
             </View>
             <View style={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14 }}>
                 <Text style={t.displayL} accessibilityRole="header">
-                    {'Every tournament,\n'}<Text style={{ color: c.textTertiary }}>ready to post.</Text>
+                    {copy.welcome.titleStart}<Text style={{ color: c.textTertiary }}>{copy.welcome.titleEnd}</Text>
                 </Text>
-                <Text style={[t.bodyL, { color: c.textSecondary }]}>
-                    Hand reels, stack updates, recaps and vlogs from the phone in your pocket. AI does the editing; you keep playing.
-                </Text>
+                <Text style={[t.bodyL, { color: c.textSecondary }]}>{copy.welcome.body}</Text>
             </View>
             <View style={{ paddingHorizontal: 24, gap: 6 }}>
-                <Button label="Get started" onPress={onStart} />
-                <Button label="I already have an account" variant="ghost" onPress={onSignIn} />
+                <Button label={copy.welcome.start} onPress={onStart} />
+                <Button label={copy.welcome.haveAccount} variant="ghost" onPress={onSignIn} />
             </View>
         </View>
     );

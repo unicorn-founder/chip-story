@@ -13,20 +13,24 @@
 // drafts doesn't encode all at once.
 //
 // The same row records the Ready sheet's "Let Poker Creator feature this hand"
-// switch: whether the user left it on, when, and which wording they saw. It
-// starts from the account's setting (user_metadata.feature_hands, on unless
-// turned off in Profile); turning that off withdraws every clip.
+// switch: whether the user left it on, when, and which wording they saw (its
+// version and the language it was shown in: "2026-11-09 de"). It starts from
+// the account's setting (user_metadata.feature_hands, on unless turned off in
+// Profile); turning that off withdraws every clip.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '@/services/supabase';
 import { CLIP_DIR, allDrafts, draftRestored, getDraft, updateHandDraft, workDir, type ClipUpload, type HandDraft } from '@/lib/hand/store';
 import { encodeForUpload } from '@/lib/hand/video';
+import { lang, t } from '@/lib/i18n';
 
 const BUCKET = 'hand-clips';
 /** Tries per clip, interrupted ones included, before it is left alone. */
 const MAX_ATTEMPTS = 5;
 /** The version of the Ready sheet's featuring wording; change it whenever that wording changes. */
 export const FEATURE_TERMS = '2026-11-09';
+/** What a row records as the wording the user saw: its version, and the language it was in. */
+const TERMS_SEEN = `${FEATURE_TERMS} ${lang}`;
 
 const queued = new Set<string>();
 let queue: Promise<void> = Promise.resolve();
@@ -100,7 +104,7 @@ async function saveRow(d: HandDraft, userId: string, extra: Record<string, unkno
         path: `${userId}/${d.id}.mp4`,
         duration_s: d.clip.duration > 0 ? d.clip.duration : null,
         filmed_at: d.clip.createdAt ? new Date(d.clip.createdAt).toISOString() : null,
-        ...(d.feature ? { feature_ok: d.feature.ok, feature_ok_at: new Date(d.feature.at).toISOString(), feature_terms: FEATURE_TERMS } : {}),
+        ...(d.feature ? { feature_ok: d.feature.ok, feature_ok_at: new Date(d.feature.at).toISOString(), feature_terms: TERMS_SEEN } : {}),
         updated_at: new Date().toISOString(),
         ...extra,
     }, { onConflict: 'user_id,draft_id' });
@@ -133,7 +137,7 @@ export async function recordFeature(id: string, ok: boolean) {
  */
 export async function setFeatureHands(on: boolean) {
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) throw new Error('Sign in first.');
+    if (!session) throw new Error(t.reel.errors.signInFirst);
     const { error } = await supabase.auth.updateUser({ data: { feature_hands: on } });
     if (error) throw error;
     if (on) return;
@@ -142,7 +146,7 @@ export async function setFeatureHands(on: boolean) {
         if (d.feature?.ok) updateHandDraft((x) => ({ ...x, feature: { ok: false, at } }), d.id);
     }
     const { error: rowsError } = await supabase.from('hand_clips')
-        .update({ feature_ok: false, feature_ok_at: new Date(at).toISOString(), feature_terms: FEATURE_TERMS, updated_at: new Date(at).toISOString() })
+        .update({ feature_ok: false, feature_ok_at: new Date(at).toISOString(), feature_terms: TERMS_SEEN, updated_at: new Date(at).toISOString() })
         .eq('user_id', session.user.id)
         .eq('feature_ok', true);
     if (rowsError) throw rowsError;

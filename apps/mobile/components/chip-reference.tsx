@@ -18,7 +18,10 @@ import { chipColor, color, radius, type } from '@/constants/design';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { FrameBrackets, Glow, PokerChip } from '@/components/cs/art';
 import { Icon } from '@/components/cs/icon';
-import { formatNumber } from '@/components/cs/layout';
+import { colorLabel } from '@/components/event/chip-capture';
+import { formatNumber, t } from '@/lib/i18n';
+
+const copy = t.chips.chipSetup;
 
 /** A chip being set up: a photo, what the analysis read from it, and whether it is already saved. */
 export interface ChipDraft {
@@ -66,8 +69,8 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
             <Animated.View pointerEvents="none" style={[styles.flash, { opacity: flashAnim }]} />
 
             <View style={[styles.camTop, { top: insets.top }]}>
-                <IconButton icon="close" variant="glass" onPress={onClose} accessibilityLabel="Close camera" />
-                <Text style={type.titleM}>Photograph chip face</Text>
+                <IconButton icon="close" variant="glass" onPress={onClose} accessibilityLabel={copy.closeCamera} />
+                <Text style={type.titleM}>{copy.cameraTitle}</Text>
                 <View style={{ width: 44 }} />
             </View>
 
@@ -77,9 +80,9 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
                     <Badge
                         dot
                         tone={angleOk ? 'accent' : 'negative'}
-                        label={angleOk ? `${tiltAngle}° — good angle` : `${tiltAngle}° — point down more`}
+                        label={angleOk ? copy.goodAngle(tiltAngle) : copy.pointDown(tiltAngle)}
                     />
-                    <Text style={[type.bodyM, { color: color.textSecondary }]}>Fill the frame · value must be visible</Text>
+                    <Text style={[type.bodyM, { color: color.textSecondary, textAlign: 'center' }]}>{copy.cameraHint}</Text>
                 </View>
             </View>
 
@@ -89,7 +92,7 @@ export function ChipFaceCamera({ cameraRef, tiltAngle, angleOk = true, capturing
                         onPress={onCapture}
                         disabled={capturing}
                         accessibilityRole="button"
-                        accessibilityLabel="Take photo"
+                        accessibilityLabel={t.chips.takePhoto}
                         style={[styles.shutter, (!angleOk || capturing) && { opacity: 0.4 }]}
                     >
                         <View style={[styles.shutterInner, { backgroundColor: angleOk ? color.accent : color.textTertiary }]} />
@@ -119,7 +122,7 @@ function ValueInput({ value, onChange, editable = true }: { value: number | null
     const [focused, setFocused] = useState(false);
     return (
         <View style={[styles.valueInput, { borderColor: focused ? color.accentInk : color.borderStrong }]}>
-            <Text style={[type.overline, { color: color.textTertiary }]}>Value</Text>
+            <Text style={[type.overline, { color: color.textTertiary }]}>{copy.value}</Text>
             <TextInput
                 style={[type.numM, styles.valueText]}
                 // Grouped at rest; the plain number while editing, so parseInt reads it back whole.
@@ -190,7 +193,7 @@ export function ChipCard({ chip, onRemove, onChange, variant = 'draft' }: {
                 {chip.analyzing && (
                     <View style={styles.analyzing}>
                         <ActivityIndicator size="small" color={color.accent} />
-                        <Text style={[type.bodyM, { color: color.textSecondary }]}>Analyzing chip…</Text>
+                        <Text style={[type.bodyM, { color: color.textSecondary }]}>{copy.analyzing}</Text>
                     </View>
                 )}
 
@@ -199,25 +202,23 @@ export function ChipCard({ chip, onRemove, onChange, variant = 'draft' }: {
                         <View style={styles.banner}>
                             <Icon name={chip.error === 'inconclusive' ? 'help' : 'alert'} size={16} color={errorTone} />
                             <Text style={[type.bodyS, { color: errorTone, flex: 1 }]}>
-                                {chip.error === 'inconclusive'
-                                    ? 'Could not read chip — enter manually'
-                                    : 'Analysis failed — enter manually'}
+                                {chip.error === 'inconclusive' ? copy.unreadable : copy.failed}
                             </Text>
                         </View>
                         <View style={styles.manualRow}>
                             <ManualField
-                                label="Value"
+                                label={copy.value}
                                 value={chip.value !== null ? String(chip.value) : ''}
                                 onChangeText={(v) => onChange({ value: parseChipValue(v) })}
-                                placeholder="e.g. 5000"
+                                placeholder={copy.valuePlaceholder}
                                 missing={!chip.value}
                                 numeric
                             />
                             <ManualField
-                                label="Color"
-                                value={chip.colorName ?? ''}
+                                label={copy.color}
+                                value={colorLabel(chip.colorName) ?? ''}
                                 onChangeText={(v) => onChange({ colorName: v })}
-                                placeholder="e.g. Yellow"
+                                placeholder={copy.colorPlaceholder}
                                 missing={!chip.colorName}
                             />
                         </View>
@@ -229,7 +230,7 @@ export function ChipCard({ chip, onRemove, onChange, variant = 'draft' }: {
                         <View style={styles.colorRow}>
                             <View style={[styles.colorDot, saved ? styles.colorDotSm : null, { backgroundColor: chip.color ?? color.textTertiary }]} />
                             <Text style={saved ? [type.labelM, { color: color.textSecondary }] : type.labelL} numberOfLines={1}>
-                                {chip.colorName}
+                                {colorLabel(chip.colorName)}
                             </Text>
                         </View>
                         {saved ? (
@@ -242,9 +243,9 @@ export function ChipCard({ chip, onRemove, onChange, variant = 'draft' }: {
             </View>
 
             {variant === 'manage' && !chip.existing && !chip.analyzing && !chip.error && (
-                <Badge label="New" dot style={{ alignSelf: 'center' }} />
+                <Badge label={copy.new} dot style={{ alignSelf: 'center' }} />
             )}
-            <IconButton icon="trash" variant="plain" iconColor={color.negative} onPress={onRemove} accessibilityLabel="Remove chip" />
+            <IconButton icon="trash" variant="plain" iconColor={color.negative} onPress={onRemove} accessibilityLabel={copy.removeChip} />
         </View>
     );
 }
@@ -261,15 +262,15 @@ export function ChipsEmptyState({ body, onPhotograph }: { body: string; onPhotog
                 <PokerChip base={chipColor.black} size={48} style={{ position: 'absolute', left: 88, top: 18, opacity: 0.5 }} />
                 <PokerChip base={chipColor.red} size={64} style={{ position: 'absolute', left: 38, top: 4 }} />
             </View>
-            <Text style={type.titleL}>No chips added yet</Text>
+            <Text style={type.titleL}>{copy.emptyTitle}</Text>
             <Text style={[type.bodyM, { color: color.textSecondary, textAlign: 'center' }]}>{body}</Text>
-            <Button label="Photograph first chip" icon="camera" size="sm" onPress={onPhotograph} style={{ alignSelf: 'center', marginTop: 6 }} />
+            <Button label={copy.photographFirst} icon="camera" size="sm" onPress={onPhotograph} style={{ alignSelf: 'center', marginTop: 6 }} />
         </View>
     );
 }
 
 export function AddChipButton({ onPress }: { onPress: () => void }) {
-    return <Button label="Add another chip" icon="camera" variant="secondary" onPress={onPress} />;
+    return <Button label={copy.addAnother} icon="camera" variant="secondary" onPress={onPress} />;
 }
 
 /** Pinned bottom bar with an optional hint above the action. */

@@ -23,6 +23,9 @@ import { ProgressStep, ScanSheet, type StepStatus } from '@/components/scan/coun
 import { encodeStacks } from '@/components/scan/stack-boxes';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { DEMO_PHOTO_URI } from '@/services/screenshot-fixtures';
+import { t as i18n } from '@/lib/i18n';
+
+const copy = i18n.chips.processing;
 
 // -- Backend wiring: hosts live in services/config.ts --
 const SCAN_PATH = '/api/chips/scan';
@@ -54,7 +57,7 @@ async function postStream(path: string, body: unknown, onEvent: (ev: any) => voi
         },
         body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    if (!res.ok) throw new Error(copy.requestFailed(res.status));
 
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
@@ -139,7 +142,7 @@ function ChipProcessingScreen() {
     const run = useCallback(async () => {
         if (!uri || !eventId) {
             setPhase('error');
-            setErrorMsg('Missing photo or event. Please retake.');
+            setErrorMsg(copy.missingInput);
             return;
         }
         try {
@@ -167,14 +170,15 @@ function ChipProcessingScreen() {
                 } else if (ev.phase === 'count') {
                     outcome.count = { total: ev.total, denominations: ev.denominations, stacks: encodeStacks(ev.stacks, ev.image) };
                 } else if (ev.phase === 'error') {
-                    throw new Error(ev.error ?? 'Something went wrong.');
+                    // The server's own message when it sends one (English), else ours.
+                    throw new Error(ev.error ?? i18n.common.somethingWentWrong);
                 }
             });
             if (abandonedRef.current) return;
 
             if (outcome.invalid) {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                goToCamera(outcome.invalidReason ?? 'Line your stacks up in one row, side by side, then retake.');
+                goToCamera(outcome.invalidReason ?? copy.retakeDefault);
                 return;
             }
             if (outcome.count) {
@@ -186,12 +190,12 @@ function ChipProcessingScreen() {
                 });
                 return;
             }
-            throw new Error('No result returned.');
+            throw new Error(copy.noResult);
         } catch (e: any) {
             if (abandonedRef.current) return;
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             setPhase('error');
-            setErrorMsg(e?.message ?? 'Something went wrong.');
+            setErrorMsg(e?.message ?? i18n.common.somethingWentWrong);
         }
     }, [uri, eventId, goToCamera, goToDetail]);
 
@@ -201,7 +205,7 @@ function ChipProcessingScreen() {
         if (isDemo) {
             setPhase(state === 'error' ? 'error' : 'counting');
             setStackCount(5);
-            if (state === 'error') setErrorMsg('Request failed (502)');
+            if (state === 'error') setErrorMsg(copy.requestFailed(502));
             return;
         }
         run();
@@ -241,8 +245,8 @@ function ChipProcessingScreen() {
     const at = order.indexOf(phase);
     const status = (step: number): StepStatus => (at > step ? 'done' : at === step ? 'active' : 'pending');
     const framed = stackCount != null && stackCount > 0
-        ? `${stackCount} stack${stackCount === 1 ? '' : 's'} in frame`
-        : 'Stacks in frame';
+        ? copy.stacksInFrame(stackCount)
+        : copy.stacksInFrameUnknown;
 
     return (
         <View style={s.container}>
@@ -256,28 +260,28 @@ function ChipProcessingScreen() {
                     <View style={[s.errorTile, { backgroundColor: c.amberSoft }]}>
                         <Icon name="alert" size={22} color={c.amber} />
                     </View>
-                    <Text style={t.titleL}>We couldn{'’'}t count this one</Text>
+                    <Text style={t.titleL}>{copy.errorTitle}</Text>
                     <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Something went wrong reading this photo. Retake it, or type the number {'—'} it takes three seconds.
+                        {copy.errorBody}
                     </Text>
                     {errorMsg ? <Text style={[t.numS, { color: c.textTertiary }]}>{errorMsg}</Text> : null}
                     <View style={s.actions}>
-                        <Button label="Retake photo" icon="camera" onPress={retake} />
-                        <Button label="Type the number" icon="pencil" variant="secondary" onPress={enterManually} />
-                        <Button label="Try this photo again" variant="ghost" onPress={retry} />
+                        <Button label={i18n.chips.retakePhoto} icon="camera" onPress={retake} />
+                        <Button label={copy.typeNumber} icon="pencil" variant="secondary" onPress={enterManually} />
+                        <Button label={copy.tryPhotoAgain} variant="ghost" onPress={retry} />
                     </View>
                 </ScanSheet>
             ) : (
                 <ScanSheet>
-                    <Text style={[t.titleL, s.center]}>Counting your chips</Text>
+                    <Text style={[t.titleL, s.center]}>{copy.title}</Text>
                     <View style={s.steps}>
-                        <ProgressStep label={at > 0 ? 'Photo uploaded' : 'Uploading photo'} status={status(0)} />
-                        <ProgressStep label={at > 1 ? framed : 'Checking the framing'} status={status(1)} />
+                        <ProgressStep label={at > 0 ? copy.uploaded : copy.uploading} status={status(0)} />
+                        <ProgressStep label={at > 1 ? framed : copy.checkingFraming} status={status(1)} />
                         {/* The pipeline counts and reads values in the same pass, so both run together. */}
-                        <ProgressStep label="Counting chips per stack" status={status(2)} />
-                        <ProgressStep label="Reading chip values" status={status(2)} />
+                        <ProgressStep label={copy.countingStacks} status={status(2)} />
+                        <ProgressStep label={copy.readingValues} status={status(2)} />
                     </View>
-                    <Button label="Cancel" variant="ghost" onPress={cancel} />
+                    <Button label={i18n.common.cancel} variant="ghost" onPress={cancel} />
                 </ScanSheet>
             )}
         </View>

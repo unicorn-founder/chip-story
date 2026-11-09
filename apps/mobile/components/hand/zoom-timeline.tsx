@@ -18,6 +18,7 @@ import { font, radius } from '@/constants/design';
 import { Icon } from '@/components/cs/icon';
 import { useEditorColors } from '@/components/editor/chrome';
 import { TRACK_INSET } from '@/components/hand/reel-tracks';
+import { formatNumber, t as tr } from '@/lib/i18n';
 
 /** At the most zoomed, one second of the clip is this many points wide. */
 const MAX_PER_SEC = 140;
@@ -181,13 +182,13 @@ export function ZoomTimeline({ duration, t, zoom, onZoom, locked, scrollX, strip
             </ScrollView>
             {view.w ? (
                 <View style={[s.zoom, { backgroundColor: e.deck, borderColor: e.line }]}>
-                    <Pressable onPress={() => step(-1)} disabled={zoom <= 1} hitSlop={6} accessibilityLabel="Zoom out of the timeline" style={s.zoomButton}>
+                    <Pressable onPress={() => step(-1)} disabled={zoom <= 1} hitSlop={6} accessibilityLabel={tr.hand.zoom.out} style={s.zoomButton}>
                         <Icon name="minus" size={13} color={zoom <= 1 ? e.faint : e.fg} />
                     </Pressable>
-                    <Pressable onPress={fit} disabled={zoom <= 1} hitSlop={4} accessibilityLabel="Show the whole clip">
-                        <Text style={[s.zoomText, { color: zoom > 1 ? e.fg : e.muted }]}>{zoom > 1 ? `${zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}×` : 'Zoom'}</Text>
+                    <Pressable onPress={fit} disabled={zoom <= 1} hitSlop={4} accessibilityLabel={tr.hand.zoom.fit}>
+                        <Text style={[s.zoomText, { color: zoom > 1 ? e.fg : e.muted }]}>{zoom > 1 ? `${formatNumber(zoom, { minimumFractionDigits: zoom < 10 ? 1 : 0, maximumFractionDigits: zoom < 10 ? 1 : 0 })}×` : tr.hand.zoom.label}</Text>
                     </Pressable>
-                    <Pressable onPress={() => step(1)} disabled={zoom >= top} hitSlop={6} accessibilityLabel="Zoom into the timeline" style={s.zoomButton}>
+                    <Pressable onPress={() => step(1)} disabled={zoom >= top} hitSlop={6} accessibilityLabel={tr.hand.zoom.in} style={s.zoomButton}>
                         <Icon name="plus" size={13} color={zoom >= top ? e.faint : e.fg} />
                     </Pressable>
                 </View>

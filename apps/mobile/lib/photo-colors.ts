@@ -11,6 +11,7 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { decode as decodeJpeg } from 'jpeg-js';
 import { base64ToBytes } from '@/lib/frame-check';
+import { t } from '@/lib/i18n';
 
 export type PhotoColors = { primary: string; secondary: string | null };
 
@@ -53,20 +54,23 @@ export async function photoColors(uri: string): Promise<PhotoColors | null> {
     return { primary: colourOf(first), secondary: second === undefined ? null : colourOf(second) };
 }
 
-/** "Teal and gold", "Teal", from the colours photoColors() returned. */
+/** "Teal and gold", "Teal", from the colours photoColors() returned, in the app's language. Display only. */
 export function colorsName(c: PhotoColors): string {
     const a = hueName(c.primary);
     const b = c.secondary ? hueName(c.secondary) : null;
-    const name = b && b !== a ? `${a} and ${b}` : a;
+    const { hues, pair } = t.events.brandColors;
+    const name = b && b !== a ? pair(hues[a], hues[b]) : hues[a];
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-const HUE_NAMES: [number, string][] = [
+type Hue = keyof typeof t.events.brandColors.hues;
+
+const HUE_NAMES: [number, Hue][] = [
     [12, 'red'], [38, 'orange'], [58, 'gold'], [85, 'lime'], [150, 'green'], [185, 'teal'],
     [205, 'cyan'], [245, 'blue'], [265, 'indigo'], [295, 'violet'], [325, 'magenta'], [348, 'pink'], [360, 'red'],
 ];
 
-function hueName(hex: string): string {
+function hueName(hex: string): Hue {
     const n = parseInt(hex.slice(1), 16);
     const [h] = toHsl((n >> 16) & 255, (n >> 8) & 255, n & 255);
     return HUE_NAMES.find(([max]) => h < max)?.[1] ?? 'red';

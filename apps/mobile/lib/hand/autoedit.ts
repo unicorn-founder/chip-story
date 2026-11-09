@@ -20,7 +20,9 @@
 // TikTok all leave clear (lib/hand/platforms SAFE) — left of their button
 // columns, between their top and bottom bars — and nothing depends on seeing a
 // face. Every piece is an ordinary layer the user can move, restyle,
-// retime or delete. Pure: the draft and its overlay states in, layers out.
+// retime or delete. Its texts are written in the app's language (lib/hand/words,
+// lib/i18n/poker), the language the reel goes out in. Pure: the draft and its
+// overlay states in, layers out.
 
 import { BOX, DEFAULT_LAYOUT, MEDIA_W, centredInSafe, fitSafe, newLayerId, type BadgeLayer, type HandDraft, type ReelLayer, type StampKind, type TextLayer, type TextLook } from '@/lib/hand/store';
 import { formatChips } from '@/lib/hand/hand';
@@ -32,6 +34,7 @@ import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand
 import { onColor, type ReelStyle } from '@/lib/hand/style';
 import { brandOf, type CreatorProfile } from '@/lib/hand/creator';
 import { SAFE } from '@/lib/hand/platforms';
+import { poker } from '@/lib/i18n/poker';
 
 /** Fades for any text the user adds, and the hook's. */
 export const TEXT_FADES = { fadeIn: 0.25, fadeOut: 0.3 } as const;
@@ -215,7 +218,7 @@ export function kitLayout(d: HandDraft, states: OverlayState[], kit: Kit, { styl
     if (d.kind === 'allin' && from >= 1.5) {
         const at = Math.min(1.2, from * 0.4);
         const me = d.players.find((p) => p.me);
-        const text = me?.stack ? `All in ${formatChips(me.stack)}` : 'All in';
+        const text = me?.stack ? `${poker.allIn} ${formatChips(me.stack)}` : poker.allIn;
         // Before the hands are shown there are no plates or board yet: the space under the hook.
         layers.push(bubble('allin', text, { from: at, to: from - 0.05 }, PRIORITY.allin, 'allin', { top: platesY + bubbleHeight(kit, 'check') + 8, bottom: bottom - 8 }));
     }

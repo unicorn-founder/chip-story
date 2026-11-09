@@ -16,6 +16,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
+import { formatDate, t as i18n } from '@/lib/i18n';
 import { supabase } from '@/services/supabase';
 import { analytics } from '@/services/mixpanel';
 import { CURRENCIES, getOnboardingAnswers } from '@/services/onboarding';
@@ -46,9 +47,9 @@ export default function AddEventRoute() {
 const STEPS = 4;
 
 const GAMES: { key: GameType; sub: string }[] = [
-    { key: 'tournament', sub: 'Buy-in, starting stack, field size, finish place' },
-    { key: 'cash', sub: 'Buy-in and top-ups, profit per session' },
-    { key: 'home', sub: 'Friends and small stakes — mostly for the story' },
+    { key: 'tournament', sub: i18n.events.addEvent.gameSubs.tournament },
+    { key: 'cash', sub: i18n.events.addEvent.gameSubs.cash },
+    { key: 'home', sub: i18n.events.addEvent.gameSubs.home },
 ];
 
 /** Typed text stays as typed and is saved with parseInt; at rest it shows grouped ("10,000"). */
@@ -65,12 +66,12 @@ function isoDate(ddmmyyyy: string): string | null {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-/** "03/11/2026" → "Nov 3, 2026"; anything unparseable is shown as typed. */
+/** "03/11/2026" → "Nov 3, 2026" in the app's language; anything unparseable is shown as typed. */
 function readableDate(ddmmyyyy: string) {
     const iso = isoDate(ddmmyyyy);
     if (!iso) return ddmmyyyy;
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return formatDate(new Date(y, m - 1, d), { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function demoChips(): ChipDraft[] {
@@ -93,6 +94,7 @@ function AddEvent() {
     const [gameType, setGameType] = useState<GameType>('tournament');
     const [name, setName] = useState(demo ? 'WSOP Main Event 2026' : '');
     const [location, setLocation] = useState(demo ? 'Las Vegas, United States' : '');
+    // Always typed day/month/year, whatever the language: isoDate() parses it back.
     const [date, setDate] = useState(demo ? '03/03/2026' : new Date().toLocaleDateString('en-GB'));
     const [currency, setCurrency] = useState('USD');
     const [currencyOpen, setCurrencyOpen] = useState(false);
@@ -148,7 +150,7 @@ function AddEvent() {
         try {
             const { status } = await Location.requestForegroundPermissionsAsync();
             if (status !== 'granted') {
-                Alert.alert('Location needed', 'Please allow location access in Settings.');
+                Alert.alert(i18n.events.addEvent.locationNeeded, i18n.events.addEvent.locationNeededBody);
                 return;
             }
             const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -158,10 +160,10 @@ function AddEvent() {
                 setLocation(label);
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             } else {
-                Alert.alert('Could not resolve city', 'Try entering the location manually.');
+                Alert.alert(i18n.events.addEvent.cityFailed, i18n.events.addEvent.cityFailedBody);
             }
         } catch {
-            Alert.alert('Location failed', 'Could not detect location. Try again or enter manually.');
+            Alert.alert(i18n.events.addEvent.locationFailed, i18n.events.addEvent.locationFailedBody);
         } finally {
             setLocating(false);
         }
@@ -171,7 +173,7 @@ function AddEvent() {
         if (demo) return; // screenshot builds never write
         const iso = isoDate(date);
         if (!iso) {
-            Alert.alert('Check the date', 'Use day/month/year, e.g. 03/11/2026.');
+            Alert.alert(i18n.events.addEvent.checkDate, i18n.events.addEvent.checkDateBody);
             setStep(1);
             return;
         }
@@ -179,7 +181,7 @@ function AddEvent() {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         try {
             const { data: { user } } = await supabase.auth.getUser();
-            if (!user) throw new Error('Not authenticated');
+            if (!user) throw new Error(i18n.events.shared.notSignedIn);
             const buyInNum = buyIn ? parseInt(buyIn, 10) : null;
             const stackNum = startingStack ? parseInt(startingStack, 10) : null;
 
@@ -211,7 +213,8 @@ function AddEvent() {
 
             await saveEventChips(event.id, capture.chips);
             if (playingNow && stackNum) {
-                await insertTypedSnapshot({ eventId: event.id, total: stackNum, notes: 'Starting stack' });
+                // The note is the user's own text once saved, so it is written in their language.
+                await insertTypedSnapshot({ eventId: event.id, total: stackNum, notes: i18n.events.addEvent.startingStack });
             }
 
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -220,18 +223,19 @@ function AddEvent() {
         } catch (e) {
             console.error('create event error:', e);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-            Alert.alert('Save failed', e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+            Alert.alert(i18n.events.shared.saveFailed, e instanceof Error ? e.message : i18n.common.somethingWentWrongRetry);
             setSaving(false);
         }
     }
 
     if (capture.cameraOpen) return <CaptureCamera capture={capture} />;
 
+    const copy = i18n.events.addEvent;
     const heading = [
-        { title: 'What are you playing?', sub: 'Sets the fields you need and how results are counted.' },
-        { title: `${GAME_LABEL[gameType]} details`, sub: null },
-        { title: 'Chips', sub: 'Photograph each denomination once, so scans can read values. Same casino as before? Reuse your set.' },
-        { title: 'Looks right?', sub: null },
+        { title: copy.whatPlaying, sub: copy.whatPlayingSub },
+        { title: copy.detailsTitle[gameType], sub: null },
+        { title: copy.chips, sub: i18n.events.shared.chipsIntro },
+        { title: copy.looksRight, sub: null },
     ][step];
 
     const canContinue = [
@@ -245,8 +249,8 @@ function AddEvent() {
         <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={[s.fill, { paddingTop: insets.top }]}>
                 <NavBar
-                    title="New event"
-                    subtitle={`Step ${step + 1} of ${STEPS}`}
+                    title={i18n.events.shared.newEvent}
+                    subtitle={copy.step(step + 1, STEPS)}
                     onBack={() => (step > 0 ? go(step - 1) : router.back())}
                     backIcon={step > 0 ? 'chevron-left' : 'close'}
                     right={null}
@@ -278,7 +282,7 @@ function AddEvent() {
                             ))}
                             {recent.length > 0 ? (
                                 <View style={{ gap: 10, marginTop: 8 }}>
-                                    <SectionLabel label="Or repeat a recent one" />
+                                    <SectionLabel label={copy.repeatRecent} />
                                     <View style={s.wrap}>
                                         {recent.map((e) => <Pill key={e.id} label={e.name} onPress={() => repeat(e)} />)}
                                     </View>
@@ -290,27 +294,27 @@ function AddEvent() {
                     {step === 1 ? (
                         <>
                             <FormField
-                                label="Event name"
+                                label={copy.eventName}
                                 value={name}
                                 onChangeText={setName}
-                                placeholder={gameType === 'cash' ? 'Kings 2/5' : gameType === 'home' ? 'Friday Home Game' : 'EPC Super Main Event'}
+                                placeholder={gameType === 'cash' ? 'Kings 2/5' : gameType === 'home' ? copy.homeGamePlaceholder : 'EPC Super Main Event'}
                                 autoFocus={!demo && !name}
                                 autoCapitalize="words"
                             />
                             <FormField
-                                label="Location"
+                                label={copy.location}
                                 value={location}
                                 onChangeText={setLocation}
-                                placeholder="King's Resort, Rozvadov"
+                                placeholder="King’s Resort, Rozvadov"
                                 autoCapitalize="words"
-                                action={{ icon: 'map-pin', label: 'Use my location', onPress: () => void detectLocation(), busy: locating, active: !!location }}
+                                action={{ icon: 'map-pin', label: copy.useMyLocation, onPress: () => void detectLocation(), busy: locating, active: !!location }}
                             />
                             <View style={s.row}>
                                 <View style={s.cell}>
-                                    <FormField label="Date" value={date} onChangeText={setDate} display={readableDate(date)} placeholder="DD/MM/YYYY" mono keyboardType="numbers-and-punctuation" />
+                                    <FormField label={copy.date} value={date} onChangeText={setDate} display={readableDate(date)} placeholder={copy.datePlaceholder} mono keyboardType="numbers-and-punctuation" />
                                 </View>
                                 <View style={s.cell}>
-                                    <FieldButton label="Currency" value={currency} open={currencyOpen} onPress={() => setCurrencyOpen((v) => !v)} />
+                                    <FieldButton label={copy.currency} value={currency} open={currencyOpen} onPress={() => setCurrencyOpen((v) => !v)} />
                                 </View>
                             </View>
                             {currencyOpen ? (
@@ -322,15 +326,15 @@ function AddEvent() {
                             ) : null}
                             <View style={s.row}>
                                 <View style={s.cell}>
-                                    <FormField label="Buy-in" value={buyIn} display={grouped(buyIn)} onChangeText={(v) => setBuyIn(v.replace(/\D/g, ''))} placeholder="1,150" mono keyboardType="number-pad" />
+                                    <FormField label={copy.buyIn} value={buyIn} display={grouped(buyIn)} onChangeText={(v) => setBuyIn(v.replace(/\D/g, ''))} placeholder={formatNumber(1150)} mono keyboardType="number-pad" />
                                 </View>
                                 <View style={s.cell}>
                                     <FormField
-                                        label={gameType === 'cash' ? 'Chips bought' : 'Starting stack'}
+                                        label={gameType === 'cash' ? copy.chipsBought : copy.startingStack}
                                         value={startingStack}
                                         display={grouped(startingStack)}
                                         onChangeText={(v) => setStartingStack(v.replace(/\D/g, ''))}
-                                        placeholder="50,000"
+                                        placeholder={formatNumber(50000)}
                                         mono
                                         keyboardType="number-pad"
                                     />
@@ -338,14 +342,14 @@ function AddEvent() {
                             </View>
                             {tournament ? (
                                 <FormField
-                                    label="Field size (optional)"
+                                    label={copy.fieldSize}
                                     value={fieldSize}
-                                    display={fieldSize ? `${grouped(fieldSize)} players` : ''}
+                                    display={fieldSize ? copy.players(grouped(fieldSize)) : ''}
                                     onChangeText={(v) => setFieldSize(v.replace(/\D/g, ''))}
-                                    placeholder="1,850 players"
+                                    placeholder={copy.players(formatNumber(1850))}
                                     mono
                                     keyboardType="number-pad"
-                                    hint="Lets the app show average stack and your rank"
+                                    hint={copy.fieldHint}
                                 />
                             ) : null}
                         </>
@@ -361,28 +365,26 @@ function AddEvent() {
                                 {location.trim() ? <InfoLine icon="map-pin" text={location.trim()} /> : null}
                                 <InfoLine icon="calendar" text={readableDate(date)} />
                                 <View style={s.tiles}>
-                                    {buyIn ? <Tile value={money(parseInt(buyIn, 10), currency)} label="Buy-in" /> : null}
-                                    {startingStack ? <Tile value={grouped(startingStack)} label={gameType === 'cash' ? 'Chips' : 'Stack'} /> : null}
-                                    {tournament && fieldSize ? <Tile value={grouped(fieldSize)} label="Field" /> : null}
+                                    {buyIn ? <Tile value={money(parseInt(buyIn, 10), currency)} label={copy.buyIn} /> : null}
+                                    {startingStack ? <Tile value={grouped(startingStack)} label={gameType === 'cash' ? copy.tileChips : copy.tileStack} /> : null}
+                                    {tournament && fieldSize ? <Tile value={grouped(fieldSize)} label={copy.tileField} /> : null}
                                 </View>
                                 <View style={s.chipsLine}>
                                     {capture.chips.length > 0 ? (
                                         <>
                                             <ChipStackRow colors={capture.chips.map((x) => x.color)} size={22} />
-                                            <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                                                {capture.chips.length} chip{capture.chips.length === 1 ? '' : 's'}
-                                            </Text>
+                                            <Text style={[t.bodyS, { color: c.textSecondary }]}>{i18n.events.shared.chips(capture.chips.length)}</Text>
                                         </>
                                     ) : (
-                                        <Text style={[t.bodyS, { color: c.textTertiary }]}>No chips yet — add them from the event later</Text>
+                                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{copy.noChips}</Text>
                                     )}
                                 </View>
                             </View>
                             <View style={s.toggle}>
                                 <View style={{ flex: 1, gap: 3 }}>
-                                    <Text style={t.labelL}>I&apos;m playing it now</Text>
+                                    <Text style={t.labelL}>{copy.playingNow}</Text>
                                     <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                                        {startingStack ? 'Opens it on Live and adds the starting stack' : 'Opens it on Live'}
+                                        {startingStack ? copy.playingNowStack : copy.playingNowSub}
                                     </Text>
                                 </View>
                                 <Switch
@@ -399,15 +401,15 @@ function AddEvent() {
 
                 <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
                     {step < STEPS - 1 ? (
-                        <Button label="Continue" onPress={() => go(step + 1)} disabled={!canContinue} />
+                        <Button label={i18n.common.continue} onPress={() => go(step + 1)} disabled={!canContinue} />
                     ) : (
-                        <Button label="Create event" onPress={() => void create()} loading={saving} />
+                        <Button label={i18n.events.shared.createEvent} onPress={() => void create()} loading={saving} />
                     )}
                     {step === 2 && capture.chips.length === 0 ? (
-                        <Button label="Skip — add chips later" variant="ghost" onPress={() => go(3)} />
+                        <Button label={copy.skipChips} variant="ghost" onPress={() => go(3)} />
                     ) : null}
                     {step === 2 && !capture.ready ? (
-                        <Text style={[t.bodyS, { color: c.textTertiary, textAlign: 'center' }]}>Wait for the reads and fill in any missing values to continue</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary, textAlign: 'center' }]}>{copy.waitForReads}</Text>
                     ) : null}
                 </View>
             </View>

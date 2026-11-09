@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { font, radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
+import { t } from '@/lib/i18n';
 import { useEditorColors } from './chrome';
 import { TEXT_COLORS, TEXT_FONTS, type TextFont } from './model';
 import { TEXT_FAMILY } from './stickers';
@@ -58,13 +59,13 @@ export function TextComposer({ value, onChange, onDone, font: current, onFont, c
                     blurOnSubmit
                     returnKeyType="done"
                     onSubmitEditing={onDone}
-                    placeholder="Type something"
+                    placeholder={t.editor.composer.placeholder}
                     placeholderTextColor={c.textTertiary}
                     selectionColor={c.accentInk}
                     maxLength={120}
                     style={[s.input, { backgroundColor: e.track, color: c.text }]}
                 />
-                <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel="Done" style={[s.done, { backgroundColor: c.accent }]}>
+                <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel={t.common.done} style={[s.done, { backgroundColor: c.accent }]}>
                     <Icon name="check" size={18} color={c.onAccent} />
                 </Pressable>
             </View>
@@ -79,12 +80,12 @@ export function TextComposer({ value, onChange, onDone, font: current, onFont, c
 
             <View style={[s.row, { paddingHorizontal: 16 }]}>
                 {TEXT_COLORS.map((col) => (
-                    <Pressable key={col} onPress={tap(() => onColor(col))} accessibilityLabel={`Colour ${col}`}
+                    <Pressable key={col} onPress={tap(() => onColor(col))} accessibilityLabel={t.editor.composer.colour(col)}
                         style={[s.dot, { backgroundColor: col, borderColor: color.toUpperCase() === col.toUpperCase() ? c.accentInk : e.ring, borderWidth: color.toUpperCase() === col.toUpperCase() ? 3 : 1 }]} />
                 ))}
                 <View style={{ flex: 1 }} />
                 <Pressable onPress={tap(onLabel)} style={[s.pill, { backgroundColor: label ? c.accent : e.chip }]} accessibilityState={{ selected: label }}>
-                    <Text style={[s.pillText, { color: label ? c.onAccent : c.text }]}>Label</Text>
+                    <Text style={[s.pillText, { color: label ? c.onAccent : c.text }]}>{t.editor.composer.label}</Text>
                 </Pressable>
             </View>
         </View>

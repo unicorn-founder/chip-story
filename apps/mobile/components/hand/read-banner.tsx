@@ -15,8 +15,9 @@ import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { openDraft, updateHandDraft, useHandDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
+import { t } from '@/lib/i18n';
 
-const STEP_LABEL = { sampling: 'Sampling the clip', uploading: 'Uploading', overview: 'Finding the hands', board: 'Reading the board' } as const;
+const STEP_LABEL = { sampling: t.hand.banner.sampling, uploading: t.hand.banner.uploading, overview: t.hand.findingHands, board: t.hand.readingBoard };
 
 export function HandReadBanner() {
     return (
@@ -50,8 +51,8 @@ function Banner() {
         if (!busy) updateHandDraft((x) => ({ ...x, readSeen: true }), d.id);
         router.push(busy || step === 'error' ? HAND_ROUTES.reading : nextAfterCards(d));
     };
-    const title = busy ? 'Reading your hand' : step === 'error' ? 'Couldn’t read the clip' : 'Your hand reel is ready';
-    const detail = busy ? STEP_LABEL[step] : step === 'error' ? 'Tap to try again' : 'Tap to check the cards';
+    const title = busy ? t.hand.banner.reading : step === 'error' ? t.hand.banner.failed : t.hand.banner.ready;
+    const detail = busy ? STEP_LABEL[step] : step === 'error' ? t.hand.banner.tapRetry : t.hand.banner.tapCheck;
 
     return (
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { top: insets.top + 6, bottom: undefined }]}>

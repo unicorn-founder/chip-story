@@ -12,17 +12,21 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
-import { abbreviate, formatNumber } from '@/components/cs/layout';
+import { abbreviate } from '@/components/cs/layout';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { frameUri } from '@/lib/hand/video';
 import type { HandDraft } from '@/lib/hand/store';
 import type { Snapshot, EventRow } from '@/services/events';
-import { money, netResult, ordinal } from '@/services/events';
+import { money, netResult } from '@/services/events';
 import type { Moment } from '@/services/moments';
 import { reelSummary, type TimelineEntry } from '@/components/timeline/build';
+import { formatDate, formatNumber, formatTime, t as i18n } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
-const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-const dayOf = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const copy = i18n.chips.timeline;
+const timeOf = (at: number) => formatTime(at);
+const dayOf = (at: number) => formatDate(at, { weekday: 'short', month: 'short', day: 'numeric' });
+const percent = (n: number) => formatNumber(n / 100, { style: 'percent' });
 
 export interface TimelineHandlers {
     onStack: (snap: Snapshot) => void;
@@ -38,7 +42,7 @@ export function Timeline({ entries, event, empty, ...handlers }: TimelineHandler
 }) {
     const { c, t } = useTheme();
     if (entries.length === 0 || (entries.length === 1 && entries[0].kind === 'start' && empty)) {
-        return <Text style={[t.bodyM, { color: c.textTertiary }]}>{empty ?? 'Nothing here yet.'}</Text>;
+        return <Text style={[t.bodyM, { color: c.textTertiary }]}>{empty ?? copy.empty}</Text>;
     }
     const multiDay = new Set(entries.map((e) => new Date(e.at).toDateString())).size > 1;
     return (
@@ -95,16 +99,16 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
             const busted = s.total_value === 0;
             return (
                 <Pressable onPress={() => handlers.onStack(s)} style={({ pressed }) => [{ gap: 8 }, pressed && { opacity: 0.7 }]}>
-                    <Meta at={e.at} label={busted ? 'Busted' : s.source === 'typed' ? 'Stack typed' : 'Stack scanned'} />
+                    <Meta at={e.at} label={busted ? copy.busted : s.source === 'typed' ? copy.stackTyped : copy.stackScanned} />
                     <View style={styles.stackRow}>
-                        {busted ? <Text style={t.titleM}>Out of chips</Text> : <Text style={t.numL}>{formatNumber(s.total_value)}</Text>}
+                        {busted ? <Text style={t.titleM}>{copy.outOfChips}</Text> : <Text style={t.numL}>{formatNumber(s.total_value)}</Text>}
                         {e.delta ? (
                             <Text style={[t.numS, { color: e.delta > 0 ? c.positive : c.negative }]}>
                                 {e.delta > 0 ? '+' : '−'}{formatNumber(Math.abs(e.delta))}
                             </Text>
                         ) : null}
                         <View style={{ flex: 1 }} />
-                        {s.big_blind && !busted ? <Text style={[t.numS, { color: c.textTertiary }]}>{(s.total_value / s.big_blind).toFixed(1)} BB</Text> : null}
+                        {s.big_blind && !busted ? <Text style={[t.numS, { color: c.textTertiary }]}>{i18n.chips.bigBlinds(formatNumber(s.total_value / s.big_blind, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}</Text> : null}
                         {s.photo_url ? <Image source={{ uri: s.photo_url }} style={[styles.scanThumb, { backgroundColor: c.raised }]} contentFit="cover" /> : null}
                     </View>
                     {s.notes ? <Text style={[t.bodyS, { color: c.textSecondary }]}>{s.notes}</Text> : null}
@@ -112,16 +116,18 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
             );
         }
         case 'blinds':
-            return <Small at={e.at} text={`Blinds up to ${abbreviate(e.bigBlind / 2)} / ${abbreviate(e.bigBlind)}`} />;
+            return <Small at={e.at} text={copy.blindsUp(abbreviate(e.bigBlind / 2), abbreviate(e.bigBlind))} />;
         case 'start':
-            return <Small at={e.at} text={e.stack ? `Started with ${formatNumber(e.stack)}` : 'Started'} />;
+            return <Small at={e.at} text={e.stack ? copy.startedWith(formatNumber(e.stack)) : copy.started} />;
         case 'finish': {
             const net = netResult(event);
-            const place = event.finish_place ? `${ordinal(event.finish_place)}${event.field_size ? ` of ${formatNumber(event.field_size)}` : ''}` : null;
-            const word = event.result === 'busted' ? 'Busted' : event.result === 'won' ? 'Won' : 'Cashed';
+            const place = event.finish_place
+                ? copy.finishPlace(event.finish_place, formatNumber(event.finish_place), event.field_size ? formatNumber(event.field_size) : null)
+                : null;
+            const word = event.result === 'busted' ? copy.busted : event.result === 'won' ? copy.won : copy.cashed;
             return (
                 <View style={{ gap: 8 }}>
-                    <Meta at={e.at} label="Finished" />
+                    <Meta at={e.at} label={copy.finished} />
                     <View style={styles.stackRow}>
                         <Text style={t.titleM}>{place ? `${word} · ${place}` : word}</Text>
                         <View style={{ flex: 1 }} />
@@ -133,7 +139,7 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
         case 'photo':
             return (
                 <Pressable onLongPress={() => handlers.onMomentLongPress?.(e.moment)} style={{ gap: 10 }}>
-                    <Meta at={e.at} label="Photo" />
+                    <Meta at={e.at} label={copy.photo} />
                     <Image source={{ uri: e.moment.photo_url ?? undefined }} style={[styles.photo, { backgroundColor: c.raised }]} contentFit="cover" transition={150} />
                     {e.moment.body ? <Text style={[t.bodyM, { color: c.textSecondary }]}>{e.moment.body}</Text> : null}
                 </Pressable>
@@ -141,7 +147,7 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
         case 'note':
             return (
                 <Pressable onLongPress={() => handlers.onMomentLongPress?.(e.moment)} style={{ gap: 10 }}>
-                    <Meta at={e.at} label="Note" />
+                    <Meta at={e.at} label={copy.note} />
                     <View style={styles.quote}>
                         <View style={[styles.quoteBar, { backgroundColor: c.amber }]} />
                         <Text style={[t.bodyM, { flex: 1 }]}>{e.moment.body}</Text>
@@ -151,7 +157,7 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
         case 'reel':
             return (
                 <View style={{ gap: 10 }}>
-                    <Meta at={e.at} label="Hand reel" />
+                    <Meta at={e.at} label={copy.handReel} />
                     <ReelCard d={e.draft} onPress={() => handlers.onReel(e.draft)} onLongPress={() => handlers.onReelLongPress?.(e.draft)} />
                 </View>
             );
@@ -173,7 +179,7 @@ function ReelCard({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => vo
     const r = reelSummary(d);
     const thumb = d.frames ? frameUri(d.frames.dir, Math.floor(d.frames.count / 2)) : d.clip.thumbUri;
     const secs = Math.round(d.clip.duration);
-    const outcome = r.reading ? 'Reading the cards…' : r.failed ? 'Couldn’t read it' : r.outcome === 'won' ? 'Won the pot' : r.outcome === 'lost' ? 'Lost the pot' : r.outcome === 'split' ? 'Split pot' : null;
+    const outcome = r.reading ? copy.reading : r.failed ? copy.readFailed : r.outcome === 'won' ? copy.wonPot : r.outcome === 'lost' ? copy.lostPot : r.outcome === 'split' ? copy.splitPot : null;
     const outcomeColor = r.outcome === 'won' ? c.positive : r.outcome === 'lost' ? c.negative : c.textTertiary;
     return (
         <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [styles.reel, { backgroundColor: c.surface }, pressed && { opacity: 0.85 }]}>
@@ -189,7 +195,7 @@ function ReelCard({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => vo
                         <PlayingCard code={r.me[1]} size="s" />
                         {r.them ? (
                             <>
-                                <Text style={[t.caption, { color: c.textTertiary, marginHorizontal: 2 }]}>vs</Text>
+                                <Text style={[t.caption, { color: c.textTertiary, marginHorizontal: 2 }]}>{copy.vs}</Text>
                                 <PlayingCard code={r.them[0]} size="s" />
                                 <PlayingCard code={r.them[1]} size="s" />
                             </>
@@ -207,8 +213,8 @@ function ReelCard({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => vo
                             <View style={{ flex: Math.max(r.equity[1], 1), backgroundColor: c.raised, borderRadius: 3 }} />
                         </View>
                         <View style={styles.eqLabels}>
-                            <Text style={[t.numS, { color: c.accentInk }]}>{`You ${r.equity[0]}%`}</Text>
-                            <Text style={[t.numS, { color: c.textTertiary }]}>{`${r.equity[1]}%`}</Text>
+                            <Text style={[t.numS, { color: c.accentInk }]}>{`${poker.you} ${percent(r.equity[0])}`}</Text>
+                            <Text style={[t.numS, { color: c.textTertiary }]}>{percent(r.equity[1])}</Text>
                         </View>
                     </View>
                 ) : null}

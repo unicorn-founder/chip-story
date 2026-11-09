@@ -9,6 +9,8 @@ import type { EventWithSnapshots, Snapshot } from '@/services/events';
 import type { Moment } from '@/services/moments';
 import { layersOf, type HandDraft } from '@/lib/hand/store';
 import type { CardCode } from '@/lib/hand/cards';
+import { t } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
 export type TimelineEntry =
     | { kind: 'stack'; id: string; at: number; snap: Snapshot; delta: number | null }
@@ -22,11 +24,11 @@ export type TimelineEntry =
 export type TimelineFilter = 'all' | 'stacks' | 'photos' | 'reels' | 'notes';
 
 export const TIMELINE_FILTERS: { key: TimelineFilter; label: string }[] = [
-    { key: 'all', label: 'All' },
-    { key: 'stacks', label: 'Stacks' },
-    { key: 'photos', label: 'Photos' },
-    { key: 'reels', label: 'Reels' },
-    { key: 'notes', label: 'Notes' },
+    { key: 'all', label: t.chips.timeline.filters.all },
+    { key: 'stacks', label: t.chips.timeline.filters.stacks },
+    { key: 'photos', label: t.chips.timeline.filters.photos },
+    { key: 'reels', label: t.chips.timeline.filters.reels },
+    { key: 'notes', label: t.chips.timeline.filters.notes },
 ];
 
 const ms = (iso: string) => new Date(iso).getTime();
@@ -135,7 +137,7 @@ export function reelSummary(d: HandDraft): ReelSummary {
     return {
         me: me?.cards ?? null,
         them: them?.cards ?? null,
-        title: hook?.kind === 'text' && hook.text.trim() ? hook.text : d.kind === 'allin' ? 'All-in' : 'Hand',
+        title: hook?.kind === 'text' && hook.text.trim() ? hook.text : d.kind === 'allin' ? poker.allIn : t.chips.timeline.hand,
         equity,
         outcome,
         reading: step !== 'done' && step !== 'error',

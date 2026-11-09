@@ -10,6 +10,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { workDir } from '@/lib/hand/read';
 import { composite, posterFrame, toUri, type CompositeExtras, type OverlayLayer } from '@/lib/hand/video';
+import { t } from '@/lib/i18n';
 
 export interface ExportedReel {
     uri: string;
@@ -25,7 +26,7 @@ export async function exportDir(id: string): Promise<string> {
 
 async function saveToPhotos(uri: string): Promise<void> {
     const p = await MediaLibrary.requestPermissionsAsync(true);
-    if (!p.granted) throw new Error('Allow Poker Creator to add to Photos to save the reel.');
+    if (!p.granted) throw new Error(t.reel.errors.photos);
     await MediaLibrary.saveToLibraryAsync(uri);
 }
 

@@ -26,6 +26,9 @@ import { insertAction, openStreet, removeAction, replaceAction, streetView, type
 import { HAND_ROUTES } from '@/lib/hand/routes';
 import { BOARD_AT, STREETS, clock, clockTenths } from '@/lib/hand/timeline';
 import { initials, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
+import { formatNumber, t as tr } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
+import { playerName } from '@/lib/i18n/hand/names';
 
 export default function HandBettingRoute() {
     return (
@@ -35,8 +38,8 @@ export default function HandBettingRoute() {
     );
 }
 
-const STREET_NAME: Record<Street, string> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
-const SIZES = [{ label: '½', f: 1 / 2 }, { label: '⅔', f: 2 / 3 }, { label: 'Pot', f: 1 }];
+const STREET_NAME: Record<Street, string> = { preflop: poker.preflop, flop: poker.flop, turn: poker.turn, river: poker.river };
+const SIZES = [{ label: '½', f: 1 / 2 }, { label: '⅔', f: 2 / 3 }, { label: poker.pot, f: 1 }];
 
 function revealOf(d: HandDraft, s: Street): number | null {
     return s === 'preflop' ? 0 : d.reveals[s];
@@ -50,13 +53,13 @@ function tidy(n: number, bb: number): number {
 
 function describe(a: Action, name: string): string {
     switch (a.type) {
-        case 'bet': return `${name} · Bet ${formatChips(a.to ?? 0)}`;
-        case 'raise': return `${name} · Raise to ${formatChips(a.to ?? 0)}`;
-        case 'call': return `${name} · Call`;
-        case 'check': return `${name} · Check`;
-        case 'fold': return `${name} · Fold`;
-        case 'allin': return `${name} · All-in`;
-        default: return `${name} · Post ${formatChips(a.to ?? 0)}`;
+        case 'bet': return `${name} · ${poker.bet} ${formatChips(a.to ?? 0)}`;
+        case 'raise': return `${name} · ${poker.raiseTo} ${formatChips(a.to ?? 0)}`;
+        case 'call': return `${name} · ${poker.call}`;
+        case 'check': return `${name} · ${poker.check}`;
+        case 'fold': return `${name} · ${poker.fold}`;
+        case 'allin': return `${name} · ${poker.allIn}`;
+        default: return `${name} · ${tr.hand.betting.post} ${formatChips(a.to ?? 0)}`;
     }
 }
 
@@ -77,7 +80,7 @@ function HandBetting() {
     if (!d) {
         return (
             <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title="No hand in progress" actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
+                <StatePanel title={tr.hand.noHand} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
@@ -94,8 +97,8 @@ function HandBetting() {
     const stack = editState.stacks[seat] ?? 0;
     const inFront = editState.streetIn[seat] ?? 0;
     const types: { key: ActionType; label: string }[] = facing > 0
-        ? [{ key: 'call', label: 'Call' }, { key: 'raise', label: 'Raise' }, { key: 'allin', label: 'All-in' }, { key: 'fold', label: 'Fold' }]
-        : [{ key: 'check', label: 'Check' }, { key: 'bet', label: 'Bet' }, { key: 'allin', label: 'All-in' }, { key: 'fold', label: 'Fold' }];
+        ? [{ key: 'call', label: poker.call }, { key: 'raise', label: tr.hand.betting.raise }, { key: 'allin', label: poker.allIn }, { key: 'fold', label: poker.fold }]
+        : [{ key: 'check', label: poker.check }, { key: 'bet', label: poker.bet }, { key: 'allin', label: poker.allIn }, { key: 'fold', label: poker.fold }];
     const chosen = type && types.some((x) => x.key === type) ? type : editing?.type ?? (facing > 0 ? 'call' : 'bet');
     const sizing = chosen === 'bet' || chosen === 'raise';
     const defaultTo = chosen === 'raise' ? tidy(max + (pot + facing) * 0.75, bb) : tidy(inFront + pot * 0.5, bb);
@@ -103,8 +106,8 @@ function HandBetting() {
     const lastT = Math.max(0, ...d.actions.filter((a) => STREETS.indexOf(a.street) <= STREETS.indexOf(current)).map((a) => a.t ?? 0));
     const defaultT = Math.min(d.clip.duration, Math.max(revealOf(d, current) ?? 0, view.acts.length ? lastT + 2 : (revealOf(d, current) ?? lastT) + 1));
     const at = time ?? editing?.t ?? defaultT;
-    const nextStreet = STREETS[STREETS.indexOf(current) + 1] as Street | undefined;
-    const name = (i: number) => (d.players[i]?.me ? 'You' : d.players[i]?.name ?? `Seat ${i + 1}`);
+    const nextStreet = STREETS[STREETS.indexOf(current) + 1] as Exclude<Street, 'preflop'> | undefined;
+    const name = (i: number) => (d.players[i]?.me ? poker.you : d.players[i] ? playerName(d.players[i].name) : tr.hand.seatN(i + 1));
 
     function reset() {
         setEditIndex(null); setSeatOverride(null); setType(null); setAmount(null); setTime(null); setAmountKey((k) => k + 1);
@@ -132,10 +135,10 @@ function HandBetting() {
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
             <NavBar
-                title="Add the betting"
-                subtitle="Step 3 of 3"
+                title={tr.hand.betting.title}
+                subtitle={tr.hand.betting.subtitle}
                 onBack={() => router.back()}
-                right={<Pressable onPress={() => router.dismissTo(HAND_ROUTES.editor)} hitSlop={10}><Text style={[t.labelM, { color: c.accentInk }]}>{d.actions.length ? 'Done' : 'Skip'}</Text></Pressable>}
+                right={<Pressable onPress={() => router.dismissTo(HAND_ROUTES.editor)} hitSlop={10}><Text style={[t.labelM, { color: c.accentInk }]}>{d.actions.length ? tr.common.done : tr.common.skip}</Text></Pressable>}
             />
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
                 <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
@@ -148,25 +151,25 @@ function HandBetting() {
                     <Card style={s.head}>
                         <CardRow gap={4}>
                             {boardCount ? d.board.slice(0, boardCount).map((code, i) => <PlayingCard key={i} code={code} size="s" tone="needed" />) : (
-                                <Text style={[t.bodyS, { color: c.textTertiary }]}>No board yet</Text>
+                                <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.betting.noBoard}</Text>
                             )}
                         </CardRow>
                         <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <Text style={[t.overline, { color: c.textTertiary }]}>Pot</Text>
+                            <Text style={[t.overline, { color: c.textTertiary }]}>{poker.pot}</Text>
                             <Text style={t.numM}>{formatChips(view.potStart)}{view.state.pot !== view.potStart ? ` → ${formatChips(view.state.pot)}` : ''}</Text>
                         </View>
                     </Card>
 
-                    <SectionLabel label={`${STREET_NAME[current]} action · tap a row to edit`} />
+                    <SectionLabel label={tr.hand.betting.actionHead(STREET_NAME[current])} />
                     {view.acts.length === 0 ? (
                         <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                            {current === 'preflop' && d.clipStartsOnFlop ? 'Optional — the clip starts on the flop.' : 'No action yet. Add the first one below.'}
+                            {current === 'preflop' && d.clipStartsOnFlop ? tr.hand.betting.preflopOptional : tr.hand.betting.noAction}
                         </Text>
                     ) : view.acts.map((x) => {
                         const p = d.players[x.action.seat];
                         const sub = x.action.type === 'bet' || x.action.type === 'raise' || x.action.type === 'allin'
-                            ? `${formatBB(x.after.streetIn[x.action.seat], bb)} · leaves ${formatChips(x.after.stacks[x.action.seat])} behind`
-                            : `pot ${formatChips(x.after.pot)}`;
+                            ? tr.hand.betting.leaves(formatBB(x.after.streetIn[x.action.seat], bb), formatChips(x.after.stacks[x.action.seat]))
+                            : tr.hand.betting.pot(formatChips(x.after.pot));
                         const on = editIndex === x.index;
                         return (
                             <Pressable
@@ -176,7 +179,7 @@ function HandBetting() {
                                 accessibilityRole="button"
                             >
                                 <View style={[s.avatar, p?.me ? { backgroundColor: c.accent } : { backgroundColor: c.raised, borderWidth: 1, borderColor: c.borderStrong }]}>
-                                    <Text style={[t.labelS, { color: p?.me ? c.onAccent : c.text, fontSize: 11 }]}>{p?.me ? 'YOU' : initials(p?.name ?? '?')}</Text>
+                                    <Text style={[t.labelS, { color: p?.me ? c.onAccent : c.text, fontSize: 11 }]}>{p?.me ? poker.you.toUpperCase() : initials(p ? playerName(p.name) : '?')}</Text>
                                 </View>
                                 <View style={{ flex: 1, gap: 2 }}>
                                     <Text style={t.labelL} numberOfLines={1}>{describe(x.action, name(x.action.seat))}</Text>
@@ -193,9 +196,9 @@ function HandBetting() {
                     {view.closed && view.acts.length ? (
                         <View style={s.closed}>
                             <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                                {view.handOver ? 'Everyone else folded · the hand is over'
-                                    : nextStreet ? `${STREET_NAME[current]} closed · the ${nextStreet} comes${revealOf(d, nextStreet) !== null ? ` at ${clock(revealOf(d, nextStreet)!)}` : ''}`
-                                        : 'River closed · on to the showdown'}
+                                {view.handOver ? tr.hand.betting.handOver
+                                    : nextStreet ? tr.hand.betting.closed(STREET_NAME[current], nextStreet, revealOf(d, nextStreet) !== null ? clock(revealOf(d, nextStreet)!) : null)
+                                        : tr.hand.betting.riverClosed}
                             </Text>
                         </View>
                     ) : null}
@@ -204,9 +207,9 @@ function HandBetting() {
                 {!view.handOver && (!view.closed || editing) ? (
                     <View style={[s.composer, { paddingBottom: insets.bottom + 12 }]}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Text style={[t.overline, { color: c.textTertiary, flex: 1 }]} numberOfLines={1}>{STREET_NAME[current]} · {editing ? 'editing' : 'next to act'}</Text>
+                            <Text style={[t.overline, { color: c.textTertiary, flex: 1 }]} numberOfLines={1}>{STREET_NAME[current]} · {editing ? tr.hand.betting.editing : tr.hand.betting.nextToAct}</Text>
                             {d.players.map((p, i) => !editState.folded[i] ? (
-                                <Pill key={i} label={p.me ? 'You' : p.name} selected={i === seat} onPress={() => setSeatOverride(i)} style={{ height: 32 }} />
+                                <Pill key={i} label={p.me ? poker.you : playerName(p.name)} selected={i === seat} onPress={() => setSeatOverride(i)} style={{ height: 32 }} />
                             ) : null)}
                         </View>
                         <View style={s.types}>
@@ -228,14 +231,14 @@ function HandBetting() {
                                     <>
                                         <ChipsInput key={`${amountKey}-${chosen}-${seat}-${editIndex ?? 'new'}`} value={to} onChange={setAmount} style={[t.numL, { textAlign: 'left', minWidth: 0 }]} />
                                         <Text style={[t.numS, { color: c.textTertiary, fontSize: 11 }]}>
-                                            {formatBB(to, bb)} · {pot ? Math.round(((to - inFront) / pot) * 100) : 0}% of pot
+                                            {formatBB(to, bb)} · {tr.hand.betting.ofPot(formatNumber(pot ? (to - inFront) / pot : 0, { style: 'percent', maximumFractionDigits: 0 }))}
                                         </Text>
                                     </>
                                 ) : (
                                     <>
                                         <Text style={t.numL}>{chosen === 'call' ? formatChips(Math.min(facing, stack)) : chosen === 'allin' ? formatChips(stack) : '—'}</Text>
                                         <Text style={[t.numS, { color: c.textTertiary, fontSize: 11 }]}>
-                                            {chosen === 'call' ? `pot ${formatChips(pot + Math.min(facing, stack))}` : chosen === 'allin' ? formatBB(stack + inFront, bb) : `pot ${formatChips(pot)}`}
+                                            {chosen === 'call' ? tr.hand.betting.pot(formatChips(pot + Math.min(facing, stack))) : chosen === 'allin' ? formatBB(stack + inFront, bb) : tr.hand.betting.pot(formatChips(pot))}
                                         </Text>
                                     </>
                                 )}
@@ -255,15 +258,15 @@ function HandBetting() {
                         </View>
                         <View style={s.timeRow}>
                             {preview ? <Image source={{ uri: preview }} style={s.thumb} contentFit="cover" transition={0} /> : <View style={[s.thumb, { backgroundColor: c.raised }]} />}
-                            <IconButton icon="minus" size={36} onPress={() => setTime(Math.max(0, at - 0.5))} accessibilityLabel="Half a second earlier" />
+                            <IconButton icon="minus" size={36} onPress={() => setTime(Math.max(0, at - 0.5))} accessibilityLabel={tr.hand.betting.earlier} />
                             <Text style={[t.numM, { minWidth: 64, textAlign: 'center' }]}>{clockTenths(at)}</Text>
-                            <IconButton icon="plus" size={36} onPress={() => setTime(Math.min(d.clip.duration, at + 0.5))} accessibilityLabel="Half a second later" />
-                            <Text style={[t.bodyS, { color: c.textTertiary, flex: 1 }]} numberOfLines={2}>when it happens in the clip</Text>
+                            <IconButton icon="plus" size={36} onPress={() => setTime(Math.min(d.clip.duration, at + 0.5))} accessibilityLabel={tr.hand.betting.later} />
+                            <Text style={[t.bodyS, { color: c.textTertiary, flex: 1 }]} numberOfLines={2}>{tr.hand.betting.when}</Text>
                         </View>
                         <View style={{ flexDirection: 'row', gap: 8 }}>
-                            {editing ? <Button label="Delete" variant="destructive" onPress={() => Alert.alert('Delete this action?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: remove }])} style={{ flex: 1 }} /> : null}
+                            {editing ? <Button label={tr.common.delete} variant="destructive" onPress={() => Alert.alert(tr.hand.betting.deleteAction, undefined, [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.common.delete, style: 'destructive', onPress: remove }])} style={{ flex: 1 }} /> : null}
                             <Button
-                                label={editing ? 'Save' : `Add at ${clock(at)}`}
+                                label={editing ? tr.common.save : tr.hand.betting.addAt(clock(at))}
                                 icon={editing ? 'check' : 'plus'}
                                 onPress={commit}
                                 disabled={sizing && !(to > max)}
@@ -274,7 +277,7 @@ function HandBetting() {
                 ) : (
                     <View style={[s.composer, { paddingBottom: insets.bottom + 12 }]}>
                         <Button
-                            label={nextStreet && !view.handOver ? `Next: the ${nextStreet}` : 'Make the reel'}
+                            label={nextStreet && !view.handOver ? tr.hand.betting.nextStreet(nextStreet) : tr.hand.makeReel}
                             onPress={() => (nextStreet && !view.handOver ? setStreet(nextStreet) : router.dismissTo(HAND_ROUTES.editor))}
                         />
                     </View>

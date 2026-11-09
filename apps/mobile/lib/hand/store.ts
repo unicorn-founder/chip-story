@@ -16,6 +16,8 @@ import { normalizeStyle, preferredStyle, type ReelStyle } from '@/lib/hand/style
 import { SAFE } from '@/lib/hand/platforms';
 import type { CardCode } from '@/lib/hand/equity';
 import type { Action, Street } from '@/lib/hand/hand';
+import { t } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
 export interface Clip {
     /** file:// URI ffmpeg can read. */
@@ -631,13 +633,24 @@ export function initials(name: string): string {
     return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-const BOARD_NAME = ['flop card 1', 'flop card 2', 'flop card 3', 'turn', 'river'];
+/**
+ * A seat's name as the reel and the picker show it: the creator's own seat as
+ * "You", and the names a draft starts with ('Opponent', 'Player 3') in the
+ * app's language. Those stay English in the draft, since code compares them;
+ * a name the user typed shows as typed.
+ */
+export function seatName(p: HandPlayer): string {
+    if (p.me) return poker.you;
+    if (p.name === 'Opponent') return t.reel.overlay.opponent;
+    const n = /^Player (\d+)$/.exec(p.name);
+    return n ? t.reel.overlay.player(Number(n[1])) : p.name;
+}
 
-/** "Opponent · card 1", "Board · turn": the picker's title for a slot. */
+/** "Opponent · card 1", "Board · turn": the picker's title for a slot, in the app's language. */
 export function slotTitle(d: HandDraft, s: Slot): string {
-    if (s.kind === 'board') return `Board · ${BOARD_NAME[s.index]}`;
-    const p = d.players[s.seat];
-    return `${p.me ? 'You' : s.seat === 1 && p.name === 'Opponent' ? 'Opponent' : p.name} · card ${s.index + 1}`;
+    const w = t.reel.slot;
+    if (s.kind === 'board') return w.title(w.board, s.index < 3 ? w.flopCard(s.index + 1) : s.index === 3 ? w.turn : w.river);
+    return w.title(seatName(d.players[s.seat]), w.card(s.index + 1));
 }
 
 /**

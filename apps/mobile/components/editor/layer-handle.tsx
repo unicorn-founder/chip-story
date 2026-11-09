@@ -21,6 +21,7 @@ import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { font } from '@/constants/design';
 import { Icon } from '@/components/cs/icon';
+import { t } from '@/lib/i18n';
 
 const VIOLET = '#7C5CFF';
 /** How close, in canvas pixels, a centre has to come to a centre line to snap. */
@@ -102,11 +103,11 @@ export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, lab
             const s = g.current.start;
             const at = g.current.at;
             if (!s || !at) return;
-            const t = e.nativeEvent.touches;
-            if (t.length >= 2) {
+            const touches = e.nativeEvent.touches;
+            if (touches.length >= 2) {
                 // Pinch and twist about the layer's centre.
-                const dist = Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY);
-                const angle = (Math.atan2(t[1].pageY - t[0].pageY, t[1].pageX - t[0].pageX) * 180) / Math.PI;
+                const dist = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+                const angle = (Math.atan2(touches[1].pageY - touches[0].pageY, touches[1].pageX - touches[0].pageX) * 180) / Math.PI;
                 if (!g.current.pinch) g.current.pinch = { dist, angle, at };
                 const p = g.current.pinch;
                 report({ ...at, scale: clampScale(p.at.scale * (dist / p.dist)), rotation: snapAngle(p.at.rotation + angle - p.angle) });
@@ -161,15 +162,15 @@ export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, lab
     return (
         <View pointerEvents="box-none"
             style={[styles.box, { left: box.cx - box.w / 2, top: box.cy - box.h / 2, width: box.w, height: box.h, transform: [{ rotate: `${box.rotation}deg` }] }]}>
-            <View {...body.panHandlers} accessibilityRole="button" accessibilityLabel={`Select ${label}`}
+            <View {...body.panHandlers} accessibilityRole="button" accessibilityLabel={t.editor.layer.select(label)}
                 style={[StyleSheet.absoluteFill, selected && styles.selected]} />
             {selected ? (
                 <>
                     <Pressable onPress={() => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); onRemove(); }}
-                        hitSlop={10} accessibilityLabel={`Delete ${label}`} style={[styles.badge, { left: -BADGE / 2, top: -BADGE / 2 }]}>
+                        hitSlop={10} accessibilityLabel={t.editor.layer.delete(label)} style={[styles.badge, { left: -BADGE / 2, top: -BADGE / 2 }]}>
                         <Icon name="close" size={12} color="#FFFFFF" />
                     </Pressable>
-                    <View {...corner.panHandlers} accessibilityLabel={`Resize ${label}`} hitSlop={10}
+                    <View {...corner.panHandlers} accessibilityLabel={t.editor.layer.resize(label)} hitSlop={10}
                         style={[styles.badge, styles.corner, { left: box.w - BADGE / 2, top: box.h - BADGE / 2 }]}>
                         <Icon name="maximize" size={11} color="#FFFFFF" />
                     </View>
@@ -186,7 +187,7 @@ export function CenterGuides({ guides, area }: { guides: Guides | null; area: { 
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             {guides.v ? <View style={[styles.line, { left: area.w / 2 - 0.5, top: 0, width: 1, height: area.h }]} /> : null}
             {guides.h ? <View style={[styles.line, { top: area.h / 2 - 0.5, left: 0, height: 1, width: area.w }]} /> : null}
-            <Text style={[styles.label, { left: area.w / 2 + 5, top: guides.h ? area.h / 2 + 4 : 10 }]}>Centered</Text>
+            <Text style={[styles.label, { left: area.w / 2 + 5, top: guides.h ? area.h / 2 + 4 : 10 }]}>{t.editor.layer.centered}</Text>
         </View>
     );
 }

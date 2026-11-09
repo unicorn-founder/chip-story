@@ -17,7 +17,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Button, IconButton } from '@/components/cs/controls';
 import { Glow, PokerChip } from '@/components/cs/art';
-import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
+import { formatNumber as formatLocale, t } from '@/lib/i18n';
 
 export const SIDE = 24;
 
@@ -34,7 +34,7 @@ export function NavBar({ title, subtitle, onBack, backIcon = 'chevron-left', rig
     return (
         <View style={[styles.nav, style]}>
             <View style={styles.navSide}>
-                {onBack && <IconButton icon={backIcon} onPress={onBack} accessibilityLabel={backIcon === 'close' ? 'Close' : 'Back'} />}
+                {onBack && <IconButton icon={backIcon} onPress={onBack} accessibilityLabel={backIcon === 'close' ? t.common.close : t.common.back} />}
             </View>
             <View style={styles.navTitle}>
                 {title ? <Text style={type.titleM} numberOfLines={1}>{title}</Text> : null}
@@ -223,18 +223,18 @@ export function StatePanel({ kind = 'empty', title, body, actionLabel, actionIco
 }
 
 /**
- * Grouped integer in the device's locale ("68,200" / "68.200"). Screenshot
- * builds pin en-US so the English store listing reads consistently.
+ * Grouped integer in the app's locale ("68,200" / "68.200"). Screenshot
+ * builds resolve to en-US in lib/i18n, so the English store listing reads consistently.
  */
 export function formatNumber(n: number): string {
-    return Math.round(n).toLocaleString(SCREENSHOT_MODE ? 'en-US' : undefined);
+    return formatLocale(Math.round(n));
 }
 
-/** "68.2K" / "1.2M" for axis labels and tight spots. */
+/** "68.2K" / "1.2M" ("68,2K" in German) for axis labels and tight spots. */
 export function abbreviate(n: number): string {
     const abs = Math.abs(n);
-    if (abs >= 1_000_000) return `${+(n / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
-    if (abs >= 1_000) return `${+(n / 1_000).toFixed(abs >= 100_000 ? 0 : 1)}K`;
+    if (abs >= 1_000_000) return `${formatLocale(+(n / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1))}M`;
+    if (abs >= 1_000) return `${formatLocale(+(n / 1_000).toFixed(abs >= 100_000 ? 0 : 1))}K`;
     return String(n);
 }
 

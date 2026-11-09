@@ -15,7 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ReelStyle } from '@/lib/hand/style';
-import { reelLang } from '@/lib/hand/words';
+import { reelLang, type ReelLang } from '@/lib/hand/words';
 import { rebaseFiles } from '@/lib/hand/store';
 
 /** End card layouts; components/hand/end-card.tsx draws them. */
@@ -51,9 +51,16 @@ function normalize(p: Partial<CreatorProfile> & { handle: string }): CreatorProf
     return { avatar: null, platforms: '', cta: '', primary: null, secondary: null, outro: 'spotlight', ...p };
 }
 
-const CTA = { en: 'Follow for more poker', de: 'Folgen für mehr Poker' } as const;
+const CTA: Record<ReelLang, string> = {
+    en: 'Follow for more poker',
+    de: 'Folgen für mehr Poker',
+    es: 'Sígueme para más póker',
+    it: 'Seguimi per altro poker',
+    fr: 'Abonne-toi pour plus de poker',
+    pt: 'Siga para mais poker',
+};
 
-/** A profile to fill in: no handle yet, the call to action in the reel's language. */
+/** A profile to fill in: no handle yet, the call to action in the reel's language (the app's). */
 export function newCreator(): CreatorProfile {
     return normalize({ handle: '', cta: CTA[reelLang()] });
 }

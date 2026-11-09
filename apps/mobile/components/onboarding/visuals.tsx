@@ -5,6 +5,8 @@
 // drawn in code so they follow the light/dark theme and scale with the screen.
 // Each takes the width it should fill. The phone-screen mockups inside them
 // (reels, posters, the lock screen) stay dark in both themes, as on the site.
+// The demo posts speak the app's language; the people and places in them keep
+// their names.
 
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -17,6 +19,10 @@ import { Icon, type IconName } from '@/components/cs/icon';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { onColor } from '@/lib/hand/style';
 import type { Blocker } from '@/services/onboarding';
+import { formatNumber, t as i18n } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
+
+const copy = i18n.account.visuals;
 
 export const STACK_PHOTO = require('../../assets/images/onboarding-stacks.jpg');
 
@@ -118,10 +124,10 @@ function ReelMock() {
     );
     return (
         <LinearGradient colors={['#2A1F6B', '#0C0C16']} style={[mock.screen, { width: REEL.w, height: REEL.h }]}>
-            <View style={mock.hook}><Text style={mock.hookText}>93% … and then the river</Text></View>
+            <View style={mock.hook}><Text style={mock.hookText}>{copy.hook}</Text></View>
             <View style={mock.runout}>
-                {player(['9c', 'As'], 'Opponent', '41k · 20 BB', '7%', false)}
-                {player(['Ah', '5c'], 'You', '30k · 15 BB', '93%', true)}
+                {player(['9c', 'As'], copy.opponent, '41k · 20 BB', '7%', false)}
+                {player(['Ah', '5c'], poker.you, '30k · 15 BB', '93%', true)}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                     {['2s', '7c', '5d', 'Ts'].map((k) => <PlayingCard key={k} code={k} size="s" />)}
                     <View style={{ flex: 1 }} />
@@ -130,7 +136,7 @@ function ReelMock() {
                 <View style={mock.location}><Text style={mock.locationText}>King’s Resort, Rozvadov</Text></View>
             </View>
             <View style={mock.rail}>
-                {([['heart', '12.4k'], ['message', '318'], ['send', '1.1k']] as [IconName, string][]).map(([i, n]) => (
+                {([['heart', `${formatNumber(12.4)}k`], ['message', '318'], ['send', `${formatNumber(1.1)}k`]] as [IconName, string][]).map(([i, n]) => (
                     <View key={i} style={{ alignItems: 'center', gap: 2 }}>
                         <Icon name={i} size={20} color="#FFFFFF" />
                         <Text style={mock.railText}>{n}</Text>
@@ -139,7 +145,7 @@ function ReelMock() {
             </View>
             <View style={mock.caption}>
                 <Text style={mock.handle}>@riverrat</Text>
-                <Text style={mock.captionText}>32% preflop. Then the river 😮‍💨</Text>
+                <Text style={mock.captionText}>{copy.caption}</Text>
             </View>
         </LinearGradient>
     );
@@ -152,9 +158,9 @@ function StoryMock() {
                 <Chips w={28} gap={6} heights={[[chipColor.white, 70], [chipColor.red, 92], [chipColor.green, 114], [chipColor.black, 70], [chipColor.yellow, 92]]} />
             </View>
             <View style={mock.sticker}>
-                <Text style={mock.stickerLabel}>CURRENT STACK</Text>
-                <Text style={mock.stickerNum}>30,000</Text>
-                <Text style={mock.stickerUp}>▲ 13.7% · 61 BB</Text>
+                <Text style={mock.stickerLabel}>{copy.currentStack}</Text>
+                <Text style={mock.stickerNum}>{formatNumber(30000)}</Text>
+                <Text style={mock.stickerUp}>{`▲ ${formatNumber(13.7)}% · 61 BB`}</Text>
             </View>
         </LinearGradient>
     );
@@ -164,7 +170,7 @@ function PosterMock() {
     return (
         <View style={[mock.screen, { width: POSTER.w, height: POSTER.h, backgroundColor: '#0C0C16', padding: 14 }]}>
             <Text style={mock.posterTitle}>WSOP Main Event</Text>
-            <Text style={mock.posterNum}>68,200</Text>
+            <Text style={mock.posterNum}>{formatNumber(68200)}</Text>
             <Svg width={170} height={110} viewBox="0 0 170 110" style={{ position: 'absolute', left: 0, top: 96 }}>
                 <Path d="M0 90 C 18 84, 26 100, 44 72 S 70 76, 86 44 S 120 70, 136 30 S 158 8, 170 6" stroke="#A08CFF" strokeWidth={3} fill="none" strokeLinecap="round" />
             </Svg>
@@ -185,7 +191,7 @@ export function WelcomeHero({ width, maxHeight }: { width: number; maxHeight: nu
             <Scaled base={POSTER} width={sideW} style={{ position: 'absolute', right: -22, top: reelH * 0.16, transform: [{ rotate: '7deg' }] }}><PosterMock /></Scaled>
             <Scaled base={REEL} width={reelW} style={{ position: 'absolute', left: (width - reelW) / 2, top: 0 }}><ReelMock /></Scaled>
             <View style={{ position: 'absolute', top: reelH + 16, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
-                {['Hand reels', 'Stack updates', 'Recaps', 'Vlogs'].map((p) => (
+                {copy.pills.map((p) => (
                     <View key={p} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle }}>
                         <Text style={[t.labelS, { color: c.textSecondary, fontSize: 12 }]}>{p}</Text>
                     </View>
@@ -199,12 +205,15 @@ export function WelcomeHero({ width, maxHeight }: { width: number; maxHeight: nu
 
 export function ProblemMoments() {
     const { c, t } = useTheme();
-    const moments = [['LEVEL 4', 'Doubled up with A-5'], ['LEVEL 9', '93% to 0% on the river'], ['BREAK', 'Stack at 68,200, 61 BB'], ['LEVEL 16', 'Final two tables']];
+    const moments = [
+        [copy.level(4), copy.doubledWith], [copy.level(9), copy.riverBeat],
+        [copy.break, copy.stackAt(formatNumber(68200))], [copy.level(16), copy.finalTwo],
+    ];
     return (
         <Card>
             <View style={styles.between}>
-                <Mono color={c.textTertiary}>LAST NIGHT · KING’S RESORT</Mono>
-                <Mono color={c.textTertiary}>4 MOMENTS</Mono>
+                <Mono color={c.textTertiary}>{copy.lastNight}</Mono>
+                <Mono color={c.textTertiary}>{copy.moments(moments.length)}</Mono>
             </View>
             {moments.map(([when, what]) => (
                 <React.Fragment key={when}>
@@ -212,15 +221,15 @@ export function ProblemMoments() {
                     <View style={[styles.row, { gap: 8 }]}>
                         <View style={{ width: 66 }}><Mono color={c.textTertiary} size={10}>{when}</Mono></View>
                         <Text style={[t.labelM, { flex: 1, fontSize: 14 }]}>{what}</Text>
-                        <Tag label="Not posted" fg={c.amber} bg={c.amberSoft} />
+                        <Tag label={copy.notPosted} fg={c.amber} bg={c.amberSoft} />
                     </View>
                 </React.Fragment>
             ))}
             <Divider />
             <View style={[styles.row, { gap: 10 }]}>
                 <Icon name="image" size={18} color={c.textTertiary} />
-                <Text style={[t.bodyS, { flex: 1, color: c.textSecondary }]}>14 clips sitting in your camera roll</Text>
-                <Mono color={c.amber}>0 POSTED</Mono>
+                <Text style={[t.bodyS, { flex: 1, color: c.textSecondary }]}>{copy.cameraRoll(14)}</Text>
+                <Mono color={c.amber}>{copy.posted(0)}</Mono>
             </View>
         </Card>
     );
@@ -228,12 +237,8 @@ export function ProblemMoments() {
 
 // ---------------------------------------------------------------- 04 insight
 
-export const BLOCKER_FIX: Record<Blocker, { said: string; fix: string }> = {
-    editing: { said: 'Editing takes too long', fix: 'Auto edit' },
-    details: { said: 'Getting the details right', fix: 'AI reads cards and chips' },
-    ideas: { said: 'Not sure what to post', fix: 'Ready-made formats' },
-    busy: { said: 'I’m busy playing', fix: 'Built as you play' },
-};
+/** Each blocker as the user picked it, and what the app does about it. */
+const blockerFix = (b: Blocker) => ({ said: i18n.account.onboarding.blockers[b].title, fix: copy.fixes[b] });
 
 export function InsightVisual({ blockers }: { blockers: Blocker[] }) {
     const { c, t } = useTheme();
@@ -254,16 +259,16 @@ export function InsightVisual({ blockers }: { blockers: Blocker[] }) {
             <View style={{ gap: 8 }}>
                 {blockers.map((b) => (
                     <View key={b} style={[styles.row, { backgroundColor: c.surface, borderColor: c.borderSubtle, borderWidth: 1, borderRadius: 14, paddingVertical: 11, paddingLeft: 14, paddingRight: 10, gap: 8 }]}>
-                        <Text style={[t.bodyS, { flex: 1, fontSize: 14, color: c.textTertiary, textDecorationLine: 'line-through' }]}>{BLOCKER_FIX[b].said}</Text>
+                        <Text style={[t.bodyS, { flex: 1, fontSize: 14, color: c.textTertiary, textDecorationLine: 'line-through' }]}>{blockerFix(b).said}</Text>
                         <Icon name="chevron-right" size={16} color={c.textTertiary} />
-                        <Tag label={BLOCKER_FIX[b].fix} fg={c.accentInk} bg={c.accentSoft} icon="sparkles" />
+                        <Tag label={blockerFix(b).fix} fg={c.accentInk} bg={c.accentSoft} icon="sparkles" />
                     </View>
                 ))}
             </View>
             <Card style={{ gap: 18 }}>
-                <Mono color={c.textTertiary}>TIME TO MAKE ONE POST</Mono>
-                {bar('In an editing app', '2 h+', 0.98, 'Cut · type in cards and counts · graphics', false)}
-                {bar('With Poker Creator AI', '2 min', 0.05, 'Film or snap · check · post', true)}
+                <Mono color={c.textTertiary}>{copy.timeToPost}</Mono>
+                {bar(copy.inEditingApp, copy.editingTime, 0.98, copy.editingSteps, false)}
+                {bar(copy.withApp, copy.appTime, 0.05, copy.appSteps, true)}
             </Card>
         </View>
     );
@@ -278,8 +283,8 @@ function FormatPreview({ kind }: { kind: string }) {
                 {[0, 1, 2, 3].map((i) => <Thumb key={i} w={38} h={23} photo style={{ borderRadius: 4 }} />)}
             </View>
             <View style={[mock.stamp, { right: 10, top: 12 }]}>
-                <Text style={mock.stampBig}>23rd</Text>
-                <Text style={mock.stampSmall}>of 412</Text>
+                <Text style={mock.stampBig}>{copy.place}</Text>
+                <Text style={mock.stampSmall}>{copy.ofField}</Text>
             </View>
         </>
     );
@@ -288,7 +293,7 @@ function FormatPreview({ kind }: { kind: string }) {
             return (
                 <Thumb w="100%" h={62}>
                     <View style={[mock.hook, { left: 8, top: 8, right: undefined, paddingVertical: 3, paddingHorizontal: 6, borderRadius: 6 }]}>
-                        <Text style={{ fontFamily: font.display, fontSize: 9, color: '#FFFFFF' }}>93% … the river</Text>
+                        <Text style={{ fontFamily: font.display, fontSize: 9, color: '#FFFFFF' }}>{copy.shortHook}</Text>
                     </View>
                     <View style={{ position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', gap: 3 }}>
                         {['Ah', '5c', '2s', '7c', '5d'].map((k) => <PlayingCard key={k} code={k} size="xs" />)}
@@ -303,7 +308,7 @@ function FormatPreview({ kind }: { kind: string }) {
                         <Chips heights={[[chipColor.white, 26], [chipColor.red, 36], [chipColor.green, 44], [chipColor.black, 30], [chipColor.yellow, 22]]} />
                     </View>
                     <View style={{ position: 'absolute', left: 72, top: 16 }}>
-                        <Text style={{ fontFamily: font.monoMedium, fontSize: 13, color: '#FFFFFF' }}>30,000</Text>
+                        <Text style={{ fontFamily: font.monoMedium, fontSize: 13, color: '#FFFFFF' }}>{formatNumber(30000)}</Text>
                         <Text style={{ fontFamily: font.monoMedium, fontSize: 9, color: '#34D27B' }}>▲ 61 BB</Text>
                     </View>
                 </Thumb>
@@ -314,13 +319,13 @@ function FormatPreview({ kind }: { kind: string }) {
             return (
                 <Thumb w="100%" h={62} photo dim={0.45}>
                     <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><PlayButton /></View>
-                    <Text style={{ position: 'absolute', left: 7, bottom: 5, fontFamily: font.monoMedium, fontSize: 8, color: '#FFFFFF' }}>DAY 1 · 3:40</Text>
+                    <Text style={{ position: 'absolute', left: 7, bottom: 5, fontFamily: font.monoMedium, fontSize: 8, color: '#FFFFFF' }}>{copy.dayOneClip}</Text>
                 </Thumb>
             );
         case 'posters':
             return (
                 <Thumb w="100%" h={62}>
-                    <Text style={{ position: 'absolute', left: 8, top: 6, fontFamily: font.monoMedium, fontSize: 11, color: '#FFFFFF' }}>68,200</Text>
+                    <Text style={{ position: 'absolute', left: 8, top: 6, fontFamily: font.monoMedium, fontSize: 11, color: '#FFFFFF' }}>{formatNumber(68200)}</Text>
                     <Svg width="100%" height={36} viewBox="0 0 124 36" preserveAspectRatio="none" style={{ position: 'absolute', left: 0, bottom: 4 }}>
                         <Path d="M4 32 C 16 28, 22 34, 32 24 S 50 26, 60 14 S 84 20, 96 10 S 114 4, 122 2" stroke="#A08CFF" strokeWidth={1.6} fill="none" />
                     </Svg>
@@ -329,7 +334,7 @@ function FormatPreview({ kind }: { kind: string }) {
         default:
             return (
                 <Thumb w="100%" h={62} photo>
-                    <View style={[mock.storySticker, { left: 30, top: 20 }]}><Text style={mock.storyStickerText}>Final table!</Text></View>
+                    <View style={[mock.storySticker, { left: 30, top: 20 }]}><Text style={mock.storyStickerText}>{copy.finalTable}</Text></View>
                 </Thumb>
             );
     }
@@ -337,23 +342,19 @@ function FormatPreview({ kind }: { kind: string }) {
 
 export function FormatsGrid({ width }: { width: number }) {
     const { c, t } = useTheme();
-    const tiles: [string, string, string, boolean?][] = [
-        ['reels', 'Hand reels', 'FROM A CLIP'], ['stacks', 'Stack updates', 'FROM ONE PHOTO'],
-        ['recaps', 'Tournament recaps', 'FROM YOUR DAY'], ['vlogs', 'Vlogs', 'FROM YOUR CLIPS', true],
-        ['posters', 'Chart posters', 'FROM YOUR COUNTS'], ['stories', 'Stories', 'FROM ANY MOMENT'],
-    ];
+    const tiles: [keyof typeof copy.tiles, boolean?][] = [['reels'], ['stacks'], ['recaps'], ['vlogs', true], ['posters'], ['stories']];
     const tileW = (width - 10) / 2;
     return (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            {tiles.map(([kind, title, from, soon]) => (
+            {tiles.map(([kind, soon]) => (
                 <View key={kind} style={{ width: tileW, padding: 8, paddingBottom: 10, gap: 7, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle }}>
                     <FormatPreview kind={kind} />
                     <View style={{ paddingLeft: 2, gap: 1 }}>
                         <View style={[styles.row, { gap: 6 }]}>
-                            <Text style={[t.labelM, { fontFamily: font.sansSemiBold, fontSize: 14 }]} numberOfLines={1}>{title}</Text>
-                            {soon ? <Mono color={c.amber} size={9}>SOON</Mono> : null}
+                            <Text style={[t.labelM, { fontFamily: font.sansSemiBold, fontSize: 14 }]} numberOfLines={1}>{copy.tiles[kind].title}</Text>
+                            {soon ? <Mono color={c.amber} size={9}>{copy.soon}</Mono> : null}
                         </View>
-                        <Mono color={c.textTertiary} size={10}>{from}</Mono>
+                        <Mono color={c.textTertiary} size={10}>{copy.tiles[kind].from}</Mono>
                     </View>
                 </View>
             ))}
@@ -386,17 +387,17 @@ export function ReadVisual() {
             <Card style={{ paddingVertical: 14, gap: 10 }}>
                 {meta(
                     <Thumb w={40} h={56} style={{ borderRadius: 8, alignItems: 'center', justifyContent: 'center' }}><Icon name="play" size={16} color="#FFFFFF" /></Thumb>,
-                    'All-in, Rozvadov', '0:48 · READ IN 41 S', 'Read',
+                    copy.readTitle, copy.readMeta, copy.readTag,
                 )}
                 <Divider />
-                {line('Hands', (
+                {line(copy.hands, (
                     <View style={[styles.row, { gap: 4 }]}>
                         <PlayingCard code="Ah" size="s" /><PlayingCard code="5c" size="s" />
-                        <Text style={[t.labelS, { color: c.textTertiary, marginHorizontal: 2 }]}>vs</Text>
+                        <Text style={[t.labelS, { color: c.textTertiary, marginHorizontal: 2 }]}>{copy.versus}</Text>
                         <PlayingCard code="As" size="s" /><PlayingCard code="9c" size="s" />
                     </View>
                 ))}
-                {line('Your equity', (
+                {line(copy.equity, (
                     <Text style={[t.numS, { fontFamily: font.monoMedium, color: c.text }]}>
                         32% → 85% → 93% → <Text style={{ color: RED }}>0%</Text>
                     </Text>
@@ -407,10 +408,10 @@ export function ReadVisual() {
                     <Thumb w={40} h={56} style={{ borderRadius: 8 }}>
                         <View style={{ position: 'absolute', left: 6, bottom: 8 }}><Chips w={8} heights={[[chipColor.white, 22], [chipColor.red, 30], [chipColor.green, 36]]} /></View>
                     </Thumb>,
-                    'Stack at the break', '5 STACKS · 34 CHIPS', 'Counted',
+                    copy.stackTitle, copy.stackMeta, copy.counted,
                 )}
                 <Divider />
-                {line('Chips', (
+                {line(copy.chips, (
                     <View style={[styles.row, { gap: 10 }]}>
                         {([[chipColor.white, 12], [chipColor.red, 9], [chipColor.green, 8], [chipColor.black, 5]] as [string, number][]).map(([col, n]) => (
                             <View key={col} style={[styles.row, { gap: 4 }]}>
@@ -420,13 +421,13 @@ export function ReadVisual() {
                         ))}
                     </View>
                 ))}
-                {line('Your stack', (
-                    <Text style={[t.numM, { fontSize: 14 }]}>30,000<Text style={{ color: c.textSecondary }}> · 61 BB</Text></Text>
+                {line(copy.yourStack, (
+                    <Text style={[t.numM, { fontSize: 14 }]}>{formatNumber(30000)}<Text style={{ color: c.textSecondary }}> · 61 BB</Text></Text>
                 ))}
             </Card>
             <View style={[styles.row, { gap: 10, padding: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.accentSoft }]}>
                 <Icon name="sparkles" size={18} color={c.accentInk} />
-                <Text style={[t.labelS, { flex: 1, color: c.accentInk, lineHeight: 18 }]}>Not sure about a card or a chip? We flag it, and you fix it in a tap.</Text>
+                <Text style={[t.labelS, { flex: 1, color: c.accentInk, lineHeight: 18 }]}>{copy.flagNote}</Text>
             </View>
         </View>
     );
@@ -437,20 +438,20 @@ export function ReadVisual() {
 export function TimelineVisual() {
     const { c, t } = useTheme();
     const items: [IconName, string, string, string][] = [
-        ['film', 'Hand reel', 'LEVEL 4 · 13:05', 'Doubled up'],
-        ['trending-up', 'Stack update', 'BREAK · 15:40', '68,200'],
-        ['image', 'Photo', 'LEVEL 9 · 17:20', 'The feature table'],
-        ['notebook', 'Note', 'LEVEL 16 · 22:10', 'Final two tables'],
+        ['film', copy.handReel, `${copy.level(4)} · 13:05`, copy.doubledUp],
+        ['trending-up', copy.stackUpdate, `${copy.break} · 15:40`, formatNumber(68200)],
+        ['image', copy.photo, `${copy.level(9)} · 17:20`, copy.featureTable],
+        ['notebook', copy.note, `${copy.level(16)} · 22:10`, copy.finalTwo],
     ];
     const made = (title: string, preview: React.ReactNode, soon?: boolean) => (
         <View style={{ flex: 1, padding: 8, paddingBottom: 10, gap: 7, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle }}>
             {preview}
             <View style={[styles.between, { paddingLeft: 2 }]}>
                 <Text style={[t.labelM, { fontFamily: font.sansSemiBold, fontSize: 14 }]}>{title}</Text>
-                {soon ? <Mono color={c.amber} size={10}>SOON</Mono> : (
+                {soon ? <Mono color={c.amber} size={10}>{copy.soon}</Mono> : (
                     <View style={[styles.row, { gap: 3 }]}>
                         <Icon name="check" size={12} color={c.positive} />
-                        <Mono color={c.positive} size={10}>READY</Mono>
+                        <Mono color={c.positive} size={10}>{copy.ready}</Mono>
                     </View>
                 )}
             </View>
@@ -460,10 +461,10 @@ export function TimelineVisual() {
         <View style={{ gap: 10 }}>
             <Card style={{ paddingVertical: 14, gap: 10 }}>
                 <View style={styles.between}>
-                    <Mono color={c.textTertiary}>WSOP CIRCUIT · DAY 1</Mono>
+                    <Mono color={c.textTertiary}>{copy.event}</Mono>
                     <View style={[styles.row, { gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: c.negativeSoft }]}>
                         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.negative }} />
-                        <Mono color={c.negative} size={10}>LIVE</Mono>
+                        <Mono color={c.negative} size={10}>{copy.live}</Mono>
                     </View>
                 </View>
                 {items.map(([icon, kind, when, what]) => (
@@ -481,8 +482,8 @@ export function TimelineVisual() {
                 ))}
             </Card>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-                {made('Day 1 recap', <FormatPreview kind="recaps" />)}
-                {made('Day 1 vlog', (
+                {made(copy.dayRecap, <FormatPreview kind="recaps" />)}
+                {made(copy.dayVlog, (
                     <Thumb w="100%" h={62} photo dim={0.45}>
                         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><PlayButton /></View>
                         <Text style={{ position: 'absolute', left: 7, bottom: 5, fontFamily: font.monoMedium, fontSize: 9, color: '#FFFFFF' }}>3:40</Text>
@@ -509,7 +510,7 @@ export function ConfirmVisual({ state, handle, platformName, avatar, colors }: {
         return (
             <Card style={{ alignItems: 'center', paddingVertical: 36, gap: 14 }}>
                 <ActivityIndicator color={c.accentInk} />
-                <Text style={[t.bodyM, { color: c.textSecondary, textAlign: 'center' }]}>{`Looking for @${handle} on ${platformName}…`}</Text>
+                <Text style={[t.bodyM, { color: c.textSecondary, textAlign: 'center' }]}>{copy.lookingFor(handle, platformName)}</Text>
             </Card>
         );
     }
@@ -531,11 +532,11 @@ export function ConfirmVisual({ state, handle, platformName, avatar, colors }: {
                     <Mono color={c.textTertiary} size={10}>{platformName.toUpperCase()}</Mono>
                 </View>
             </Card>
-            <Mono color={c.textTertiary}>{colors ? 'YOUR LOOK, FROM YOUR PHOTO' : avatar ? 'NO CLEAR COLOURS IN IT, SO THE DEFAULT LOOK' : 'UNTIL THEN, THE DEFAULT LOOK'}</Mono>
+            <Mono color={c.textTertiary}>{colors ? copy.lookFromPhoto : avatar ? copy.noColours : copy.untilThen}</Mono>
             <Card style={[styles.row, { padding: 12, paddingRight: 14, gap: 14 }]}>
                 <Thumb w={92} h={140} photo dim={0.25}>
                     <View style={{ position: 'absolute', left: 7, top: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: look.primary }}>
-                        <Text style={{ fontFamily: font.display, fontSize: 9, color: ink }}>Doubled up 🔥</Text>
+                        <Text style={{ fontFamily: font.display, fontSize: 9, color: ink }}>{copy.hookDoubled}</Text>
                     </View>
                     <View style={{ position: 'absolute', left: 7, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4, paddingLeft: 4, paddingRight: 7, borderRadius: 8, backgroundColor: look.primary }}>
                         {avatar ? <Image source={{ uri: avatar }} style={{ width: 14, height: 14, borderRadius: 7 }} /> : <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: ink }} />}
@@ -548,7 +549,7 @@ export function ConfirmVisual({ state, handle, platformName, avatar, colors }: {
                     </View>
                     <Text style={[t.titleM, { fontSize: 16 }]}>{look.name}</Text>
                     <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                        {colors ? 'The main colours in your photo, on your plates, captions and end card.' : 'Violet and white. Add a photo with some colour and its colours replace these.'}
+                        {colors ? copy.photoColoursBody : copy.defaultBody}
                     </Text>
                 </View>
             </Card>
@@ -564,7 +565,7 @@ export function LockScreenVisual({ width }: { width: number }) {
             <Image source={STACK_PHOTO} blurRadius={24} contentFit="cover" style={StyleSheet.absoluteFill} />
             <LinearGradient colors={['rgba(12,12,22,0.35)', 'rgba(42,31,107,0.75)']} style={StyleSheet.absoluteFill} />
             <View style={{ alignItems: 'center', paddingTop: 30 }}>
-                <Text style={{ fontFamily: font.sansSemiBold, fontSize: 14, color: 'rgba(255,255,255,0.85)' }}>Saturday 8 November</Text>
+                <Text style={{ fontFamily: font.sansSemiBold, fontSize: 14, color: 'rgba(255,255,255,0.85)' }}>{copy.lockDate}</Text>
                 <Text style={{ fontFamily: font.display, fontSize: 64, lineHeight: 70, letterSpacing: -2, color: '#FFFFFF' }}>22:14</Text>
             </View>
             <View style={{ position: 'absolute', left: 12, right: 12, bottom: 40 }}>
@@ -575,10 +576,10 @@ export function LockScreenVisual({ width }: { width: number }) {
                 <View style={{ flex: 1, gap: 2 }}>
                     <View style={styles.between}>
                         <Text style={[lock.small, { fontFamily: font.sansSemiBold }]}>Poker Creator AI</Text>
-                        <Text style={[lock.small, { color: '#8E93A8' }]}>now</Text>
+                        <Text style={[lock.small, { color: '#8E93A8' }]}>{copy.now}</Text>
                     </View>
-                    <Text style={lock.title}>Your hand reel is ready 🎬</Text>
-                    <Text style={lock.body}>The all-in from Rozvadov is cut, with the runout. Tap to post.</Text>
+                    <Text style={lock.title}>{copy.notificationTitle}</Text>
+                    <Text style={lock.body}>{copy.notificationBody}</Text>
                 </View>
                 </View>
             </View>

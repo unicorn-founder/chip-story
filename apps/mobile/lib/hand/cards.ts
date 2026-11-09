@@ -8,6 +8,7 @@
 // and within ±0.5% of the exact figure, which the overlay rounds anyway.
 
 import { ALL_CARDS, cardId, equityMulti, eval7, isCard, RANKS, SUITS, type CardCode } from '@/lib/hand/equity';
+import { t } from '@/lib/i18n';
 
 export type { CardCode };
 export { ALL_CARDS, isCard };
@@ -28,12 +29,13 @@ export function isRed(code: CardCode): boolean {
     return code[1] === 'h' || code[1] === 'd';
 }
 
-export const SUIT_NAMES: Record<string, string> = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
-const RANK_NAMES: Record<string, string> = { T: 'ten', J: 'jack', Q: 'queen', K: 'king', A: 'ace' };
+/** Suits and face cards by name, in the app's language; 2–9 are said as digits. */
+export const SUIT_NAMES: Record<string, string> = t.reel.cards.suits;
+const RANK_NAMES: Record<string, string> = t.reel.cards.ranks;
 
-/** "queen of hearts", for accessibility labels. */
+/** "queen of hearts", "Herz Dame", for accessibility labels. */
 export function cardName(code: CardCode): string {
-    return `${RANK_NAMES[code[0]] ?? code[0]} of ${SUIT_NAMES[code[1]]}`;
+    return t.reel.cards.name(RANK_NAMES[code[0]] ?? code[0], SUIT_NAMES[code[1]]);
 }
 
 const SAMPLES = 24_000;

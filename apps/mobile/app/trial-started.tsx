@@ -19,8 +19,11 @@ import { Headline } from '@/components/onboarding/step-shell';
 import { activeTrial, reminderDate } from '@/services/trial';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { CURRENCY_SYMBOL, getOnboardingAnswers, type OnboardingAnswers } from '@/services/onboarding';
+import { formatDate, t as i18n } from '@/lib/i18n';
 
-const fmt = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const fmt = (d: Date) => formatDate(d, { month: 'short', day: 'numeric' });
+const copy = i18n.account.trialStarted;
+const games = i18n.account.onboarding.games;
 
 export default function TrialStartedScreen() {
     return (
@@ -58,16 +61,16 @@ function TrialStarted() {
 
     const body = trialEnds
         ? reminderOn
-            ? `Your trial runs until ${fmt(trialEnds)}. We’ll remind you on ${fmt(reminderDate(trialEnds))} — two days before it ends.`
-            : `Your trial runs until ${fmt(trialEnds)}. Cancel any time before then in Settings.`
-        : 'Your subscription is active and everything is unlocked.';
+            ? copy.trialWithReminder(fmt(trialEnds), fmt(reminderDate(trialEnds)))
+            : copy.trial(fmt(trialEnds))
+        : copy.active;
 
     const prefill: { icon: IconName; label: string }[] = [];
     if (answers) {
         prefill.push({ icon: 'banknote', label: `${answers.currency} (${CURRENCY_SYMBOL[answers.currency]})` });
-        if (answers.games.includes('tournaments')) prefill.push({ icon: 'trophy', label: 'Tournaments' });
-        if (answers.games.includes('home')) prefill.push({ icon: 'home-game', label: 'Home games' });
-        if (answers.games.includes('cash')) prefill.push({ icon: 'banknote', label: 'Cash games' });
+        if (answers.games.includes('tournaments')) prefill.push({ icon: 'trophy', label: games.tournaments.title });
+        if (answers.games.includes('home')) prefill.push({ icon: 'home-game', label: games.home.title });
+        if (answers.games.includes('cash')) prefill.push({ icon: 'banknote', label: games.cash.title });
     }
 
     return (
@@ -82,13 +85,13 @@ function TrialStarted() {
                 <BrandChip size={104} />
             </View>
             <View style={{ paddingHorizontal: 24, gap: 12 }}>
-                <Badge label={trialEnds ? 'Trial started' : 'Pro unlocked'} tone="solid" />
-                <Headline text={'You’re in. Let’s log\nyour first event.'} italic="first event." />
+                <Badge label={trialEnds ? copy.trialStarted : i18n.account.shared.proUnlocked} tone="solid" />
+                <Headline text={copy.title} italic={copy.titleAccent} />
                 <Text style={[t.bodyM, { color: c.textSecondary }]}>{body}</Text>
             </View>
             {prefill.length > 0 && (
                 <View style={styles.prefill}>
-                    <Text style={[t.overline, { color: c.textTertiary }]}>Ready from your setup</Text>
+                    <Text style={[t.overline, { color: c.textTertiary }]}>{copy.readyFromSetup}</Text>
                     <View style={styles.chips}>
                         {prefill.map((p) => (
                             <View key={p.label} style={styles.chip}>
@@ -102,14 +105,14 @@ function TrialStarted() {
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: 24, gap: 6 }}>
                 <Button
-                    label="Create first event"
+                    label={copy.createEvent}
                     icon="plus"
                     onPress={() => {
                         router.replace('/');
                         router.push('/add-event');
                     }}
                 />
-                <Button label="Explore first" variant="ghost" onPress={() => router.replace('/')} />
+                <Button label={copy.explore} variant="ghost" onPress={() => router.replace('/')} />
             </View>
         </View>
     );

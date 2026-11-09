@@ -15,6 +15,7 @@ import * as Haptics from 'expo-haptics';
 import { font } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
+import { t } from '@/lib/i18n';
 
 export type SpanEdge = 'start' | 'end' | 'body';
 
@@ -37,6 +38,8 @@ const HANDLE_W = 14;
 const SNAP_PX = 8;
 /** Same inset as the frame strip above, so bars line up with the clip. */
 export const TRACK_INSET = 16;
+/** The bars' accessibility labels (`t` is the playhead inside the components). */
+const A11Y = t.hand.tracks;
 
 export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, onDragging, adders = [] }: {
     tracks: Track[]; duration: number; t: number; selected: string | null; onSelect: (key: string) => void;
@@ -72,7 +75,7 @@ export function ReelTracks({ tracks, duration, t, selected, onSelect, onSpan, on
                         );
                     }
                     return (
-                        <Pressable key={tr.key} onPress={() => onSelect(tr.key)} style={{ height: ROW_H }} accessibilityRole="button" accessibilityLabel={`Select ${tr.parts[0]?.label ?? tr.key}`}>
+                        <Pressable key={tr.key} onPress={() => onSelect(tr.key)} style={{ height: ROW_H }} accessibilityRole="button" accessibilityLabel={A11Y.select(tr.parts[0]?.label ?? tr.key)}>
                             {tr.parts.map((p, i) => {
                                 if (p.t1 === undefined) {
                                     // A point in time (a bet, a call): a small pill.
@@ -156,17 +159,17 @@ function SpanBar({ track, width, duration, snaps, onSpan, onDragging }: {
     const label = track.parts[0]?.label ?? '';
     return (
         <View style={{ height: ROW_H }}>
-            <View {...handlers.body.panHandlers} accessibilityLabel={`Move ${label}`}
+            <View {...handlers.body.panHandlers} accessibilityLabel={A11Y.move(label)}
                 style={[s.bar, { left, width: w, backgroundColor: track.color, paddingHorizontal: HANDLE_W + 5 }, s.on, { borderColor: c.text }]}>
                 {track.warn ? <View style={[s.warn, { backgroundColor: c.amber }]} /> : null}
                 <Icon name={track.icon} size={11} color="#FFFFFF" />
                 <Text style={s.barText} numberOfLines={1}>{label}</Text>
             </View>
-            <View {...handlers.start.panHandlers} hitSlop={{ left: 12, right: 4, top: 6, bottom: 6 }} accessibilityLabel={`Trim the start of ${label}`}
+            <View {...handlers.start.panHandlers} hitSlop={{ left: 12, right: 4, top: 6, bottom: 6 }} accessibilityLabel={A11Y.trimStart(label)}
                 style={[s.handle, { left, backgroundColor: c.text, borderTopLeftRadius: 5, borderBottomLeftRadius: 5 }]}>
                 <View style={[s.grip, { backgroundColor: c.canvas }]} />
             </View>
-            <View {...handlers.end.panHandlers} hitSlop={{ left: 4, right: 12, top: 6, bottom: 6 }} accessibilityLabel={`Trim the end of ${label}`}
+            <View {...handlers.end.panHandlers} hitSlop={{ left: 4, right: 12, top: 6, bottom: 6 }} accessibilityLabel={A11Y.trimEnd(label)}
                 style={[s.handle, { left: left + w - HANDLE_W, backgroundColor: c.text, borderTopRightRadius: 5, borderBottomRightRadius: 5 }]}>
                 <View style={[s.grip, { backgroundColor: c.canvas }]} />
             </View>

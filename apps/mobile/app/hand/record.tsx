@@ -21,6 +21,7 @@ import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startHand } from '@/lib/hand/read';
 import { clock } from '@/lib/hand/timeline';
 import { probeDuration } from '@/lib/hand/video';
+import { t as tr } from '@/lib/i18n';
 
 const MAX_SECONDS = 120;
 
@@ -71,7 +72,7 @@ function HandRecord() {
             if (!res?.uri) return;
             const duration = await probeDuration(res.uri).catch(() => 0);
             if (duration > 0 && duration < 2) {
-                Alert.alert('Too short', 'Keep filming until the hand is turned over.');
+                Alert.alert(tr.hand.record.tooShort, tr.hand.record.tooShortBody);
                 return;
             }
             // Keep a copy in Photos; reading works from the cache file either way.
@@ -83,7 +84,7 @@ function HandRecord() {
         } catch (e) {
             setStartedAt(null);
             setRecording(false);
-            Alert.alert('Recording stopped', e instanceof Error ? e.message : 'Please try again.');
+            Alert.alert(tr.hand.record.stopped, e instanceof Error ? e.message : tr.hand.record.tryAgain);
         }
     }
 
@@ -95,7 +96,7 @@ function HandRecord() {
     if (cam && !cam.granted && !cam.canAskAgain) {
         return (
             <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title="Camera is off" body="Allow the camera in Settings to film a hand, or pick a video you already have." actionLabel="Back" onAction={() => router.back()} />
+                <StatePanel title={tr.hand.record.cameraOff} body={tr.hand.record.cameraOffBody} actionLabel={tr.common.back} onAction={() => router.back()} />
             </View>
         );
     }
@@ -114,7 +115,7 @@ function HandRecord() {
                 />
             ) : null}
             <View style={[s.top, { paddingTop: insets.top + 8 }]}>
-                <IconButton icon="close" variant="glass" onPress={() => (recording ? stop() : router.back())} accessibilityLabel="Close" />
+                <IconButton icon="close" variant="glass" onPress={() => (recording ? stop() : router.back())} accessibilityLabel={tr.common.close} />
                 <View style={[s.timer, recording && { backgroundColor: c.negative }]}>
                     <Text style={[t.numS, { color: '#FFFFFF' }]}>{clock(elapsed)}</Text>
                 </View>
@@ -122,13 +123,13 @@ function HandRecord() {
             </View>
             <View style={[s.bottom, { paddingBottom: insets.bottom + 24 }]}>
                 <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.8)', textAlign: 'center' }]}>
-                    {recording ? 'Keep the board and every hand in frame' : mic?.granted === false ? 'Hold steady over the table · recording without sound' : 'Hold steady over the table, about 30 seconds'}
+                    {recording ? tr.hand.record.keepInFrame : mic?.granted === false ? tr.hand.record.noSound : tr.hand.holdSteady}
                 </Text>
                 <Pressable
                     onPress={recording ? stop : start}
                     disabled={!ready}
                     accessibilityRole="button"
-                    accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
+                    accessibilityLabel={recording ? tr.hand.record.stop : tr.hand.record.start}
                     style={[s.shutter, !ready && { opacity: 0.4 }]}
                 >
                     <View style={recording ? s.stopInner : s.recInner} />

@@ -30,12 +30,15 @@ import ChipSetupModal from './chip-setup-modal';
 import { radius, type Palette } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
-import { ChipSwatch, SectionLabel, SheetGrabber, SIDE, formatNumber } from '@/components/cs/layout';
+import { ChipSwatch, SectionLabel, SheetGrabber, SIDE } from '@/components/cs/layout';
 import { Icon } from '@/components/cs/icon';
 import { PhotoWithBoxes, decodeStacks } from '@/components/scan/stack-boxes';
 import { deleteSnapshot } from '@/services/events';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { DEMO_AI_COUNT, DEMO_EVENTS, DEMO_PHOTO_URI } from '@/services/screenshot-fixtures';
+import { formatDate, formatNumber, formatTime, t } from '@/lib/i18n';
+
+const copy = t.chips.confirm;
 
 const TALLY_FORM_URL = 'https://tally.so/r/PdXPO0';
 const FEEDBACK_STORAGE_KEY = 'feedback_shown';
@@ -204,7 +207,7 @@ function ChipDetailScreen() {
                         .select(SNAPSHOT_SELECT)
                         .eq('id', snapshotId)
                         .single();
-                    if (snapErr || !snap) throw snapErr ?? new Error('Stack not found');
+                    if (snapErr || !snap) throw snapErr ?? new Error(copy.stackNotFound);
                     const { data: ev, error: evErr } = await supabase
                         .from('events')
                         .select(EVENT_SELECT)
@@ -270,7 +273,7 @@ function ChipDetailScreen() {
                 setSelectedEvent(pinned ?? lastUsed ?? (loadedEvents.length === 1 ? loadedEvents[0] : null));
             } catch (e) {
                 console.error('loadEvents error:', e);
-                if (snapshotId) Alert.alert('Could not load this stack', e instanceof Error ? e.message : 'Please try again.');
+                if (snapshotId) Alert.alert(copy.loadFailed, e instanceof Error ? e.message : t.chips.pleaseTryAgain);
             } finally {
                 setEventsLoading(false);
             }
@@ -410,7 +413,7 @@ function ChipDetailScreen() {
         if (!selectedEvent) return { snapshotId: null, showingFeedback: false };
         try {
             const { data: { user } } = await supabase.auth.getUser();
-            if (!user) throw new Error('Not authenticated');
+            if (!user) throw new Error(copy.notSignedIn);
 
             const chipCounts = chipCountsForSave();
 
@@ -498,7 +501,7 @@ function ChipDetailScreen() {
             return { snapshotId: snapshot.id, showingFeedback };
         } catch (e: any) {
             console.error('saveSnapshot error:', e);
-            Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
+            Alert.alert(copy.saveFailed, e.message ?? t.common.somethingWentWrongRetry);
             return { snapshotId: null, showingFeedback: false };
         }
     }
@@ -544,7 +547,7 @@ function ChipDetailScreen() {
             return true;
         } catch (e: any) {
             console.error('saveEdit error:', e);
-            Alert.alert('Save failed', e.message ?? 'Something went wrong. Please try again.');
+            Alert.alert(copy.saveFailed, e.message ?? t.common.somethingWentWrongRetry);
             return false;
         }
     }
@@ -611,15 +614,15 @@ function ChipDetailScreen() {
 
     function handleDelete() {
         if (!saved) return;
-        Alert.alert('Delete this stack?', 'It disappears from the event and its chart.', [
-            { text: 'Cancel', style: 'cancel' },
+        Alert.alert(copy.deleteTitle, copy.deleteBody, [
+            { text: t.common.cancel, style: 'cancel' },
             {
-                text: 'Delete', style: 'destructive', onPress: async () => {
+                text: t.common.delete, style: 'destructive', onPress: async () => {
                     try {
                         await deleteSnapshot(saved.id);
                         router.back();
                     } catch (e) {
-                        Alert.alert('Could not delete', e instanceof Error ? e.message : 'Please try again.');
+                        Alert.alert(copy.deleteFailed, e instanceof Error ? e.message : t.chips.pleaseTryAgain);
                     }
                 },
             },
@@ -630,28 +633,30 @@ function ChipDetailScreen() {
         router.replace({ pathname: '/chipstack-modal', params: eventId ? { eventId } : {} });
     }
 
-    // Derived: big blinds the stack is worth
+    // Derived: big blinds the stack is worth, to one decimal
     const bbCount = hasTotalValue && Number(bigBlind) > 0
-        ? (parsedTotalValue / Number(bigBlind)).toFixed(1)
+        ? formatNumber(parsedTotalValue / Number(bigBlind), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
         : null;
 
     const aiDiverges =
         !editing && hasAi && aiTotalNum != null && hasTotalValue && parsedTotalValue !== aiTotalNum;
     const savedAi = editing ? saved?.ai_total ?? null : null;
-    const totalLabel = editing
-        ? (savedAi != null && parsedTotalValue !== savedAi ? 'Total · edited' : savedAi != null ? 'Total · AI count' : 'Total')
-        : hasAi ? (aiDiverges ? 'Total · edited' : 'Total · AI count') : 'Total';
+    // Where the total came from: typed, the AI's, or the AI's changed by hand.
+    const totalKind: 'plain' | 'ai' | 'edited' = editing
+        ? (savedAi != null && parsedTotalValue !== savedAi ? 'edited' : savedAi != null ? 'ai' : 'plain')
+        : hasAi ? (aiDiverges ? 'edited' : 'ai') : 'plain';
+    const totalLabel = { plain: copy.total, ai: copy.totalAi, edited: copy.totalEdited }[totalKind];
 
     const subtitle = editing
-        ? [saved ? `Saved ${new Date(saved.created_at).toLocaleTimeString(SCREENSHOT_MODE ? 'en-US' : undefined, { hour: '2-digit', minute: '2-digit' })}` : null, selectedEvent?.name]
+        ? [saved ? copy.savedAt(formatTime(saved.created_at)) : null, selectedEvent?.name]
             .filter(Boolean).join(' · ')
-        : eventsLoading ? 'Loading…' : selectedEvent?.name ?? (events.length > 0 ? 'Select an event' : '');
+        : eventsLoading ? copy.loading : selectedEvent?.name ?? (events.length > 0 ? copy.selectAnEvent : '');
     const canPickEvent = !editing && events.length > 0;
 
-    const saveLabel = saving ? 'Saving…'
-        : !selectedEvent ? 'Select an event'
-            : !hasTotalValue ? 'Enter stack value'
-                : editing ? 'Save changes' : `Save ${formatNumber(parsedTotalValue)}`;
+    const saveLabel = saving ? t.chips.saving
+        : !selectedEvent ? copy.selectAnEvent
+            : !hasTotalValue ? copy.enterValue
+                : editing ? copy.saveChanges : copy.saveTotal(formatNumber(parsedTotalValue));
 
     return (
         <KeyboardAvoidingView
@@ -661,15 +666,15 @@ function ChipDetailScreen() {
             <View style={[styles.container, { paddingTop: insets.top }]}>
                 {/* Header: close, title over the event (tap to change), retake */}
                 <View style={styles.nav}>
-                    <IconButton icon="close" onPress={() => router.back()} accessibilityLabel="Close" />
+                    <IconButton icon="close" onPress={() => router.back()} accessibilityLabel={t.common.close} />
                     <Pressable
                         style={styles.navTitle}
                         disabled={!canPickEvent}
                         onPress={() => setShowEventPicker(true)}
                         accessibilityRole={canPickEvent ? 'button' : undefined}
-                        accessibilityLabel={canPickEvent ? 'Change event' : undefined}
+                        accessibilityLabel={canPickEvent ? t.chips.changeEvent : undefined}
                     >
-                        <Text style={type.titleM} numberOfLines={1}>{editing ? 'Edit stack' : 'Confirm count'}</Text>
+                        <Text style={type.titleM} numberOfLines={1}>{editing ? copy.titleEdit : copy.title}</Text>
                         {subtitle ? (
                             <View style={styles.navSub}>
                                 <Text style={[type.bodyS, { color: !selectedEvent && canPickEvent ? color.accentInk : color.textTertiary, flexShrink: 1 }]} numberOfLines={1}>
@@ -680,7 +685,7 @@ function ChipDetailScreen() {
                         ) : null}
                     </Pressable>
                     <View style={styles.navSide}>
-                        {!editing ? <IconButton icon="rotate" onPress={retake} accessibilityLabel="Retake photo" /> : null}
+                        {!editing ? <IconButton icon="rotate" onPress={retake} accessibilityLabel={t.chips.retakePhoto} /> : null}
                     </View>
                 </View>
 
@@ -693,9 +698,9 @@ function ChipDetailScreen() {
                     {!editing && !eventsLoading && events.length === 0 ? (
                         <View style={styles.inlineRow}>
                             <Icon name="alert" size={16} color={color.textTertiary} />
-                            <Text style={[type.bodyM, { color: color.textSecondary }]}>No events yet — </Text>
+                            <Text style={[type.bodyM, { color: color.textSecondary }]}>{copy.noEventsYet}</Text>
                             <Pressable onPress={() => router.push('/add-event')}>
-                                <Text style={[type.labelM, { color: color.accentInk }]}>create one first</Text>
+                                <Text style={[type.labelM, { color: color.accentInk }]}>{copy.createOneFirst}</Text>
                             </Pressable>
                         </View>
                     ) : null}
@@ -708,9 +713,9 @@ function ChipDetailScreen() {
                     {/* ── Total ── */}
                     <View style={styles.totalCard}>
                         <View style={styles.totalHead}>
-                            {totalLabel !== 'Total' ? <Icon name="sparkles" size={14} color={color.accentInk} /> : null}
+                            {totalKind !== 'plain' ? <Icon name="sparkles" size={14} color={color.accentInk} /> : null}
                             <Text style={[type.overline, { color: color.accentInk, flex: 1 }]}>{totalLabel}</Text>
-                            <Pressable hitSlop={10} onPress={() => totalInputRef.current?.focus()} accessibilityLabel="Edit total">
+                            <Pressable hitSlop={10} onPress={() => totalInputRef.current?.focus()} accessibilityLabel={copy.editTotal}>
                                 <Icon name="pencil" size={16} color={color.textTertiary} />
                             </Pressable>
                         </View>
@@ -722,11 +727,11 @@ function ChipDetailScreen() {
                             placeholder="0"
                         />
                         <View style={styles.badges}>
-                            {bbCount !== null ? <Badge label={`${bbCount} BB`} tone="neutral" /> : null}
+                            {bbCount !== null ? <Badge label={t.chips.bigBlinds(bbCount)} tone="neutral" /> : null}
                             {!editing && hasAi && toCheck > 0 ? (
-                                <Badge label={stacks ? `${toCheck} stack${toCheck === 1 ? '' : 's'} to check` : `${toCheck} to check`} tone="amber" />
+                                <Badge label={stacks ? copy.stacksToCheck(toCheck) : copy.toCheck(toCheck)} tone="amber" />
                             ) : null}
-                            {savedAi != null ? <Badge label={`AI said ${formatNumber(savedAi)}`} tone="neutral" /> : null}
+                            {savedAi != null ? <Badge label={copy.aiSaid(formatNumber(savedAi))} tone="neutral" /> : null}
                         </View>
                         {aiDiverges ? (
                             <Pressable
@@ -737,8 +742,8 @@ function ChipDetailScreen() {
                                 }}
                             >
                                 <Icon name="sparkles" size={14} color={color.accentInk} />
-                                <Text style={[type.labelM, { color: color.accentInk }]}>
-                                    AI counted {formatNumber(aiTotalNum!)} — tap to use
+                                <Text style={[type.labelM, { color: color.accentInk, flexShrink: 1 }]}>
+                                    {copy.aiCounted(formatNumber(aiTotalNum!))}
                                 </Text>
                             </Pressable>
                         ) : null}
@@ -749,7 +754,7 @@ function ChipDetailScreen() {
                         <View style={styles.cell}>
                             <View style={styles.cellHead}>
                                 <Icon name="clock" size={14} color={color.textTertiary} />
-                                <Text style={[type.overline, { color: color.textTertiary }]}>Big blind</Text>
+                                <Text style={[type.overline, { color: color.textTertiary }]}>{copy.bigBlind}</Text>
                             </View>
                             <NumberInput
                                 style={[styles.cellInput, inputText(type.numM, color)]}
@@ -761,7 +766,7 @@ function ChipDetailScreen() {
                         <View style={styles.cell}>
                             <View style={styles.cellHead}>
                                 <Icon name="users" size={14} color={color.textTertiary} />
-                                <Text style={[type.overline, { color: color.textTertiary }]}>Players left</Text>
+                                <Text style={[type.overline, { color: color.textTertiary }]}>{copy.playersLeft}</Text>
                             </View>
                             <View style={styles.playersRow}>
                                 <NumberInput
@@ -769,7 +774,7 @@ function ChipDetailScreen() {
                                     value={playersRemaining}
                                     onChangeText={setPlayersRemaining}
                                     placeholder="—"
-                                    accessibilityLabel="Players remaining"
+                                    accessibilityLabel={copy.playersRemaining}
                                 />
                                 <Text style={[type.numM, { color: color.textTertiary }]}>/</Text>
                                 <NumberInput
@@ -777,7 +782,7 @@ function ChipDetailScreen() {
                                     value={totalPlayers}
                                     onChangeText={setTotalPlayers}
                                     placeholder="—"
-                                    accessibilityLabel="Total players"
+                                    accessibilityLabel={copy.totalPlayers}
                                 />
                             </View>
                         </View>
@@ -794,9 +799,9 @@ function ChipDetailScreen() {
                                     <Icon name="camera" size={20} color={color.accentInk} />
                                 </View>
                                 <View style={{ flex: 1, gap: 2 }}>
-                                    <Text style={type.labelL}>Set up chip types first</Text>
+                                    <Text style={type.labelL}>{copy.setUpChipsTitle}</Text>
                                     <Text style={[type.bodyS, { color: color.textSecondary }]}>
-                                        This event has no chips configured. Add them to start tracking.
+                                        {copy.setUpChipsBody}
                                     </Text>
                                 </View>
                                 <Icon name="chevron-right" size={18} color={color.textTertiary} />
@@ -804,9 +809,9 @@ function ChipDetailScreen() {
                         ) : eventHasChips ? (
                             <View style={styles.section}>
                                 <SectionLabel
-                                    label="Chip breakdown"
-                                    count={`${totalChips} chip${totalChips === 1 ? '' : 's'}`}
-                                    action={totalChips > 0 ? 'Use total' : undefined}
+                                    label={copy.breakdown}
+                                    count={copy.chipCount(totalChips)}
+                                    action={totalChips > 0 ? copy.useTotal : undefined}
                                     onAction={() => {
                                         Haptics.selectionAsync();
                                         setManualTotalValue(String(chipBreakdownTotal));
@@ -816,8 +821,8 @@ function ChipDetailScreen() {
                                     {chips.map((chip, i) => {
                                         const from = baseline.get(chip.denomination) ?? 0;
                                         const note = editing
-                                            ? (saved && chip.count !== from ? `Edited from ${formatNumber(from)}` : null)
-                                            : chip.needsReview ? 'Check count' : null;
+                                            ? (saved && chip.count !== from ? copy.editedFrom(formatNumber(from)) : null)
+                                            : chip.needsReview ? copy.checkCount : null;
                                         return (
                                             <ChipRow
                                                 key={chip.id}
@@ -838,7 +843,7 @@ function ChipDetailScreen() {
                                     style={({ pressed }) => [styles.inlineRow, pressed && { opacity: 0.6 }]}
                                 >
                                     <Icon name="plus" size={16} color={color.accentInk} />
-                                    <Text style={[type.labelM, { color: color.accentInk }]}>Chip missing? Add it to this event</Text>
+                                    <Text style={[type.labelM, { color: color.accentInk, flexShrink: 1 }]}>{copy.chipMissing}</Text>
                                 </Pressable>
                             </View>
                         ) : null
@@ -851,7 +856,7 @@ function ChipDetailScreen() {
                             style={[styles.noteInput, type.bodyM]}
                             value={notes}
                             onChangeText={setNotes}
-                            placeholder="Add a note"
+                            placeholder={copy.addNote}
                             placeholderTextColor={color.textTertiary}
                             selectionColor={color.accentInk}
                             multiline
@@ -863,9 +868,9 @@ function ChipDetailScreen() {
                 <View style={[styles.footer, { paddingBottom: insets.bottom + 8 }]}>
                     <Button label={saveLabel} icon="check" onPress={handleSave} disabled={!canSave} loading={saving} />
                     {editing ? (
-                        <Button label="Delete this stack" variant="ghost" onPress={handleDelete} disabled={!saved || saving} />
+                        <Button label={copy.deleteStack} variant="ghost" onPress={handleDelete} disabled={!saved || saving} />
                     ) : (
-                        <Button label="Save & share" icon="share" variant="ghost" onPress={handleSaveAndShare} disabled={!canSave} />
+                        <Button label={copy.saveAndShare} icon="share" variant="ghost" onPress={handleSaveAndShare} disabled={!canSave} />
                     )}
                 </View>
             </View>
@@ -880,7 +885,7 @@ function ChipDetailScreen() {
                 <Pressable style={styles.scrim} onPress={() => setShowEventPicker(false)}>
                     <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
                         <SheetGrabber />
-                        <Text style={type.titleM}>Select event</Text>
+                        <Text style={type.titleM}>{copy.selectEvent}</Text>
                         <ScrollView showsVerticalScrollIndicator={false} style={{ alignSelf: 'stretch' }}>
                             <View style={styles.sheetList}>
                                 {events.map((event, i) => {
@@ -897,7 +902,7 @@ function ChipDetailScreen() {
                                         >
                                             <View style={{ flex: 1, gap: 2 }}>
                                                 <Text style={[type.labelL, selected && { color: color.accentInk }]} numberOfLines={1}>{event.name}</Text>
-                                                <Text style={[type.numS, { color: color.textTertiary }]}>{formatDate(event.date)}</Text>
+                                                <Text style={[type.numS, { color: color.textTertiary }]}>{eventDate(event.date)}</Text>
                                             </View>
                                             {selected && <Icon name="check" size={20} color={color.accentInk} />}
                                         </Pressable>
@@ -918,10 +923,10 @@ function ChipDetailScreen() {
                 <View style={[styles.feedbackContainer, { paddingTop: insets.top }]}>
                     <View style={styles.feedbackHeader}>
                         <View style={{ flex: 1, gap: 4 }}>
-                            <Text style={type.displayM}>Quick feedback?</Text>
-                            <Text style={[type.bodyM, { color: color.textSecondary }]}>Takes 30 seconds, helps a lot</Text>
+                            <Text style={type.displayM}>{copy.feedbackTitle}</Text>
+                            <Text style={[type.bodyM, { color: color.textSecondary }]}>{copy.feedbackBody}</Text>
                         </View>
-                        <Button label="Skip" variant="ghost" size="sm" onPress={() => handleFeedbackDone()} />
+                        <Button label={t.common.skip} variant="ghost" size="sm" onPress={() => handleFeedbackDone()} />
                     </View>
                     <View style={[styles.feedbackForm, { paddingBottom: insets.bottom }]}>
                         <WebView
@@ -980,13 +985,13 @@ function ChipDetailScreen() {
                     <IconButton
                         icon="close"
                         variant="glass"
-                        accessibilityLabel="Close"
+                        accessibilityLabel={t.common.close}
                         onPress={() => setShowImagePreview(false)}
                         style={[styles.previewClose, { top: insets.top + 4 }]}
                     />
                     {!editing ? (
                         <View style={[styles.previewBottom, { paddingBottom: insets.bottom + 8 }]}>
-                            <Button label="Retake photo" icon="camera" size="sm" onPress={retake} style={{ alignSelf: 'center' }} />
+                            <Button label={t.chips.retakePhoto} icon="camera" size="sm" onPress={retake} style={{ alignSelf: 'center' }} />
                         </View>
                     ) : null}
                 </View>
@@ -995,9 +1000,9 @@ function ChipDetailScreen() {
     );
 }
 
-function formatDate(iso: string) {
+function eventDate(iso: string) {
     if (!iso) return '';
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** A text style for a single-line input: the type ramp's face and size, without its line height (which offsets iOS input text). */
@@ -1067,7 +1072,7 @@ function ChipRow({ chip, note, first, onIncrement, onDecrement, onChangeText }: 
                     style={({ pressed }) => [styles.stepBtn, pressed && hasCount && { opacity: 0.6 }]}
                     onPress={onDecrement}
                     disabled={!hasCount}
-                    accessibilityLabel={`One fewer ${chip.denomination} chip`}
+                    accessibilityLabel={copy.oneFewer(formatNumber(chip.denomination))}
                 >
                     <Text style={[t.numM, { color: hasCount ? c.text : c.textTertiary }]}>−</Text>
                 </Pressable>
@@ -1080,12 +1085,12 @@ function ChipRow({ chip, note, first, onIncrement, onDecrement, onChangeText }: 
                     placeholderTextColor={c.textTertiary}
                     selectionColor={c.accentInk}
                     textAlign="center"
-                    accessibilityLabel={`${chip.denomination} chips`}
+                    accessibilityLabel={copy.chipsOf(formatNumber(chip.denomination))}
                 />
                 <Pressable
                     style={({ pressed }) => [styles.stepBtn, styles.stepPlus, pressed && { opacity: 0.75 }]}
                     onPress={onIncrement}
-                    accessibilityLabel={`One more ${chip.denomination} chip`}
+                    accessibilityLabel={copy.oneMore(formatNumber(chip.denomination))}
                 >
                     <Icon name="plus" size={16} color={c.onAccent} />
                 </Pressable>

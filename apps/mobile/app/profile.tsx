@@ -32,11 +32,14 @@ import { endCardOf } from '@/components/hand/end-card';
 import { useCreator } from '@/lib/hand/creator';
 import { featureDefault, setFeatureHands } from '@/lib/hand/clip-upload';
 import { unregisterPush } from '@/lib/push';
+import { formatNumber, t as i18n } from '@/lib/i18n';
+
+const copy = i18n.account.profile;
 
 const APPEARANCE: { key: ThemePreference; label: string }[] = [
-    { key: 'system', label: 'System' },
-    { key: 'light', label: 'Light' },
-    { key: 'dark', label: 'Dark' },
+    { key: 'system', label: copy.system },
+    { key: 'light', label: copy.light },
+    { key: 'dark', label: copy.dark },
 ];
 
 export default function ProfileRoute() {
@@ -66,8 +69,9 @@ function Profile() {
         const next = !featureHands;
         setFeatureHandsState(next);
         setFeatureHands(next).catch((e) => {
+            console.warn('[profile] Could not change featuring:', e);
             setFeatureHandsState(!next);
-            Alert.alert('Could not change it', e instanceof Error ? e.message : 'Try again in a moment.');
+            Alert.alert(copy.featureFailedTitle, copy.featureFailedBody);
         });
     }
 
@@ -78,10 +82,10 @@ function Profile() {
 
     function handleLogout() {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        Alert.alert('Sign out', 'Are you sure?', [
-            { text: 'Cancel', style: 'cancel' },
+        Alert.alert(i18n.common.signOut, i18n.account.shared.signOutConfirm, [
+            { text: i18n.common.cancel, style: 'cancel' },
             {
-                text: 'Sign Out',
+                text: i18n.common.signOut,
                 style: 'destructive',
                 onPress: async () => {
                     analytics.reset();
@@ -101,8 +105,9 @@ function Profile() {
         <View style={s.container}>
             <AmbientGlow strength={0.7} />
             <ScrollView contentContainerStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + 32 }} showsVerticalScrollIndicator={false}>
-                <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to Live" hitSlop={10} style={s.back}>
+                <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={copy.backToLive} hitSlop={10} style={s.back}>
                     <Icon name="chevron-left" size={22} color={c.text} />
+                    {/* The tab's name, Live in every language. */}
                     <Text style={t.labelM}>Live</Text>
                 </Pressable>
 
@@ -119,20 +124,20 @@ function Profile() {
 
                 {stats ? (
                     <View style={s.stats}>
-                        <Stat value={stats.finished ? money(stats.net, stats.currency, true) : '—'} label="Net" color={stats.finished ? (stats.net >= 0 ? c.positive : c.negative) : undefined} />
+                        <Stat value={stats.finished ? money(stats.net, stats.currency, true) : '—'} label={copy.net} color={stats.finished ? (stats.net >= 0 ? c.positive : c.negative) : undefined} />
                         <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
-                        <Stat value={stats.roi == null ? '—' : `${Math.round(stats.roi)}%`} label="ROI" />
+                        <Stat value={stats.roi == null ? '—' : `${formatNumber(Math.round(stats.roi))}%`} label={copy.roi} />
                         <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
-                        <Stat value={String(stats.events)} label="Events" />
+                        <Stat value={formatNumber(stats.events)} label={copy.events} />
                     </View>
                 ) : null}
 
                 <View style={s.groups}>
-                    <Group title="Your brand">
+                    <Group title={i18n.account.shared.yourBrand}>
                         <Row
                             icon="sparkles"
-                            label={creator ? 'Brand & end card' : 'Sign your reels'}
-                            detail={creator ? endCardOf(creator.outro).name : 'Handle, colours, end card'}
+                            label={creator ? copy.brandRow : copy.signReels}
+                            detail={creator ? endCardOf(creator.outro).name : copy.signReelsDetail}
                             onPress={openBrand}
                             leading={creator ? (
                                 <View style={s.swatches}>
@@ -142,27 +147,27 @@ function Profile() {
                         />
                         <Row
                             icon="star"
-                            label="Let us feature your hands"
-                            detail={featureHands === null ? '' : featureHands ? 'On' : 'Off'}
+                            label={copy.featureHands}
+                            detail={featureHands === null ? '' : featureHands ? i18n.common.on : i18n.common.off}
                             onPress={toggleFeatureHands}
                         />
                     </Group>
 
-                    <Group title="Appearance">
+                    <Group title={copy.appearance}>
                         <View style={{ padding: 8 }}>
                             <Segmented options={APPEARANCE} value={preference} onChange={setPreference} />
                         </View>
                     </Group>
 
-                    <Group title="Subscription">
-                        <Row icon="credit-card" label="Poker Creator Pro" detail="Manage" onPress={() => void openSubscriptionManagement()} />
+                    <Group title={copy.subscription}>
+                        <Row icon="credit-card" label="Poker Creator Pro" detail={copy.manage} onPress={() => void openSubscriptionManagement()} />
                     </Group>
 
-                    <Group title="Account">
-                        <Row icon="shield" label="Privacy Policy" onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
-                        <Row icon="file-text" label="Terms of Service" onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
-                        <Row icon="log-out" label={loggingOut ? 'Signing out…' : 'Sign out'} onPress={handleLogout} destructive />
-                        <Row icon="trash" label="Delete account" onPress={() => confirmDeleteAccount(setLoggingOut)} destructive />
+                    <Group title={copy.account}>
+                        <Row icon="shield" label={i18n.account.shared.privacy} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
+                        <Row icon="file-text" label={i18n.account.shared.terms} onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
+                        <Row icon="log-out" label={loggingOut ? copy.signingOut : i18n.common.signOut} onPress={handleLogout} destructive />
+                        <Row icon="trash" label={i18n.account.shared.deleteAccount} onPress={() => confirmDeleteAccount(setLoggingOut)} destructive />
                     </Group>
                 </View>
 

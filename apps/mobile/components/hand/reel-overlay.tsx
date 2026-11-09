@@ -13,6 +13,11 @@
 // is its placement. Equity percentages animate as they appear and change, the
 // way the creator picked (lib/hand/motion.ts), when given the moment to draw.
 //
+// Its words — streets, Pot, the action chips, the stamp, "You" — are in the
+// app's language (lib/i18n/poker.ts), so the exported video is too. The seat
+// labels arrive in English from lib/hand/hand.ts and are put into the language
+// here, as they are drawn.
+//
 // It is laid out on a fixed 360×640 canvas (9:16). The editor scales that
 // canvas down into its preview; the export captures it at 3× to 1080×1920, one
 // PNG per stretch of time in which nothing changes.
@@ -34,6 +39,8 @@ import type { EquityAnim } from '@/lib/hand/motion';
 import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { KIT_W, type Kit } from '@/lib/hand/kits';
+import { t } from '@/lib/i18n';
+import { actionLabel, poker } from '@/lib/i18n/poker';
 
 export const CANVAS_W = 360;
 export const CANVAS_H = 640;
@@ -54,7 +61,11 @@ const placed = (p: Placement, width: number): ViewStyle => ({
 /** The rotation, about the box's own centre (inside the scaled wrapper, so the wrapper still measures upright). */
 const turned = (p: Placement): ViewStyle | null => (p.rotation ? { transform: [{ rotate: `${p.rotation}deg` }] } : null);
 
-const STREET_LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' } as const;
+const STREET_LABEL = { preflop: poker.preflop, flop: poker.flop, turn: poker.turn, river: poker.river } as const;
+
+/** A seat's label from hand.ts ("Bet 7M", "7M to call", "+32M") as the chip shows it, in the app's language. */
+const chipLabel = (label: string) => actionLabel(label);
+
 const NEGATIVE = '#FF6B6B';
 
 /** The overlay's colours, worked out once from the style. */
@@ -221,7 +232,7 @@ function Card({ state, mode, stampText, eventName, location, watermark, tk, stam
                     </View>
                     {state.pot && tk.o.pot ? (
                         <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <Text style={[styles.potLabel, { color: tk.o.muted }]}>Pot</Text>
+                            <Text style={[styles.potLabel, { color: tk.o.muted }]}>{poker.pot}</Text>
                             <Text style={[styles.pot, { color: tk.o.text }]}>{formatChips(state.pot)}</Text>
                         </View>
                     ) : null}
@@ -368,7 +379,8 @@ function PlayerRow({ row, leader, tk, mode }: { row: OverlayRow; leader: boolean
             </View>
             {row.chip ? (
                 <View style={[styles.chip, { backgroundColor: tone.bg, borderColor: tone.border }]}>
-                    <Text style={[styles.chipText, { color: tone.fg }]} numberOfLines={1}>{row.chip.toUpperCase()}</Text>
+                    {/* "AUMENTA PARA 1,5M" runs longer than "RAISE TO 1.5M": it shrinks a little rather than cut off. */}
+                    <Text style={[styles.chipText, { color: tone.fg }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{chipLabel(row.chip).toUpperCase()}</Text>
                 </View>
             ) : null}
             {row.equity !== null ? (

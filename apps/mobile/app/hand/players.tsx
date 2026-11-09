@@ -27,6 +27,9 @@ import {
     initials, setSlot, slotCard, slotTitle, updateHandDraft, useHandDraft, usedCards,
     type HandPlayer, type Slot,
 } from '@/lib/hand/store';
+import { t as tr } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
+import { playerName } from '@/lib/i18n/hand/names';
 
 export default function HandPlayersRoute() {
     return (
@@ -56,7 +59,7 @@ function HandPlayers() {
     if (!d) {
         return (
             <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title="No hand in progress" actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
+                <StatePanel title={tr.hand.noHand} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
@@ -79,37 +82,37 @@ function HandPlayers() {
 
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title="Hand reel" subtitle="Step 2 of 3 · the hand" onBack={() => router.back()} />
+            <NavBar title={tr.hand.title} subtitle={tr.hand.players.subtitle} onBack={() => router.back()} />
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 120 }]} keyboardShouldPersistTaps="handled">
                 <View style={{ gap: 8 }}>
-                    <Text style={t.displayM}>Who was in the hand?</Text>
+                    <Text style={t.displayM}>{tr.hand.players.title}</Text>
                     <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Stacks and blinds make the pot and the BB counts right.{d.blinds.fromLive ? ' We filled them in from Live.' : ''}
+                        {tr.hand.players.body}{d.blinds.fromLive ? tr.hand.players.fromLiveNote : ''}
                     </Text>
                 </View>
 
                 <Card style={s.blinds} onPress={() => setEditBlinds(true)}>
                     <Icon name="clock" size={20} color={c.textSecondary} />
                     <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={[t.overline, { color: c.textTertiary }]}>Blinds{d.blinds.level ? ` · level ${d.blinds.level}` : ''}</Text>
+                        <Text style={[t.overline, { color: c.textTertiary }]}>{d.blinds.level ? tr.hand.players.blindsLevel(d.blinds.level) : tr.hand.players.blinds}</Text>
                         <Text style={t.numM}>
-                            {bb ? `${chipsText(d.blinds.smallBlind)} / ${chipsText(bb)}${d.blinds.ante ? ` · a ${chipsText(d.blinds.ante)}` : ''}` : 'Add the blinds'}
+                            {bb ? (d.blinds.ante ? tr.hand.players.withAnte(`${chipsText(d.blinds.smallBlind)} / ${chipsText(bb)}`, chipsText(d.blinds.ante)) : `${chipsText(d.blinds.smallBlind)} / ${chipsText(bb)}`) : tr.hand.players.addBlinds}
                         </Text>
                     </View>
-                    {d.blinds.fromLive ? <Badge label="From Live" tone="accent" /> : <Icon name="pencil" size={16} color={c.textTertiary} />}
+                    {d.blinds.fromLive ? <Badge label={tr.hand.players.fromLive} tone="accent" /> : <Icon name="pencil" size={16} color={c.textTertiary} />}
                 </Card>
 
                 <Card>
                     {d.players.map((p, seat) => (
                         <React.Fragment key={seat}>
                             {seat > 0 ? <Divider /> : null}
-                            <Pressable onPress={() => setEditing(seat)} style={({ pressed }) => [s.player, pressed && { backgroundColor: c.raised }]} accessibilityRole="button" accessibilityLabel={`Edit ${p.me ? 'your' : p.name} stack`}>
+                            <Pressable onPress={() => setEditing(seat)} style={({ pressed }) => [s.player, pressed && { backgroundColor: c.raised }]} accessibilityRole="button" accessibilityLabel={p.me ? tr.hand.players.editYourStack : tr.hand.players.editStack(playerName(p.name))}>
                                 <View style={[s.avatar, p.me ? { backgroundColor: c.accent } : { backgroundColor: c.raised, borderWidth: 1, borderColor: c.borderStrong }]}>
-                                    <Text style={[t.labelS, { color: p.me ? c.onAccent : c.text }]}>{p.me ? 'YOU' : initials(p.name)}</Text>
+                                    <Text style={[t.labelS, { color: p.me ? c.onAccent : c.text }]}>{p.me ? poker.you.toUpperCase() : initials(playerName(p.name))}</Text>
                                 </View>
                                 <View style={{ flex: 1, gap: 3 }}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                        <Text style={t.labelL} numberOfLines={1}>{p.me ? 'You' : p.name}</Text>
+                                        <Text style={t.labelL} numberOfLines={1}>{p.me ? poker.you : playerName(p.name)}</Text>
                                         <View style={{ flexDirection: 'row', gap: 3 }}>
                                             {p.unknown ? (
                                                 <><PlayingCard code={null} size="xs" tone="back" /><PlayingCard code={null} size="xs" tone="back" /></>
@@ -119,11 +122,11 @@ function HandPlayers() {
                                         </View>
                                     </View>
                                     <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
-                                        {p.me ? (d.event?.meStackAt && p.stack ? `Stack from your ${d.event.meStackAt} update` : d.clipStartsOnFlop ? 'Your stack behind on the flop' : 'Your stack at the start of the hand') : 'Opponent · name optional'}
+                                        {p.me ? (d.event?.meStackAt && p.stack ? tr.hand.players.stackFromUpdate(d.event.meStackAt) : d.clipStartsOnFlop ? tr.hand.players.yourStackOnFlop : tr.hand.players.yourStackAtStart) : tr.hand.players.oppNameOptional}
                                     </Text>
                                 </View>
                                 <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                                    <Text style={[t.numM, !p.stack && { color: c.amber }]}>{p.stack ? formatChips(p.stack) : 'Stack?'}</Text>
+                                    <Text style={[t.numM, !p.stack && { color: c.amber }]}>{p.stack ? formatChips(p.stack) : tr.hand.players.stackMissing}</Text>
                                     {p.stack && bb ? <Text style={[t.numS, { color: c.textTertiary, fontSize: 11 }]}>{formatBB(p.stack, bb)}</Text> : null}
                                 </View>
                             </Pressable>
@@ -133,7 +136,7 @@ function HandPlayers() {
 
                 <Pressable onPress={addPlayer} style={({ pressed }) => [s.add, pressed && { opacity: 0.7 }]} accessibilityRole="button">
                     <Icon name="plus" size={18} color={c.accentInk} />
-                    <Text style={[t.labelM, { color: c.text }]}>Add a player — multiway pot</Text>
+                    <Text style={[t.labelM, { color: c.text }]}>{tr.hand.players.addPlayer}</Text>
                 </Pressable>
 
                 <Card style={{ padding: 0 }}>
@@ -144,9 +147,9 @@ function HandPlayers() {
                         accessibilityState={{ checked: d.clipStartsOnFlop }}
                     >
                         <View style={{ flex: 1, gap: 3 }}>
-                            <Text style={t.labelL}>Clip starts on the flop</Text>
+                            <Text style={t.labelL}>{tr.hand.players.clipOnFlop}</Text>
                             <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                                {d.read.result && d.read.result.startStreet !== 'preflop' ? 'Detected — preflop action is optional' : 'Turn on if the flop is already out when the clip starts'}
+                                {d.read.result && d.read.result.startStreet !== 'preflop' ? tr.hand.players.detected : tr.hand.players.turnOnIf}
                             </Text>
                         </View>
                         <View style={[s.check, d.clipStartsOnFlop ? { backgroundColor: c.accent } : { borderWidth: 1.5, borderColor: c.borderStrong }]}>
@@ -157,8 +160,8 @@ function HandPlayers() {
                         <>
                             <Divider />
                             <View style={s.toggle}>
-                                <Text style={[t.bodyM, { flex: 1, color: c.textSecondary }]}>Pot on the flop</Text>
-                                <ChipsInput value={d.flopPot} onChange={(n) => update((x) => ({ ...x, flopPot: n }))} placeholder="e.g. 30.5M" />
+                                <Text style={[t.bodyM, { flex: 1, color: c.textSecondary }]}>{tr.hand.players.potOnFlop}</Text>
+                                <ChipsInput value={d.flopPot} onChange={(n) => update((x) => ({ ...x, flopPot: n }))} placeholder={tr.hand.players.potExample} />
                             </View>
                         </>
                     ) : null}
@@ -166,7 +169,7 @@ function HandPlayers() {
             </ScrollView>
 
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
-                <Button label={ready ? 'Next: add the betting' : 'Add blinds and stacks'} onPress={() => router.push(HAND_ROUTES.betting)} disabled={!ready} />
+                <Button label={ready ? tr.hand.players.nextBetting : tr.hand.players.addBlindsStacks} onPress={() => router.push(HAND_ROUTES.betting)} disabled={!ready} />
             </View>
 
             <PlayerSheet
@@ -194,7 +197,7 @@ function HandPlayers() {
                 title={slot ? slotTitle(d, slot) : ''}
                 initial={slot ? slotCard(d, slot) : null}
                 used={usedCards(d)}
-                nextLabel="Done"
+                nextLabel={tr.common.done}
                 onPick={(card) => { if (slot) update((x) => setSlot(x, slot, card)); setSlotOpen(null); }}
                 onClose={() => setSlotOpen(null)}
             />
@@ -209,12 +212,12 @@ function SheetFrame({ visible, title, onClose, children }: { visible: boolean; t
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
-                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel="Close" />
+                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
                 <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
                     <SheetGrabber />
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <Text style={[t.titleL, { flex: 1 }]}>{title}</Text>
-                        <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel="Close" />
+                        <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
                     </View>
                     {children}
                 </View>
@@ -246,26 +249,26 @@ function PlayerSheet({ player, bigBlind, removable, onFlop, onChange, onRemove, 
 }) {
     const { c, t } = useTheme();
     return (
-        <SheetFrame visible={!!player} title={player?.me ? 'Your stack' : player?.name ?? ''} onClose={onClose}>
+        <SheetFrame visible={!!player} title={player?.me ? tr.hand.players.yourStack : player ? playerName(player.name) : ''} onClose={onClose}>
             {player ? (
                 <View style={{ gap: 10 }}>
                     {!player.me ? (
-                        <FieldRow label="Name">
+                        <FieldRow label={tr.hand.players.name}>
                             <TextInput
-                                defaultValue={player.name === 'Opponent' ? '' : player.name}
+                                defaultValue={player.name === 'Opponent' ? '' : playerName(player.name)}
                                 onChangeText={(v) => onChange({ name: v.trim() || 'Opponent' })}
-                                placeholder="Opponent"
+                                placeholder={tr.hand.opponent}
                                 placeholderTextColor={c.textTertiary}
                                 style={[t.bodyL, { minWidth: 160, textAlign: 'right', padding: 0 }]}
                             />
                         </FieldRow>
                     ) : null}
-                    <FieldRow label={onFlop ? 'Stack behind on the flop' : 'Stack at the start of the hand'}>
+                    <FieldRow label={onFlop ? tr.hand.players.stackOnFlop : tr.hand.players.stackAtStart}>
                         <ChipsInput value={player.stack} onChange={(n) => onChange({ stack: n })} />
                     </FieldRow>
                     {player.stack && bigBlind ? <Text style={[t.numS, { color: c.textTertiary, textAlign: 'right' }]}>{formatBB(player.stack, bigBlind)}</Text> : null}
-                    <Button label="Done" onPress={onClose} />
-                    {removable ? <Button label="Remove player" variant="ghost" onPress={onRemove} /> : null}
+                    <Button label={tr.common.done} onPress={onClose} />
+                    {removable ? <Button label={tr.hand.players.removePlayer} variant="ghost" onPress={onRemove} /> : null}
                 </View>
             ) : null}
         </SheetFrame>
@@ -277,13 +280,13 @@ function BlindsSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
     if (!d) return null;
     const set = (patch: Partial<typeof d.blinds>) => updateHandDraft((x) => ({ ...x, blinds: { ...x.blinds, ...patch, fromLive: false } }), d.id);
     return (
-        <SheetFrame visible={visible} title="Blinds" onClose={onClose}>
+        <SheetFrame visible={visible} title={tr.hand.players.blinds} onClose={onClose}>
             <View style={{ gap: 10 }}>
-                <FieldRow label="Small blind"><ChipsInput value={d.blinds.smallBlind} onChange={(n) => set({ smallBlind: n })} /></FieldRow>
-                <FieldRow label="Big blind"><ChipsInput value={d.blinds.bigBlind} onChange={(n) => set({ bigBlind: n })} /></FieldRow>
-                <FieldRow label="Ante, per player"><ChipsInput value={d.blinds.ante} onChange={(n) => set({ ante: n })} placeholder="none" /></FieldRow>
-                <FieldRow label="Level"><ChipsInput value={d.blinds.level} onChange={(n) => set({ level: n })} placeholder="—" /></FieldRow>
-                <Button label="Done" onPress={onClose} />
+                <FieldRow label={tr.hand.players.smallBlind}><ChipsInput value={d.blinds.smallBlind} onChange={(n) => set({ smallBlind: n })} /></FieldRow>
+                <FieldRow label={tr.hand.players.bigBlind}><ChipsInput value={d.blinds.bigBlind} onChange={(n) => set({ bigBlind: n })} /></FieldRow>
+                <FieldRow label={tr.hand.players.ante}><ChipsInput value={d.blinds.ante} onChange={(n) => set({ ante: n })} placeholder={tr.hand.players.none} /></FieldRow>
+                <FieldRow label={tr.hand.players.level}><ChipsInput value={d.blinds.level} onChange={(n) => set({ level: n })} placeholder="—" /></FieldRow>
+                <Button label={tr.common.done} onPress={onClose} />
             </View>
         </SheetFrame>
     );

@@ -13,6 +13,7 @@ import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, St
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { formatNumber as formatDecimal, t as i18n } from '@/lib/i18n';
 import { radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Badge, Button } from '@/components/cs/controls';
@@ -83,7 +84,7 @@ function TypeStack() {
             if (snap?.players_remaining) setPlayers(String(snap.players_remaining));
             const f = snap?.total_players ?? e.field_size;
             if (f) setField(String(f));
-        }).catch(() => Alert.alert('Could not load the event'));
+        }).catch(() => Alert.alert(i18n.events.shared.couldNotLoadEvent));
     }, [eventId, params.snapshotId]);
 
     const total = Number(digits || '0');
@@ -122,22 +123,22 @@ function TypeStack() {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             router.back();
         } catch (e) {
-            Alert.alert('Could not save', e instanceof Error ? e.message : 'Please try again.');
+            Alert.alert(i18n.events.typeStack.saveFailed, e instanceof Error ? e.message : i18n.events.shared.pleaseTryAgain);
             setSaving(false);
         }
     }
 
     function remove() {
         if (!editing) return;
-        Alert.alert('Delete this stack?', 'It disappears from the event and its chart.', [
-            { text: 'Cancel', style: 'cancel' },
+        Alert.alert(i18n.events.typeStack.deleteTitle, i18n.events.typeStack.deleteBody, [
+            { text: i18n.common.cancel, style: 'cancel' },
             {
-                text: 'Delete', style: 'destructive', onPress: async () => {
+                text: i18n.common.delete, style: 'destructive', onPress: async () => {
                     try {
                         await deleteSnapshot(editing.id);
                         router.back();
                     } catch (e) {
-                        Alert.alert('Could not delete', e instanceof Error ? e.message : 'Please try again.');
+                        Alert.alert(i18n.events.typeStack.deleteFailed, e instanceof Error ? e.message : i18n.events.shared.pleaseTryAgain);
                     }
                 },
             },
@@ -148,18 +149,18 @@ function TypeStack() {
     if (!eventId) {
         return (
             <View style={[styles.container, { backgroundColor: c.canvas, paddingTop: 8 }]}>
-                <NavBar title="Type stack" onBack={() => router.back()} backIcon="close" />
+                <NavBar title={i18n.events.typeStack.title} onBack={() => router.back()} backIcon="close" />
                 {!choices ? <ActivityIndicator color={c.accentInk} style={{ marginTop: 40 }} /> : (
                     <ScrollView contentContainerStyle={{ padding: 20, gap: 10 }}>
-                        <Text style={t.titleL}>Which event?</Text>
+                        <Text style={t.titleL}>{i18n.events.shared.whichEvent}</Text>
                         {choices.length === 0 ? (
-                            <Text style={[t.bodyM, { color: c.textSecondary }]}>No running events. Start one first.</Text>
+                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{i18n.events.typeStack.noRunning}</Text>
                         ) : choices.map((e) => (
                             <Card key={e.id} style={styles.choice} onPress={() => setEventId(e.id)}>
                                 <View style={{ flex: 1, gap: 2 }}>
                                     <Text style={t.labelM}>{e.name}</Text>
                                     <Text style={[t.bodyS, { color: c.textTertiary }]}>
-                                        {latestSnapshot(e) ? `Last stack ${formatNumber(latestSnapshot(e)!.total_value)}` : 'No stacks yet'}
+                                        {latestSnapshot(e) ? i18n.events.typeStack.lastStack(formatNumber(latestSnapshot(e)!.total_value)) : i18n.events.shared.noStacksYet}
                                     </Text>
                                 </View>
                                 {isLive(e) ? <Badge label="Live" tone="accent" dot /> : null}
@@ -174,10 +175,10 @@ function TypeStack() {
     return (
         // Android resizes the window for the keyboard itself; iOS needs the room made here.
         <View style={[styles.container, { backgroundColor: c.canvas, paddingTop: 8, paddingBottom: (kb && Platform.OS === 'ios' ? kb : insets.bottom) + 12 }]}>
-            <NavBar title={editing ? 'Edit stack' : 'Type stack'} subtitle={event?.name} onBack={() => router.back()} backIcon="close" />
+            <NavBar title={editing ? i18n.events.typeStack.editTitle : i18n.events.typeStack.title} subtitle={event?.name} onBack={() => router.back()} backIcon="close" />
             {/* Tapping the stack puts the keyboard away and brings the keypad back. */}
             <Pressable style={styles.amount} onPress={Keyboard.dismiss} accessible={false}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>Stack</Text>
+                <Text style={[t.overline, { color: c.textTertiary }]}>{i18n.events.typeStack.stack}</Text>
                 <View style={styles.amountRow}>
                     <Text style={[t.numXL, { fontSize: 52, lineHeight: 58, color: digits ? c.text : c.textTertiary }]} adjustsFontSizeToFit numberOfLines={1}>
                         {digits ? formatNumber(total) : '0'}
@@ -185,10 +186,12 @@ function TypeStack() {
                     <View style={[styles.caret, { backgroundColor: c.accent }]} />
                 </View>
                 <View style={styles.chipsRow}>
-                    {bbNum && total ? <Badge label={`${(total / bbNum).toFixed(1)} BB`} tone="neutral" /> : null}
+                    {bbNum && total ? (
+                        <Badge label={i18n.events.shared.bb(formatDecimal(total / bbNum, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} tone="neutral" />
+                    ) : null}
                     {prev && digits ? (
                         <Badge
-                            label={`${total >= prev.total_value ? '▲' : '▼'} ${formatNumber(Math.abs(total - prev.total_value))} vs last`}
+                            label={i18n.events.typeStack.vsLast(total >= prev.total_value ? '▲' : '▼', formatNumber(Math.abs(total - prev.total_value)))}
                             tone={total >= prev.total_value ? 'positive' : 'negative'}
                         />
                     ) : null}
@@ -196,15 +199,15 @@ function TypeStack() {
             </Pressable>
 
             <View style={styles.fields}>
-                <Field icon="users" label="Players left" value={players} onChange={setPlayers} outOf={field} onOutOfChange={setField} />
-                <Field icon="clock" label="Big blind" value={bigBlind} onChange={setBigBlind} />
+                <Field icon="users" label={i18n.events.typeStack.playersLeft} value={players} onChange={setPlayers} outOf={field} onOutOfChange={setField} />
+                <Field icon="clock" label={i18n.events.typeStack.bigBlind} value={bigBlind} onChange={setBigBlind} />
             </View>
             <View style={[styles.note, { backgroundColor: c.surface, borderColor: c.borderSubtle }]}>
                 <Icon name="pencil" size={16} color={c.textTertiary} />
                 <TextInput
                     value={notes}
                     onChangeText={setNotes}
-                    placeholder='Add a note — "doubled AK vs QQ"'
+                    placeholder={i18n.events.typeStack.notePlaceholder}
                     placeholderTextColor={c.textTertiary}
                     style={[t.bodyM, { flex: 1, padding: 0 }]}
                 />
@@ -220,7 +223,7 @@ function TypeStack() {
                                 onPress={() => press(k)}
                                 onLongPress={k === 'del' ? () => setDigits('') : undefined}
                                 accessibilityRole="button"
-                                accessibilityLabel={k === 'del' ? 'Delete' : k}
+                                accessibilityLabel={k === 'del' ? i18n.common.delete : k}
                                 style={({ pressed }) => [styles.key, { backgroundColor: pressed ? c.borderStrong : c.raised }]}
                             >
                                 {k === 'del' ? <Icon name="chevron-left" size={26} color={c.text} /> : <Text style={t.numL}>{k}</Text>}
@@ -231,8 +234,8 @@ function TypeStack() {
             </View>
 
             <View style={{ paddingHorizontal: 20, gap: 4 }}>
-                <Button label={editing ? 'Save changes' : 'Save stack'} icon="check" onPress={save} loading={saving} disabled={!event || !digits} />
-                {editing && !kb ? <Button label="Delete this stack" variant="ghost" onPress={remove} /> : null}
+                <Button label={editing ? i18n.events.typeStack.saveChanges : i18n.events.typeStack.saveStack} icon="check" onPress={save} loading={saving} disabled={!event || !digits} />
+                {editing && !kb ? <Button label={i18n.events.typeStack.deleteStack} variant="ghost" onPress={remove} /> : null}
             </View>
         </View>
     );
@@ -270,9 +273,9 @@ function Field({ icon, label, value, onChange, outOf, onOutOfChange }: {
                             value={outOf}
                             onChangeText={(v) => onOutOfChange(v.replace(/\D/g, ''))}
                             keyboardType="number-pad"
-                            placeholder="total"
+                            placeholder={i18n.events.typeStack.total}
                             placeholderTextColor={c.textTertiary}
-                            accessibilityLabel={`${label}, total`}
+                            accessibilityLabel={i18n.events.typeStack.totalA11y(label)}
                             style={[input, { flex: 1, color: c.textSecondary }]}
                         />
                     </>

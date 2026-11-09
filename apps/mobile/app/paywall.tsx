@@ -36,8 +36,10 @@ import { Button, IconButton } from '@/components/cs/controls';
 import { Glow } from '@/components/cs/art';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Headline } from '@/components/onboarding/step-shell';
+import { t as i18n } from '@/lib/i18n';
 
 const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
+const copy = i18n.account.paywall;
 
 type Stage =
     | { kind: 'loading' }
@@ -119,15 +121,12 @@ function Paywall() {
                             void scheduleTrialReminder(customerInfo, stage.offering.annual?.product.priceString);
                         } else {
                             // Paid but the product is not attached to the entitlement in RevenueCat.
-                            Alert.alert(
-                                'Almost there',
-                                'Your purchase went through but has not been activated yet. Tap "Restore purchases" in a moment.',
-                            );
+                            Alert.alert(copy.notActivatedTitle, copy.notActivatedBody);
                         }
                     }}
                     onPurchaseError={({ error }) => {
                         if (error.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR) {
-                            Alert.alert('Purchase pending', 'Your purchase is waiting for approval. You will get access as soon as it goes through.');
+                            Alert.alert(copy.pendingTitle, copy.pendingBody);
                         } else {
                             console.error('Purchase error:', error);
                         }
@@ -136,12 +135,12 @@ function Paywall() {
                         if (hasActiveSubscription(customerInfo)) {
                             void analytics.track('subscription_restored');
                         } else {
-                            Alert.alert('Nothing to restore', `No active subscription was found for your ${STORE_NAME} account.`);
+                            Alert.alert(copy.nothingToRestoreTitle, copy.nothingToRestoreBody(STORE_NAME));
                         }
                     }}
                     onRestoreError={({ error }) => {
                         console.error('Restore error:', error);
-                        Alert.alert('Restore failed', error.message ?? 'Something went wrong. Please try again.');
+                        Alert.alert(copy.restoreFailed, error.message ?? i18n.common.somethingWentWrongRetry);
                     }}
                 />
             )}
@@ -150,7 +149,7 @@ function Paywall() {
                 <IconButton
                     icon="user"
                     variant="glass"
-                    accessibilityLabel="Account"
+                    accessibilityLabel={copy.account}
                     onPress={() => setAccountOpen(true)}
                     style={{ position: 'absolute', left: 16, top: insets.top + 8 }}
                 />
@@ -161,7 +160,7 @@ function Paywall() {
                     hitSlop={8}
                     style={({ pressed }) => [styles.signIn, { top: insets.top + 8 }, pressed && { opacity: 0.7 }]}
                 >
-                    <Text style={t.labelM}>Sign in</Text>
+                    <Text style={t.labelM}>{i18n.common.signIn}</Text>
                 </Pressable>
             ))}
 
@@ -177,20 +176,19 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
     const styles = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
     const [busy, setBusy] = useState(false);
+    const tc = copy.trial;
     const steps: { icon: IconName; when: string; whenColor: string; title: string; body: string; fill: string; iconColor: string; ring?: string }[] = [
-        { icon: 'unlock', when: 'Today', whenColor: c.accentInk, title: 'Full access, right away', body: 'Photo counts, event tracking and story sharing — all unlocked.', fill: c.accent, iconColor: c.onAccent },
-        { icon: 'bell', when: `Day ${trial.reminderDay}`, whenColor: c.amber, title: 'We’ll remind you', body: 'A notification two days before your trial ends.', fill: c.raised, iconColor: c.amber, ring: c.amber },
-        { icon: 'star', when: `Day ${trial.days}`, whenColor: c.textTertiary, title: 'Your plan starts', body: `Billed ${trial.priceString}/year. Cancel any time before and you won’t be charged.`, fill: c.raised, iconColor: c.text, ring: c.borderStrong },
+        { icon: 'unlock', when: tc.today, whenColor: c.accentInk, title: tc.todayTitle, body: tc.todayBody, fill: c.accent, iconColor: c.onAccent },
+        { icon: 'bell', when: tc.day(trial.reminderDay), whenColor: c.amber, title: tc.reminderTitle, body: tc.reminderBody, fill: c.raised, iconColor: c.amber, ring: c.amber },
+        { icon: 'star', when: tc.day(trial.days), whenColor: c.textTertiary, title: tc.billedTitle(trial.priceString), body: tc.billedBody, fill: c.raised, iconColor: c.text, ring: c.borderStrong },
     ];
     return (
         <View style={[styles.container, { paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <Glow width={300} height={240} opacity={0.18} style={{ left: 40, top: 160 }} />
             <View style={{ paddingHorizontal: 24, gap: 10, paddingBottom: 28 }}>
-                <Text style={[t.overline, { color: c.accentInk }]}>Before you start</Text>
-                <Headline text={'How your\nfree trial works.'} italic="free trial works." />
-                <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                    {`${trial.days} days with everything unlocked. No surprises at the end.`}
-                </Text>
+                <Text style={[t.overline, { color: c.accentInk }]}>{tc.overline}</Text>
+                <Headline text={tc.title} italic={tc.titleAccent} />
+                <Text style={[t.bodyM, { color: c.textSecondary }]}>{tc.summary(trial.days)}</Text>
             </View>
             <View style={{ paddingHorizontal: 24 }}>
                 {steps.map((s, i) => (
@@ -211,12 +209,14 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
             </View>
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: 24, gap: 12, alignItems: 'center' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon name="check" size={16} color={c.accent} />
-                    <Text style={[t.labelM, { color: c.textSecondary }]}>No payment due today</Text>
+                {/* App Review (3.1.2(c)): the billed amount must be the most conspicuous
+                    pricing element, with the trial subordinate to it. */}
+                <View style={{ alignItems: 'center', gap: 4 }}>
+                    <Text style={t.displayM}>{tc.perYear(trial.priceString)}</Text>
+                    <Text style={[t.bodyS, { color: c.textSecondary, textAlign: 'center' }]}>{tc.terms(trial.days, STORE_NAME)}</Text>
                 </View>
                 <Button
-                    label="Remind me & continue"
+                    label={tc.cta}
                     icon="bell"
                     loading={busy}
                     onPress={async () => {
@@ -238,8 +238,8 @@ function PlansError({ onRetry }: { onRetry: () => void }) {
         <View style={styles.center}>
             <View style={styles.errorCard}>
                 <Icon name="alert" size={24} color={c.warning} />
-                <Text style={[t.labelM, { textAlign: 'center' }]}>Could not load subscription plans.</Text>
-                <Button label="Try again" icon="rotate" variant="secondary" size="sm" onPress={onRetry} style={{ alignSelf: 'center' }} />
+                <Text style={[t.labelM, { textAlign: 'center' }]}>{copy.loadFailed}</Text>
+                <Button label={i18n.common.tryAgain} icon="rotate" variant="secondary" size="sm" onPress={onRetry} style={{ alignSelf: 'center' }} />
             </View>
         </View>
     );
@@ -259,10 +259,10 @@ function AccountSheet({ visible, onClose }: { visible: boolean; onClose: () => v
     }, [visible]);
 
     function signOut() {
-        Alert.alert('Sign out', 'Are you sure?', [
-            { text: 'Cancel', style: 'cancel' },
+        Alert.alert(i18n.common.signOut, i18n.account.shared.signOutConfirm, [
+            { text: i18n.common.cancel, style: 'cancel' },
             {
-                text: 'Sign Out',
+                text: i18n.common.signOut,
                 style: 'destructive',
                 onPress: async () => {
                     onClose();
@@ -275,28 +275,26 @@ function AccountSheet({ visible, onClose }: { visible: boolean; onClose: () => v
 
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
+            <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={i18n.common.close} />
             <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
                 <View style={styles.handle} />
                 <View style={{ alignItems: 'center', gap: 4 }}>
-                    <Text style={t.titleM}>Account</Text>
-                    {email ? <Text style={[t.bodyS, { color: c.textSecondary }]}>{`Signed in as ${email}`}</Text> : null}
+                    <Text style={t.titleM}>{copy.sheet.title}</Text>
+                    {email ? <Text style={[t.bodyS, { color: c.textSecondary }]}>{copy.sheet.signedInAs(email)}</Text> : null}
                 </View>
                 <View style={styles.group}>
-                    <SheetRow icon="log-out" label="Sign out" onPress={signOut} />
+                    <SheetRow icon="log-out" label={i18n.common.signOut} onPress={signOut} />
                     <View style={styles.divider} />
                     <SheetRow
                         icon="trash"
-                        label={deleting ? 'Deleting account…' : 'Delete account'}
+                        label={deleting ? copy.sheet.deleting : i18n.account.shared.deleteAccount}
                         destructive
                         disabled={deleting}
                         onPress={() => confirmDeleteAccount(setDeleting)}
                     />
                 </View>
-                <Text style={[t.bodyS, { color: c.textTertiary, textAlign: 'center' }]}>
-                    {`Deleting your account does not cancel a subscription. Cancel it in your ${STORE_NAME} account settings.`}
-                </Text>
-                <Button label="Cancel" variant="secondary" onPress={onClose} />
+                <Text style={[t.bodyS, { color: c.textTertiary, textAlign: 'center' }]}>{copy.sheet.subscriptionNote(STORE_NAME)}</Text>
+                <Button label={i18n.common.cancel} variant="secondary" onPress={onClose} />
             </View>
         </Modal>
     );

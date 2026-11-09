@@ -1,7 +1,11 @@
 // lib/hand/hand.ts
 //
 // Copied from apps/backend/src/app/lib/runout/hand.ts (apps share no code).
-// Keep the two in step. Only this header differs from the original.
+// Keep the two in step. Only this header, the numbers (written in the app's
+// language: 12.000 in German) and playHand's errors (shown on the betting
+// screen, in the app's language) differ from the original. The labels stay
+// English: they are data the timeline compares, and lib/i18n/poker.ts
+// actionLabel puts them into the app's language where they are shown.
 //
 // The betting side of a hand reel: replays the actions of one hand and gives
 // the pot, every stack, what each player faces, and the label the overlay shows
@@ -10,12 +14,16 @@
 //
 // Betting cannot be read reliably from a phone video — chips get pushed in one
 // motion and sizes are spoken — so the app collects actions on the confirm
-// screen and this file turns them into state. It is pure and dependency-free
-// for the same reason as equity.ts: the app recomputes as the user edits.
+// screen and this file turns them into state. It is pure, and depends on
+// nothing but lib/i18n for its words, for the same reason as equity.ts: the
+// app recomputes as the user edits.
 //
 // Amounts are chips. For bets, raises and blinds, `to` is the player's TOTAL
 // contribution on that street after the action — how dealers and overlays say
 // it ("raise to 7M"), and it makes a re-raise unambiguous.
+
+import { formatNumber, t } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type ActionType = 'post' | 'check' | 'bet' | 'call' | 'raise' | 'allin' | 'fold';
@@ -66,16 +74,20 @@ export interface HandResult {
     labels: string[];
 }
 
+/**
+ * "95.3M", "450k", "7,000" in the app's language ("95,3M", "7.000" in German).
+ * lib/hand/timeline parseChips reads every one of them back.
+ */
 export function formatChips(n: number): string {
     const a = Math.abs(n);
-    const trim = (x: number) => (Math.round(x * 10) / 10).toString();
+    const trim = (x: number) => formatNumber(Math.round(x * 10) / 10, { maximumFractionDigits: 1 });
     if (a >= 1e6) return trim(n / 1e6) + 'M';
     if (a >= 1e4) return trim(n / 1e3) + 'k';
-    return Math.round(n).toLocaleString('en-US');
+    return formatNumber(Math.round(n));
 }
 
 export function formatBB(n: number, bigBlind: number): string {
-    return (Math.round((n / bigBlind) * 10) / 10).toString() + ' BB';
+    return formatNumber(Math.round((n / bigBlind) * 10) / 10, { maximumFractionDigits: 1 }) + ' BB';
 }
 
 /** Replay the actions; one snapshot per action plus the starting state. */
@@ -119,8 +131,10 @@ export function playHand(setup: HandSetup, actions: Action[]): { snapshots: Snap
 
     const snapshots: Snapshot[] = [snap(-1, 0)];
     actions.forEach((a, index) => {
-        const tag = `Action ${index + 1} (${a.street}, seat ${a.seat + 1})`;
-        if (a.seat < 0 || a.seat >= n) { errors.push(`${tag}: no such seat.`); return; }
+        const w = t.reel.betting;
+        const tag = w.action(index + 1, poker[a.street], a.seat + 1);
+        const problem = (text: string) => errors.push(w.problem(tag, text));
+        if (a.seat < 0 || a.seat >= n) { problem(w.noSeat); return; }
         if (a.street !== street) {
             // New street: chips in front of players go into the pot (already
             // counted) and everyone's street contribution starts again.
@@ -128,7 +142,7 @@ export function playHand(setup: HandSetup, actions: Action[]): { snapshots: Snap
             streetIn.fill(0);
             labels.fill('');
         }
-        if (folded[a.seat]) { errors.push(`${tag}: player already folded.`); return; }
+        if (folded[a.seat]) { problem(w.folded); return; }
         const max = facing();
         switch (a.type) {
             case 'post':
@@ -136,11 +150,11 @@ export function playHand(setup: HandSetup, actions: Action[]): { snapshots: Snap
                 labels[a.seat] = '';
                 break;
             case 'check':
-                if (max > streetIn[a.seat]) errors.push(`${tag}: cannot check facing ${formatChips(max - streetIn[a.seat])}.`);
+                if (max > streetIn[a.seat]) problem(w.cannotCheck(formatChips(max - streetIn[a.seat])));
                 labels[a.seat] = 'Check';
                 break;
             case 'call': {
-                if (max <= streetIn[a.seat]) errors.push(`${tag}: nothing to call.`);
+                if (max <= streetIn[a.seat]) problem(w.nothingToCall);
                 put(a.seat, max - streetIn[a.seat]);
                 labels[a.seat] = stacks[a.seat] === 0 ? 'All-in' : 'Call';
                 break;
@@ -148,9 +162,9 @@ export function playHand(setup: HandSetup, actions: Action[]): { snapshots: Snap
             case 'bet':
             case 'raise': {
                 const to = a.to ?? 0;
-                if (to <= max) errors.push(`${tag}: ${a.type} to ${formatChips(to)} is not more than ${formatChips(max)}.`);
+                if (to <= max) problem((a.type === 'bet' ? w.betTooSmall : w.raiseTooSmall)(formatChips(to), formatChips(max)));
                 const wanted = to - streetIn[a.seat];
-                if (wanted > stacks[a.seat]) errors.push(`${tag}: only ${formatChips(stacks[a.seat])} behind; treated as all-in.`);
+                if (wanted > stacks[a.seat]) problem(w.allInBehind(formatChips(stacks[a.seat])));
                 put(a.seat, wanted);
                 labels[a.seat] = stacks[a.seat] === 0 ? 'All-in' : `${a.type === 'bet' ? 'Bet' : 'Raise to'} ${formatChips(streetIn[a.seat])}`;
                 break;

@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Para fotografiar tu stack de fichas.",
+    "NSPhotoLibraryUsageDescription": "Necesario para compartir imágenes en Instagram y otras apps.",
+    "NSPhotoLibraryAddUsageDescription": "Necesario para guardar imágenes y compartirlas en Instagram y otras apps.",
+    "NSLocationWhenInUseUsageDescription": "Para rellenar automáticamente el lugar del evento.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Permite que Poker Creator AI acceda a tu ubicación.",
+    "NSLocationAlwaysUsageDescription": "Permite que Poker Creator AI acceda a tu ubicación.",
+    "NSMicrophoneUsageDescription": "Poker Creator AI usa el micrófono para grabar voces en off para los reels de tus manos.",
+    "NSMotionUsageDescription": "Permite que Poker Creator AI acceda al movimiento de tu dispositivo."
+  }
+}

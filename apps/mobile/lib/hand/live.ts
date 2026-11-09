@@ -7,12 +7,14 @@
 
 import { fetchEventsWithSnapshots, latestSnapshot, pickLiveEvent } from '@/services/events';
 import { updateHandDraft } from '@/lib/hand/store';
+import { formatTime } from '@/lib/i18n';
 
 export async function prefillFromLive(id: string): Promise<void> {
     const live = pickLiveEvent(await fetchEventsWithSnapshots().catch(() => []));
     if (!live) return;
     const snap = latestSnapshot(live);
-    const at = snap ? new Date(snap.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null;
+    // The update's time as the app writes times (its language, the phone's 12/24-hour habit).
+    const at = snap ? formatTime(snap.created_at) : null;
     updateHandDraft((d) => ({
         ...d,
         event: d.event ?? { id: live.id, name: live.name, location: live.location, meStackAt: snap ? at : null },

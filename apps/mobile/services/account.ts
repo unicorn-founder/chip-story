@@ -3,6 +3,7 @@ import { Alert, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
 import { analytics } from '@/services/mixpanel';
+import { t } from '@/lib/i18n';
 
 const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
@@ -16,14 +17,14 @@ const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
  */
 export function confirmDeleteAccount(onBusyChange: (busy: boolean) => void) {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    const copy = t.account.deleteAccount;
     Alert.alert(
-        'Delete Account',
-        'This will permanently delete your account and all data. This cannot be undone.\n\n' +
-            `Deleting your account does not cancel a subscription. Cancel it in your ${STORE_NAME} account settings.`,
+        copy.title,
+        `${copy.permanent}\n\n${t.account.paywall.sheet.subscriptionNote(STORE_NAME)}`,
         [
-            { text: 'Cancel', style: 'cancel' },
+            { text: t.common.cancel, style: 'cancel' },
             {
-                text: 'Delete',
+                text: t.common.delete,
                 style: 'destructive',
                 onPress: async () => {
                     onBusyChange(true);
@@ -34,7 +35,7 @@ export function confirmDeleteAccount(onBusyChange: (busy: boolean) => void) {
                         await supabase.auth.signOut();
                     } catch {
                         onBusyChange(false);
-                        Alert.alert('Error', 'Could not delete account. Please contact support@chipsstory.com');
+                        Alert.alert(copy.failedTitle, copy.failedBody);
                     }
                 },
             },

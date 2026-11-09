@@ -9,6 +9,7 @@ import { Platform } from 'react-native';
 import Purchases, { type CustomerInfo, type PurchasesPackage } from 'react-native-purchases';
 import * as Notifications from 'expo-notifications';
 import { ENTITLEMENT_ID } from '@/services/purchases';
+import { formatDate, t } from '@/lib/i18n';
 
 export type TrialOffer = {
     days: number;
@@ -78,14 +79,13 @@ export async function scheduleTrialReminder(info: CustomerInfo, priceString?: st
     try {
         const { granted } = await Notifications.getPermissionsAsync();
         if (!granted) return;
-        const endDay = trial.endsAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        // Written in the app's language at the time of the purchase.
+        const endDay = formatDate(trial.endsAt, { month: 'short', day: 'numeric' });
         await Notifications.scheduleNotificationAsync({
             identifier: 'trial-ending-reminder',
             content: {
-                title: 'Your Poker Creator AI trial ends in 2 days',
-                body: priceString
-                    ? `Your plan starts on ${endDay} at ${priceString}/year. Cancel any time before then in Settings.`
-                    : `Your plan starts on ${endDay}. Cancel any time before then in Settings.`,
+                title: t.account.trialReminder.title,
+                body: t.account.trialReminder.body(endDay, priceString),
             },
             trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireAt },
         });

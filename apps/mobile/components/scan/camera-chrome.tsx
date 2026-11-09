@@ -14,15 +14,18 @@ import { useStyles, useTheme } from '@/hooks/use-theme';
 import type { Palette } from '@/constants/design';
 import { Button } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
+import { lang, t as i18n } from '@/lib/i18n';
+
+const copy = i18n.chips.camera;
 
 /** Event name with a chevron, centred in the top bar. Tapping it changes the event. */
 export function EventPill({ name, onPress }: { name: string | null; onPress?: () => void }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     return (
-        <Pressable onPress={onPress} disabled={!onPress} hitSlop={6} accessibilityRole="button" accessibilityLabel="Change event" style={({ pressed }) => [s.eventPill, pressed && { opacity: 0.7 }]}>
+        <Pressable onPress={onPress} disabled={!onPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={i18n.chips.changeEvent} style={({ pressed }) => [s.eventPill, pressed && { opacity: 0.7 }]}>
             <View style={[s.dot, { backgroundColor: c.accent }]} />
-            <Text style={[t.labelM, { flexShrink: 1 }]} numberOfLines={1}>{name ?? 'Event'}</Text>
+            <Text style={[t.labelM, { flexShrink: 1 }]} numberOfLines={1}>{name ?? copy.event}</Text>
             {onPress ? <Icon name="chevron-down" size={14} color={c.textSecondary} /> : null}
         </Pressable>
     );
@@ -33,7 +36,7 @@ export function AngleBadge({ angle, ok, opacity }: { angle: number; ok: boolean;
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const tint = ok ? c.accentInk : c.amber;
-    const label = ok ? 'good angle' : angle < 15 ? 'tilt the phone down' : 'tilt the phone up';
+    const label = ok ? copy.goodAngle : angle < 15 ? copy.tiltDown : copy.tiltUp;
     return (
         <Animated.View style={[s.angle, { opacity: opacity ?? 1 }]}>
             <Icon name={ok ? 'check' : 'alert'} size={14} color={tint} />
@@ -56,18 +59,20 @@ export function HintPill({ text }: { text: string }) {
 /**
  * Why the last shot was bounced. The pipeline's reasons are one or two
  * sentences: with two, the first is what went wrong and the rest is the fix,
- * which is how the Figma banner splits its title and body.
+ * which is how the Figma banner splits its title and body. They are English,
+ * so only English splits them; other languages keep their own title and show
+ * the reason whole.
  */
 export function RetakeBanner({ reason, onDismiss }: { reason: string; onDismiss: () => void }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const sentences = reason.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [reason];
-    const twoPart = sentences.length >= 2;
+    const twoPart = lang === 'en' && sentences.length >= 2;
     const first = sentences[0].replace(/[.!?]+$/, '');
-    const title = twoPart ? `Last photo: ${first.charAt(0).toLowerCase()}${first.slice(1)}` : 'Last photo needs a retake';
+    const title = twoPart ? copy.lastPhoto(`${first.charAt(0).toLowerCase()}${first.slice(1)}`) : copy.needsRetake;
     const body = twoPart ? sentences.slice(1).join(' ') : reason;
     return (
-        <Pressable onPress={onDismiss} accessibilityRole="alert" accessibilityHint="Dismisses the message" style={[s.banner, { borderColor: c.amber }]}>
+        <Pressable onPress={onDismiss} accessibilityRole="alert" accessibilityHint={copy.dismissHint} style={[s.banner, { borderColor: c.amber }]}>
             <Icon name="alert" size={20} color={c.amber} />
             <View style={{ flex: 1, gap: 4 }}>
                 <Text style={t.labelM}>{title}</Text>
@@ -80,10 +85,10 @@ export function RetakeBanner({ reason, onDismiss }: { reason: string; onDismiss:
 export type CaptureMode = 'chipFace' | 'stack' | 'hand' | 'type';
 
 const MODES: { key: CaptureMode; label: string }[] = [
-    { key: 'chipFace', label: 'Chip face' },
-    { key: 'stack', label: 'Stack' },
-    { key: 'hand', label: 'Hand' },
-    { key: 'type', label: 'Type' },
+    { key: 'chipFace', label: copy.modes.chipFace },
+    { key: 'stack', label: copy.modes.stack },
+    { key: 'hand', label: copy.modes.hand },
+    { key: 'type', label: copy.modes.type },
 ];
 
 /** CHIP FACE · STACK · HAND · TYPE. Modes without a handler are shown but not tappable yet. */
@@ -126,7 +131,7 @@ export function Shutter({ ready, busy, onPress, scale }: { ready: boolean; busy:
                 onPress={onPress}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel="Take photo"
+                accessibilityLabel={i18n.chips.takePhoto}
                 accessibilityState={{ disabled: busy || !ready }}
                 style={[s.shutter, { borderColor: ready && !busy ? '#FFFFFF' : 'rgba(255,255,255,0.55)' }]}
             >
@@ -136,25 +141,19 @@ export function Shutter({ ready, busy, onPress, scale }: { ready: boolean; busy:
     );
 }
 
-const TIPS = [
-    'One row, side by side — no stacks hiding behind others',
-    'Phone tilted about 30°, so the chip edges show',
-    'The whole row inside the brackets',
-];
-
 /** "Three things for a good count", shown over the viewfinder the first time. */
 export function FirstTimeTip({ onDismiss }: { onDismiss: () => void }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     return (
-        <Pressable style={s.tipScrim} onPress={onDismiss} accessibilityLabel="Dismiss tip">
+        <Pressable style={s.tipScrim} onPress={onDismiss} accessibilityLabel={copy.dismissTip}>
             <Pressable style={[s.tipCard, { borderColor: c.accentInk }]} onPress={() => {}}>
                 <View style={[s.tipTile, { backgroundColor: c.accent }]}>
                     <Icon name="zap" size={24} color={c.onAccent} />
                 </View>
-                <Text style={t.titleL}>Three things for a good count</Text>
+                <Text style={t.titleL}>{copy.tipTitle}</Text>
                 <View style={{ gap: 12 }}>
-                    {TIPS.map((tip, i) => (
+                    {copy.tips.map((tip, i) => (
                         <View key={tip} style={s.tipRow}>
                             <View style={s.tipNum}>
                                 <Text style={[t.numS, { color: c.accentInk }]}>{i + 1}</Text>
@@ -163,7 +162,7 @@ export function FirstTimeTip({ onDismiss }: { onDismiss: () => void }) {
                         </View>
                     ))}
                 </View>
-                <Button label="Got it" onPress={onDismiss} style={{ marginTop: 6 }} />
+                <Button label={copy.gotIt} onPress={onDismiss} style={{ marginTop: 6 }} />
             </Pressable>
         </Pressable>
     );

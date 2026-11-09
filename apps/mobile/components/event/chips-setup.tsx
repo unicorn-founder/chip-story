@@ -13,6 +13,7 @@ import { chipComplete, chipLabel, type ChipCapture } from '@/components/event/ch
 import { ChipFaceCamera } from '@/components/event/chip-camera';
 import { ChipRow, ChipSetCard, PhotographButton } from '@/components/event/chip-row';
 import type { ChipSet } from '@/components/event/chip-sets';
+import { t } from '@/lib/i18n';
 
 export function ChipsSetup({ capture, sets, appliedSet, onUseSet }: {
     capture: ChipCapture;
@@ -26,7 +27,7 @@ export function ChipsSetup({ capture, sets, appliedSet, onUseSet }: {
             {shownSets.map((set, i) => (
                 <ChipSetCard key={set.key} set={set} featured={i === 0 && !appliedSet} applied={appliedSet === set.key} onUse={() => onUseSet(set)} />
             ))}
-            {shownSets.length > 0 ? <SectionLabel label="Or photograph them" style={{ marginTop: 10, marginBottom: 2 }} /> : null}
+            {shownSets.length > 0 ? <SectionLabel label={t.events.chipsSetup.orPhotograph} style={{ marginTop: 10, marginBottom: 2 }} /> : null}
             {capture.chips.map((chip) => (
                 <ChipRow
                     key={chip.id}
@@ -36,10 +37,10 @@ export function ChipsSetup({ capture, sets, appliedSet, onUseSet }: {
                 />
             ))}
             <PhotographButton
-                label={capture.chips.length > 0 ? 'Photograph next chip' : 'Photograph first chip'}
+                label={capture.chips.length > 0 ? t.events.chipsSetup.photographNext : t.events.chipsSetup.photographFirst}
                 onPress={() => void capture.openCamera()}
             />
-            <Button label="Type a chip in" icon="pencil" variant="ghost" onPress={capture.addManual} />
+            <Button label={t.events.shared.typeChipIn} icon="pencil" variant="ghost" onPress={capture.addManual} />
         </View>
     );
 }
@@ -53,8 +54,8 @@ export function CaptureCamera({ capture }: { capture: ChipCapture }) {
             capturing={capture.capturing}
             onCapture={() => void capture.capture()}
             onDone={capture.closeCamera}
-            title={`Chip ${capture.chips.length + 1}`}
-            subtitle={done.length > 0 ? `${done.slice(-3).map(chipLabel).join(' · ')} done` : 'One denomination per photo'}
+            title={t.events.chipsSetup.chipN(capture.chips.length + 1)}
+            subtitle={done.length > 0 ? t.events.chipsSetup.done(done.slice(-3).map(chipLabel).join(' · ')) : t.events.chipsSetup.onePerPhoto}
             status={capture.status}
         />
     );

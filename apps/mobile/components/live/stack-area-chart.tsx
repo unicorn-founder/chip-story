@@ -10,6 +10,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useTheme } from '@/hooks/use-theme';
 import { formatNumber } from '@/components/cs/layout';
+import { t } from '@/lib/i18n';
 
 const PAD_TOP = 12;
 const PAD_BOTTOM = 8;
@@ -67,7 +68,7 @@ export function StackAreaChart({ values, start, width, height = 140 }: {
                 <Circle cx={end[0]} cy={end[1]} r={4.5} fill={c.accentInk} />
             </Svg>
             {baseY != null && start != null ? (
-                <Text style={[styles.baseLabel, { top: baseY + 5, color: c.textTertiary }]}>Start {formatNumber(start)}</Text>
+                <Text style={[styles.baseLabel, { top: baseY + 5, color: c.textTertiary }]}>{t.events.chartStart(formatNumber(start))}</Text>
             ) : null}
         </View>
     );

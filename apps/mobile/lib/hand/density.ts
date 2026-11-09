@@ -13,14 +13,15 @@
 
 import type { HandDraft, Placement, ReelLayer } from '@/lib/hand/store';
 import { getCreator } from '@/lib/hand/creator';
+import { t } from '@/lib/i18n';
 
 export const DEFAULT_DENSITY = 0.5;
 
-/** The three stops on the slider. */
+/** The three stops on the slider, named in the app's language. */
 export const DENSITY_STOPS = [
-    { value: 0.2, label: 'Clean' },
-    { value: 0.5, label: 'Balanced' },
-    { value: 1, label: 'Loud' },
+    { value: 0.2, label: t.reel.density.clean },
+    { value: 0.5, label: t.reel.density.balanced },
+    { value: 1, label: t.reel.density.loud },
 ] as const;
 
 const CW = 360, CH = 640;

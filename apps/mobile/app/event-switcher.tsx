@@ -15,6 +15,7 @@ import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, V
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { formatDate, t as i18n } from '@/lib/i18n';
 import { radius, type Palette, type TypeScale } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
@@ -64,7 +65,7 @@ function EventSwitcher() {
 
     return (
         <View style={StyleSheet.absoluteFill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel="Close" />
+            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel={i18n.common.close} />
             <Animated.View
                 style={[
                     s.sheet,
@@ -74,14 +75,14 @@ function EventSwitcher() {
             >
                 <SheetGrabber />
                 <View style={s.head}>
-                    <Text style={[t.titleL, { flex: 1 }]}>Which event?</Text>
-                    <IconButton icon="close" variant="plain" onPress={close} accessibilityLabel="Close" />
+                    <Text style={[t.titleL, { flex: 1 }]}>{i18n.events.shared.whichEvent}</Text>
+                    <IconButton icon="close" variant="plain" onPress={close} accessibilityLabel={i18n.common.close} />
                 </View>
 
                 {!events ? (
                     <ActivityIndicator color={c.accentInk} style={{ marginVertical: 32 }} />
                 ) : events.length === 0 ? (
-                    <Text style={[t.bodyM, { color: c.textTertiary, paddingVertical: 12 }]}>Nothing running. Start an event to track it on Live.</Text>
+                    <Text style={[t.bodyM, { color: c.textTertiary, paddingVertical: 12 }]}>{i18n.events.switcher.nothingRunning}</Text>
                 ) : (
                     <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} showsVerticalScrollIndicator={false}>
                         {events.map((e) => <Row key={e.id} e={e} selected={e.id === current} onPress={() => pick(e)} />)}
@@ -89,7 +90,7 @@ function EventSwitcher() {
                 )}
 
                 <Button
-                    label="New event"
+                    label={i18n.events.shared.newEvent}
                     icon="plus"
                     variant="secondary"
                     onPress={() => { void Haptics.selectionAsync(); router.replace('/add-event'); }}
@@ -106,7 +107,7 @@ function Row({ e, selected, onPress }: { e: EventWithSnapshots; selected: boolea
     const last = latestSnapshot(e);
     const sub = live
         ? `Live${last ? ` · ${formatNumber(last.total_value)}` : e.starting_stack != null ? ` · ${formatNumber(e.starting_stack)}` : ''}`
-        : `Last played ${new Date(lastActivity(e)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+        : i18n.events.switcher.lastPlayed(formatDate(lastActivity(e), { month: 'short', day: 'numeric' }));
     return (
         <Pressable
             onPress={onPress}

@@ -19,9 +19,11 @@ import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Pill, SheetGrabber } from '@/components/cs/layout';
+// `t` is the theme's type scale here, so the catalogue goes by `tr`.
+import { formatNumber, t as tr } from '@/lib/i18n';
 import { BADGES, FORMAT_LABEL, STICKER_THEMES, sticker, type Format, type StickerEl, type StickerKind, type StickerTheme } from './model';
 import { SKINS, StickerLayer } from './stickers';
-import { SHARE_TARGETS, type Rendered, type ShareTarget } from './export';
+import { SHARE_TARGETS, VIDEO_SECONDS, type Rendered, type ShareTarget } from './export';
 import type { EditorData, EditorSnap } from './data';
 
 const H = Dimensions.get('window').height;
@@ -43,7 +45,7 @@ export function Sheet({ title, onClose, children, height }: { title?: string; on
                 {title ? (
                     <View style={s.head}>
                         <Text style={t.titleL}>{title}</Text>
-                        <Pressable onPress={close} hitSlop={12} accessibilityLabel="Close">
+                        <Pressable onPress={close} hitSlop={12} accessibilityLabel={tr.common.close}>
                             <Icon name="close" size={20} color={c.text} />
                         </Pressable>
                     </View>
@@ -58,15 +60,16 @@ export function Sheet({ title, onClose, children, height }: { title?: string; on
 
 const STICKER_TABS = ['Stats', 'Event', 'Chips', 'Hands', 'Badges'] as const;
 type StickerTab = typeof STICKER_TABS[number];
+const TAB_LABEL: Record<StickerTab, string> = {
+    Stats: tr.editor.stickers.tabs.stats, Event: tr.editor.stickers.tabs.event, Chips: tr.editor.stickers.tabs.chips,
+    Hands: tr.editor.stickers.tabs.hands, Badges: tr.editor.stickers.tabs.badges,
+};
 const TAB_KINDS: Record<Exclude<StickerTab, 'Hands' | 'Badges'>, StickerKind[]> = {
     Stats: ['stack', 'bb', 'graph', 'players', 'strip'],
     Event: ['event', 'result', 'time', 'notes'],
     Chips: ['chips'],
 };
-const KIND_LABEL: Record<StickerKind, string> = {
-    stack: 'Stack', bb: 'Big blinds', graph: 'Stack graph', players: 'Players left', strip: 'Stats strip',
-    event: 'Event', result: 'Result', time: 'Time', notes: 'Note', chips: 'Chip breakdown', badge: 'Badge',
-};
+const KIND_LABEL: Record<StickerKind, string> = tr.editor.kinds;
 
 export function StickersSheet({ data, snap, theme, onTheme, onAdd, onHandReel, onClose }: {
     data: EditorData; snap: EditorSnap | null; theme: StickerTheme;
@@ -90,15 +93,15 @@ export function StickersSheet({ data, snap, theme, onTheme, onAdd, onHandReel, o
     });
 
     return (
-        <Sheet title="Stickers" onClose={onClose} height={H * 0.58}>
+        <Sheet title={tr.editor.stickers.title} onClose={onClose} height={H * 0.58}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
-                {STICKER_TABS.map((x) => <Pill key={x} label={x} selected={tab === x} onPress={() => setTab(x)} />)}
+                {STICKER_TABS.map((x) => <Pill key={x} label={TAB_LABEL[x]} selected={tab === x} onPress={() => setTab(x)} />)}
             </ScrollView>
             <ScrollView style={{ flex: 1, marginTop: 14 }} contentContainerStyle={s.grid} showsVerticalScrollIndicator={false}>
                 {kinds.map((k) => {
                     const el = sticker(k, { cx: 0.5, cy: 0.5 }, theme);
                     return (
-                        <Pressable key={k} onPress={() => add(k)} style={[s.tile, { width: k === 'strip' || k === 'stack' ? '100%' : tileW }]} accessibilityLabel={`Add ${KIND_LABEL[k]}`}>
+                        <Pressable key={k} onPress={() => add(k)} style={[s.tile, { width: k === 'strip' || k === 'stack' ? '100%' : tileW }]} accessibilityLabel={tr.editor.stickers.add(KIND_LABEL[k])}>
                             {/* Previews keep their full layout size, so they sit centred in a fixed box and are scaled down. */}
                             <View pointerEvents="none" style={s.preview}>
                                 <View style={{ transform: [{ scale: k === 'stack' || k === 'strip' ? 0.62 : 0.56 }] }}>
@@ -110,7 +113,7 @@ export function StickersSheet({ data, snap, theme, onTheme, onAdd, onHandReel, o
                     );
                 })}
                 {tab === 'Badges' ? BADGES.map((b) => (
-                    <Pressable key={b} onPress={() => add('badge', { label: b })} style={[s.tile, { width: tileW, alignItems: 'center' }]}>
+                    <Pressable key={b} onPress={() => add('badge', { label: b })} style={[s.tile, { width: tileW, alignItems: 'center' }]} accessibilityLabel={tr.editor.stickers.add(b)}>
                         <View pointerEvents="none"><StickerLayer el={sticker('badge', { cx: 0, cy: 0 }, theme, { label: b })} data={data} snap={snap} /></View>
                     </Pressable>
                 )) : null}
@@ -118,17 +121,17 @@ export function StickersSheet({ data, snap, theme, onTheme, onAdd, onHandReel, o
                     <Pressable onPress={onHandReel} style={[s.tile, { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
                         <View style={[s.iconTile, { backgroundColor: c.accentSoft }]}><Icon name="zap" size={20} color={c.accentInk} /></View>
                         <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={t.titleM}>Make a hand reel</Text>
-                            <Text style={[t.bodyS, { color: c.textTertiary }]}>Film a hand, get cards, action and equity on it</Text>
+                            <Text style={t.titleM}>{tr.editor.stickers.handReel}</Text>
+                            <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.editor.stickers.handReelBody}</Text>
                         </View>
                         <Icon name="chevron-right" size={18} color={c.textTertiary} />
                     </Pressable>
                 ) : null}
             </ScrollView>
             <View style={s.themeRow}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>Theme</Text>
+                <Text style={[t.overline, { color: c.textTertiary }]}>{tr.editor.stickers.theme}</Text>
                 {STICKER_THEMES.map((x) => (
-                    <Pressable key={x} onPress={() => onTheme(x)} accessibilityLabel={`${x} theme`}
+                    <Pressable key={x} onPress={() => onTheme(x)} accessibilityLabel={tr.editor.stickers.themeA11y(tr.editor.themes[x])}
                         style={[s.swatch, { backgroundColor: x === 'ink' ? '#0C0C16' : SKINS[x].bg, borderColor: theme === x ? c.accentInk : c.borderStrong, borderWidth: theme === x ? 2 : 1 }]} />
                 ))}
             </View>
@@ -156,7 +159,7 @@ export function GifSheet({ onPick, onClose }: { onPick: (media: GiphyMedia) => v
         <Sheet onClose={onClose} height={H * 0.62 + kb * 0.4}>
             <View style={s.search}>
                 <Icon name="search" size={18} color={c.textTertiary} />
-                <TextInput value={query} onChangeText={setQuery} placeholder="Search GIFs" placeholderTextColor={c.textTertiary}
+                <TextInput value={query} onChangeText={setQuery} placeholder={tr.editor.gifs.search} placeholderTextColor={c.textTertiary}
                     style={[t.bodyL, { flex: 1, padding: 0, color: c.text }]} selectionColor={c.accentInk} returnKeyType="search" />
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginHorizontal: -20, marginTop: 12 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
@@ -202,9 +205,9 @@ export function MediaSheet({ data, currentId, photoUri, onPickSnapshot, onPickPh
 
     const shots = [...data.snapshots].reverse();
     return (
-        <Sheet title="Media" onClose={onClose} height={H * 0.62}>
+        <Sheet title={tr.editor.media.title} onClose={onClose} height={H * 0.62}>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
-                <Text style={[t.overline, { color: c.textTertiary }]}>{`Stacks · ${data.event.name}`}</Text>
+                <Text style={[t.overline, { color: c.textTertiary }]}>{tr.editor.media.stacks(data.event.name)}</Text>
                 <View style={s.photoGrid}>
                     {shots.map((x) => {
                         const on = !photoUri && x.id === currentId;
@@ -216,14 +219,14 @@ export function MediaSheet({ data, currentId, photoUri, onPickSnapshot, onPickPh
                                     </View>
                                 )}
                                 <View style={[s.photoLabel, { backgroundColor: c.glass }]}>
-                                    <Text style={[t.numS, { color: c.text }]}>{x.total_value.toLocaleString('en-US')}</Text>
+                                    <Text style={[t.numS, { color: c.text }]}>{formatNumber(x.total_value)}</Text>
                                 </View>
                             </Pressable>
                         );
                     })}
                 </View>
-                <Text style={[t.overline, { color: c.textTertiary, marginTop: 8 }]}>Photo library</Text>
-                {denied ? <Text style={[t.bodyS, { color: c.textTertiary }]}>Allow photo access in Settings to use your own photos.</Text> : null}
+                <Text style={[t.overline, { color: c.textTertiary, marginTop: 8 }]}>{tr.editor.media.library}</Text>
+                {denied ? <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.editor.media.denied}</Text> : null}
                 {!library && !denied ? <ActivityIndicator color={c.accentInk} /> : null}
                 <View style={s.photoGrid}>
                     {library?.map((a) => (
@@ -256,33 +259,33 @@ export function ReadySheet({ file, saved, watermark, format, busy, onWatermark, 
                     {busy ? <View style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color="#FFFFFF" /></View> : null}
                 </View>
                 <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={t.titleL}>Ready to post</Text>
+                    <Text style={t.titleL}>{tr.editor.ready.title}</Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         {saved ? <Icon name="check" size={14} color={c.accentInk} /> : null}
                         <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                            {saved ? 'Saved to Photos' : 'Not saved: allow Photos access'}{` · ${file.w}×${file.h}${file.kind === 'video' ? ' video' : ''}`}
+                            {saved ? tr.editor.ready.saved : tr.editor.ready.notSaved}{` · ${file.w}×${file.h}${file.kind === 'video' ? ` ${tr.editor.ready.video}` : ''}`}
                         </Text>
                     </View>
                 </View>
             </View>
             <View style={s.targets}>
                 {SHARE_TARGETS.map((x) => (
-                    <Pressable key={x.key} onPress={() => onShare(x.key)} disabled={busy} style={{ alignItems: 'center', gap: 6, opacity: busy ? 0.5 : 1 }} accessibilityLabel={`Share to ${x.label}`}>
+                    <Pressable key={x.key} onPress={() => onShare(x.key)} disabled={busy} style={{ alignItems: 'center', gap: 6, opacity: busy ? 0.5 : 1 }} accessibilityLabel={tr.editor.ready.shareTo(x.key === 'reels' && file.kind === 'image' ? tr.editor.ready.post : x.label)}>
                         <LinearGradient colors={x.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.target}>
                             <Icon name={x.icon} size={22} color="#FFFFFF" />
                         </LinearGradient>
-                        <Text style={[t.labelS, { color: c.textSecondary }]}>{x.key === 'reels' && file.kind === 'image' ? 'Post' : x.label}</Text>
+                        <Text style={[t.labelS, { color: c.textSecondary }]}>{x.key === 'reels' && file.kind === 'image' ? tr.editor.ready.post : x.label}</Text>
                     </Pressable>
                 ))}
             </View>
             <View style={s.options}>
                 <Pressable style={s.option} onPress={onWatermark} disabled={busy}>
-                    <Text style={t.bodyM}>Add the Poker Creator watermark</Text>
-                    <Text style={[t.bodyM, { color: c.textTertiary }]}>{watermark ? 'On' : 'Off'}</Text>
+                    <Text style={[t.bodyM, { flexShrink: 1, marginRight: 12 }]}>{tr.editor.ready.watermark}</Text>
+                    <Text style={[t.bodyM, { color: c.textTertiary }]}>{watermark ? tr.common.on : tr.common.off}</Text>
                 </Pressable>
                 <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.borderSubtle, marginHorizontal: 16 }} />
                 <Pressable style={s.option} onPress={onFormat} disabled={busy}>
-                    <Text style={t.bodyM}>Format</Text>
+                    <Text style={t.bodyM}>{tr.editor.chrome.format}</Text>
                     <Text style={[t.bodyM, { color: c.textTertiary }]}>{FORMAT_LABEL[format]}</Text>
                 </Pressable>
             </View>
@@ -309,9 +312,9 @@ export function RenderingOverlay({ progress, onCancel }: { progress: number; onC
                 </View>
             </View>
             <View style={{ alignItems: 'center', gap: 6, paddingBottom: insets.bottom + 28 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '600' }}>Rendering your video</Text>
-                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13 }}>6 s · GIF stickers included · keep the app open</Text>
-                <Pressable onPress={onCancel} hitSlop={12} style={{ marginTop: 14 }}><Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '600' }}>Cancel</Text></Pressable>
+                <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '600' }}>{tr.editor.rendering.title}</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13 }}>{tr.editor.rendering.note(VIDEO_SECONDS)}</Text>
+                <Pressable onPress={onCancel} hitSlop={12} style={{ marginTop: 14 }}><Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '600' }}>{tr.common.cancel}</Text></Pressable>
             </View>
         </View>
     );

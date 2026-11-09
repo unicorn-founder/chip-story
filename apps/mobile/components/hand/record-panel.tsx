@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Panel, useEditorColors } from '@/components/editor/chrome';
 import { clock, clockTenths } from '@/lib/hand/timeline';
+import { t } from '@/lib/i18n';
 
 type Phase = 'idle' | 'preparing' | 'counting' | 'recording' | 'saving' | 'denied';
 
@@ -87,16 +88,16 @@ export function RecordPanel({ startAt, atEnd, onStart, onStop, onDone }: {
 
     const recording = phase === 'recording';
     const hint = {
-        idle: `Records from ${clock(startAt)} while the clip plays, muted. Tap the mic to start.`,
-        preparing: 'Getting the microphone ready…',
-        counting: 'Get ready…',
-        recording: 'Recording. Tap to stop.',
-        saving: 'Adding it to the reel…',
-        denied: 'Allow microphone access in Settings to record a voice-over.',
+        idle: t.hand.voice.idle(clock(startAt)),
+        preparing: t.hand.voice.preparing,
+        counting: t.hand.voice.counting,
+        recording: t.hand.voice.recording,
+        saving: t.hand.voice.saving,
+        denied: t.hand.voice.denied,
     }[phase];
 
     return (
-        <Panel tabs={[{ key: 'record', label: 'Voice-over' }]} tab="record" onTab={() => {}} onDone={() => { void end(false); onDone(); }}>
+        <Panel tabs={[{ key: 'record', label: t.hand.editor.panel.record }]} tab="record" onTab={() => {}} onDone={() => { void end(false); onDone(); }}>
             <View style={s.body}>
                 <Text style={[s.time, { color: recording ? c.negative : e.fg }]}>
                     {phase === 'counting' ? String(count) : clockTenths(recording ? state.durationMillis / 1000 : 0)}
@@ -104,7 +105,7 @@ export function RecordPanel({ startAt, atEnd, onStart, onStop, onDone }: {
                 <Pressable
                     disabled={phase === 'preparing' || phase === 'saving'}
                     onPress={() => (recording || phase === 'counting' ? void end() : phase === 'idle' || phase === 'denied' ? void begin() : undefined)}
-                    accessibilityRole="button" accessibilityLabel={recording ? 'Stop recording' : 'Record a voice-over'}
+                    accessibilityRole="button" accessibilityLabel={recording ? t.hand.record.stop : t.hand.voice.record}
                     style={[s.mic, { borderColor: recording ? c.negative : e.ring }, (phase === 'preparing' || phase === 'saving') && { opacity: 0.5 }]}>
                     <View style={[recording ? s.stop : s.dot, { backgroundColor: c.negative }]}>
                         {recording ? null : <Icon name="mic" size={26} color="#FFFFFF" />}

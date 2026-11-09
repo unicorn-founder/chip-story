@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { font } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { cardName, isRed, rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
+import { t } from '@/lib/i18n';
 
 export const CARD_SIZES = {
     xs: { w: 16, h: 22, rank: 10, suit: 9, r: 3 },
@@ -75,7 +76,7 @@ export function PlayingCard({ code, size = 'm', tone = 'pending', flagged = fals
             onPress={onPress}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={code ? cardName(code) : 'Empty card slot'}
+            accessibilityLabel={code ? cardName(code) : t.hand.emptySlot}
             style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}
         >
             {content}

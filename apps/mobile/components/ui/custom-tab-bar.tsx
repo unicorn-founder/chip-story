@@ -16,15 +16,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { useTheme } from '@/hooks/use-theme';
+import { t } from '@/lib/i18n';
 
 const TAB_W = 88;
 const TAB_H = 52;
 const ADD_SIZE = 56;
 const CAPSULE_H = TAB_H + 16;
 
+// The Live tab is called Live in every language.
 const TAB_CONFIG: Record<string, { label: string; icon: IconName }> = {
     index: { label: 'Live', icon: 'chart-line' },
-    events: { label: 'Events', icon: 'layers' },
+    events: { label: t.account.tabs.events, icon: 'layers' },
 };
 
 /** Space a tab screen should leave below its scroll content so the last row clears the bar. */
@@ -80,7 +82,7 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                         <Pressable
                             style={[styles.add, { backgroundColor: c.accent, shadowColor: c.accent }]}
                             accessibilityRole="button"
-                            accessibilityLabel="Add to timeline"
+                            accessibilityLabel={t.account.tabs.add}
                             onPressIn={() => {
                                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                                 pressTo(0.92);

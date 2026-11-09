@@ -25,6 +25,7 @@ import type { FrameSet, VisualLayer } from '@/lib/hand/store';
 import type { ReelStyle } from '@/lib/hand/style';
 import type { OverlayState } from '@/lib/hand/timeline';
 import { frameUri } from '@/lib/hand/video';
+import { t as tr } from '@/lib/i18n';
 
 export function frameAt(frames: FrameSet | null, t: number): string | null {
     if (!frames) return null;
@@ -74,7 +75,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
         <Pressable
             onPress={onTogglePlay}
             accessibilityRole="button"
-            accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}
+            accessibilityLabel={playing ? tr.hand.preview.pause : tr.hand.preview.play}
             style={[styles.frame, { width, height, backgroundColor: c.sunken, borderColor: c.borderSubtle }, bare && { borderRadius: 0, borderWidth: 0 }]}
         >
             {player ? (

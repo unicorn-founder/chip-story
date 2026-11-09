@@ -5,6 +5,7 @@
 // earlier event, and events whose chips match (same values and colour names)
 // count as one set "used in N events". Sets from the same location rank first.
 
+import { t } from '@/lib/i18n';
 import { supabase } from '@/services/supabase';
 import type { GameType } from '@/services/events';
 import type { ChipDraft, SavedChip } from '@/components/event/chip-capture';
@@ -59,7 +60,7 @@ export function chipSetsFrom(events: PastEvent[], location?: string | null, excl
         const where = e.location?.split(',')[0].trim();
         sets.set(key, {
             key,
-            name: `${where || e.name} set`,
+            name: t.events.chipSets.name(where || e.name),
             chips,
             eventIds: [e.id],
             location: e.location,

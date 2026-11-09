@@ -24,6 +24,7 @@ import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { AmbientGlow } from '@/components/live/ambient-glow';
 import { HandDraftsRow } from '@/components/hand/drafts-row';
 import { eventCover } from '@/components/timeline/build';
+import { formatDate, t as i18n } from '@/lib/i18n';
 import { fetchMoments, type Moment } from '@/services/moments';
 import {
     fetchEventsWithSnapshots, latestSnapshot, lifetimeStats, money, netResult, ordinal, pickLiveEvent,
@@ -34,13 +35,19 @@ const STACKS_PHOTO = require('@/assets/images/onboarding-stacks.jpg');
 
 type Filter = 'all' | GameType;
 const FILTERS: { key: Filter; label: string }[] = [
-    { key: 'all', label: 'All' },
-    { key: 'tournament', label: 'Tournaments' },
-    { key: 'cash', label: 'Cash' },
-    { key: 'home', label: 'Home' },
+    { key: 'all', label: i18n.events.eventsTab.filterAll },
+    { key: 'tournament', label: i18n.events.eventsTab.filterTournaments },
+    { key: 'cash', label: i18n.events.eventsTab.filterCash },
+    { key: 'home', label: i18n.events.eventsTab.filterHome },
 ];
 
 const dateOf = (e: EventWithSnapshots) => new Date(e.date ? `${e.date}T12:00:00` : e.created_at);
+
+/** "November", "November 2025"; capitalised as a heading where the language writes months in lower case. */
+function monthLabel(d: Date): string {
+    const label = formatDate(d, d.getFullYear() === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
 export default function EventsScreen() {
     const router = useRouter();
@@ -60,7 +67,7 @@ export default function EventsScreen() {
             setEvents(all);
             setMoments(await fetchMoments(all.map((e) => e.id)));
         } catch {
-            setError('Failed to load events.');
+            setError(i18n.events.eventsTab.loadFailed);
         } finally {
             setRefreshing(false);
         }
@@ -68,7 +75,7 @@ export default function EventsScreen() {
     useFocusEffect(useCallback(() => { void load(); }, [load]));
 
     const refresh = <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={c.accentInk} />;
-    const header = <View style={s.title}><Text style={t.displayL}>Events</Text></View>;
+    const header = <View style={s.title}><Text style={t.displayL}>{i18n.events.eventsTab.title}</Text></View>;
 
     if (!events) {
         return (
@@ -76,7 +83,7 @@ export default function EventsScreen() {
                 {header}
                 <View style={s.centered}>
                     {error ? (
-                        <StatePanel kind="error" title="Something went wrong" body={error} actionLabel="Try again" actionIcon="rotate" onAction={() => void load()} />
+                        <StatePanel kind="error" title={i18n.events.shared.errorTitle} body={error} actionLabel={i18n.common.tryAgain} actionIcon="rotate" onAction={() => void load()} />
                     ) : <ActivityIndicator color={c.accentInk} />}
                 </View>
             </View>
@@ -90,17 +97,15 @@ export default function EventsScreen() {
                 {header}
                 {/* First run: a teaser of the net chart, then the ask. */}
                 <View style={[s.teaser, { backgroundColor: c.surface }]}>
-                    <Text style={[t.labelS, { color: c.textTertiary }]}>Your net, event by event</Text>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>{i18n.events.eventsTab.teaserLabel}</Text>
                     <TeaserChart color={c.accentInk} />
                 </View>
                 <View style={{ gap: 8 }}>
-                    <Text style={t.titleL}>Every buy-in, every result</Text>
-                    <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                        Log tournaments, cash sessions and home games. Finish each with a result and Poker Creator keeps your profit, ROI and cashes.
-                    </Text>
+                    <Text style={t.titleL}>{i18n.events.eventsTab.emptyTitle}</Text>
+                    <Text style={[t.bodyM, { color: c.textSecondary }]}>{i18n.events.eventsTab.emptyBody}</Text>
                 </View>
-                <Button label="Add your first event" icon="plus" onPress={() => router.push('/add-event')} />
-                <Button label="Add a past result" variant="ghost" onPress={() => router.push('/add-event')} />
+                <Button label={i18n.events.eventsTab.addFirst} icon="plus" onPress={() => router.push('/add-event')} />
+                <Button label={i18n.events.eventsTab.addPast} variant="ghost" onPress={() => router.push('/add-event')} />
             </ScrollView>
         );
     }
@@ -113,7 +118,7 @@ export default function EventsScreen() {
     const months: { label: string; events: EventWithSnapshots[] }[] = [];
     for (const e of [...rest].sort((a, b) => dateOf(b).getTime() - dateOf(a).getTime())) {
         const d = dateOf(e);
-        const label = d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+        const label = monthLabel(d);
         const group = months[months.length - 1];
         if (group?.label === label) group.events.push(e);
         else months.push({ label, events: [e] });
@@ -126,21 +131,21 @@ export default function EventsScreen() {
                 <View style={s.side}>{header}</View>
 
                 <View style={[s.side, { gap: 4, paddingBottom: 18 }]}>
-                    <Text style={[t.labelS, { color: c.textTertiary }]}>{`Lifetime net · ${stats.currency}`}</Text>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>{i18n.events.eventsTab.lifetimeNet(stats.currency)}</Text>
                     <View style={s.row}>
                         <Text style={[t.numXL, { color: stats.finished ? c.text : c.textTertiary, flexShrink: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
                             {stats.finished ? money(stats.net, stats.currency, true) : '—'}
                         </Text>
                         {stats.roi != null ? (
                             <View style={[s.pill, { backgroundColor: stats.roi >= 0 ? c.positiveSoft : c.negativeSoft }]}>
-                                <Text style={[t.numS, { color: stats.roi >= 0 ? c.positive : c.negative }]}>{`${Math.round(stats.roi)}% ROI`}</Text>
+                                <Text style={[t.numS, { color: stats.roi >= 0 ? c.positive : c.negative }]}>{i18n.events.eventsTab.roi(i18n.events.format.percent(formatNumber(Math.round(stats.roi))))}</Text>
                             </View>
                         ) : null}
                     </View>
                     <Text style={[t.caption, { color: c.textTertiary }]}>
                         {stats.finished
-                            ? [`${stats.events} event${stats.events === 1 ? '' : 's'}`, `${stats.cashes} cash${stats.cashes === 1 ? '' : 'es'}`, best ? `best finish ${ordinal(best)}` : null].filter(Boolean).join('  ·  ')
-                            : 'Finish an event to see your profit'}
+                            ? [i18n.events.eventsTab.events(stats.events), i18n.events.eventsTab.cashes(stats.cashes), best ? i18n.events.eventsTab.bestFinish(ordinal(best)) : null].filter(Boolean).join('  ·  ')
+                            : i18n.events.eventsTab.finishToSee}
                     </Text>
                 </View>
 
@@ -160,8 +165,8 @@ export default function EventsScreen() {
                             ))}
                         </View>
                     ))}
-                    {months.length === 0 ? <Text style={[t.bodyM, { color: c.textTertiary, paddingTop: 12 }]}>No events of this kind yet.</Text> : null}
-                    <View style={{ paddingTop: 22 }}><HandDraftsRow title="Hand reels" /></View>
+                    {months.length === 0 ? <Text style={[t.bodyM, { color: c.textTertiary, paddingTop: 12 }]}>{i18n.events.eventsTab.noneOfKind}</Text> : null}
+                    <View style={{ paddingTop: 22 }}><HandDraftsRow title={i18n.events.shared.handReels} /></View>
                 </View>
             </ScrollView>
         </View>
@@ -174,13 +179,13 @@ function NowPlaying({ e, cover }: { e: EventWithSnapshots; cover: string | null 
     const s = useStyles(makeStyles);
     const last = latestSnapshot(e);
     const line = [
-        last ? `${formatNumber(last.total_value)} chips` : null,
-        last?.big_blind ? `Blinds ${abbreviate(last.big_blind / 2)} / ${abbreviate(last.big_blind)}` : null,
-        last?.players_remaining ? `${formatNumber(last.players_remaining)} left` : null,
+        last ? i18n.events.eventsTab.stackChips(formatNumber(last.total_value)) : null,
+        last?.big_blind ? i18n.events.shared.blinds(abbreviate(last.big_blind / 2), abbreviate(last.big_blind)) : null,
+        last?.players_remaining ? i18n.events.eventsTab.left(formatNumber(last.players_remaining)) : null,
     ].filter(Boolean).join('  ·  ');
     return (
         <View style={{ paddingHorizontal: 16, paddingBottom: 18 }}>
-            <Pressable onPress={() => router.navigate({ pathname: '/', params: { eventId: e.id } })} accessibilityRole="button" accessibilityLabel={`${e.name}, live now. Open Live`}>
+            <Pressable onPress={() => router.navigate({ pathname: '/', params: { eventId: e.id } })} accessibilityRole="button" accessibilityLabel={i18n.events.eventsTab.liveNowA11y(e.name)}>
                 <ImageBackground source={cover ? { uri: cover } : STACKS_PHOTO} style={s.now} imageStyle={{ borderRadius: 24 }} resizeMode="cover">
                     <LinearGradient
                         colors={['rgba(8,8,15,0.92)', 'rgba(8,8,15,0.35)', 'rgba(8,8,15,0.2)']}
@@ -192,7 +197,7 @@ function NowPlaying({ e, cover }: { e: EventWithSnapshots; cover: string | null 
                     <View style={{ flex: 1, gap: 4 }}>
                         <View style={[s.row, { gap: 6, paddingBottom: 6 }]}>
                             <View style={s.liveDot} />
-                            <Text style={[t.caption, { color: 'rgba(255,255,255,0.8)' }]}>Live now</Text>
+                            <Text style={[t.caption, { color: 'rgba(255,255,255,0.8)' }]}>{i18n.events.eventsTab.liveNow}</Text>
                         </View>
                         <Text style={[t.titleM, { color: '#FFFFFF' }]} numberOfLines={1}>{e.name}</Text>
                         {line ? <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.7)' }]} numberOfLines={1}>{line}</Text> : null}
@@ -210,11 +215,13 @@ function EventRow({ e, cover, onPress }: { e: EventWithSnapshots; cover: string 
     const net = netResult(e);
     const last = latestSnapshot(e);
     const d = dateOf(e);
-    const sub = [d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), e.location, e.buy_in != null ? `${money(e.buy_in, e.currency)} buy-in` : null]
+    const sub = [formatDate(d, { month: 'short', day: 'numeric' }), e.location, e.buy_in != null ? i18n.events.shared.buyIn(money(e.buy_in, e.currency)) : null]
         .filter(Boolean).join('  ·  ');
     const place = e.result === 'busted'
-        ? (e.finish_place ? `Out ${ordinal(e.finish_place)}` : 'Busted')
-        : e.finish_place ? `${ordinal(e.finish_place)}${e.field_size ? ` of ${formatNumber(e.field_size)}` : ''}` : e.result ? 'Cashed' : 'No result';
+        ? (e.finish_place ? i18n.events.eventsTab.out(ordinal(e.finish_place)) : i18n.events.result.busted)
+        : e.finish_place
+            ? (e.field_size ? i18n.events.eventsTab.placeOf(ordinal(e.finish_place), formatNumber(e.field_size)) : ordinal(e.finish_place))
+            : e.result ? i18n.events.result.cashed : i18n.events.result.noResult;
     return (
         <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [s.eventRow, pressed && { opacity: 0.7 }]}>
             {cover ? (
@@ -234,7 +241,7 @@ function EventRow({ e, cover, onPress }: { e: EventWithSnapshots; cover: string 
                 ) : last ? (
                     <Text style={[t.numM, { color: c.textSecondary }]}>{abbreviate(last.total_value)}</Text>
                 ) : null}
-                <Text style={[t.caption, { color: c.textTertiary }]}>{net != null || e.result ? place : last ? 'chips' : 'No result'}</Text>
+                <Text style={[t.caption, { color: c.textTertiary }]}>{net != null || e.result ? place : last ? i18n.events.eventsTab.chipsUnit : i18n.events.result.noResult}</Text>
             </View>
         </Pressable>
     );

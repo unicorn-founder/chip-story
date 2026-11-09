@@ -18,11 +18,12 @@ import { Avatar, CANVAS_H, CANVAS_W } from '@/components/hand/reel-overlay';
 import { END_CARDS, EndCard, endCardOf } from '@/components/hand/end-card';
 import { cleanHandle, keepAvatar, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import { SWATCHES, isHex, normalizeHex, type ReelStyle } from '@/lib/hand/style';
+import { t as tr } from '@/lib/i18n';
 
 const PREVIEW_W = 168;
 const THUMB_W = 72;
 /** Shown in the preview until a handle is typed. */
-const SAMPLE_HANDLE = 'yourname';
+const SAMPLE_HANDLE = tr.hand.creator.sampleHandle;
 
 export function CreatorForm({ value, onChange, background, reelStyle, autoFocus = false }: {
     value: CreatorProfile;
@@ -66,17 +67,17 @@ export function CreatorForm({ value, onChange, background, reelStyle, autoFocus 
         <View style={{ gap: 22 }}>
             <View style={{ alignItems: 'center', gap: 8 }}>
                 <Preview creator={shown} width={PREVIEW_W} background={background} reelStyle={reelStyle} />
-                <Text style={[t.bodyS, { color: c.textTertiary }]}>{`${endCardOf(value.outro).name} · 3 seconds after the clip`}</Text>
+                <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.creator.afterClip(endCardOf(value.outro).name)}</Text>
             </View>
 
-            <Section label="End card">
+            <Section label={tr.hand.creator.endCard}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ marginHorizontal: -20 }}>
                     <View style={{ width: 10 }} />
                     {END_CARDS.map((tpl) => {
                         const on = tpl.id === value.outro;
                         return (
                             <Pressable key={tpl.id} onPress={() => { void Haptics.selectionAsync(); set({ outro: tpl.id as OutroTemplate }); }}
-                                style={{ alignItems: 'center', gap: 5 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`End card: ${tpl.name}`}>
+                                style={{ alignItems: 'center', gap: 5 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={tr.hand.creator.endCardA11y(tpl.name)}>
                                 <View style={[s.thumb, { borderColor: on ? c.accentInk : 'transparent' }]}>
                                     <Preview creator={{ ...shown, outro: tpl.id }} width={THUMB_W} background={background} reelStyle={reelStyle} />
                                 </View>
@@ -92,36 +93,36 @@ export function CreatorForm({ value, onChange, background, reelStyle, autoFocus 
                 <View style={s.avatarRow}>
                     <Avatar uri={value.avatar} handle={handle || '?'} size={56} />
                     <Pressable onPress={() => void openPhotos()} hitSlop={8} accessibilityRole="button">
-                        <Text style={[t.labelM, { color: c.accentInk }]}>{photos ? 'Close Photos' : value.avatar ? 'Change photo' : 'Choose your profile photo'}</Text>
+                        <Text style={[t.labelM, { color: c.accentInk }]}>{photos ? tr.hand.creator.closePhotos : value.avatar ? tr.hand.creator.changePhoto : tr.hand.creator.choosePhoto}</Text>
                     </Pressable>
                     {value.avatar && !photos ? (
                         <Pressable onPress={() => set({ avatar: null })} hitSlop={8} accessibilityRole="button">
-                            <Text style={[t.labelM, { color: c.textTertiary }]}>Remove</Text>
+                            <Text style={[t.labelM, { color: c.textTertiary }]}>{tr.common.remove}</Text>
                         </Pressable>
                     ) : null}
                 </View>
                 {photos ? (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                         {photos.map((a) => (
-                            <Pressable key={a.id} onPress={() => void pick(a)} style={[s.photo, { backgroundColor: c.surface }]} accessibilityLabel={`Use ${a.filename}`}>
+                            <Pressable key={a.id} onPress={() => void pick(a)} style={[s.photo, { backgroundColor: c.surface }]} accessibilityLabel={tr.hand.creator.usePhoto(a.filename)}>
                                 <Image source={{ uri: a.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
                                 {picking === a.id ? <View style={[StyleSheet.absoluteFill, s.busy]}><ActivityIndicator color="#FFFFFF" /></View> : null}
                             </Pressable>
                         ))}
                     </ScrollView>
                 ) : null}
-                <Field prefix="@" value={value.handle} onChange={(v) => set({ handle: v })} placeholder="yourhandle" autoFocus={autoFocus}
-                    action={handle ? { label: 'Check', onPress: () => void Linking.openURL(`https://www.instagram.com/${encodeURIComponent(handle)}/`) } : undefined} />
-                <Field label="Under your name" value={value.platforms} onChange={(v) => set({ platforms: v })} placeholder="Live on Twitch · YouTube" />
+                <Field prefix="@" value={value.handle} onChange={(v) => set({ handle: v })} placeholder={tr.hand.creator.handlePlaceholder} autoFocus={autoFocus}
+                    action={handle ? { label: tr.hand.creator.check, onPress: () => void Linking.openURL(`https://www.instagram.com/${encodeURIComponent(handle)}/`) } : undefined} />
+                <Field label={tr.hand.creator.underName} value={value.platforms} onChange={(v) => set({ platforms: v })} placeholder={tr.hand.creator.underNamePlaceholder} />
             </Section>
 
-            <Section label="Brand colours">
-                <ColorRow label="Primary" hint="Hook and button" value={value.primary} onChange={(v) => set({ primary: v })} />
-                <ColorRow label="Secondary" hint="Event, key moment, line under your name" value={value.secondary} onChange={(v) => set({ secondary: v })} />
+            <Section label={tr.hand.creator.colours}>
+                <ColorRow label={tr.hand.creator.primary} hint={tr.hand.creator.primaryHint} value={value.primary} onChange={(v) => set({ primary: v })} />
+                <ColorRow label={tr.hand.creator.secondary} hint={tr.hand.creator.secondaryHint} value={value.secondary} onChange={(v) => set({ secondary: v })} />
             </Section>
 
-            <Section label="Call to action">
-                <Field value={value.cta} onChange={(v) => set({ cta: v })} placeholder="Follow for more poker" />
+            <Section label={tr.hand.creator.cta}>
+                <Field value={value.cta} onChange={(v) => set({ cta: v })} placeholder={tr.hand.creator.ctaPlaceholder} />
             </Section>
         </View>
     );
@@ -190,9 +191,9 @@ function ColorRow({ label, hint, value, onChange }: { label: string; hint: strin
         <View style={{ gap: 7 }}>
             <Text style={[s.sublabel, { color: c.textSecondary }]}>{label}<Text style={{ color: c.textTertiary }}>{`  ·  ${hint}`}</Text></Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-                <Pressable onPress={() => onChange(null)} accessibilityLabel={`${label}: automatic`}
+                <Pressable onPress={() => onChange(null)} accessibilityLabel={tr.hand.creator.automatic(label)}
                     style={[s.auto, { backgroundColor: c.surface, borderColor: current === null ? c.accentInk : c.borderSubtle }, current === null && { borderWidth: 2 }]}>
-                    <Text style={[s.autoText, { color: current === null ? c.accentInk : c.textSecondary }]}>Auto</Text>
+                    <Text style={[s.autoText, { color: current === null ? c.accentInk : c.textSecondary }]}>{tr.hand.creator.auto}</Text>
                 </Pressable>
                 {SWATCHES.map((col) => (
                     <Pressable key={col} onPress={() => { void Haptics.selectionAsync(); onChange(col); }} accessibilityLabel={`${label}: ${col}`}

@@ -119,7 +119,30 @@
           "microphonePermission": "Poker Creator AI uses the microphone to record voice-overs for your hand reels."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "ios": [
+              "en",
+              "de",
+              "es",
+              "it",
+              "fr",
+              "pt"
+            ],
+            "android": [
+              "en",
+              "de",
+              "es",
+              "it",
+              "fr",
+              "pt"
+            ]
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
@@ -131,6 +154,13 @@
         "projectId": "dcbb7f22-9e95-419d-a55d-38f2751d5e04"
       }
     },
-    "owner": "smaipa-ai-ug"
+    "owner": "smaipa-ai-ug",
+    "locales": {
+      "de": "./locales/de.json",
+      "es": "./locales/es.json",
+      "it": "./locales/it.json",
+      "fr": "./locales/fr.json",
+      "pt": "./locales/pt.json"
+    }
   }
 }

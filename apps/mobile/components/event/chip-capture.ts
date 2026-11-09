@@ -13,6 +13,8 @@ import * as Haptics from 'expo-haptics';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { formatNumber } from '@/components/cs/layout';
+import { t } from '@/lib/i18n';
+import { en } from '@/lib/i18n/events/en';
 
 /** A chip being set up: a photo, what the analysis read from it, and whether it is already saved. */
 export interface ChipDraft {
@@ -53,9 +55,30 @@ export function formatChipValue(value: number): string {
     return Number.isInteger(value) ? formatNumber(value) : String(value);
 }
 
+/**
+ * A chip's colour name as shown: "Green" reads "Grün" in German. The stored
+ * name stays English, since the count pipeline matches colour names in
+ * English; a name we don't know (typed by hand) is shown as it is.
+ */
+export function colorLabel(name: string | null): string | null {
+    if (!name) return name;
+    const shown: Record<string, string> = t.events.chipColors;
+    return shown[name.trim().toLowerCase()] ?? name;
+}
+
+/** The other way, for saving: a known colour typed in the app's language goes back to its English name ("Rot" → "Red"). */
+export function colorData(typed: string | null): string | null {
+    const text = typed?.trim();
+    if (!text) return null;
+    const shown: Record<string, string> = t.events.chipColors;
+    const english: Record<string, string> = en.chipColors;
+    const key = Object.keys(shown).find((k) => shown[k].toLowerCase() === text.toLowerCase());
+    return key ? english[key] : text;
+}
+
 /** "Green · 1,000". */
 export function chipLabel(chip: Pick<ChipDraft, 'colorName' | 'value'>): string {
-    return [chip.colorName, chip.value != null ? formatChipValue(chip.value) : null].filter(Boolean).join(' · ');
+    return [colorLabel(chip.colorName), chip.value != null ? formatChipValue(chip.value) : null].filter(Boolean).join(' · ');
 }
 
 /** Read, and either read cleanly or completed by hand. The same rule the old screens saved with. */
@@ -91,7 +114,7 @@ export function useChipCapture({ initial = [], onRead }: {
     async function openCamera() {
         const perm = await Camera.requestCameraPermissionsAsync();
         if (!perm.granted) {
-            Alert.alert('Camera needed', 'Please allow camera access in Settings.');
+            Alert.alert(t.events.capture.cameraNeeded, t.events.capture.cameraNeededBody);
             return;
         }
         setStatus(null);
@@ -131,10 +154,8 @@ export function useChipCapture({ initial = [], onRead }: {
             setStatus({ kind });
             if (!openRef.current) {
                 Alert.alert(
-                    kind === 'multiple' ? 'One chip at a time' : 'No chip detected',
-                    kind === 'multiple'
-                        ? 'We detected more than one chip. Photograph a single chip so the reference stays clean.'
-                        : 'We couldn\'t find a chip in the photo. Fill the circle with a single chip and try again.',
+                    kind === 'multiple' ? t.events.capture.oneAtATime : t.events.capture.noChip,
+                    kind === 'multiple' ? t.events.capture.oneAtATimeBody : t.events.capture.noChipBody,
                 );
             }
         };
@@ -226,7 +247,7 @@ export async function saveEventChips(eventId: string, chips: ChipDraft[]): Promi
         event_id: eventId,
         value: chip.value!,
         color: chip.color,
-        color_name: chip.colorName?.trim() || null,
+        color_name: colorData(chip.colorName),
         photo_url: await chipPhotoUrl(eventId, chip),
     })));
     const { data, error } = await supabase.from('event_chips').insert(rows).select('id, value, color, color_name, photo_url');

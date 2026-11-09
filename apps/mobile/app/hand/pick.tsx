@@ -20,6 +20,7 @@ import { fetchEventsWithSnapshots, pickLiveEvent } from '@/services/events';
 import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startHand } from '@/lib/hand/read';
 import { clock } from '@/lib/hand/timeline';
+import { t as tr } from '@/lib/i18n';
 
 /** Longer clips read at a lower frame rate; past this, trimming to the hand is better. */
 const MAX_CLIP_SECONDS = 180;
@@ -82,7 +83,7 @@ function HandPick() {
     async function use() {
         if (!selected) return;
         if (selected.duration > MAX_CLIP_SECONDS) {
-            Alert.alert('That clip is long', `Trim it to the hand in Photos first — up to ${MAX_CLIP_SECONDS / 60} minutes reads well.`);
+            Alert.alert(tr.hand.pick.longTitle, tr.hand.pick.longBody(MAX_CLIP_SECONDS / 60));
             return;
         }
         setBusy(true);
@@ -91,12 +92,12 @@ function HandPick() {
             const info = await MediaLibrary.getAssetInfoAsync(selected, { shouldDownloadFromNetwork: true });
             // iOS appends a `#…` asset token to localUri; the file itself is the part before it.
             const uri = (info.localUri ?? (selected.uri.startsWith('file://') ? selected.uri : null))?.replace(/#.*$/, '') ?? null;
-            if (!uri) throw new Error('This video is not on the phone yet. Open it in Photos once, then try again.');
+            if (!uri) throw new Error(tr.hand.pick.notOnPhone);
             startHand({ uri, duration: selected.duration, thumbUri: selected.uri, createdAt: selected.creationTime });
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             router.replace(HAND_ROUTES.reading);
         } catch (e) {
-            Alert.alert('Could not open the video', e instanceof Error ? e.message : 'Please try another clip.');
+            Alert.alert(tr.hand.pick.openFailed, e instanceof Error ? e.message : tr.hand.pick.tryAnother);
             setBusy(false);
         }
     }
@@ -104,32 +105,32 @@ function HandPick() {
     const header = (
         <View style={{ gap: 16, paddingBottom: 12 }}>
             <View style={{ gap: 8 }}>
-                <Text style={t.displayM}>Which hand?</Text>
+                <Text style={t.displayM}>{tr.hand.pick.title}</Text>
                 <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                    Any hand that reaches a showdown: an all-in runout, or a hand bet street by street and turned over at the end. Faces don’t need to be in it.
+                    {tr.hand.pick.body}
                 </Text>
             </View>
             <Pressable onPress={() => router.push(HAND_ROUTES.record)} style={({ pressed }) => [s.record, pressed && { opacity: 0.85 }]} accessibilityRole="button">
                 <View style={s.recordTile}><Icon name="camera" size={24} color={c.onAccent} /></View>
                 <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={t.titleM}>Record it now</Text>
-                    <Text style={[t.bodyS, { color: c.textSecondary }]}>Hold steady over the table, about 30 seconds</Text>
+                    <Text style={t.titleM}>{tr.hand.pick.recordNow}</Text>
+                    <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.holdSteady}</Text>
                 </View>
             </Pressable>
-            <SectionLabel label="Recent videos" />
+            <SectionLabel label={tr.hand.pick.recent} />
         </View>
     );
 
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title="Hand reel" subtitle={eventName ?? undefined} onBack={() => router.back()} backIcon="close" />
+            <NavBar title={tr.hand.title} subtitle={eventName ?? undefined} onBack={() => router.back()} backIcon="close" />
             {access === 'denied' ? (
                 <View style={{ flex: 1 }}>
                     <View style={{ paddingHorizontal: 20 }}>{header}</View>
                     <StatePanel
-                        title="Allow your videos"
-                        body="Poker Creator needs to see your videos to read a hand. Only the clip you pick is uploaded, privately to your account."
-                        actionLabel="Open Settings"
+                        title={tr.hand.pick.allowTitle}
+                        body={tr.hand.pick.allowBody}
+                        actionLabel={tr.common.openSettings}
                         onAction={() => void Linking.openSettings()}
                         illustration={<Icon name="film" size={40} color={c.accentInk} />}
                         style={{ marginTop: 24 }}
@@ -144,7 +145,7 @@ function HandPick() {
                     contentContainerStyle={{ paddingHorizontal: 20, gap: GAP, paddingBottom: insets.bottom + 110 }}
                     ListHeaderComponent={header}
                     ListEmptyComponent={access === 'asking' || loading ? <ActivityIndicator color={c.accentInk} style={{ marginTop: 24 }} /> : (
-                        <Text style={[t.bodyM, { color: c.textTertiary, textAlign: 'center', marginTop: 24 }]}>No videos yet. Record the hand instead.</Text>
+                        <Text style={[t.bodyM, { color: c.textTertiary, textAlign: 'center', marginTop: 24 }]}>{tr.hand.pick.noVideos}</Text>
                     )}
                     onEndReached={() => { if (cursor.more && !loading) void load(cursor.after); }}
                     onEndReachedThreshold={0.6}
@@ -155,7 +156,7 @@ function HandPick() {
                                 onPress={() => { void Haptics.selectionAsync(); setSelected(on ? null : item); }}
                                 accessibilityRole="button"
                                 accessibilityState={{ selected: on }}
-                                accessibilityLabel={`Video, ${clock(item.duration)}`}
+                                accessibilityLabel={tr.hand.pick.video(clock(item.duration))}
                                 style={[s.tile, { width: tile, height: Math.round(tile * 1.24) }, on && { borderColor: c.accent, borderWidth: 2.5 }]}
                             >
                                 <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={item.id} />
@@ -168,7 +169,7 @@ function HandPick() {
             )}
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
                 <Button
-                    label={selected ? `Use this clip · ${clock(selected.duration)}` : 'Pick a clip'}
+                    label={selected ? tr.hand.pick.useClip(clock(selected.duration)) : tr.hand.pickClip}
                     onPress={use}
                     disabled={!selected}
                     loading={busy}

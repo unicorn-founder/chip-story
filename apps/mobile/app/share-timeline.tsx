@@ -19,7 +19,7 @@ import { radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Button } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
-import { NavBar, StatePanel, formatNumber } from '@/components/cs/layout';
+import { NavBar, StatePanel } from '@/components/cs/layout';
 import { ChartPoster } from '@/components/editor/templates';
 import { ASPECT, BASE_W, OUTPUT } from '@/components/editor/model';
 import { loadEditorData, type EditorData } from '@/components/editor/data';
@@ -30,6 +30,7 @@ import { fetchEvent, type EventWithSnapshots } from '@/services/events';
 import { fetchMoments, type Moment } from '@/services/moments';
 import { frameUri } from '@/lib/hand/video';
 import { useHandDrafts, type HandDraft } from '@/lib/hand/store';
+import { formatNumber, t as i18n } from '@/lib/i18n';
 
 export default function ShareTimelineRoute() {
     return (
@@ -41,7 +42,7 @@ export default function ShareTimelineRoute() {
 
 const POSTER_H = BASE_W * ASPECT.story;
 const PREVIEW_W = 84;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const copy = i18n.chips.share;
 
 function ShareTimeline() {
     const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -117,10 +118,10 @@ function ShareTimeline() {
     const graphOn = hasGraph && on.has('graph');
     const count = (graphOn ? 1 : 0) + pickedReels.length + pickedPhotos.length + pickedStacks.length;
     const summary = [
-        graphOn ? 'Stack graph' : null,
-        pickedReels.length ? plural(pickedReels.length, 'reel') : null,
-        pickedPhotos.length ? plural(pickedPhotos.length, 'photo') : null,
-        pickedStacks.length ? plural(pickedStacks.length, 'stack photo') : null,
+        graphOn ? copy.graph : null,
+        pickedReels.length ? copy.reels(pickedReels.length) : null,
+        pickedPhotos.length ? copy.photoCount(pickedPhotos.length) : null,
+        pickedStacks.length ? copy.stackPhotoCount(pickedStacks.length) : null,
     ].filter(Boolean).join(' · ');
 
     async function share() {
@@ -134,7 +135,7 @@ function ShareTimeline() {
             for (const s of pickedStacks) files.push(await downloadPhoto(s.photo_url!, s.id));
             await shareFiles(files.filter((f): f is string => !!f).map((f) => (f.startsWith('file://') ? f : `file://${f}`)), event.name);
         } catch (e) {
-            Alert.alert('Could not share', e instanceof Error ? e.message : 'Please try again.');
+            Alert.alert(copy.shareFailed, e instanceof Error ? e.message : i18n.chips.pleaseTryAgain);
         } finally {
             setSharing(false);
         }
@@ -152,14 +153,14 @@ function ShareTimeline() {
                 </View>
             ) : null}
             <View style={[StyleSheet.absoluteFill, { backgroundColor: c.canvas, paddingTop: 8 }]}>
-                <NavBar title="Share" subtitle={event?.name} onBack={() => router.back()} backIcon="close" />
+                <NavBar title={i18n.common.share} subtitle={event?.name} onBack={() => router.back()} backIcon="close" />
                 {failed ? (
-                    <View style={styles.centered}><StatePanel kind="error" title="Could not load the event" body="Please try again." /></View>
+                    <View style={styles.centered}><StatePanel kind="error" title={copy.loadFailed} body={i18n.chips.pleaseTryAgain} /></View>
                 ) : !event || !data ? (
                     <View style={styles.centered}><ActivityIndicator color={c.accentInk} /></View>
                 ) : nothing ? (
                     <View style={styles.centered}>
-                        <StatePanel title="Nothing to share yet" body="Stacks, photos and hand reels from this event show up here." />
+                        <StatePanel title={copy.nothingTitle} body={copy.nothingBody} />
                     </View>
                 ) : (
                     <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -176,18 +177,18 @@ function ShareTimeline() {
                                     </View>
                                 </View>
                                 <View style={{ flex: 1, gap: 4 }}>
-                                    <Text style={t.labelL}>Stack graph</Text>
+                                    <Text style={t.labelL}>{copy.graph}</Text>
                                     <Text style={[t.bodyS, { color: c.textSecondary }]}>
                                         {graphLine(data)}
                                     </Text>
-                                    <Text style={[t.caption, { color: c.textTertiary }]}>Story image, 9:16</Text>
+                                    <Text style={[t.caption, { color: c.textTertiary }]}>{copy.storyImage}</Text>
                                 </View>
                                 <Tick on={graphOn} />
                             </Pressable>
                         ) : null}
 
                         {reels.length > 0 ? (
-                            <Section title="Hand reels" keys={reels.map((d) => `reel:${d.id}`)} on={on} setMany={setMany}>
+                            <Section title={copy.handReels} keys={reels.map((d) => `reel:${d.id}`)} on={on} setMany={setMany}>
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ marginHorizontal: -20 }}>
                                     <View style={{ width: 12 }} />
                                     {reels.map((d) => (
@@ -199,7 +200,7 @@ function ShareTimeline() {
                         ) : null}
 
                         {photos.length > 0 ? (
-                            <Section title="Photos" keys={photos.map((m) => `photo:${m.id}`)} on={on} setMany={setMany}>
+                            <Section title={copy.photos} keys={photos.map((m) => `photo:${m.id}`)} on={on} setMany={setMany}>
                                 <View style={styles.grid}>
                                     {photos.map((m) => (
                                         <PhotoTile key={m.id} uri={m.photo_url!} size={tile} on={on.has(`photo:${m.id}`)} onPress={() => toggle(`photo:${m.id}`)} />
@@ -209,7 +210,7 @@ function ShareTimeline() {
                         ) : null}
 
                         {stacks.length > 0 ? (
-                            <Section title="Stack photos" keys={stacks.map((s) => `stack:${s.id}`)} on={on} setMany={setMany}>
+                            <Section title={copy.stackPhotos} keys={stacks.map((s) => `stack:${s.id}`)} on={on} setMany={setMany}>
                                 <View style={styles.grid}>
                                     {stacks.map((s) => (
                                         <PhotoTile
@@ -229,7 +230,7 @@ function ShareTimeline() {
                 <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16), borderTopColor: c.borderSubtle }]}>
                     {count > 0 ? <Text style={[t.caption, { color: c.textTertiary, textAlign: 'center' }]}>{summary}</Text> : null}
                     <Button
-                        label={count ? `Share ${plural(count, 'item')}` : 'Pick something to share'}
+                        label={count ? copy.shareItems(count) : copy.pickSomething}
                         icon="share"
                         onPress={() => void share()}
                         loading={sharing}
@@ -245,7 +246,7 @@ function graphLine(data: EditorData): string {
     const first = data.event.starting_stack ?? data.snapshots[0]?.total_value;
     const last = data.snapshots[data.snapshots.length - 1]?.total_value;
     const range = first != null && last != null ? `${formatNumber(first)} → ${formatNumber(last)}` : null;
-    return [range, plural(data.snapshots.length, 'update')].filter(Boolean).join(' · ');
+    return [range, copy.updates(data.snapshots.length)].filter(Boolean).join(' · ');
 }
 
 /** A heading with All / None for its tiles. */
@@ -259,7 +260,7 @@ function Section({ title, keys, on, setMany, children }: {
             <View style={styles.sectionHead}>
                 <Text style={[t.overline, { color: c.textTertiary }]}>{`${title} · ${keys.length}`}</Text>
                 <Pressable onPress={() => setMany(keys, !all)} hitSlop={8} accessibilityRole="button">
-                    <Text style={[t.labelM, { color: c.accentInk }]}>{all ? 'None' : 'All'}</Text>
+                    <Text style={[t.labelM, { color: c.accentInk }]}>{all ? copy.none : copy.all}</Text>
                 </Pressable>
             </View>
             {children}
@@ -307,7 +308,7 @@ function ReelTile({ d, edited, on, onPress }: { d: HandDraft; edited: boolean; o
             </View>
             <Tick on={on} floating />
             <Text style={t.labelS} numberOfLines={1}>{r.title}</Text>
-            <Text style={[t.caption, { color: c.textTertiary }]}>{edited ? 'Edited reel' : 'Original clip'}</Text>
+            <Text style={[t.caption, { color: c.textTertiary }]}>{edited ? copy.editedReel : copy.originalClip}</Text>
         </Pressable>
     );
 }

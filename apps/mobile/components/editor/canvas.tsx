@@ -13,6 +13,7 @@ import { font } from '@/constants/design';
 import { BASE_W, type Doc, type El } from './model';
 import type { EditorData, EditorSnap } from './data';
 import { StickerLayer, TextLayer } from './stickers';
+import { layerLabel } from './chrome';
 import { ChartPoster, RecapCollage, StoryBackground } from './templates';
 import { CenterGuides, LayerHandle, type Guides, type LayerChange } from './layer-handle';
 import { Image as ExpoImage } from 'expo-image';
@@ -108,7 +109,7 @@ export const EditorCanvas = forwardRef<View, Props>(function EditorCanvas(
                         box={{ cx: el.cx * width, cy: el.cy * height, w: size.w * el.scale * k, h: size.h * el.scale * k, rotation: el.rotation, scale: el.scale }}
                         area={{ w: width, h: height }}
                         selected={el.id === selectedId}
-                        label={el.type === 'text' ? el.text : el.type}
+                        label={layerLabel(el)}
                         onSelect={() => onTap(doc.elements.find((x) => x.id === el.id) ?? el)}
                         onChange={(c) => setLive({ id: el.id, patch: toPatch(c) })}
                         onEnd={(c) => { setLive(null); onChange(el.id, toPatch(c)); }}

@@ -10,6 +10,7 @@
 // finished_at) and snapshots' source/updated_at come from
 // supabase/app/migrations/20261104090000_results_and_stack_edits.sql.
 
+import { formatNumber, t } from '@/lib/i18n';
 import { supabase } from '@/services/supabase';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { demoEventsWithSnapshots } from '@/services/screenshot-fixtures';
@@ -158,7 +159,7 @@ export async function insertTypedSnapshot(input: {
     notes?: string | null;
 }): Promise<void> {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Not signed in.');
+    if (!user) throw new Error(t.events.shared.notSignedIn);
     const { error } = await supabase.from('stack_snapshots').insert({
         event_id: input.eventId,
         user_id: user.id,
@@ -218,19 +219,18 @@ export async function finishEvent(eventId: string, input: {
     if (error) throw error;
 }
 
-/** "€1,150" / "+$1,690" / "−€50". */
+/** "€1,150" / "+$1,690" / "−€50", grouped in the app's locale ("€1.150"). */
 export function money(n: number, currency: string, signed = false): string {
     const sym: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', CHF: 'CHF ', CAD: 'C$', AUD: 'A$', JPY: '¥' };
     const s = sym[currency] ?? `${currency} `;
-    const body = `${s}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+    const body = `${s}${formatNumber(Math.abs(Math.round(n)))}`;
     if (!signed) return n < 0 ? `−${body}` : body;
     return n > 0 ? `+${body}` : n < 0 ? `−${body}` : body;
 }
 
+/** A finish place in the app's language: "3rd", "3.", "3.º", "3e". */
 export function ordinal(n: number): string {
-    const v = n % 100;
-    const suffix = v >= 11 && v <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
-    return `${n.toLocaleString('en-US')}${suffix}`;
+    return t.events.format.ordinal(n, formatNumber(n));
 }
 
-export const GAME_LABEL: Record<GameType, string> = { tournament: 'Tournament', cash: 'Cash game', home: 'Home game' };
+export const GAME_LABEL: Record<GameType, string> = t.events.gameType;

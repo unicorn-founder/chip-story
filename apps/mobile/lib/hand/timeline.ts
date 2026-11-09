@@ -14,8 +14,10 @@
 import { formatBB, formatChips, playHand, settle, type Action, type HandSetup, type Snapshot, type Street } from '@/lib/hand/hand';
 import { displayPercents, handEquity, strength, type CardCode } from '@/lib/hand/cards';
 import { cardId, handName } from '@/lib/hand/equity';
-import type { HandDraft, StampKind } from '@/lib/hand/store';
+import { seatName, type HandDraft, type StampKind } from '@/lib/hand/store';
 import { PHRASES, handWord, madeWord, reelLang, type ReelLang } from '@/lib/hand/words';
+import { lang } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
 export const STREETS: Street[] = ['preflop', 'flop', 'turn', 'river'];
 export const BOARD_AT: Record<Street, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
@@ -23,15 +25,8 @@ export const BOARD_AT: Record<Street, number> = { preflop: 0, flop: 3, turn: 4, 
 /** Seconds the result (and stamp) waits after the last thing that happened. */
 const RESULT_DELAY = 1.2;
 
-export const STAMP_LABEL: Record<StampKind, string> = {
-    'none': 'None',
-    'win': 'WIN',
-    'eliminated': 'ELIMINATED',
-    'win-eliminated': 'WIN + ELIMINATED',
-    'doubled': 'DOUBLED UP',
-    'bad-beat': 'BAD BEAT',
-    'cooler': 'COOLER',
-};
+/** The stamp's words, in the app's language (lib/i18n/poker.ts); 'none' is the editor's label for no stamp. */
+export const STAMP_LABEL: Record<StampKind, string> = poker.stamps;
 
 export function clock(t: number): string {
     const s = Math.max(0, Math.round(t));
@@ -91,12 +86,14 @@ export function streetAt(d: HandDraft, t: number): Street {
 
 export interface OverlayRow {
     seat: number;
+    /** As the reel shows it (lib/hand/store seatName): never compared. */
     name: string;
     me: boolean;
     cards: (CardCode | null)[];
     /** Face down: mucked / never shown. */
     hidden: boolean;
     stack: string | null;
+    /** The seat's label from hand.ts, still English ("Fold", "Bet 7M"): the overlay shows it through lib/i18n/poker actionLabel. */
     chip: string | null;
     chipTone: 'neutral' | 'accent' | 'win' | 'warn' | 'muted';
     equity: number | null;
@@ -196,7 +193,7 @@ export function buildStates(d: HandDraft): OverlayState[] {
             const stack = final && finalStacks ? finalStacks[seat] : snap ? snap.stacks[seat] : p.stack;
             return {
                 seat,
-                name: p.me ? 'You' : p.name,
+                name: seatName(p),
                 me: p.me,
                 cards: p.cards,
                 hidden: p.unknown,
@@ -289,16 +286,21 @@ export function countCuts(states: OverlayState[], spans: { from: number; to: num
     return starts.flatMap((a) => Array.from({ length: EQUITY_STEPS }, (_, k) => a + ((k + 1) * EQUITY_ANIM) / EQUITY_STEPS));
 }
 
-const VERB: Record<Action['type'], string> = { post: 'post', check: 'check', bet: 'bet', call: 'call', raise: 'raise', allin: 'all-in', fold: 'fold' };
+/** German writes the action words as nouns, capitalised; the others in lower case after the street. */
+const word = (w: string) => (lang === 'de' ? w : w.toLowerCase());
+/** The action words a summary uses; posts are left out of it. */
+const VERB: Record<Action['type'], string> = {
+    post: '', check: word(poker.check), bet: word(poker.bet), call: word(poker.call), raise: word(poker.raiseTo), allin: word(poker.allIn), fold: word(poker.fold),
+};
 
-/** "Flop bet 7M, call · Turn check, check · River all-in, call" */
+/** "Flop bet 7M, call · Turn check, check · River all-in, call", in the app's language. */
 export function actionSummary(d: HandDraft): string {
     const parts: string[] = [];
     for (const street of STREETS) {
         const acts = d.actions.filter((a) => a.street === street && a.type !== 'post');
         if (!acts.length) continue;
         const words = acts.map((a) => (a.type === 'bet' || a.type === 'raise') && a.to ? `${VERB[a.type]} ${formatChips(a.to)}` : VERB[a.type]);
-        parts.push(`${street[0].toUpperCase()}${street.slice(1)} ${words.join(', ')}`);
+        parts.push(`${poker[street]} ${words.join(', ')}`);
     }
     return parts.join(' · ');
 }
@@ -352,10 +354,22 @@ export function madeHand(d: HandDraft): string | null {
     return handName((cards as CardCode[]).map(cardId));
 }
 
-/** "95.3M", "7,000,000", "450k" → chips; null when it isn't a number. */
+/**
+ * "95.3M", "7,000,000", "450k" → chips; null when it isn't a number. Reads
+ * what hand.ts formatChips writes in every language too ("95,3M", "7.000",
+ * "7 000"), whichever separators the user types: one kind of separator more
+ * than once, or once before exactly three digits and no k or M, groups
+ * thousands; otherwise the last separator is the decimal point.
+ */
 export function parseChips(input: string): number | null {
-    const m = input.trim().toLowerCase().replace(/[,\s]/g, '').match(/^(\d+(?:\.\d+)?)([km]?)$/);
+    const m = input.trim().toLowerCase().replace(/[\s'’]/g, '').match(/^(\d[\d.,]*)([km]?)$/);
     if (!m) return null;
-    const n = parseFloat(m[1]) * (m[2] === 'm' ? 1e6 : m[2] === 'k' ? 1e3 : 1);
-    return n > 0 ? Math.round(n) : null;
+    const [, digits, unit] = m;
+    const seps = digits.replace(/\d/g, '');
+    const last = Math.max(digits.lastIndexOf('.'), digits.lastIndexOf(','));
+    const tail = digits.slice(last + 1);
+    const grouped = !seps || (new Set(seps).size === 1 && (seps.length > 1 || (tail.length === 3 && !unit)));
+    const plain = grouped ? digits.replace(/[.,]/g, '') : `${digits.slice(0, last).replace(/[.,]/g, '')}.${tail}`;
+    const n = parseFloat(plain) * (unit === 'm' ? 1e6 : unit === 'k' ? 1e3 : 1);
+    return n > 0 && Number.isFinite(n) ? Math.round(n) : null;
 }

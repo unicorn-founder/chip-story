@@ -19,6 +19,9 @@ import { CreatorForm } from '@/components/hand/creator-form';
 import { frameAt } from '@/components/hand/reel-preview';
 import { cleanHandle, getCreator, newCreator, setCreator, type CreatorProfile } from '@/lib/hand/creator';
 import { allDrafts, styleOf } from '@/lib/hand/store';
+import { t as i18n } from '@/lib/i18n';
+
+const copy = i18n.account.creator;
 
 export default function CreatorScreen() {
     return (
@@ -46,23 +49,21 @@ function Creator() {
         router.back();
     };
     const remove = () => {
-        Alert.alert('Remove your brand?', 'New reels get no handle badge and no end card until you set it up again.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Remove', style: 'destructive', onPress: () => { setCreator(null); router.back(); } },
+        Alert.alert(copy.removeTitle, copy.removeBody, [
+            { text: i18n.common.cancel, style: 'cancel' },
+            { text: i18n.common.remove, style: 'destructive', onPress: () => { setCreator(null); router.back(); } },
         ]);
     };
 
     return (
         <KeyboardAvoidingView behavior="padding" style={[s.screen, { paddingTop: insets.top }]}>
-            <NavBar title="Your brand" onBack={() => router.back()} />
+            <NavBar title={i18n.account.shared.yourBrand} onBack={() => router.back()} />
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                    Set it once: every hand reel gets your @handle in the corner, your colours, and ends on your end card. You can still change any reel in the editor.
-                </Text>
+                <Text style={[t.bodyM, { color: c.textSecondary }]}>{copy.intro}</Text>
                 <CreatorForm value={draft} onChange={setDraft} background={background} reelStyle={latest ? styleOf(latest) : undefined} />
                 <View style={{ gap: 10 }}>
-                    <Button label="Save" disabled={!valid} onPress={save} />
-                    {saved ? <Button label="Remove your brand" variant="ghost" onPress={remove} /> : null}
+                    <Button label={i18n.common.save} disabled={!valid} onPress={save} />
+                    {saved ? <Button label={copy.remove} variant="ghost" onPress={remove} /> : null}
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>

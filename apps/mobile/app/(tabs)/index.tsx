@@ -32,6 +32,7 @@ import { Timeline } from '@/components/timeline/timeline';
 import { TIMELINE_FILTERS, buildTimeline, filterTimeline, timelineCounts, type TimelineFilter } from '@/components/timeline/build';
 import { confirmDeleteHandDraft, openHandDraft } from '@/components/hand/drafts-row';
 import { useHandDrafts } from '@/lib/hand/store';
+import { formatNumber as formatDecimal, formatTime, t as i18n } from '@/lib/i18n';
 import { deleteMoment, fetchMoments, type Moment } from '@/services/moments';
 import {
     fetchEventsWithSnapshots, latestSnapshot, pickLiveEvent,
@@ -40,16 +41,22 @@ import {
 
 const STACKS_PHOTO = require('@/assets/images/onboarding-stacks.jpg');
 
-const timeOf = (iso: string | number) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const timeOf = (iso: string | number) => formatTime(iso);
+
+/** A stack in big blinds, one decimal in the app's locale: "24.5" / "24,5". */
+const inBlinds = (stack: number, bb: number) => formatDecimal(stack / bb, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function greeting() {
     const h = new Date().getHours();
-    return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const g = i18n.events.live;
+    return h < 12 ? g.goodMorning : h < 18 ? g.goodAfternoon : g.goodEvening;
 }
 
 function played(fromIso: string): string {
     const mins = Math.max(0, Math.round((Date.now() - new Date(fromIso).getTime()) / 60_000));
-    return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+    return mins < 60
+        ? i18n.events.format.minutes(mins)
+        : i18n.events.format.hoursMinutes(Math.floor(mins / 60), String(mins % 60).padStart(2, '0'));
 }
 
 type View_ = 'stats' | 'timeline';
@@ -80,7 +87,7 @@ export default function LiveScreen() {
             const live = all.find((e) => e.id === eventId && !e.result) ?? pickLiveEvent(all);
             setMoments(live ? await fetchMoments([live.id]) : []);
         } catch {
-            setError('Could not load your events.');
+            setError(i18n.events.live.loadFailed);
         } finally {
             setRefreshing(false);
         }
@@ -100,7 +107,7 @@ export default function LiveScreen() {
     if (error) {
         return (
             <View style={[s.container, s.centered]}>
-                <StatePanel kind="error" title="Something went wrong" body={error} actionLabel="Try again" actionIcon="rotate" onAction={() => void load()} />
+                <StatePanel kind="error" title={i18n.events.shared.errorTitle} body={error} actionLabel={i18n.common.tryAgain} actionIcon="rotate" onAction={() => void load()} />
             </View>
         );
     }
@@ -114,9 +121,12 @@ export default function LiveScreen() {
         ? { pathname: '/chip-detail', params: { snapshotId: snap.id, eventId: live.id } }
         : { pathname: '/type-stack', params: { eventId: live.id, snapshotId: snap.id } });
     const removeMoment = (m: Moment) => {
-        Alert.alert(m.kind === 'photo' ? 'Delete this photo?' : 'Delete this note?', undefined, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => void deleteMoment(m.id).then(load).catch(() => Alert.alert('Could not delete it', 'Please try again.')) },
+        Alert.alert(m.kind === 'photo' ? i18n.events.shared.deletePhoto : i18n.events.shared.deleteNote, undefined, [
+            { text: i18n.common.cancel, style: 'cancel' },
+            {
+                text: i18n.common.delete, style: 'destructive',
+                onPress: () => void deleteMoment(m.id).then(load).catch(() => Alert.alert(i18n.events.shared.couldNotDelete, i18n.events.shared.pleaseTryAgain)),
+            },
         ]);
     };
 
@@ -131,7 +141,7 @@ export default function LiveScreen() {
                 <LiveHeader event={live} onSwitch={openSwitcher} onShare={() => router.push({ pathname: '/share-timeline', params: { eventId: live.id } })} />
                 <View style={s.side}>
                     <Segmented
-                        options={[{ key: 'stats', label: 'Stats' }, { key: 'timeline', label: 'Timeline', count: counts.all }]}
+                        options={[{ key: 'stats', label: i18n.events.shared.stats }, { key: 'timeline', label: i18n.events.shared.timeline, count: counts.all }]}
                         value={view}
                         onChange={setView}
                     />
@@ -145,7 +155,7 @@ export default function LiveScreen() {
                             <Timeline
                                 entries={filterTimeline(entries, filter)}
                                 event={live}
-                                empty="Nothing here yet. Tap + to add a stack, a photo, a hand reel or a note."
+                                empty={i18n.events.live.timelineEmpty}
                                 onStack={openStack}
                                 onReel={(d) => openHandDraft(router, d)}
                                 onReelLongPress={confirmDeleteHandDraft}
@@ -163,10 +173,10 @@ function LiveHeader({ event, onSwitch, onShare }: { event: EventWithSnapshots; o
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const bb = latestSnapshot(event)?.big_blind ?? null;
-    const meta = ['Live', bb ? `Blinds ${abbreviate(bb / 2)} / ${abbreviate(bb)}` : event.location].filter(Boolean).join('  ·  ');
+    const meta = ['Live', bb ? i18n.events.shared.blinds(abbreviate(bb / 2), abbreviate(bb)) : event.location].filter(Boolean).join('  ·  ');
     return (
         <View style={s.header}>
-            <Pressable onPress={onSwitch} accessibilityRole="button" accessibilityHint="Switch event" style={{ flex: 1, gap: 4 }}>
+            <Pressable onPress={onSwitch} accessibilityRole="button" accessibilityHint={i18n.events.live.switchEvent} style={{ flex: 1, gap: 4 }}>
                 <View style={s.titleRow}>
                     <Text style={[t.titleM, { flexShrink: 1 }]} numberOfLines={1}>{event.name}</Text>
                     <Icon name="chevron-down" size={16} color={c.textTertiary} />
@@ -176,7 +186,7 @@ function LiveHeader({ event, onSwitch, onShare }: { event: EventWithSnapshots; o
                     <Text style={[t.caption, { color: c.textSecondary }]} numberOfLines={1}>{meta}</Text>
                 </View>
             </Pressable>
-            <IconButton icon="share" onPress={onShare} size={40} accessibilityLabel="Share the timeline so far" />
+            <IconButton icon="share" onPress={onShare} size={40} accessibilityLabel={i18n.events.live.shareTimeline} />
             <ProfileButton />
         </View>
     );
@@ -201,14 +211,14 @@ function LiveStats({ event, counts, onTimeline }: {
     const avg = players && field && event.starting_stack ? (field * event.starting_stack) / players : null;
     const series = [event.starting_stack ?? snaps[0]?.total_value ?? 0, ...snaps.map((x) => x.total_value)];
     const delta = last && prev ? last.total_value - prev.total_value : null;
-    const since = [prev ? `since ${timeOf(prev.created_at)}` : null, bb ? `${(stack / bb).toFixed(1)} BB` : null].filter(Boolean).join('  ·  ');
+    const since = [prev ? i18n.events.live.since(timeOf(prev.created_at)) : null, bb ? i18n.events.shared.bb(inBlinds(stack, bb)) : null].filter(Boolean).join('  ·  ');
     const firstAt = snaps[0]?.created_at ?? event.created_at;
     const chips = [...(event.event_chips ?? [])].sort((a, b) => a.value - b.value);
 
     return (
         <View>
             <View style={[s.side, { paddingTop: 28, gap: 6 }]}>
-                <Text style={[t.labelS, { color: c.textTertiary }]}>Your stack</Text>
+                <Text style={[t.labelS, { color: c.textTertiary }]}>{i18n.events.live.yourStack}</Text>
                 <Text style={t.numHero} numberOfLines={1} adjustsFontSizeToFit>{formatNumber(stack)}</Text>
                 <View style={[s.titleRow, { gap: 8, paddingTop: 4 }]}>
                     {delta ? (
@@ -225,48 +235,46 @@ function LiveStats({ event, counts, onTimeline }: {
                     <StackAreaChart values={series} start={event.starting_stack} width={width} />
                     <View style={[s.side, s.axis]}>
                         <Text style={[t.caption, { color: c.textTertiary }]}>{timeOf(firstAt)}</Text>
-                        <Text style={[t.caption, { color: c.textTertiary }]}>Now</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]}>{i18n.events.live.now}</Text>
                     </View>
                 </View>
             ) : (
                 <View style={[s.side, { paddingTop: 20 }]}>
                     <View style={[s.noChart, { borderColor: c.borderSubtle }]}>
                         <Icon name="chart-line" size={20} color={c.textTertiary} />
-                        <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>
-                            Your chart starts with your next stack. Tap + to scan or type it.
-                        </Text>
+                        <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>{i18n.events.live.chartStarts}</Text>
                     </View>
                 </View>
             )}
 
             <View style={[s.side, s.stats]}>
-                <Stat value={bb ? (stack / bb).toFixed(1) : '—'} label="Big blinds" />
+                <Stat value={bb ? inBlinds(stack, bb) : '—'} label={i18n.events.live.bigBlinds} />
                 <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
-                <Stat value={avg ? abbreviate(Math.round(avg)) : '—'} label="Avg stack" />
+                <Stat value={avg ? abbreviate(Math.round(avg)) : '—'} label={i18n.events.live.avgStack} />
                 <View style={[s.vDivider, { backgroundColor: c.borderSubtle }]} />
-                <Stat value={players ? formatNumber(players) : '—'} label={field ? `Left of ${formatNumber(field)}` : 'Players left'} />
+                <Stat value={players ? formatNumber(players) : '—'} label={field ? i18n.events.live.leftOf(formatNumber(field)) : i18n.events.live.playersLeft} />
             </View>
 
             <View style={[s.side, { paddingTop: 24, gap: 10 }]}>
-                <Pressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="Open the timeline" style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}>
-                    <Mini value={played(firstAt)} label="Played" wide />
-                    <Mini value={String(counts.photos)} label="Photos" />
-                    <Mini value={String(counts.reels)} label="Reels" />
-                    <Mini value={String(counts.notes)} label="Notes" />
+                <Pressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel={i18n.events.live.openTimeline} style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}>
+                    <Mini value={played(firstAt)} label={i18n.events.live.played} wide />
+                    <Mini value={String(counts.photos)} label={i18n.events.live.photos} />
+                    <Mini value={String(counts.reels)} label={i18n.events.live.reels} />
+                    <Mini value={String(counts.notes)} label={i18n.events.live.notes} />
                     <Icon name="chevron-right" size={16} color={c.textTertiary} />
                 </Pressable>
                 {/* New denominations come into play as the blinds go up; this is where to add them. */}
                 <Pressable
                     onPress={() => router.push({ pathname: '/event-chips', params: { eventId: event.id } })}
                     accessibilityRole="button"
-                    accessibilityLabel={chips.length ? 'Add or edit chips' : 'Add chips'}
+                    accessibilityLabel={chips.length ? i18n.events.live.addOrEditChips : i18n.events.shared.addChips}
                     style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
                 >
                     {chips.length ? <ChipStackRow colors={chips.map((x) => x.color)} size={22} max={5} /> : <Icon name="layers" size={20} color={c.textTertiary} />}
                     <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={t.labelM}>{chips.length ? `${chips.length} chip${chips.length === 1 ? '' : 's'}` : 'No chips yet'}</Text>
+                        <Text style={t.labelM}>{chips.length ? i18n.events.shared.chips(chips.length) : i18n.events.shared.noChipsYet}</Text>
                         <Text style={[t.caption, { color: c.textTertiary }]} numberOfLines={1}>
-                            {chips.length ? `Up to ${formatNumber(chips[chips.length - 1].value)} · add one that came into play` : 'Add them so scans can read values'}
+                            {chips.length ? i18n.events.live.chipsUpTo(formatNumber(chips[chips.length - 1].value)) : i18n.events.live.chipsHint}
                         </Text>
                     </View>
                     <Icon name="plus" size={18} color={c.accentInk} />
@@ -277,7 +285,7 @@ function LiveStats({ event, counts, onTimeline }: {
                     style={({ pressed }) => [s.finish, pressed && { opacity: 0.7 }]}
                 >
                     <Icon name="trophy" size={16} color={c.textSecondary} />
-                    <Text style={[t.labelM, { color: c.textSecondary }]}>Finish event</Text>
+                    <Text style={[t.labelM, { color: c.textSecondary }]}>{i18n.events.shared.finishEvent}</Text>
                 </Pressable>
             </View>
         </View>
@@ -318,7 +326,7 @@ function NothingRunning({ last, refresh }: { last: EventWithSnapshots | null; re
                 <View style={s.header}>
                     <View style={{ flex: 1, gap: 2 }}>
                         <Text style={t.titleM}>{name ? `${greeting()}, ${name[0].toUpperCase()}${name.slice(1)}` : greeting()}</Text>
-                        <Text style={[t.caption, { color: c.textTertiary }]}>No event running</Text>
+                        <Text style={[t.caption, { color: c.textTertiary }]}>{i18n.events.live.noEventRunning}</Text>
                     </View>
                     <ProfileButton />
                 </View>
@@ -330,17 +338,15 @@ function NothingRunning({ last, refresh }: { last: EventWithSnapshots | null; re
                             style={StyleSheet.absoluteFill}
                         />
                         <View style={{ padding: 22, gap: 12 }}>
-                            <Text style={[t.displayM, { color: '#FFFFFF' }]}>Playing tonight?</Text>
-                            <Text style={[t.bodyM, { color: 'rgba(255,255,255,0.75)' }]}>
-                                Start an event and Live tracks your stack, the field and every hand you film.
-                            </Text>
+                            <Text style={[t.displayM, { color: '#FFFFFF' }]}>{i18n.events.live.playingTonight}</Text>
+                            <Text style={[t.bodyM, { color: 'rgba(255,255,255,0.75)' }]}>{i18n.events.live.startPitch}</Text>
                             <Pressable
                                 onPress={() => router.push('/add-event')}
                                 accessibilityRole="button"
                                 style={({ pressed }) => [s.whiteButton, pressed && { opacity: 0.85 }]}
                             >
                                 <Icon name="plus" size={18} color="#11142A" />
-                                <Text style={[t.labelL, { color: '#11142A' }]}>Start an event</Text>
+                                <Text style={[t.labelL, { color: '#11142A' }]}>{i18n.events.live.startEvent}</Text>
                             </Pressable>
                         </View>
                     </ImageBackground>
@@ -350,8 +356,8 @@ function NothingRunning({ last, refresh }: { last: EventWithSnapshots | null; re
                         <Pressable onPress={() => router.push('/add-event')} accessibilityRole="button" style={({ pressed }) => [s.repeat, pressed && { opacity: 0.85 }]}>
                             <View style={[s.repeatIcon, { backgroundColor: c.raised }]}><Icon name="rotate" size={18} color={c.textSecondary} /></View>
                             <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={t.labelL} numberOfLines={1}>Repeat {last.name}</Text>
-                                <Text style={[t.bodyS, { color: c.textTertiary }]}>Same buy-in, blinds and chip set</Text>
+                                <Text style={t.labelL} numberOfLines={1}>{i18n.events.live.repeat(last.name)}</Text>
+                                <Text style={[t.bodyS, { color: c.textTertiary }]}>{i18n.events.live.repeatSub}</Text>
                             </View>
                             <Icon name="chevron-right" size={16} color={c.textTertiary} />
                         </Pressable>

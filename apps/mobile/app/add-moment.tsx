@@ -16,6 +16,9 @@ import { Icon, type IconName } from '@/components/cs/icon';
 import { NavBar } from '@/components/cs/layout';
 import { addNoteMoment, addPhotoMoment } from '@/services/moments';
 import { analytics } from '@/services/mixpanel';
+import { t as i18n } from '@/lib/i18n';
+
+const copy = i18n.chips.moment;
 
 export default function AddMomentRoute() {
     return (
@@ -25,13 +28,16 @@ export default function AddMomentRoute() {
     );
 }
 
-/** The table missing (migration not applied yet) reads differently from a dropped connection. */
+/**
+ * The table missing (migration not applied yet) reads differently from a dropped
+ * connection. Matches the server's English; any other message is shown as it came.
+ */
 function saveError(e: unknown): string {
     const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : '';
     if (/event_moments/.test(msg) && /(does not exist|schema cache)/.test(msg)) {
-        return 'Photos and notes aren’t switched on for your account yet.';
+        return copy.notSwitchedOn;
     }
-    return msg || 'Please check your connection and try again.';
+    return msg || copy.checkConnection;
 }
 
 function AddMoment() {
@@ -49,7 +55,7 @@ function AddMoment() {
         if (source === 'camera') {
             const p = await ImagePicker.requestCameraPermissionsAsync();
             if (!p.granted) {
-                Alert.alert('Camera access is off', 'Allow camera access in Settings to take a photo.');
+                Alert.alert(copy.cameraOffTitle, copy.cameraOffBody);
                 return;
             }
         }
@@ -69,7 +75,7 @@ function AddMoment() {
             router.back();
         } catch (e) {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-            Alert.alert(photo ? 'Could not add the photo' : 'Could not add the note', saveError(e));
+            Alert.alert(photo ? copy.photoFailed : copy.noteFailed, saveError(e));
             setSaving(false);
         }
     }
@@ -78,17 +84,17 @@ function AddMoment() {
 
     return (
         <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.canvas }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <NavBar title={photo ? 'Add a photo' : 'Add a note'} onBack={() => router.back()} backIcon="close" style={{ marginTop: Platform.OS === 'ios' ? 8 : insets.top }} />
+            <NavBar title={photo ? copy.photoTitle : copy.noteTitle} onBack={() => router.back()} backIcon="close" style={{ marginTop: Platform.OS === 'ios' ? 8 : insets.top }} />
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
                 {photo ? (
                     uri ? (
-                        <Pressable onPress={() => void pick('library')} accessibilityLabel="Choose another photo">
+                        <Pressable onPress={() => void pick('library')} accessibilityLabel={copy.chooseAnother}>
                             <Image source={{ uri }} style={[styles.preview, { backgroundColor: c.raised }]} resizeMode="cover" />
                         </Pressable>
                     ) : (
                         <View style={styles.sources}>
-                            <Source icon="camera" label="Take a photo" onPress={() => void pick('camera')} />
-                            <Source icon="image" label="Choose from library" onPress={() => void pick('library')} />
+                            <Source icon="camera" label={copy.takePhoto} onPress={() => void pick('camera')} />
+                            <Source icon="image" label={copy.fromLibrary} onPress={() => void pick('library')} />
                         </View>
                     )
                 ) : null}
@@ -96,7 +102,7 @@ function AddMoment() {
                     <TextInput
                         value={text}
                         onChangeText={setText}
-                        placeholder={photo ? 'Add a caption (optional)' : 'Seat 4 limps every button…'}
+                        placeholder={photo ? copy.captionPlaceholder : copy.notePlaceholder}
                         placeholderTextColor={c.textTertiary}
                         multiline
                         autoFocus={!photo}
@@ -107,7 +113,7 @@ function AddMoment() {
             </ScrollView>
             <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
                 <Button
-                    label={saving ? 'Saving…' : photo ? 'Add photo' : 'Add note'}
+                    label={saving ? i18n.chips.saving : photo ? copy.addPhoto : copy.addNote}
                     iconNode={saving ? <ActivityIndicator color={c.onAccent} /> : undefined}
                     onPress={() => void save()}
                     disabled={!canSave || saving}

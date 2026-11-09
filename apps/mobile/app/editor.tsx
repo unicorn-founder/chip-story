@@ -31,6 +31,7 @@ import * as Haptics from 'expo-haptics';
 import type { GiphyMedia } from '@giphy/react-native-sdk';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { StatePanel } from '@/components/cs/layout';
+import { t } from '@/lib/i18n';
 import { analytics } from '@/services/mixpanel';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import type { EventResult } from '@/services/events';
@@ -55,20 +56,20 @@ const PLAYBACK_H = 40;
 const BOTTOM_H = 236;
 const HISTORY = 50;
 
-const TITLE: Record<Template, string> = { story: 'Stack story', chart: 'Stack chart', recap: 'Recap' };
+const TITLE: Record<Template, string> = t.editor.templates;
 const TEMPLATE_ICON = { story: 'image', chart: 'trending-up', recap: 'trophy' } as const;
 const STATS: { key: StatKey; label: string; icon: 'layers' | 'zap' | 'users' | 'trending-up' | 'chart-line' }[] = [
-    { key: 'stack', label: 'Stack', icon: 'layers' },
-    { key: 'bb', label: 'Big blinds', icon: 'zap' },
-    { key: 'players', label: 'Players', icon: 'users' },
-    { key: 'avg', label: 'Average', icon: 'trending-up' },
-    { key: 'chart', label: 'Chart', icon: 'chart-line' },
+    { key: 'stack', label: t.editor.stats.stack, icon: 'layers' },
+    { key: 'bb', label: t.editor.stats.bb, icon: 'zap' },
+    { key: 'players', label: t.editor.stats.players, icon: 'users' },
+    { key: 'avg', label: t.editor.stats.average, icon: 'trending-up' },
+    { key: 'chart', label: t.editor.stats.chart, icon: 'chart-line' },
 ];
 const RESULTS: { key: EventResult; label: string }[] = [
-    { key: 'cashed', label: 'Cashed' }, { key: 'busted', label: 'Busted' }, { key: 'won', label: 'Won' },
+    { key: 'cashed', label: t.editor.results.cashed }, { key: 'busted', label: t.editor.results.busted }, { key: 'won', label: t.editor.results.won },
 ];
 const PHOTO_COUNTS = [1, 2, 4, 6];
-const FORMAT_NAME: Record<Format, string> = { story: 'Story', post: 'Post', square: 'Square' };
+const FORMAT_NAME: Record<Format, string> = t.editor.formats;
 
 type PanelKey = 'templates' | 'stats' | 'format';
 type PanelTab = 'template' | 'look' | 'stats' | 'style' | 'ratio';
@@ -134,7 +135,7 @@ function Editor() {
                 setData(d);
                 openScreenshotState(params.sheet);
             })
-            .catch((e) => setError(e instanceof Error ? e.message : 'Could not load this event.'));
+            .catch((e) => setError(e instanceof Error ? e.message : t.editor.errors.load));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -290,7 +291,7 @@ function Editor() {
             setElements((els) => [...els, el]);
             setSelectedId(el.id);
         } catch {
-            Alert.alert('Could not add that GIF', 'Check your connection and try again.');
+            Alert.alert(t.editor.errors.gif, t.editor.errors.gifBody);
         }
     }
 
@@ -365,7 +366,7 @@ function Editor() {
             analytics.track('editor_exported', { template, kind: file.kind, format: doc.format, saved });
             setReady({ file, saved });
         } catch (e) {
-            Alert.alert('Export failed', e instanceof Error ? e.message : 'Something went wrong.');
+            Alert.alert(t.editor.errors.export, e instanceof Error ? e.message : t.common.somethingWentWrong);
         }
     }
 
@@ -379,7 +380,7 @@ function Editor() {
             const file = await render({ ...doc, ...patch });
             if (file) setReady({ file, saved: await saveToPhotos(file) });
         } catch (e) {
-            Alert.alert('Export failed', e instanceof Error ? e.message : 'Something went wrong.');
+            Alert.alert(t.editor.errors.export, e instanceof Error ? e.message : t.common.somethingWentWrong);
         } finally {
             setBusy(false);
         }
@@ -391,7 +392,7 @@ function Editor() {
             analytics.track('snapshot_shared', { type: ready.file.kind, target, template });
             await shareTo(target, ready.file);
         } catch (e) {
-            Alert.alert('Share failed', e instanceof Error ? e.message : 'Something went wrong.');
+            Alert.alert(t.editor.errors.share, e instanceof Error ? e.message : t.common.somethingWentWrong);
         }
     }
 
@@ -411,7 +412,7 @@ function Editor() {
     if (error) {
         return (
             <View style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top, justifyContent: 'center' }]}>
-                <StatePanel kind="error" title="Something went wrong" body={error} actionLabel="Close" onAction={() => router.back()} />
+                <StatePanel kind="error" title={t.common.somethingWentWrong} body={error} actionLabel={t.common.close} onAction={() => router.back()} />
             </View>
         );
     }
@@ -435,21 +436,21 @@ function Editor() {
     const h = history.current[template];
 
     const tools: ToolItem[] = [
-        { key: 'templates', label: 'Templates', icon: 'layers', active: panel === 'templates' },
-        { key: 'text', label: 'Text', icon: 'type' },
-        { key: 'stats', label: 'Stats', icon: 'trending-up', active: panel === 'stats' },
-        { key: 'stickers', label: 'Stickers', icon: 'star' },
+        { key: 'templates', label: t.editor.tools.templates, icon: 'layers', active: panel === 'templates' },
+        { key: 'text', label: t.editor.tools.text, icon: 'type' },
+        { key: 'stats', label: t.editor.tools.stats, icon: 'trending-up', active: panel === 'stats' },
+        { key: 'stickers', label: t.editor.tools.stickers, icon: 'star' },
         { key: 'gif', label: 'GIF', icon: 'sparkles' },
-        { key: 'media', label: 'Media', icon: 'image' },
-        { key: 'format', label: 'Format', icon: 'ratio', active: panel === 'format' },
+        { key: 'media', label: t.editor.tools.media, icon: 'image' },
+        { key: 'format', label: t.editor.tools.format, icon: 'ratio', active: panel === 'format' },
     ];
     const clipTools: ToolItem[] = selected ? [
-        { key: 'edit', label: 'Edit', icon: 'type', disabled: selected.type !== 'text' },
-        { key: 'style', label: 'Style', icon: 'palette', disabled: selected.type !== 'sticker' },
-        { key: 'duplicate', label: 'Duplicate', icon: 'copy' },
-        { key: 'forward', label: 'Forward', icon: 'bring-forward', disabled: doc.elements[doc.elements.length - 1]?.id === selected.id },
-        { key: 'reset', label: 'Reset', icon: 'rotate' },
-        { key: 'delete', label: 'Delete', icon: 'trash', danger: true },
+        { key: 'edit', label: t.common.edit, icon: 'type', disabled: selected.type !== 'text' },
+        { key: 'style', label: t.editor.clip.style, icon: 'palette', disabled: selected.type !== 'sticker' },
+        { key: 'duplicate', label: t.editor.clip.duplicate, icon: 'copy' },
+        { key: 'forward', label: t.editor.clip.forward, icon: 'bring-forward', disabled: doc.elements[doc.elements.length - 1]?.id === selected.id },
+        { key: 'reset', label: t.common.reset, icon: 'rotate' },
+        { key: 'delete', label: t.common.delete, icon: 'trash', danger: true },
     ] : [];
 
     const canvas = (
@@ -472,7 +473,7 @@ function Editor() {
 
     if (preview) {
         return (
-            <Pressable style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setPreview(false)} accessibilityLabel="Close preview">
+            <Pressable style={[styles.screen, { backgroundColor: e.stage, paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setPreview(false)} accessibilityLabel={t.editor.closePreview}>
                 {canvas}
             </Pressable>
         );
@@ -614,9 +615,9 @@ function EditorPanel({ panel, tab, onTab, onDone, doc, template, onTemplate, upd
     mainStack: StickerEl | null; onStackTheme: (t: StickerTheme) => void;
 }) {
     const tabs: { key: PanelTab; label: string }[] = panel === 'templates'
-        ? [{ key: 'template', label: 'Templates' }, ...(template === 'story' ? [] : [{ key: 'look' as const, label: template === 'chart' ? 'Theme' : 'Result' }])]
-        : panel === 'stats' ? [{ key: 'stats', label: 'Stats' }, { key: 'style', label: 'Style' }]
-        : [{ key: 'ratio', label: 'Aspect ratio' }];
+        ? [{ key: 'template', label: t.editor.tools.templates }, ...(template === 'story' ? [] : [{ key: 'look' as const, label: template === 'chart' ? t.editor.panel.theme : t.editor.panel.result }])]
+        : panel === 'stats' ? [{ key: 'stats', label: t.editor.tools.stats }, { key: 'style', label: t.editor.clip.style }]
+        : [{ key: 'ratio', label: t.editor.panel.aspectRatio }];
     const row = { flexDirection: 'row' as const, gap: 4, paddingTop: 18, paddingRight: 8 };
     // The tab can be left over from another panel or template.
     const active = tabs.some((x) => x.key === tab) ? tab : tabs[0].key;
@@ -633,14 +634,14 @@ function EditorPanel({ panel, tab, onTab, onDone, doc, template, onTemplate, upd
                 {panel === 'templates' && active === 'look' && template === 'recap' ? (
                     <>
                         {RESULTS.map((x) => <RoundTool key={x.key} icon={x.key === 'busted' ? 'skull' : 'trophy'} label={x.label} on={doc.recapResult === x.key} onPress={() => update({ recapResult: x.key })} />)}
-                        {PHOTO_COUNTS.map((n) => <RoundTool key={n} icon="image" label={`${n} photo${n > 1 ? 's' : ''}`} on={doc.recapPhotos === n} onPress={() => update({ recapPhotos: n })} />)}
+                        {PHOTO_COUNTS.map((n) => <RoundTool key={n} icon="image" label={t.editor.panel.photos(n)} on={doc.recapPhotos === n} onPress={() => update({ recapPhotos: n })} />)}
                     </>
                 ) : null}
                 {panel === 'stats' && active === 'stats' ? stats.map((x) => (
                     <RoundTool key={x.key} icon={x.icon} label={x.label} on={statsOn.includes(x.key)} onPress={() => onStat(x.key)} />
                 )) : null}
                 {panel === 'stats' && active === 'style' ? STICKER_THEMES.map((x) => (
-                    <RoundTool key={x} label={x[0].toUpperCase() + x.slice(1)} on={(mainStack?.theme ?? 'ink') === x}
+                    <RoundTool key={x} label={t.editor.themes[x]} on={(mainStack?.theme ?? 'ink') === x}
                         swatch={x === 'ink' ? '#0C0C16' : SKINS[x].bg} onPress={() => onStackTheme(x)} />
                 )) : null}
                 {panel === 'format' ? FORMATS.map((f) => (

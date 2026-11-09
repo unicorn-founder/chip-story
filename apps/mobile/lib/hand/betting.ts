@@ -35,7 +35,8 @@ const order = (s: Street) => STREETS.indexOf(s);
 export function streetView(d: HandDraft, street: Street): StreetView {
     const eff = effectiveActions(d);
     const offset = eff.length - d.actions.length;
-    const { snapshots, errors } = playHand(setupOf(d), eff);
+    const setup = setupOf(d);
+    const { snapshots, errors } = playHand(setup, eff);
     // Snapshot k + 1 follows effective action k; snapshot 0 is the start.
     let startAt = 0;
     eff.forEach((a, k) => { if (order(a.street) < order(street)) startAt = k + 1; });
@@ -71,7 +72,12 @@ export function streetView(d: HandDraft, street: Street): StreetView {
         next = prev !== undefined && active.includes(prev) ? prev : active.includes(1) ? 1 : active[0] ?? 0;
     }
 
-    const streetErrors = errors.filter((e) => e.includes(`(${street},`));
+    // Errors come in played order, as each action adds them (in the app's language,
+    // so not matched by their words): this street's are the ones its actions added.
+    const first = eff.findIndex((a) => a.street === street);
+    const end = eff.map((a) => a.street).lastIndexOf(street) + 1;
+    const errorsAfter = (n: number) => playHand(setup, eff.slice(0, n)).errors.length;
+    const streetErrors = first < 0 ? [] : errors.slice(errorsAfter(first), errorsAfter(end));
     return { street, acts, potStart: start.pot, state: view, next, closed, handOver, errors: streetErrors };
 }
 

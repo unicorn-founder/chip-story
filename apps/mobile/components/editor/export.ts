@@ -13,6 +13,7 @@ import * as MediaLibrary from 'expo-media-library';
 import * as ExpoSharing from 'expo-sharing';
 import Share from 'react-native-share';
 import { FFmpegKit, ReturnCode } from 'ffmpeg-kit-react-native';
+import { t } from '@/lib/i18n';
 
 const FACEBOOK_APP_ID = '934211069229145';
 export const VIDEO_SECONDS = 6;
@@ -66,7 +67,7 @@ export async function renderVideo(
     const session = await FFmpegKit.execute(cmd);
     await FileSystem.deleteAsync(dir, { idempotent: true });
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
-        throw new Error('The video could not be rendered.');
+        throw new Error(t.editor.errors.render);
     }
     onProgress(1);
     return { uri: output, kind: 'video', ...out };
@@ -91,7 +92,7 @@ export const SHARE_TARGETS: { key: ShareTarget; label: string; colors: [string, 
     { key: 'reels', label: 'Reels', colors: ['#833AB4', '#E1306C'], icon: 'film' },
     { key: 'whatsapp', label: 'WhatsApp', colors: ['#25D366', '#128C7E'], icon: 'message' },
     { key: 'telegram', label: 'Telegram', colors: ['#2AABEE', '#229ED9'], icon: 'send' },
-    { key: 'more', label: 'More', colors: ['#2A2A2A', '#1A1A1A'], icon: 'more' },
+    { key: 'more', label: t.editor.ready.more, colors: ['#2A2A2A', '#1A1A1A'], icon: 'more' },
 ];
 
 export async function shareTo(target: ShareTarget, file: Rendered): Promise<void> {

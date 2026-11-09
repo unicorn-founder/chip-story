@@ -7,6 +7,11 @@
 // an equity bar that fills as the percentage counts), and the callout bubbles
 // with their words. Laid out on reel-overlay's 360×640 canvas like every layer,
 // so the preview and the export draw it the same way.
+//
+// A bubble's words are a text layer's (the hook, the all-in, the key moment),
+// written in the app's language when auto edit laid the reel out and editable
+// after, so they are drawn as they are; seat names come from the timeline in
+// the app's language too.
 
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -126,8 +131,11 @@ export function KitBubble({ kit, kind, text, look }: { kit: Kit; kind: BubbleKin
     const box = at(kit.pieces[kind].text, w, h);
     const words = look.caps ? text.toUpperCase() : text;
     // As big as fits: the longest line across the box, at most three lines down it.
+    // A word longer than a line (a German compound someone typed; "SIEBENER-ZWEIER"
+    // breaks at its hyphen) sets the size instead, so it never breaks mid-word.
     const lines = Math.min(3, Math.max(1, Math.ceil(words.length / 11)));
-    const size = Math.min(box.height / (lines * 1.08), box.width / (Math.min(words.length, 11) * 0.56));
+    const longest = Math.max(...words.split(/[\s-]+/).map((x) => x.length));
+    const size = Math.min(box.height / (lines * 1.08), box.width / (Math.max(Math.min(words.length, 11), longest) * 0.56));
     const light = kind === 'check';
     return (
         <View style={{ width: w, height: h }}>

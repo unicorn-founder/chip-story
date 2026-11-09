@@ -11,6 +11,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { formatNumber, t as i18n } from '@/lib/i18n';
 import { radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Button } from '@/components/cs/controls';
@@ -30,10 +31,16 @@ export default function FinishEventRoute() {
 }
 
 const RESULTS: { key: EventResult; label: string; icon: IconName }[] = [
-    { key: 'busted', label: 'Busted', icon: 'skull' },
-    { key: 'cashed', label: 'Cashed', icon: 'trophy' },
-    { key: 'won', label: 'Won it', icon: 'star' },
+    { key: 'busted', label: i18n.events.result.busted, icon: 'skull' },
+    { key: 'cashed', label: i18n.events.result.cashed, icon: 'trophy' },
+    { key: 'won', label: i18n.events.result.wonIt, icon: 'star' },
 ];
+
+const copy = i18n.events.finish;
+
+/** "12%", "12 %": a whole or one-decimal percentage in the app's language. */
+const percent = (n: number, decimals = 0) =>
+    i18n.events.format.percent(formatNumber(n, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
 
 function FinishEvent() {
     const router = useRouter();
@@ -60,7 +67,7 @@ function FinishEvent() {
                 if (e.finish_place) setPlace(String(e.finish_place));
                 if (e.payout != null) setPayout(String(e.payout));
             }
-        }).catch(() => Alert.alert('Could not load the event'));
+        }).catch(() => Alert.alert(i18n.events.shared.couldNotLoadEvent));
     }, [eventId]);
 
     if (!event) {
@@ -88,13 +95,14 @@ function FinishEvent() {
                 fieldSize: fieldNum,
             });
             if (finalResult === 'busted' && latestSnapshot(event)?.total_value !== 0) {
-                await insertTypedSnapshot({ eventId: event.id, total: 0, notes: 'Busted out' });
+                // The note is the user's own text once saved, so it is written in their language.
+                await insertTypedSnapshot({ eventId: event.id, total: 0, notes: copy.bustedNote });
             }
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             if (recap) router.replace({ pathname: '/busto-share', params: { eventId: event.id } });
             else router.back();
         } catch (e) {
-            Alert.alert('Could not save the result', e instanceof Error ? e.message : 'Please try again.');
+            Alert.alert(copy.saveFailed, e instanceof Error ? e.message : i18n.events.shared.pleaseTryAgain);
             setSaving(false);
         }
     }
@@ -102,12 +110,12 @@ function FinishEvent() {
     return (
         <KeyboardAvoidingView style={[styles.fill, { backgroundColor: c.canvas }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={{ paddingTop: insets.top }}>
-                <NavBar title="Finish event" subtitle={event.name} onBack={() => router.back()} backIcon="close" />
+                <NavBar title={i18n.events.shared.finishEvent} subtitle={event.name} onBack={() => router.back()} backIcon="close" />
             </View>
             <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
                 <View style={{ gap: 4 }}>
-                    <Text style={t.displayM}>{cash ? 'How did the session go?' : 'How did it end?'}</Text>
-                    <Text style={[t.bodyS, { color: c.textTertiary }]}>Your result feeds lifetime profit, ROI and cashes.</Text>
+                    <Text style={t.displayM}>{cash ? copy.howSession : copy.howEnd}</Text>
+                    <Text style={[t.bodyS, { color: c.textTertiary }]}>{copy.feeds}</Text>
                 </View>
 
                 {!cash ? (
@@ -132,32 +140,32 @@ function FinishEvent() {
 
                 {!cash && !busted ? (
                     <View style={styles.row}>
-                        <NumberField label="Finish place" value={place} onChange={setPlace} placeholder={String(latestSnapshot(event)?.players_remaining ?? 12)} />
-                        <NumberField label="Field size" value={field} onChange={setField} placeholder="1,850" />
+                        <NumberField label={copy.finishPlace} value={place} onChange={setPlace} placeholder={String(latestSnapshot(event)?.players_remaining ?? 12)} />
+                        <NumberField label={copy.fieldSize} value={field} onChange={setField} placeholder={formatNumber(1850)} />
                     </View>
                 ) : null}
                 {!busted ? (
-                    <NumberField label={cash ? `Cash-out (${event.currency})` : `Payout (${event.currency})`} value={payout} onChange={setPayout} placeholder="0" />
+                    <NumberField label={cash ? copy.cashOut(event.currency) : copy.payout(event.currency)} value={payout} onChange={setPayout} placeholder="0" />
                 ) : null}
 
                 <Card style={styles.summary}>
                     <View style={styles.summaryRow}>
                         <View style={{ gap: 2 }}>
-                            <Text style={[t.overline, { color: c.textTertiary }]}>Net result</Text>
+                            <Text style={[t.overline, { color: c.textTertiary }]}>{copy.netResult}</Text>
                             <Text style={[t.numL, { color: net == null ? c.textTertiary : net >= 0 ? c.positive : c.negative }]}>
                                 {net == null ? '—' : money(net, event.currency, true)}
                             </Text>
                         </View>
                         <View style={{ gap: 2, alignItems: 'flex-end' }}>
-                            <Text style={[t.overline, { color: c.textTertiary }]}>ROI</Text>
-                            <Text style={t.numL}>{roi == null ? '—' : `${Math.round(roi)}%`}</Text>
+                            <Text style={[t.overline, { color: c.textTertiary }]}>{copy.roi}</Text>
+                            <Text style={t.numL}>{roi == null ? '—' : percent(Math.round(roi))}</Text>
                         </View>
                     </View>
                     <Text style={[t.bodyS, { color: c.textTertiary }]}>
                         {[
-                            event.buy_in != null ? `Buy-in ${money(event.buy_in, event.currency)}` : 'No buy-in recorded',
-                            `${cash ? 'cash-out' : 'payout'} ${money(payoutNum, event.currency)}`,
-                            topPct != null && !busted ? `top ${topPct < 10 ? topPct.toFixed(1) : Math.round(topPct)}%` : null,
+                            event.buy_in != null ? copy.buyIn(money(event.buy_in, event.currency)) : copy.noBuyIn,
+                            cash ? copy.cashOutAmount(money(payoutNum, event.currency)) : copy.payoutAmount(money(payoutNum, event.currency)),
+                            topPct != null && !busted ? copy.top(topPct < 10 ? percent(topPct, 1) : percent(Math.round(topPct))) : null,
                         ].filter(Boolean).join(' · ')}
                     </Text>
                 </Card>
@@ -167,13 +175,13 @@ function FinishEvent() {
                         {recap ? <Icon name="check" size={16} color={c.onAccent} /> : null}
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={t.labelM}>{busted ? 'Make a bust recap' : 'Make a recap'}</Text>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>Opens the recap with your run and result</Text>
+                        <Text style={t.labelM}>{busted ? copy.bustRecap : copy.recap}</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{copy.recapSub}</Text>
                     </View>
                     <Icon name="sparkles" size={18} color={c.accentInk} />
                 </Pressable>
 
-                <Button label="Save result" onPress={save} loading={saving} />
+                <Button label={copy.save} onPress={save} loading={saving} />
             </ScrollView>
         </KeyboardAvoidingView>
     );

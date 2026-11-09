@@ -14,8 +14,9 @@ import { Badge, Button } from '@/components/cs/controls';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { ChipStackRow } from '@/components/cs/layout';
 import { PokerChip } from '@/components/cs/art';
-import { formatChipValue, parseChipValue, type ChipDraft } from '@/components/event/chip-capture';
+import { colorLabel, formatChipValue, parseChipValue, type ChipDraft } from '@/components/event/chip-capture';
 import type { ChipSet } from '@/components/event/chip-sets';
+import { t as i18n } from '@/lib/i18n';
 
 /** The chip's photo in a circle, or a drawn chip in its colour when there is none. */
 export function ChipThumb({ uri, hex, size = 44, dim = false }: { uri?: string | null; hex?: string | null; size?: number; dim?: boolean }) {
@@ -74,7 +75,7 @@ export function ChipRow({ chip, onChange, onRemove, onCommit, grouped = false, l
             <View style={frame}>
                 <ChipThumb uri={chip.uri} hex={chip.color} dim />
                 <ActivityIndicator color={c.accentInk} />
-                <Text style={[t.bodyM, { color: c.textSecondary, flex: 1 }]}>Reading chip…</Text>
+                <Text style={[t.bodyM, { color: c.textSecondary, flex: 1 }]}>{i18n.events.chipRow.reading}</Text>
             </View>
         );
     }
@@ -92,30 +93,31 @@ export function ChipRow({ chip, onChange, onRemove, onCommit, grouped = false, l
                 <View style={{ flex: 1, gap: 8 }}>
                     {unread ? (
                         <Text style={[t.bodyS, { color: chip.error === 'error' ? c.negative : c.amber }]}>
-                            {chip.error === 'error' ? 'Analysis failed — type it in' : 'Couldn\'t read this chip — type it in'}
+                            {chip.error === 'error' ? i18n.events.chipRow.analysisFailed : i18n.events.chipRow.unread}
                         </Text>
                     ) : null}
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                         <InlineField
-                            label="Value"
+                            label={i18n.events.chipRow.value}
                             value={chip.value != null ? String(chip.value) : ''}
                             onChangeText={(v) => onChange({ value: parseChipValue(v) })}
                             placeholder="5000"
                             mono
                             missing={unread && !chip.value}
                         />
+                        {/* Shown in the app's language; saved back in English where it is a colour we know (colorData). */}
                         <InlineField
-                            label="Colour"
-                            value={chip.colorName ?? ''}
+                            label={i18n.events.chipRow.colour}
+                            value={colorLabel(chip.colorName) ?? ''}
                             onChangeText={(v) => onChange({ colorName: v })}
-                            placeholder="Yellow"
+                            placeholder={i18n.events.chipColors.yellow}
                             missing={unread && !chip.colorName?.trim()}
                         />
                     </View>
                 </View>
                 <View style={{ gap: 4 }}>
-                    <RowAction icon="check" label="Done" color={c.accentInk} onPress={commit} disabled={!valid} />
-                    {onRemove ? <RowAction icon="trash" label="Remove chip" onPress={onRemove} /> : null}
+                    <RowAction icon="check" label={i18n.common.done} color={c.accentInk} onPress={commit} disabled={!valid} />
+                    {onRemove ? <RowAction icon="trash" label={i18n.events.chipRow.remove} onPress={onRemove} /> : null}
                 </View>
             </View>
         );
@@ -128,17 +130,17 @@ export function ChipRow({ chip, onChange, onRemove, onCommit, grouped = false, l
                 {grouped ? (
                     <>
                         <Text style={t.numM}>{chip.value != null ? formatChipValue(chip.value) : '—'}</Text>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{chip.colorName ?? 'Chip'}</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{colorLabel(chip.colorName) ?? i18n.events.chipRow.chip}</Text>
                     </>
                 ) : (
                     <>
-                        <Text style={[t.overline, { color: c.textTertiary }]} numberOfLines={1}>{chip.colorName ?? 'Chip'}</Text>
+                        <Text style={[t.overline, { color: c.textTertiary }]} numberOfLines={1}>{colorLabel(chip.colorName) ?? i18n.events.chipRow.chip}</Text>
                         <Text style={t.numM}>{chip.value != null ? formatChipValue(chip.value) : '—'}</Text>
                     </>
                 )}
             </View>
-            <RowAction icon="pencil" label="Edit chip" onPress={() => setEditing(true)} />
-            {onRemove ? <RowAction icon="trash" label="Remove chip" onPress={onRemove} /> : null}
+            <RowAction icon="pencil" label={i18n.events.chipRow.edit} onPress={() => setEditing(true)} />
+            {onRemove ? <RowAction icon="trash" label={i18n.events.chipRow.remove} onPress={onRemove} /> : null}
         </View>
     );
 }
@@ -189,11 +191,9 @@ export function ChipSetCard({ set, applied, featured, onUse }: { set: ChipSet; a
             <ChipStackRow colors={set.chips.map((x) => x.color)} size={22} max={4} />
             <View style={{ flex: 1, gap: 2 }}>
                 <Text style={t.labelL} numberOfLines={1}>{set.name}</Text>
-                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>
-                    {set.chips.length} chip{set.chips.length === 1 ? '' : 's'} · used in {used} event{used === 1 ? '' : 's'}
-                </Text>
+                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{i18n.events.chipRow.setMeta(set.chips.length, used)}</Text>
             </View>
-            {applied ? <Badge label="Added" tone="accent" /> : <Button label="Use" size="sm" onPress={onUse} style={{ alignSelf: 'center' }} />}
+            {applied ? <Badge label={i18n.events.chipRow.added} tone="accent" /> : <Button label={i18n.events.chipRow.use} size="sm" onPress={onUse} style={{ alignSelf: 'center' }} />}
         </View>
     );
 }

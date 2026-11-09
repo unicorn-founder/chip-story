@@ -32,15 +32,16 @@ import type { OverlayState } from '@/lib/hand/timeline';
 import { getCreator } from '@/lib/hand/creator';
 import { soundEffect, sfxPath } from '@/lib/hand/sfx';
 import type { KitSoundSlot } from '@/lib/hand/kits';
+import { t } from '@/lib/i18n';
 
 export const DEFAULT_SOUNDS = 0.6;
 
-/** The stops on the Sounds slider. */
+/** The stops on the Sounds slider, named in the app's language. */
 export const SOUND_STOPS = [
-    { value: 0, label: 'Off' },
-    { value: 0.35, label: 'Subtle' },
-    { value: 0.6, label: 'Balanced' },
-    { value: 1, label: 'Loud' },
+    { value: 0, label: t.reel.sounds.off },
+    { value: 0.35, label: t.reel.sounds.subtle },
+    { value: 0.6, label: t.reel.sounds.balanced },
+    { value: 1, label: t.reel.sounds.loud },
 ] as const;
 
 /** The draft's Sounds level: its own, else the creator's default. */
@@ -98,9 +99,8 @@ interface Cue {
 /** A sound a cue can play: a built-in effect or one of the kit's. */
 interface Fx { id: string; name: string; length: number; uri: string }
 
-const SLOT_NAME: Record<KitSoundSlot, string> = {
-    pop: 'Pop', whoosh: 'Whoosh', card: 'Card', 'card-2': 'Card', impact: 'Impact', riser: 'Riser', win: 'Win', lose: 'Lose',
-};
+/** A kit sound's name on its layer, after the kit's: "Chipmon · Win". */
+const SLOT_NAME: Record<KitSoundSlot, string> = { ...t.reel.sfx.kit, 'card-2': t.reel.sfx.kit.card };
 
 export interface SoundMoments {
     /** The hook shows from the first frame. */

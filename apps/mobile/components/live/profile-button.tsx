@@ -15,6 +15,7 @@ import { DEMO_USER_EMAIL } from '@/services/screenshot-fixtures';
 import { useCreator } from '@/lib/hand/creator';
 import { Avatar } from '@/components/hand/reel-overlay';
 import { useTheme } from '@/hooks/use-theme';
+import { t } from '@/lib/i18n';
 
 /** The signed-in account's email; the demo one in screenshot builds. */
 export function useAccountEmail(): string | null {
@@ -45,7 +46,7 @@ export function ProfileButton() {
         <Pressable
             onPress={() => { void Haptics.selectionAsync(); router.push('/profile' as Href); }}
             accessibilityRole="button"
-            accessibilityLabel="Profile"
+            accessibilityLabel={t.events.profile}
             hitSlop={8}
             style={({ pressed }) => [styles.ring, { borderColor: c.borderStrong }, pressed && { opacity: 0.8 }]}
         >

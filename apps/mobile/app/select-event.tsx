@@ -11,6 +11,7 @@ import {ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, T
 import {useLocalSearchParams, useRouter} from 'expo-router';
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import {formatDate, t} from '@/lib/i18n';
 import {supabase} from '@/services/supabase';
 import {radius, type Palette} from '@/constants/design';
 import {AppThemeProvider, useStyles, useTheme} from '@/hooks/use-theme';
@@ -160,10 +161,7 @@ function SelectEventScreen() {
         }
     };
 
-    const formatDate = (iso: string) => {
-        if (!iso) return '';
-        return new Date(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
-    };
+    const dateLabel = (iso: string) => (iso ? formatDate(iso, {month: 'short', day: 'numeric', year: 'numeric'}) : '');
 
     const setupModal = (
         <Modal
@@ -196,7 +194,7 @@ function SelectEventScreen() {
         // iOS presents the screen as a sheet below the status bar.
         <SafeAreaView edges={['top']} style={styles.container}>
             {Platform.OS === 'ios' && <SheetGrabber style={styles.grabber}/>}
-            <NavBar title="Select event" onBack={() => router.back()} backIcon="close" style={styles.nav}/>
+            <NavBar title={t.events.select.title} onBack={() => router.back()} backIcon="close" style={styles.nav}/>
 
             {loading ? (
                 <View style={styles.centered}>
@@ -207,12 +205,12 @@ function SelectEventScreen() {
                     <View style={styles.emptyTile}>
                         <Icon name="trophy" size={30} color={color.textTertiary}/>
                     </View>
-                    <Text style={[type.displayM, styles.center]}>No events yet</Text>
+                    <Text style={[type.displayM, styles.center]}>{t.events.select.noEvents}</Text>
                     <Text style={[type.bodyM, styles.center, {color: color.textSecondary}]}>
-                        Create an event to start logging stacks.
+                        {t.events.select.noEventsBody}
                     </Text>
                     <Button
-                        label="Create event"
+                        label={t.events.shared.createEvent}
                         icon="plus"
                         size="sm"
                         onPress={() => router.push('/add-event')}
@@ -225,12 +223,12 @@ function SelectEventScreen() {
                     contentContainerStyle={[styles.scrollContent, {paddingBottom: insets.bottom + 24}]}
                     showsVerticalScrollIndicator={false}
                 >
-                    <Text style={[type.displayM, styles.heading]}>Which event are these chips for?</Text>
+                    <Text style={[type.displayM, styles.heading]}>{t.events.select.heading}</Text>
                     {events.map(event => (
                         <EventRow
                             key={event.id}
                             name={event.name}
-                            date={formatDate(event.date)}
+                            date={dateLabel(event.date)}
                             chipCount={event.event_chips.length}
                             onPress={() => pickEvent(event)}
                         />
@@ -262,10 +260,10 @@ function EventRow({name, date, chipCount, onPress}: {
             </View>
             {chipCount > 0 ? (
                 <Text style={[type.bodyS, {color: color.textSecondary}]}>
-                    {chipCount} chip{chipCount === 1 ? '' : 's'}
+                    {t.events.shared.chips(chipCount)}
                 </Text>
             ) : (
-                <Text style={[type.labelS, {color: color.accentInk}]}>Set up chips</Text>
+                <Text style={[type.labelS, {color: color.accentInk}]}>{t.events.select.setUpChips}</Text>
             )}
             <Icon name="chevron-right" size={18} color={color.textTertiary}/>
         </Pressable>

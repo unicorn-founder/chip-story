@@ -12,6 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Panel, RoundTool, useEditorColors } from '@/components/editor/chrome';
 import { PLATFORMS, togglePostingTo, type PlatformId } from '@/lib/hand/platforms';
+import { t } from '@/lib/i18n';
 
 export interface IssueRow { id: string; label: string; note: string }
 
@@ -29,17 +30,17 @@ export function SafePanel({ preview, onPreview, postingTo, issues, onSelect, onF
     const { c } = useTheme();
     const e = useEditorColors();
     return (
-        <Panel tabs={[{ key: 'safe', label: 'Safe area' }]} tab="safe" onTab={() => {}} onDone={onDone}>
+        <Panel tabs={[{ key: 'safe', label: t.hand.editor.panel.safe }]} tab="safe" onTab={() => {}} onDone={onDone}>
             <ScrollView contentContainerStyle={{ paddingTop: 10, gap: 12, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
                 <View style={{ gap: 6 }}>
-                    <Text style={[s.label, { color: e.muted }]}>Preview as</Text>
+                    <Text style={[s.label, { color: e.muted }]}>{t.hand.safe.previewAs}</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.round}>
-                        <RoundTool icon="close" label="Off" on={preview === null} onPress={() => onPreview(null)} />
+                        <RoundTool icon="close" label={t.common.off} on={preview === null} onPress={() => onPreview(null)} />
                         {PLATFORMS.map((p) => <RoundTool key={p.id} icon={ICON[p.id]} label={p.short} on={preview === p.id} onPress={() => onPreview(p.id)} />)}
                     </ScrollView>
                 </View>
                 <View style={{ gap: 6 }}>
-                    <Text style={[s.label, { color: e.muted }]}>Check for</Text>
+                    <Text style={[s.label, { color: e.muted }]}>{t.hand.safe.checkFor}</Text>
                     <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                         {PLATFORMS.map((p) => {
                             const on = postingTo.includes(p.id);
@@ -56,9 +57,9 @@ export function SafePanel({ preview, onPreview, postingTo, issues, onSelect, onF
                 {issues.length ? (
                     <View style={{ gap: 6 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <Text style={[s.label, { color: c.amber }]}>{`${issues.length} covered by platform UI`}</Text>
+                            <Text style={[s.label, { color: c.amber }]}>{t.hand.safe.covered(issues.length)}</Text>
                             <Pressable onPress={onFixAll} hitSlop={8} accessibilityRole="button">
-                                <Text style={[s.fix, { color: c.accentInk }]}>Move all into safe area</Text>
+                                <Text style={[s.fix, { color: c.accentInk }]}>{t.hand.safe.moveAll}</Text>
                             </Pressable>
                         </View>
                         {issues.map((x) => (
@@ -72,7 +73,7 @@ export function SafePanel({ preview, onPreview, postingTo, issues, onSelect, onF
                 ) : (
                     <View style={[s.issue, { backgroundColor: e.track }]}>
                         <Icon name="check" size={14} color={c.positive} />
-                        <Text style={[s.issueText, { color: e.fg }]}>Nothing is covered</Text>
+                        <Text style={[s.issueText, { color: e.fg }]}>{t.hand.safe.nothing}</Text>
                     </View>
                 )}
             </ScrollView>

@@ -19,6 +19,7 @@ import { font } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Button } from '@/components/cs/controls';
+import { t as i18n } from '@/lib/i18n';
 
 export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoading, onNext, secondary, stepKey, direction = 1, children }: {
     /** 0–1, or null to hide the progress row entirely. */
@@ -45,14 +46,14 @@ export function StepShell({ progress, onBack, onSkip, cta, ctaDisabled, ctaLoadi
             <View style={{ flex: 1, paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, 16) }}>
             {progress !== null && (
                 <View style={styles.progressRow}>
-                    <Pressable onPress={onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
+                    <Pressable onPress={onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel={i18n.common.back} style={styles.back}>
                         <Icon name="chevron-left" size={22} color={c.text} />
                     </Pressable>
                     <View style={styles.track}>
                         <View style={[styles.fill, { width: `${Math.max(3, progress * 100)}%` }]} />
                     </View>
                     <Pressable onPress={onSkip} disabled={!onSkip} hitSlop={10} accessibilityRole="button">
-                        <Text style={[t.labelM, { color: c.textTertiary, opacity: onSkip ? 1 : 0 }]}>Skip</Text>
+                        <Text style={[t.labelM, { color: c.textTertiary, opacity: onSkip ? 1 : 0 }]}>{i18n.common.skip}</Text>
                     </Pressable>
                 </View>
             )}

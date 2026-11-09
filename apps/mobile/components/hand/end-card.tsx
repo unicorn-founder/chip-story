@@ -18,24 +18,28 @@ import { TEXT_FAMILY } from '@/components/editor/stickers';
 import { Avatar, CANVAS_H, CANVAS_W } from '@/components/hand/reel-overlay';
 import { brandOf, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
+import { t } from '@/lib/i18n';
 
 export interface EndCardTemplate {
     id: OutroTemplate;
+    /** The template's name in the editor, in the app's language. */
     name: string;
     /** The held frame under the card is blurred; templates that cover it or frame it leave it sharp. */
     blur: boolean;
 }
 
+const NAME = t.reel.endCards;
+
 export const END_CARDS: EndCardTemplate[] = [
-    { id: 'spotlight', name: 'Spotlight', blur: true },
-    { id: 'black', name: 'Black', blur: false },
-    { id: 'brand', name: 'Brand', blur: false },
-    { id: 'gradient', name: 'Gradient', blur: false },
-    { id: 'card', name: 'Profile card', blur: true },
-    { id: 'lower', name: 'Lower third', blur: false },
-    { id: 'poster', name: 'Poster', blur: true },
-    { id: 'split', name: 'Split', blur: false },
-    { id: 'neon', name: 'Neon', blur: false },
+    { id: 'spotlight', name: NAME.spotlight, blur: true },
+    { id: 'black', name: NAME.black, blur: false },
+    { id: 'brand', name: NAME.brand, blur: false },
+    { id: 'gradient', name: NAME.gradient, blur: false },
+    { id: 'card', name: NAME.card, blur: true },
+    { id: 'lower', name: NAME.lower, blur: false },
+    { id: 'poster', name: NAME.poster, blur: true },
+    { id: 'split', name: NAME.split, blur: false },
+    { id: 'neon', name: NAME.neon, blur: false },
 ];
 
 export function endCardOf(id: OutroTemplate | undefined): EndCardTemplate {

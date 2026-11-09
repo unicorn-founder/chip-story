@@ -16,6 +16,7 @@ import { SheetGrabber } from '@/components/cs/layout';
 import { CreatorForm } from '@/components/hand/creator-form';
 import { cleanHandle, newCreator, type CreatorProfile } from '@/lib/hand/creator';
 import type { ReelStyle } from '@/lib/hand/style';
+import { t as tr } from '@/lib/i18n';
 
 export function CreatorSheet({ visible, mode, initial, background, reelStyle, outro, onOutro, onSave, onSkip, onClose }: {
     visible: boolean;
@@ -46,16 +47,14 @@ export function CreatorSheet({ visible, mode, initial, background, reelStyle, ou
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
             <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel="Close" />
+                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
                 <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
                     <SheetGrabber />
                     <ScrollView contentContainerStyle={{ gap: 20, paddingTop: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                         <View style={{ gap: 6 }}>
-                            <Text style={t.titleL}>{mode === 'export' ? 'Sign your reels' : 'Your brand'}</Text>
+                            <Text style={t.titleL}>{mode === 'export' ? tr.hand.creator.signTitle : tr.hand.creator.brandTitle}</Text>
                             <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                                {mode === 'export'
-                                    ? 'Your @handle goes in the corner of every reel, and each one ends on your end card. Set it once — you can change it any time in Profile → Your brand.'
-                                    : 'Your @handle, colours and end card go on every reel. You can also change them in Profile → Your brand.'}
+                                {mode === 'export' ? tr.hand.creator.signBody : tr.hand.creator.brandBody}
                             </Text>
                         </View>
 
@@ -64,15 +63,15 @@ export function CreatorSheet({ visible, mode, initial, background, reelStyle, ou
                         {mode === 'edit' ? (
                             <View style={s.rows}>
                                 <Pressable onPress={() => onOutro(!outro)} style={s.row} accessibilityRole="switch" accessibilityState={{ checked: outro }}>
-                                    <Text style={[t.bodyM, { flex: 1 }]}>End this reel on the card</Text>
-                                    <Text style={[t.labelM, { color: outro ? c.accentInk : c.textTertiary }]}>{outro ? 'On' : 'Off'}</Text>
+                                    <Text style={[t.bodyM, { flex: 1 }]}>{tr.hand.creator.endOnCard}</Text>
+                                    <Text style={[t.labelM, { color: outro ? c.accentInk : c.textTertiary }]}>{outro ? tr.common.on : tr.common.off}</Text>
                                 </Pressable>
                             </View>
                         ) : null}
 
                         <View style={{ gap: 10 }}>
-                            <Button label={mode === 'export' ? 'Save and export' : 'Save'} disabled={!valid} onPress={() => onSave(draft)} />
-                            <Button label={mode === 'export' ? 'Not now' : 'Cancel'} variant="ghost" onPress={mode === 'export' ? onSkip : onClose} />
+                            <Button label={mode === 'export' ? tr.hand.creator.saveExport : tr.common.save} disabled={!valid} onPress={() => onSave(draft)} />
+                            <Button label={mode === 'export' ? tr.common.notNow : tr.common.cancel} variant="ghost" onPress={mode === 'export' ? onSkip : onClose} />
                         </View>
                     </ScrollView>
                 </View>

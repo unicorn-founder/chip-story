@@ -14,6 +14,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { Panel, useEditorColors } from '@/components/editor/chrome';
 import { SOUND_EFFECTS, SOUND_GROUPS, type SoundChoice } from '@/lib/hand/sfx';
+import { formatNumber, t } from '@/lib/i18n';
 
 export function SfxPanel({ onAdd, onDone, style }: {
     /** Awaited: the row shows a spinner until the editor has added it. */
@@ -48,9 +49,9 @@ export function SfxPanel({ onAdd, onDone, style }: {
     };
 
     return (
-        <Panel tabs={[{ key: 'sfx', label: 'Sound FX' }]} tab="sfx" onTab={() => {}} onDone={onDone}>
+        <Panel tabs={[{ key: 'sfx', label: t.hand.editor.panel.sfx }]} tab="sfx" onTab={() => {}} onDone={onDone}>
             <ScrollView contentContainerStyle={{ paddingTop: 8, paddingBottom: 12, gap: 6 }} showsVerticalScrollIndicator={false}>
-                <Text style={[s.hint, { color: e.muted }]}>Tap to listen, + to add it at the playhead.</Text>
+                <Text style={[s.hint, { color: e.muted }]}>{t.hand.sfx.hint}</Text>
                 {[
                     ...(style?.sounds.length ? [{ key: 'style', label: style.name, sounds: style.sounds }] : []),
                     ...SOUND_GROUPS.map((g) => ({ key: g.key, label: g.label, sounds: SOUND_EFFECTS.filter((fx) => fx.group === g.key && !fx.variant) as SoundChoice[] })),
@@ -61,14 +62,14 @@ export function SfxPanel({ onAdd, onDone, style }: {
                     {g.sounds.map((fx) => {
                         const on = hearing === fx.id;
                         return (
-                            <Pressable key={fx.id} onPress={() => hear(fx)} accessibilityRole="button" accessibilityLabel={`Listen to ${fx.name}`}
+                            <Pressable key={fx.id} onPress={() => hear(fx)} accessibilityRole="button" accessibilityLabel={t.hand.sfx.listen(fx.name)}
                                 style={[s.row, { backgroundColor: on ? c.accentSoft : e.track, borderColor: on ? c.accentInk : 'transparent' }]}>
                                 <Icon name={on ? 'pause' : fx.icon} size={16} color={on ? c.accentInk : e.fg} />
                                 <View style={{ flex: 1 }}>
                                     <Text style={[s.name, { color: e.fg }]} numberOfLines={1}>{fx.name}</Text>
-                                    <Text style={[s.length, { color: e.muted }]}>{`${fx.length.toFixed(1)} s`}</Text>
+                                    <Text style={[s.length, { color: e.muted }]}>{`${formatNumber(fx.length, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`}</Text>
                                 </View>
-                                <Pressable onPress={() => void add(fx)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${fx.name}`}
+                                <Pressable onPress={() => void add(fx)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t.hand.sfx.add(fx.name)}
                                     style={[s.add, { backgroundColor: c.accent }]}>
                                     {adding === fx.id ? <ActivityIndicator size="small" color={c.onAccent} /> : <Icon name="plus" size={14} color={c.onAccent} />}
                                 </Pressable>

@@ -18,8 +18,10 @@ import { Icon, type IconName } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { fetchEventsWithSnapshots, pickLiveEvent, type EventWithSnapshots } from '@/services/events';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
+import { t as i18n } from '@/lib/i18n';
 
 const STACKS_PHOTO = require('@/assets/images/stacks-header.jpg');
+const copy = i18n.chips.add;
 
 export default function CaptureRoute() {
     return (
@@ -53,7 +55,7 @@ function AddSheet() {
 
     return (
         <View style={StyleSheet.absoluteFill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel="Close" />
+            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={close} accessibilityLabel={i18n.common.close} />
             <Animated.View
                 style={[
                     styles.sheet,
@@ -64,12 +66,12 @@ function AddSheet() {
                 <SheetGrabber />
                 <View style={styles.head}>
                     <View style={{ flex: 1, gap: 3 }}>
-                        <Text style={t.titleL}>Add to timeline</Text>
+                        <Text style={t.titleL}>{copy.title}</Text>
                         <Text style={[t.caption, { color: c.textTertiary }]} numberOfLines={1}>
-                            {target ? target.name : 'Pick the event next'}
+                            {target ? target.name : copy.pickEventNext}
                         </Text>
                     </View>
-                    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} style={[styles.close, { backgroundColor: c.raised }]}>
+                    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={i18n.common.close} hitSlop={10} style={[styles.close, { backgroundColor: c.raised }]}>
                         <Icon name="close" size={16} color={c.textSecondary} />
                     </Pressable>
                 </View>
@@ -77,7 +79,7 @@ function AddSheet() {
                 <Pressable
                     onPress={() => go(target ? { pathname: '/select-event', params: { eventId: target.id } } : '/select-event')}
                     accessibilityRole="button"
-                    accessibilityLabel="Scan your stack"
+                    accessibilityLabel={copy.scan}
                     style={({ pressed }) => [styles.scan, pressed && { opacity: 0.9 }]}
                 >
                     <LinearGradient colors={['#7857FA', '#4A2BC7']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
@@ -92,24 +94,24 @@ function AddSheet() {
                     <View style={styles.scanCopy}>
                         <View style={styles.scanIcon}><Icon name="scan" size={20} color="#FFFFFF" /></View>
                         <View style={{ gap: 2 }}>
-                            <Text style={[t.titleM, { color: '#FFFFFF' }]}>Scan your stack</Text>
-                            <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.75)' }]}>Counted in about 6 seconds</Text>
+                            <Text style={[t.titleM, { color: '#FFFFFF' }]}>{copy.scan}</Text>
+                            <Text style={[t.bodyS, { color: 'rgba(255,255,255,0.75)' }]}>{copy.scanSub}</Text>
                         </View>
                     </View>
                 </Pressable>
 
                 <View style={styles.grid}>
-                    <Tile icon="pencil" title="Type stack" sub="Just the number" onPress={() => go(target ? { pathname: '/type-stack', params: { eventId: target.id } } : '/type-stack')} />
-                    <Tile icon="image" title="Photo" sub={target ? 'Table, board, people' : 'Start an event first'} onPress={moment('photo')} />
+                    <Tile icon="pencil" title={copy.type} sub={copy.typeSub} onPress={() => go(target ? { pathname: '/type-stack', params: { eventId: target.id } } : '/type-stack')} />
+                    <Tile icon="image" title={copy.photo} sub={target ? copy.photoSub : copy.needsEvent} onPress={moment('photo')} />
                 </View>
                 <View style={styles.grid}>
-                    <Tile icon="film" title="Hand reel" sub="Cards and equity" onPress={() => go(HAND_REEL_ROUTE)} />
-                    <Tile icon="notebook" title="Note" sub={target ? 'Reads and thoughts' : 'Start an event first'} onPress={moment('note')} />
+                    <Tile icon="film" title={copy.reel} sub={copy.reelSub} onPress={() => go(HAND_REEL_ROUTE)} />
+                    <Tile icon="notebook" title={copy.note} sub={target ? copy.noteSub : copy.needsEvent} onPress={moment('note')} />
                 </View>
 
                 <Pressable onPress={() => go('/add-event')} accessibilityRole="button" style={({ pressed }) => [styles.newEvent, pressed && { opacity: 0.7 }]}>
                     <Icon name="plus" size={16} color={c.textSecondary} />
-                    <Text style={[t.labelM, { color: c.textSecondary }]}>Start a new event</Text>
+                    <Text style={[t.labelM, { color: c.textSecondary }]}>{copy.newEvent}</Text>
                 </Pressable>
             </Animated.View>
         </View>

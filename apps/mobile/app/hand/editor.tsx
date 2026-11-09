@@ -81,6 +81,9 @@ import {
 } from '@/lib/hand/store';
 import type { ActionType } from '@/lib/hand/hand';
 import { REEL_H, REEL_W, analyzeLoudness, extractSound, probeDuration, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
+import { formatNumber, t as tr } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
+import { playerName } from '@/lib/i18n/hand/names';
 
 export default function HandEditorRoute() {
     return (
@@ -122,16 +125,14 @@ const OUTRO_HOLD = 3;
 const OUTRO_FADE = 0.35;
 
 type ExportPhase = 'render' | 'compose' | 'save';
-const PHASE_LABEL: Record<ExportPhase, string> = {
-    render: 'Drawing the overlays',
-    compose: 'Putting it on the video',
-    save: 'Saving to Photos',
-};
+const PHASE_LABEL: Record<ExportPhase, string> = tr.hand.editor.phase;
 
 const STAMPS: StampKind[] = ['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'];
 const ACTION_SHORT: Record<ActionType, string> = { post: 'P', check: 'X', bet: 'B', call: 'C', raise: 'R', allin: 'AI', fold: 'F' };
 const LAYER_COLOR: Record<ReelLayer['kind'], string> = { text: '#7C5CFF', runout: '#5D3BE7', players: '#4E6BF2', image: '#2F80C9', gif: '#C2407A', badge: '#D1497B', audio: '#0E8A9C' };
 const HISTORY = 50;
+/** A volume or level as the language writes a percentage. */
+const pct = (v: number) => formatNumber(v, { style: 'percent', maximumFractionDigits: 0 });
 const TOP_H = 52;
 const PLAYBACK_H = 40;
 /** Frame strip, tracks and toolbar, or a panel: one height, so the preview never jumps. */
@@ -161,9 +162,9 @@ function stampFrom(d: HandDraft, states: OverlayState[]): number {
 
 function layerLabel(l: ReelLayer): string {
     if (l.kind === 'text') return l.text;
-    if (l.kind === 'runout') return l.variant === 'strip' ? 'Runout strip' : l.variant === 'board' ? 'Board' : 'Runout card';
-    if (l.kind === 'players') return 'Players';
-    if (l.kind === 'image') return l.sticker ? 'Sticker' : 'Photo';
+    if (l.kind === 'runout') return l.variant === 'strip' ? tr.hand.editor.runoutStrip : l.variant === 'board' ? tr.hand.board : tr.hand.editor.runoutCard;
+    if (l.kind === 'players') return tr.hand.editor.players;
+    if (l.kind === 'image') return l.sticker ? tr.hand.editor.sticker : tr.hand.editor.photo;
     if (l.kind === 'gif') return 'GIF';
     if (l.kind === 'badge') return `@${l.handle}`;
     return l.name;
@@ -172,9 +173,7 @@ function layerLabel(l: ReelLayer): string {
 const LAYER_ICON = { text: 'type', runout: 'layers', players: 'users', image: 'image', gif: 'sparkles', badge: 'user', audio: 'music' } as const;
 
 /** A style kit's sounds as Sound FX lists them. */
-const KIT_SOUND_NAME: Record<KitSoundSlot, string> = {
-    pop: 'Pop', whoosh: 'Whoosh', card: 'Card', 'card-2': 'Card slap', impact: 'Impact', riser: 'Riser', win: 'Win', lose: 'Lose',
-};
+const KIT_SOUND_NAME: Record<KitSoundSlot, string> = tr.hand.editor.kitSound;
 
 /** No layer changed since the draft was made: auto edit may still lay it out. */
 const untouched = (x: HandDraft) => !x.layers || JSON.stringify(x.layers) === JSON.stringify(layersOf({ ...x, layers: undefined }));
@@ -405,7 +404,7 @@ function HandEditor() {
     if (!d) {
         return (
             <View style={[styles.screen, { backgroundColor: e.stage, justifyContent: 'center' }]}>
-                <StatePanel title="No hand in progress" body="Pick a clip to make a hand reel." actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
+                <StatePanel title={tr.hand.noHand} body={tr.hand.noHandBody} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
@@ -433,11 +432,11 @@ function HandEditor() {
         const span = x.stamp === 'none' ? null : x === draft ? stampSpan : stampSpanOf(x, stampFrom(x, buildStates(x)));
         return issuesOf(layersOf(x).filter(isVisual), measured, ids, span, STAMP_PART);
     }
-    /** "Covered by TikTok caption · WIN stamp covered by Instagram Reels buttons" */
-    function noteOf(i: Issue, x: HandDraft = draft): string {
+    /** "Covered by TikTok caption · WIN stamp covered by Instagram Reels buttons"; `bare` without the first "Covered by" (the Safe area list). */
+    function noteOf(i: Issue, x: HandDraft = draft, bare = false): string {
         return [
-            i.hits.length ? `Covered by ${hitText(i.hits)}` : null,
-            i.stampHits.length ? `${STAMP_LABEL[x.stamp]} stamp covered by ${hitText(i.stampHits)}` : null,
+            i.hits.length ? (bare ? hitText(i.hits) : tr.hand.editor.coveredBy(hitText(i.hits))) : null,
+            i.stampHits.length ? tr.hand.editor.stampCovered(poker.stamps[x.stamp], hitText(i.stampHits)) : null,
         ].filter(Boolean).join(' · ');
     }
     /** Moves each covered layer the least that brings it inside the safe area: one undo step. */
@@ -499,9 +498,9 @@ function HandEditor() {
     const newSpan = () => ({ from: time > end - 1 ? 0 : Math.round(time * 100) / 100, to: end });
 
     const markers: TimelineMarker[] = [
-        ...(!draft.clipStartsOnFlop ? [{ id: 'pre', t: 0, kind: 'street' as const, label: 'PRE', fixed: true }] : []),
-        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ id: st, t: draft.reveals[st]!, kind: 'street' as const, label: st.toUpperCase() }] : [])),
-        ...(draft.kind === 'betting' && draft.farShownAt !== null && draft.farShownAt > (draft.reveals.flop ?? 0) ? [{ id: 'show', t: draft.farShownAt, kind: 'street' as const, label: 'SHOW' }] : []),
+        ...(!draft.clipStartsOnFlop ? [{ id: 'pre', t: 0, kind: 'street' as const, label: tr.hand.editor.preMark, fixed: true }] : []),
+        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ id: st, t: draft.reveals[st]!, kind: 'street' as const, label: poker[st].toUpperCase() }] : [])),
+        ...(draft.kind === 'betting' && draft.farShownAt !== null && draft.farShownAt > (draft.reveals.flop ?? 0) ? [{ id: 'show', t: draft.farShownAt, kind: 'street' as const, label: tr.hand.editor.showMark }] : []),
         ...draft.actions.map((a, i) => ({ id: `a${i}`, t: a.t ?? 0, kind: 'action' as const })),
     ];
 
@@ -646,7 +645,7 @@ function HandEditor() {
             if (!info.exists) await FileSystem.downloadAsync(media.data.images.fixed_width.url, local);
             addImage('gif', local, media.aspectRatio);
         } catch {
-            Alert.alert('Could not add that GIF', 'Check your connection and try again.');
+            Alert.alert(tr.hand.editor.gifFailed, tr.hand.editor.checkConnection);
         }
     }
 
@@ -660,7 +659,7 @@ function HandEditor() {
             const from = newSpan().from;
             addLayer({ id: sid, kind: 'audio', uri, name: a.filename.replace(/\.[^.]+$/, ''), offset: 0, length, volume: 1, from, to: Math.min(end, from + length), role: 'music' });
         } catch (err) {
-            Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another video.');
+            Alert.alert(tr.hand.editor.soundFailed, err instanceof Error ? err.message : tr.hand.editor.tryAnotherVideo);
         }
     }
 
@@ -671,7 +670,7 @@ function HandEditor() {
             const from = newSpan().from;
             addLayer({ id: sid, kind: 'audio', uri, name: fx.name, offset: 0, length: fx.length, volume: 1, from, to: Math.min(end, from + fx.length), role: 'fx' });
         } catch (err) {
-            Alert.alert('Could not add that sound', err instanceof Error ? err.message : 'Try another one.');
+            Alert.alert(tr.hand.editor.soundFailed, err instanceof Error ? err.message : tr.hand.editor.tryAnotherSound);
         }
     }
 
@@ -695,11 +694,11 @@ function HandEditor() {
             const uri = `${dir}${sid}.m4a`;
             await FileSystem.copyAsync({ from: recording, to: uri });
             const length = await probeDuration(uri);
-            const n = layers.filter((l) => l.kind === 'audio' && l.name.startsWith('Voice-over')).length;
-            addLayer({ id: sid, kind: 'audio', uri, name: n ? `Voice-over ${n + 1}` : 'Voice-over', offset: 0, length, volume: 1, from, to: Math.min(end, from + length), role: 'voice' });
+            const n = layers.filter((l) => l.kind === 'audio' && roleOf(l) === 'voice').length;
+            addLayer({ id: sid, kind: 'audio', uri, name: tr.hand.editor.voiceOver(n + 1), offset: 0, length, volume: 1, from, to: Math.min(end, from + length), role: 'voice' });
             seek(from);
         } catch (err) {
-            Alert.alert('Could not add the recording', err instanceof Error ? err.message : 'Try again.');
+            Alert.alert(tr.hand.editor.recordingFailed, err instanceof Error ? err.message : tr.hand.editor.tryAgain);
         }
     }
 
@@ -722,10 +721,10 @@ function HandEditor() {
             const found = coverageOf(cur, getPostingTo());
             if (found.length) {
                 const lines = found.map((i) => `${layerLabel(layersOf(cur).find((l) => l.id === i.id)!)}: ${noteOf(i, cur)}`).join('\n');
-                Alert.alert('Platform UI would cover part of the reel', lines, [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Export anyway', onPress: () => void runExport(false, true) },
-                    { text: 'Move into safe area', onPress: () => { fixIssues(found); setTimeout(() => void runExport(false, true), 350); } },
+                Alert.alert(tr.hand.editor.coverTitle, lines, [
+                    { text: tr.common.cancel, style: 'cancel' },
+                    { text: tr.hand.editor.exportAnyway, onPress: () => void runExport(false, true) },
+                    { text: tr.hand.editor.moveIntoSafe, onPress: () => { fixIssues(found); setTimeout(() => void runExport(false, true), 350); } },
                 ]);
                 return;
             }
@@ -833,17 +832,17 @@ function HandEditor() {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setExported(out);
             if (inApp) {
-                Alert.alert('Reel saved', 'Share it from Live with the rest of the event, or Export to put it in Photos.', [
-                    { text: 'Keep editing', style: 'cancel' },
-                    { text: 'Done', onPress: () => router.dismissAll() },
+                Alert.alert(tr.hand.editor.savedTitle, tr.hand.editor.savedBody, [
+                    { text: tr.hand.editor.keepEditing, style: 'cancel' },
+                    { text: tr.common.done, onPress: () => router.dismissAll() },
                 ]);
                 return;
             }
             setReady(true);
         } catch (err) {
-            const message = err instanceof Error ? err.message : 'Something went wrong.';
-            Alert.alert(still ? 'Could not save' : 'Could not make the video', still ? message : `${message.slice(0, 240)}\n\nYou can save a still of the final moment instead.`,
-                still ? [{ text: 'OK' }] : [{ text: 'Cancel', style: 'cancel' }, { text: 'Save a still', onPress: () => setTimeout(() => void runExport(true), 300) }]);
+            const message = err instanceof Error ? err.message : tr.common.somethingWentWrong;
+            Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, still ? message : `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}`,
+                still ? [{ text: tr.common.ok }] : [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }]);
         } finally {
             setJob(null);
             setPhase(null);
@@ -852,8 +851,8 @@ function HandEditor() {
 
     // ── Tracks ─────────────────────────────────────────────────────────
     const streetPoints = [
-        ...(!draft.clipStartsOnFlop ? [{ label: 'PRE', t: 0 }] : []),
-        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ label: st.toUpperCase(), t: draft.reveals[st]! }] : [])),
+        ...(!draft.clipStartsOnFlop ? [{ label: tr.hand.editor.preMark, t: 0 }] : []),
+        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ label: poker[st].toUpperCase(), t: draft.reveals[st]! }] : [])),
     ].sort((a, b) => a.t - b.t);
     if (streetPoints.length) streetPoints[0] = { ...streetPoints[0], t: 0 };
 
@@ -868,7 +867,7 @@ function HandEditor() {
     const autoFx = soundLayers.filter((l) => l.auto);
     const tracks: Track[] = [
         // The end card, after the clip: tap it to edit or remove it.
-        ...(hold && creator ? [{ key: 'outro', icon: 'user' as const, color: '#D1497B', parts: [{ t0: end, t1: end + hold, label: `End card · ${endCardOf(creator.outro).name}` }] }] : []),
+        ...(hold && creator ? [{ key: 'outro', icon: 'user' as const, color: '#D1497B', parts: [{ t0: end, t1: end + hold, label: tr.hand.editor.endCardTrack(endCardOf(creator.outro).name) }] }] : []),
         // Top layer first, as in CapCut.
         ...layers.filter(isVisual).reverse().map(layerTrack),
         ...(streetPoints.length ? [{
@@ -881,9 +880,9 @@ function HandEditor() {
         }] : []),
         ...(draft.stamp !== 'none' ? [{
             key: 'stamp', icon: 'trophy' as const, color: '#E5484D',
-            parts: [{ t0: stampSpan.from, t1: Math.min(stampSpan.to, end), label: STAMP_LABEL[draft.stamp] }], span: { from: stampSpan.from, to: Math.min(stampSpan.to, end) },
+            parts: [{ t0: stampSpan.from, t1: Math.min(stampSpan.to, end), label: poker.stamps[draft.stamp] }], span: { from: stampSpan.from, to: Math.min(stampSpan.to, end) },
         }] : []),
-        { key: 'sound', icon: 'volume', color: '#14A3B8', parts: [{ t0: 0, t1: end, label: soundVolume === 0 ? 'Original sound · muted' : soundVolume === 1 ? 'Original sound' : `Original sound · ${Math.round(soundVolume * 100)}%` }] },
+        { key: 'sound', icon: 'volume', color: '#14A3B8', parts: [{ t0: 0, t1: end, label: soundVolume === 0 ? tr.hand.editor.originalMuted : soundVolume === 1 ? tr.hand.editor.originalSound : tr.hand.editor.originalAt(pct(soundVolume)) }] },
         // Auto sounds share one row, as many as the Sounds level plays: tap it for the slider.
         ...(autoFx.length ? [{
             key: 'sfx', icon: 'zap' as const, color: '#0E8A9C',
@@ -962,39 +961,41 @@ function HandEditor() {
         router.push(draft.actions.length || draft.players.every((p) => p.stack) ? HAND_ROUTES.betting : HAND_ROUTES.players);
     }
 
+    const names = tr.hand.editor.tools;
     const tools: ToolItem[] = [
-        { key: 'cards', label: unsure ? `Cards · ${unsure}` : 'Cards', icon: 'spade', active: panel === 'cards', disabled: reading },
-        { key: 'auto', label: 'Auto layout', icon: 'wand', disabled: reading },
-        { key: 'safe', label: issues.length ? `Safe area · ${issues.length}` : 'Safe area', icon: issues.length ? 'alert' : 'shield', active: panel === 'safe' },
-        { key: 'text', label: 'Text', icon: 'type' },
-        { key: 'overlay', label: 'Overlay', icon: 'layers', active: panel === 'overlay' },
-        { key: 'photo', label: 'Photo', icon: 'image', active: panel === 'photo' },
+        { key: 'cards', label: unsure ? names.cardsN(unsure) : names.cards, icon: 'spade', active: panel === 'cards', disabled: reading },
+        { key: 'auto', label: names.auto, icon: 'wand', disabled: reading },
+        { key: 'safe', label: issues.length ? names.safeN(issues.length) : names.safe, icon: issues.length ? 'alert' : 'shield', active: panel === 'safe' },
+        { key: 'text', label: names.text, icon: 'type' },
+        { key: 'overlay', label: names.overlay, icon: 'layers', active: panel === 'overlay' },
+        { key: 'photo', label: names.photo, icon: 'image', active: panel === 'photo' },
         { key: 'gif', label: 'GIF', icon: 'sparkles' },
-        { key: 'audio', label: 'Audio', icon: 'music', active: panel === 'audio' || panel === 'video' || panel === 'sfx' || panel === 'record' },
-        { key: 'stamp', label: 'Stamp', icon: 'trophy', active: panel === 'stamp' },
-        { key: 'endcard', label: 'End card', icon: 'user', active: hold > 0 },
-        { key: 'style', label: 'Style', icon: 'palette', active: panel === 'style' },
-        { key: 'action', label: 'Action', icon: 'zap', disabled: reading },
+        { key: 'audio', label: names.audio, icon: 'music', active: panel === 'audio' || panel === 'video' || panel === 'sfx' || panel === 'record' },
+        { key: 'stamp', label: names.stamp, icon: 'trophy', active: panel === 'stamp' },
+        { key: 'endcard', label: names.endCard, icon: 'user', active: hold > 0 },
+        { key: 'style', label: names.style, icon: 'palette', active: panel === 'style' },
+        { key: 'action', label: names.action, icon: 'zap', disabled: reading },
     ];
     const spanTools: ToolItem[] = [
-        { key: 'split', label: 'Split', icon: 'scissors', disabled: !canSplit },
-        { key: 'duplicate', label: 'Duplicate', icon: 'copy' },
+        { key: 'split', label: names.split, icon: 'scissors', disabled: !canSplit },
+        { key: 'duplicate', label: names.duplicate, icon: 'copy' },
     ];
     const layerTools = (l: ReelLayer): ToolItem[] => {
-        const del: ToolItem = { key: 'delete', label: 'Delete', icon: 'trash', danger: true };
-        const fwd: ToolItem = { key: 'forward', label: 'Forward', icon: 'bring-forward' };
-        if (l.kind === 'audio') return [{ key: 'volume', label: 'Volume', icon: 'volume' }, ...spanTools, del];
-        const fade: ToolItem = { key: 'fade', label: 'Fade', icon: 'fade', active: hasFade(l) };
-        if (l.kind === 'text') return [{ key: 'edit-text', label: 'Edit', icon: 'pencil' }, { key: 'style-text', label: 'Style', icon: 'palette' }, fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
-        if (l.kind === 'runout') return [{ key: 'style-overlay', label: 'Style', icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? 'Card' : 'Strip', icon: 'layers' }, fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
-        return [fade, ...spanTools, fwd, { key: 'reset', label: 'Reset', icon: 'rotate' }, del];
+        const del: ToolItem = { key: 'delete', label: tr.common.delete, icon: 'trash', danger: true };
+        const fwd: ToolItem = { key: 'forward', label: names.forward, icon: 'bring-forward' };
+        const reset: ToolItem = { key: 'reset', label: names.reset, icon: 'rotate' };
+        if (l.kind === 'audio') return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...spanTools, del];
+        const fade: ToolItem = { key: 'fade', label: names.fade, icon: 'fade', active: hasFade(l) };
+        if (l.kind === 'text') return [{ key: 'edit-text', label: tr.common.edit, icon: 'pencil' }, { key: 'style-text', label: names.style, icon: 'palette' }, fade, ...spanTools, fwd, reset, del];
+        if (l.kind === 'runout') return [{ key: 'style-overlay', label: names.style, icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? tr.hand.card : tr.hand.strip, icon: 'layers' }, fade, ...spanTools, fwd, reset, del];
+        return [fade, ...spanTools, fwd, reset, del];
     };
     const fixedTools: Record<string, ToolItem[]> = {
-        streets: [{ key: 'cards', label: 'Cards', icon: 'spade' }],
-        action: [{ key: 'action', label: 'Edit', icon: 'pencil' }],
-        stamp: [{ key: 'stamp', label: 'Change', icon: 'trophy' }, { key: 'style-stamp', label: 'Style', icon: 'palette' }, { key: 'delete-stamp', label: 'Delete', icon: 'trash', danger: true }],
-        sound: [{ key: 'volume', label: 'Volume', icon: 'volume' }, { key: 'mute', label: soundVolume === 0 ? 'Unmute' : 'Mute', icon: 'volume' }],
-        outro: [{ key: 'endcard', label: 'Edit', icon: 'pencil' }, { key: 'outro-off', label: 'Remove', icon: 'trash', danger: true }],
+        streets: [{ key: 'cards', label: names.cards, icon: 'spade' }],
+        action: [{ key: 'action', label: tr.common.edit, icon: 'pencil' }],
+        stamp: [{ key: 'stamp', label: names.change, icon: 'trophy' }, { key: 'style-stamp', label: names.style, icon: 'palette' }, { key: 'delete-stamp', label: tr.common.delete, icon: 'trash', danger: true }],
+        sound: [{ key: 'volume', label: names.volume, icon: 'volume' }, { key: 'mute', label: soundVolume === 0 ? names.unmute : names.mute, icon: 'volume' }],
+        outro: [{ key: 'endcard', label: tr.common.edit, icon: 'pencil' }, { key: 'outro-off', label: tr.common.remove, icon: 'trash', danger: true }],
     };
     const selectedTools = sel ? layerTools(sel) : selected ? fixedTools[selected] ?? null : null;
 
@@ -1201,10 +1202,10 @@ function HandEditor() {
                 <View style={styles.stage}>
                     {reel}
                     <View style={styles.previewChip}>
-                        <Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Preview platform UI: ${platform ? platformOf(platform).name : 'off'}`}
+                        <Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.editor.previewUi(platform ? platformOf(platform).name : null)}
                             style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
                             <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
-                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : 'App UI'}</Text>
+                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : tr.hand.editor.appUi}</Text>
                         </Pressable>
                     </View>
                 </View>
@@ -1230,10 +1231,10 @@ function HandEditor() {
                         onUndo={() => travel('undo')}
                         onRedo={() => travel('redo')}
                         onFullscreen={() => { setPlaying(false); setPreview(true); }}
-                        extra={<Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Preview platform UI: ${platform ? platformOf(platform).name : 'off'}`}
+                        extra={<Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.editor.previewUi(platform ? platformOf(platform).name : null)}
                             style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
                             <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
-                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : 'App UI'}</Text>
+                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : tr.hand.editor.appUi}</Text>
                         </Pressable>}
                     />
 
@@ -1268,13 +1269,13 @@ function HandEditor() {
                                 preview={platform}
                                 onPreview={setPlatform}
                                 postingTo={postingTo}
-                                issues={issues.map((i) => ({ id: i.id, label: layerLabel(layers.find((l) => l.id === i.id)!), note: noteOf(i).replace(/^Covered by /, '') }))}
+                                issues={issues.map((i) => ({ id: i.id, label: layerLabel(layers.find((l) => l.id === i.id)!), note: noteOf(i, draft, true) }))}
                                 onSelect={(lid) => select(lid)}
                                 onFixAll={() => fixIssues(issues)}
                                 onDone={done}
                             />
                         ) : panel === 'photo' ? (
-                            <LibraryPanel kind="photo" title="Photo" hint="Tap a photo to put it on the reel." onDone={done}
+                            <LibraryPanel kind="photo" title={tr.hand.editor.panel.photo} hint={tr.hand.editor.photoHint} onDone={done}
                                 onPick={(a) => addImage('image', a.uri, a.width / a.height)} />
                         ) : panel === 'sfx' ? (
                             <SfxPanel onAdd={addSoundEffect} onDone={done} style={styleSounds} />
@@ -1282,7 +1283,7 @@ function HandEditor() {
                             <RecordPanel startAt={voice?.from ?? time} atEnd={!!voice && time >= duration - 0.05}
                                 onStart={startVoice} onStop={stopVoice} onDone={done} />
                         ) : panel === 'video' ? (
-                            <LibraryPanel kind="video" title="Sound from a video" hint="Tap a video to add its sound to the reel." onDone={done}
+                            <LibraryPanel kind="video" title={tr.hand.editor.soundFromVideo} hint={tr.hand.editor.videoHint} onDone={done}
                                 onPick={addSound} />
                         ) : panel ? (
                             <HandPanel
@@ -1297,7 +1298,7 @@ function HandEditor() {
                                 onStamp={(k) => edit((x) => ({ ...x, stamp: k }))}
                                 soundVolume={soundVolume}
                                 volume={volumeOf}
-                                volumeLabel={sel?.kind === 'audio' ? sel.name : 'Original sound'}
+                                volumeLabel={sel?.kind === 'audio' ? sel.name : tr.hand.editor.originalSound}
                                 onVolume={(v, live) => (sel?.kind === 'audio'
                                     ? patchLayer(sel.id, { volume: v } as Partial<AudioLayer>, live)
                                     : live ? updateHandDraft((x) => ({ ...x, soundVolume: v }), draft.id) : edit((x) => ({ ...x, soundVolume: v })))}
@@ -1317,10 +1318,10 @@ function HandEditor() {
                                     <View style={styles.banner}>
                                         <Icon name={draft.read.step === 'error' ? 'alert' : 'clock'} size={14} color={draft.read.step === 'error' ? c.negative : c.accentInk} />
                                         <Text style={[styles.bannerText, { color: c.textSecondary }]} numberOfLines={1}>
-                                            {draft.read.step === 'error' ? `The read failed: ${draft.read.error}` : 'Still reading the cards — they fill in when it’s done'}
+                                            {draft.read.step === 'error' ? tr.hand.editor.readFailed(draft.read.error ?? '') : tr.hand.editor.stillReading}
                                         </Text>
                                         {draft.read.step === 'error' ? (
-                                            <Pressable onPress={() => startRead(draft.id)} hitSlop={8}><Text style={[styles.bannerText, { color: c.accentInk }]}>Retry</Text></Pressable>
+                                            <Pressable onPress={() => startRead(draft.id)} hitSlop={8}><Text style={[styles.bannerText, { color: c.accentInk }]}>{tr.hand.editor.retry}</Text></Pressable>
                                         ) : null}
                                     </View>
                                 ) : selIssue ? (
@@ -1328,17 +1329,17 @@ function HandEditor() {
                                         <Icon name="alert" size={14} color={c.amber} />
                                         <Text style={[styles.bannerText, { color: c.textSecondary, flex: 1 }]} numberOfLines={1}>{noteOf(selIssue)}</Text>
                                         <Pressable onPress={() => fixIssues([selIssue])} hitSlop={8} accessibilityRole="button">
-                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>Move into safe area</Text>
+                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>{tr.hand.editor.moveIntoSafe}</Text>
                                         </Pressable>
                                     </View>
                                 ) : !selected && issues.length ? (
                                     <View style={styles.banner}>
                                         <Icon name="alert" size={14} color={c.amber} />
                                         <Text style={[styles.bannerText, { color: c.textSecondary, flex: 1 }]} numberOfLines={1}>
-                                            {issues.length === 1 ? noteOf(issues[0]) : `${issues.length} elements are covered by platform UI`}
+                                            {issues.length === 1 ? noteOf(issues[0]) : tr.hand.editor.elementsCovered(issues.length)}
                                         </Text>
                                         <Pressable onPress={() => openPanel('safe')} hitSlop={8} accessibilityRole="button">
-                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>Show</Text>
+                                            <Text style={[styles.bannerText, { color: c.accentInk, fontFamily: font.sansSemiBold }]}>{tr.hand.editor.show}</Text>
                                         </Pressable>
                                     </View>
                                 ) : null}
@@ -1366,8 +1367,8 @@ function HandEditor() {
                                 >
                                     <ReelTracks tracks={tracks} duration={end + hold} t={time} selected={selected} onSelect={select} onSpan={onSpan} onDragging={recordDrag}
                                         adders={[
-                                            { key: 'add-audio', label: 'Add audio', icon: 'music', onPress: () => openPanel('audio') },
-                                            { key: 'add-text', label: 'Add text', icon: 'type', onPress: () => { setSelected(null); startWriting(); } },
+                                            { key: 'add-audio', label: tr.hand.editor.addAudio, icon: 'music', onPress: () => openPanel('audio') },
+                                            { key: 'add-text', label: tr.hand.editor.addText, icon: 'type', onPress: () => { setSelected(null); startWriting(); } },
                                         ]} />
                                 </ZoomTimeline>
                                 {selectedTools
@@ -1386,7 +1387,7 @@ function HandEditor() {
                 title={slot ? slotTitle(draft, slot) : ''}
                 initial={slot ? slotCard(draft, slot) : null}
                 used={usedCards(draft)}
-                nextLabel="Done"
+                nextLabel={tr.common.done}
                 onPick={(card) => { if (slot) edit((x) => setSlot(x, slot, card)); setSlotOpen(null); }}
                 onClose={() => setSlotOpen(null)}
                 extra={slot?.kind === 'player' && !draft.players[slot.seat]?.me ? (
@@ -1398,7 +1399,7 @@ function HandEditor() {
                         }}
                         hitSlop={8}
                     >
-                        <Text style={[t.labelM, { color: c.accentInk }]}>Mucked? Mark this hand unknown</Text>
+                        <Text style={[t.labelM, { color: c.accentInk }]}>{tr.hand.editor.mucked}</Text>
                     </Pressable>
                 ) : null}
             />
@@ -1427,7 +1428,7 @@ function HandEditor() {
                     <View style={[styles.busyCard, { backgroundColor: c.raised }]}>
                         <Text style={t.titleM}>{phase ? PHASE_LABEL[phase.step] : ''}</Text>
                         <View style={[styles.bar, { backgroundColor: c.surface }]}><View style={[styles.barFill, { backgroundColor: c.accent, width: `${Math.round((phase?.progress ?? 0) * 100)}%` }]} /></View>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>Keep the app open — it’s all on your phone.</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.editor.keepOpen}</Text>
                     </View>
                 </View>
             </Modal>
@@ -1490,23 +1491,22 @@ function HandPanel({
     onFade: (which: 'fadeIn' | 'fadeOut', seconds: number, live: boolean) => void;
 }) {
     const { c } = useTheme();
-    const tab = { cards: 'Cards', overlay: 'Add overlay', stamp: 'Stamp', audio: 'Audio', style: 'Style', photo: 'Photo', video: 'Sound', volume: 'Volume', fade: 'Fade', safe: 'Safe area', sfx: 'Sound FX', record: 'Voice-over' }[panel];
-    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const tab = tr.hand.editor.panel[panel];
 
     return (
         <Panel tabs={[{ key: panel, label: tab }]} tab={panel} onTab={() => {}} onDone={onDone}>
             {panel === 'cards' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 14, gap: 12 }} showsVerticalScrollIndicator={false}>
                     {unsure ? (
-                        <View style={styles.flag}><Icon name="alert" size={13} color={c.amber} /><Text style={[styles.hint, { color: c.amber }]}>{`${unsure} card${unsure === 1 ? '' : 's'} to check — tap to fix`}</Text></View>
-                    ) : <Text style={[styles.hint, { color: c.textSecondary }]}>{reading ? 'Still reading the cards' : 'Tap a card to fix it. Equity updates by itself.'}</Text>}
+                        <View style={styles.flag}><Icon name="alert" size={13} color={c.amber} /><Text style={[styles.hint, { color: c.amber }]}>{tr.hand.editor.cardsToCheck(unsure)}</Text></View>
+                    ) : <Text style={[styles.hint, { color: c.textSecondary }]}>{reading ? tr.hand.editor.stillReadingShort : tr.hand.editor.tapToFix}</Text>}
                     <View style={styles.cardGroups}>
                         {draft.players.map((p, seat) => (
                             <View key={seat} style={{ gap: 6 }}>
-                                <Text style={[styles.cardLabel, { color: c.textSecondary }]} numberOfLines={1}>{p.me ? 'Me' : seat === 1 && p.name === 'Opponent' ? 'Opponent' : p.name}</Text>
+                                <Text style={[styles.cardLabel, { color: c.textSecondary }]} numberOfLines={1}>{p.me ? tr.hand.me : playerName(p.name)}</Text>
                                 <CardRow gap={4}>
                                     {p.unknown ? (
-                                        <Pressable onPress={() => onUnknown(seat)} style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel="Unknown hand, tap to pick">
+                                        <Pressable onPress={() => onUnknown(seat)} style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel={tr.hand.editor.unknownA11y}>
                                             <PlayingCard code={null} size="s" tone="back" /><PlayingCard code={null} size="s" tone="back" />
                                         </Pressable>
                                     ) : [0, 1].map((index) => slotView({ kind: 'player', seat, index }))}
@@ -1514,7 +1514,7 @@ function HandPanel({
                             </View>
                         ))}
                         <View style={{ gap: 6 }}>
-                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>Board</Text>
+                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{tr.hand.board}</Text>
                             <CardRow gap={4}>{[0, 1, 2, 3, 4].map((index) => slotView({ kind: 'board', index }))}</CardRow>
                         </View>
                     </View>
@@ -1525,10 +1525,10 @@ function HandPanel({
             {panel === 'overlay' ? (
                 <View style={{ gap: 4 }}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
-                        <RoundTool icon="layers" label="Card" on={false} onPress={() => onRunout('card')} />
-                        <RoundTool icon="minus" label="Strip" on={false} onPress={() => onRunout('strip')} />
+                        <RoundTool icon="layers" label={tr.hand.card} on={false} onPress={() => onRunout('card')} />
+                        <RoundTool icon="minus" label={tr.hand.strip} on={false} onPress={() => onRunout('strip')} />
                     </ScrollView>
-                    <Text style={[styles.hint, { color: c.textSecondary }]}>Adds a runout overlay from the playhead to the end. Add more, or Split one, to show it more than once.</Text>
+                    <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.overlayHint}</Text>
                 </View>
             ) : null}
 
@@ -1536,7 +1536,7 @@ function HandPanel({
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
                     {STAMPS.map((k) => (
                         <RoundTool key={k} icon={k === 'none' ? 'close' : k === 'eliminated' || k === 'bad-beat' ? 'skull' : 'trophy'}
-                            label={k === 'none' ? 'None' : STAMP_LABEL[k].toLowerCase().replace(/^./, (m) => m.toUpperCase())}
+                            label={k === 'none' ? poker.stamps.none : poker.stamps[k].toLowerCase().replace(/^./, (m) => m.toUpperCase())}
                             on={draft.stamp === k} onPress={() => onStamp(k)} />
                     ))}
                 </ScrollView>
@@ -1547,8 +1547,8 @@ function HandPanel({
                     {soundCount.total ? (
                         <View style={{ paddingTop: 12 }}>
                             <View style={styles.soundsHead}>
-                                <Text style={[styles.cardLabel, { color: c.textSecondary }]}>Sound effects</Text>
-                                <Text style={[styles.count, { color: c.textTertiary }]}>{`${soundCount.shown} of ${soundCount.total} sounds`}</Text>
+                                <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{tr.hand.editor.soundEffects}</Text>
+                                <Text style={[styles.count, { color: c.textTertiary }]}>{tr.hand.editor.soundsOf(soundCount.shown, soundCount.total)}</Text>
                             </View>
                             <Slider value={sounds} min={0} max={1} step={0.05} format={pct} onChange={onSounds} onSlide={onSlide} />
                             <View style={styles.stops}>
@@ -1565,14 +1565,14 @@ function HandPanel({
                         </View>
                     ) : null}
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.roundRow, soundCount.total ? { paddingTop: 4 } : null]}>
-                        <RoundTool icon="zap" label="Sound FX" on={false} onPress={onSfx} />
-                        <RoundTool icon="mic" label="Record" on={false} onPress={onRecord} />
-                        <RoundTool icon="film" label="From a video" on={false} onPress={onAddSound} />
-                        <RoundTool icon="volume" label={soundVolume === 0 ? 'Unmute clip' : 'Mute clip'} on={soundVolume === 0}
+                        <RoundTool icon="zap" label={tr.hand.editor.soundFx} on={false} onPress={onSfx} />
+                        <RoundTool icon="mic" label={tr.hand.editor.recordVoice} on={false} onPress={onRecord} />
+                        <RoundTool icon="film" label={tr.hand.editor.fromVideo} on={false} onPress={onAddSound} />
+                        <RoundTool icon="volume" label={soundVolume === 0 ? tr.hand.editor.unmuteClip : tr.hand.editor.muteClip} on={soundVolume === 0}
                             onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
-                        <RoundTool icon="sparkles" label="AI voice · soon" on={false} onPress={() => {}} disabled />
+                        <RoundTool icon="sparkles" label={tr.hand.editor.aiVoice} on={false} onPress={() => {}} disabled />
                     </ScrollView>
-                    {soundCount.total ? null : <Text style={[styles.hint, { color: c.textSecondary }]}>Add as many sounds as you like; each gets its own track to trim, move and set the volume of.</Text>}
+                    {soundCount.total ? null : <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.audioHint}</Text>}
                 </View>
             ) : null}
 
@@ -1585,11 +1585,11 @@ function HandPanel({
 
             {panel === 'fade' && fade ? (
                 <View style={{ paddingTop: 12, gap: 10 }}>
-                    {([['fadeIn', 'Fade in', 'as it appears'], ['fadeOut', 'Fade out', 'before it goes']] as const).map(([k, label, when]) => (
+                    {([['fadeIn', tr.hand.editor.fadeIn], ['fadeOut', tr.hand.editor.fadeOut]] as const).map(([k, label]) => (
                         <View key={k} style={{ gap: 2 }}>
-                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{`${label} · ${when}`}</Text>
+                            <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{label}</Text>
                             <Slider value={Math.min(fade[k], fade.max)} min={0} max={fade.max} step={0.1}
-                                format={(v) => (v <= 0 ? 'None' : `${v.toFixed(1)} s`)} onChange={(v) => onFade(k, v, true)} onSlide={onSlide} />
+                                format={(v) => (v <= 0 ? tr.hand.editor.none : `${formatNumber(v, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`)} onChange={(v) => onFade(k, v, true)} onSlide={onSlide} />
                         </View>
                     ))}
                 </View>
@@ -1624,7 +1624,7 @@ function DeckHandle({ height, max, onHeight }: { height: number; max: number; on
     })).current;
     return (
         <View {...responder.panHandlers} hitSlop={{ top: 8, bottom: 4 }} style={styles.handle}
-            accessibilityRole="adjustable" accessibilityLabel="Timeline height"
+            accessibilityRole="adjustable" accessibilityLabel={tr.hand.editor.timelineHeight}
             accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
             onAccessibilityAction={(ev) => onHeight(clamp(height + (ev.nativeEvent.actionName === 'increment' ? 60 : -60)))}>
             <View style={[styles.grip, { backgroundColor: active ? e.fg : e.faint }]} />

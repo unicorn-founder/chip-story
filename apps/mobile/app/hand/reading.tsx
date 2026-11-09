@@ -23,6 +23,8 @@ import { askToNotify, startRead } from '@/lib/hand/read';
 import { problemSlots, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
 import { clock } from '@/lib/hand/timeline';
 import { frameUri } from '@/lib/hand/video';
+import { t as tr } from '@/lib/i18n';
+import { playerName } from '@/lib/i18n/hand/names';
 
 export default function HandReadingRoute() {
     return (
@@ -41,25 +43,30 @@ function steps(d: HandDraft): { label: string; state: StepState }[] {
     const state = (i: number): StepState => (at > i ? 'done' : at === i ? 'active' : 'todo');
     const far = result?.shown.far;
     const { flop, turn, river } = d.reveals;
+    const r = tr.hand.reading;
+    const times = ([['flop', flop], ['turn', turn], ['river', river]] as const)
+        .flatMap(([street, when]) => (when !== null ? [r.streetAt(street, clock(when))] : [])).join(' · ');
     return [
-        { label: frameCount ? `${frameCount} frames sampled` : 'Sampling frames', state: at >= 1 ? 'done' : at === 0 ? 'active' : 'todo' },
+        { label: frameCount ? r.framesSampled(frameCount) : r.sampling, state: at >= 1 ? 'done' : at === 0 ? 'active' : 'todo' },
         // On a slow connection the upload is the long part; it gets its own line so it doesn't look stuck.
-        { label: at >= 2 ? 'Sent to the reader' : 'Sending it to the reader', state: state(1) },
+        { label: at >= 2 ? r.sent : r.sending, state: state(1) },
         {
             label: result
-                ? (result.others?.length ? `${result.others.length + 2} hands found · a ${result.others.length + 2}-way pot`
-                    : `Your hand found · ${far ? (far.t < 1 ? 'opponent face up from the start' : `opponent shows at ${clock(far.t)}`) : 'opponent never shown'}`)
-                : 'Finding the hands',
+                // Filmed from the rail: count the hands actually read, with no "your hand".
+                ? (result.hero === false ? r.handsFound([result.near, result.far, ...(result.others ?? []).map((x) => x.cards)].filter((cs) => cs.some(Boolean)).length)
+                    : result.others?.length ? r.handsFound(result.others.length + 2)
+                    : r.yourHandFound(far ? (far.t < 1 ? r.oppFaceUp : r.oppShowsAt(clock(far.t))) : r.oppNeverShown))
+                : tr.hand.findingHands,
             state: at >= 3 ? 'done' : at >= 2 ? 'active' : 'todo',
         },
         {
             label: result
-                ? result.startStreet !== 'preflop' && (flop ?? 0) < 0.5 ? 'Board: flop on the table from the start'
-                    : `Board: ${[flop !== null ? `flop ${clock(flop)}` : null, turn !== null ? `turn ${clock(turn)}` : null, river !== null ? `river ${clock(river)}` : null].filter(Boolean).join(' · ') || (result.board.some(Boolean) ? 'read, but not when each card fell' : 'not dealt in the clip')}`
-                : 'Reading the board',
+                ? result.startStreet !== 'preflop' && (flop ?? 0) < 0.5 ? r.boardFromStart
+                    : times ? r.boardAt(times) : result.board.some(Boolean) ? r.boardUntimed : r.boardNotDealt
+                : tr.hand.readingBoard,
             state: state(3),
         },
-        { label: result?.equity ? 'Equity worked out per street' : result ? 'Equity once the missing cards are in' : 'Working out equity per street', state: at >= 4 ? 'done' : 'todo' },
+        { label: result?.equity ? r.equityDone : result ? r.equityPending : r.equityWorking, state: at >= 4 ? 'done' : 'todo' },
     ];
 }
 
@@ -86,7 +93,7 @@ function HandReading() {
     if (!d) {
         return (
             <View style={[s.container, { justifyContent: 'center', paddingTop: insets.top }]}>
-                <StatePanel title="No hand in progress" body="Pick a clip to make a hand reel." actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
+                <StatePanel title={tr.hand.noHand} body={tr.hand.noHandBody} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
@@ -109,27 +116,27 @@ function HandReading() {
                 <View style={s.hero}>
                     {hero ? <Image source={{ uri: hero }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.2)' }]} />
-                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel="Close" style={{ position: 'absolute', left: 16, top: insets.top + 8 }} />
+                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel={tr.common.close} style={{ position: 'absolute', left: 16, top: insets.top + 8 }} />
                 </View>
                 <View style={s.body}>
                     <View style={{ gap: 8 }}>
-                        <Text style={t.displayM}>{done ? 'Cards read' : failed ? 'Couldn’t read it' : 'Reading the cards'}</Text>
+                        <Text style={t.displayM}>{done ? tr.hand.reading.cardsRead : failed ? tr.hand.couldntRead : tr.hand.readingCards}</Text>
                         <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                            {failed ? d.read.error : done ? 'Check them, then make it a reel.'
-                                : `${d.read.startedAt ? `${clock(Math.max(0, (now - d.read.startedAt) / 1000))} so far. ` : ''}Usually under a minute. You can leave — it keeps going, and your draft is on your timeline when you come back.`}
+                            {failed ? d.read.error : done ? tr.hand.reading.checkThem
+                                : tr.hand.reading.waiting(d.read.startedAt ? clock(Math.max(0, (now - d.read.startedAt) / 1000)) : null)}
                         </Text>
                     </View>
 
                     <Card style={s.cards}>
-                        <CardLine label="Me">
+                        <CardLine label={me.me ? tr.hand.me : playerName(me.name)}>
                             {me.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !me.sure[i]} tone={done ? 'needed' : 'pending'} />)}
                         </CardLine>
                         {opps.map((opp, k) => (
-                            <CardLine key={k} label={opps.length > 1 ? opp.name : 'Opponent'}>
+                            <CardLine key={k} label={opps.length > 1 || !me.me ? playerName(opp.name) : tr.hand.opponent}>
                                 {opp.cards.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !opp.sure[i]} tone={done ? 'needed' : 'pending'} />)}
                             </CardLine>
                         ))}
-                        <CardLine label="Board">
+                        <CardLine label={tr.hand.board}>
                             {d.board.map((code, i) => <PlayingCard key={i} code={code} flagged={done && !!code && !d.boardSure[i]} tone={done ? 'needed' : 'pending'} />)}
                         </CardLine>
                     </Card>
@@ -151,14 +158,14 @@ function HandReading() {
 
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
                 {done ? (
-                    <Button label={problems ? `Check ${problems} card${problems === 1 ? '' : 's'}` : d.kind === 'betting' ? 'Next: who was in the hand' : 'Make the reel'} onPress={() => router.replace(nextAfterCards(d))} />
+                    <Button label={problems ? tr.hand.reading.checkCards(problems) : d.kind === 'betting' ? tr.hand.next(tr.hand.reading.whoWasIn) : tr.hand.makeReel} onPress={() => router.replace(nextAfterCards(d))} />
                 ) : failed ? (
                     <>
-                        <Button label="Try again" icon="rotate" onPress={() => startRead(d.id)} />
-                        <Button label="Enter the cards myself" variant="ghost" onPress={manual} />
+                        <Button label={tr.common.tryAgain} icon="rotate" onPress={() => startRead(d.id)} />
+                        <Button label={tr.hand.reading.enterMyself} variant="ghost" onPress={manual} />
                     </>
                 ) : (
-                    <Button label="Leave it running" variant="ghost" onPress={() => { void askToNotify(); router.back(); }} />
+                    <Button label={tr.hand.reading.leaveRunning} variant="ghost" onPress={() => { void askToNotify(); router.back(); }} />
                 )}
             </View>
         </View>

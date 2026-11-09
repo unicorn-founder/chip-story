@@ -8,6 +8,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import Share from 'react-native-share';
 import { workDir, type HandDraft } from '@/lib/hand/store';
+import { t } from '@/lib/i18n';
 
 /** A Storage photo as a local file, or null when it would not download. */
 export async function downloadPhoto(url: string, id: string): Promise<string | null> {
@@ -33,6 +34,6 @@ export async function reelFile(d: HandDraft): Promise<string | null> {
 }
 
 export async function shareFiles(urls: string[], title: string): Promise<void> {
-    if (urls.length === 0) throw new Error('None of the picked items could be loaded.');
+    if (urls.length === 0) throw new Error(t.chips.share.nothingLoaded);
     await Share.open({ title, urls, failOnCancel: false });
 }

@@ -14,6 +14,7 @@ import { DarkTheme, useStyles, useTheme } from '@/hooks/use-theme';
 import { IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import type { CameraStatus } from '@/components/event/chip-capture';
+import { t as i18n } from '@/lib/i18n';
 
 const RING = 216;
 
@@ -49,7 +50,7 @@ function Camera({ cameraRef, capturing, onCapture, onDone, title, subtitle, stat
             <View pointerEvents="none" style={s.scrim} />
 
             <View style={[s.top, { paddingTop: insets.top + 8 }]}>
-                <IconButton icon="chevron-left" variant="glass" onPress={onDone} accessibilityLabel="Back" />
+                <IconButton icon="chevron-left" variant="glass" onPress={onDone} accessibilityLabel={i18n.common.back} />
                 <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
                     <Text style={t.titleM}>{title}</Text>
                     {subtitle ? <Text style={[t.bodyS, { color: c.textSecondary }]} numberOfLines={1}>{subtitle}</Text> : null}
@@ -59,29 +60,29 @@ function Camera({ cameraRef, capturing, onCapture, onDone, title, subtitle, stat
                     variant="glass"
                     iconColor={torch ? c.accentInk : c.text}
                     onPress={() => setTorch((v) => !v)}
-                    accessibilityLabel={torch ? 'Torch off' : 'Torch on'}
+                    accessibilityLabel={torch ? i18n.events.chipCamera.torchOff : i18n.events.chipCamera.torchOn}
                 />
             </View>
 
             <View style={s.center} pointerEvents="none">
-                <Text style={[t.bodyS, { color: c.textSecondary }]}>Fill the circle with one chip face</Text>
+                <Text style={[t.bodyS, { color: c.textSecondary }]}>{i18n.events.chipCamera.fillCircle}</Text>
                 <View style={s.ring}><View style={s.inner} /></View>
                 <View style={{ minHeight: 44, justifyContent: 'center' }}>{status ? <StatusPill status={status} /> : null}</View>
             </View>
 
             <View style={[s.bottom, { paddingBottom: insets.bottom + 24 }]}>
-                <Text style={[t.overline, { color: c.accentInk, textAlign: 'center' }]}>Chip face</Text>
+                <Text style={[t.overline, { color: c.accentInk, textAlign: 'center' }]}>{i18n.events.chipCamera.chipFace}</Text>
                 <View style={s.controls}>
                     <View style={s.side}>
                         <Pressable onPress={onDone} accessibilityRole="button" style={({ pressed }) => [s.done, pressed && { opacity: 0.7 }]}>
-                            <Text style={t.labelM}>Done</Text>
+                            <Text style={t.labelM}>{i18n.common.done}</Text>
                         </Pressable>
                     </View>
                     <Pressable
                         onPress={onCapture}
                         disabled={capturing}
                         accessibilityRole="button"
-                        accessibilityLabel="Photograph chip"
+                        accessibilityLabel={i18n.events.chipCamera.photograph}
                         style={({ pressed }) => [s.shutter, (pressed || capturing) && { transform: [{ scale: 0.94 }] }]}
                     >
                         <View style={[s.shutterInner, capturing && { opacity: 0.5 }]} />
@@ -96,13 +97,14 @@ function Camera({ cameraRef, capturing, onCapture, onDone, title, subtitle, stat
 function StatusPill({ status }: { status: CameraStatus }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
+    const copy = i18n.events.chipCamera;
     const text = {
-        reading: 'Reading the chip…',
-        read: status.kind === 'read' ? `${status.label} read from the chip` : '',
-        unread: 'Couldn\'t read the value — type it in after',
-        multiple: 'More than one chip — one at a time',
-        none: 'No chip found — fill the circle',
-        failed: 'Couldn\'t reach the reader — type it in after',
+        reading: copy.reading,
+        read: status.kind === 'read' ? copy.read(status.label) : '',
+        unread: copy.unread,
+        multiple: copy.multiple,
+        none: copy.none,
+        failed: copy.failed,
     }[status.kind];
     const ok = status.kind === 'read';
     return (

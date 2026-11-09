@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { CANVAS_H, CANVAS_W } from '@/components/hand/reel-overlay';
 import { platformOf, type PlatformId, type Zone } from '@/lib/hand/platforms';
+import { t } from '@/lib/i18n';
 
 const WHITE = '#FFFFFF';
 const DIM = 'rgba(255,255,255,0.72)';
@@ -84,7 +85,7 @@ function Reels() {
                 <View style={[s.row, { gap: 8 }]}>
                     <Avatar size={26} />
                     <Bar w={74} style={{ height: 8 }} />
-                    <View style={s.follow}><Text style={s.followText}>Follow</Text></View>
+                    <View style={s.follow}><Text style={s.followText}>{t.hand.mock.follow}</Text></View>
                 </View>
                 <Bar w={220} />
                 <View style={[s.row, { gap: 6 }]}>
@@ -106,13 +107,13 @@ function Stories() {
             <View style={[s.row, { position: 'absolute', top: 22, left: 12, right: 12, gap: 8 }]}>
                 <Avatar size={28} />
                 <Bar w={70} style={{ height: 8 }} />
-                <Text style={[s.small, { color: DIM }]}>2h</Text>
+                <Text style={[s.small, { color: DIM }]}>{t.hand.mock.ago}</Text>
                 <View style={{ flex: 1 }} />
                 <Icon name="more" size={20} color={WHITE} />
                 <Icon name="close" size={22} color={WHITE} />
             </View>
             <View style={[s.row, { position: 'absolute', left: 12, right: 12, top: 584, gap: 14 }]}>
-                <View style={s.reply}><Text style={[s.small, { color: DIM }]}>Send message</Text></View>
+                <View style={s.reply}><Text style={[s.small, { color: DIM }]}>{t.hand.mock.sendMessage}</Text></View>
                 <Icon name="heart" size={24} color={WHITE} />
                 <Icon name="send" size={23} color={WHITE} />
             </View>
@@ -124,11 +125,11 @@ function TikTok() {
     return (
         <>
             <View style={[s.row, { position: 'absolute', top: 26, left: 14, right: 14, justifyContent: 'space-between' }]}>
-                <Text style={[s.live, SHADOW]}>LIVE</Text>
+                <Text style={[s.live, SHADOW]}>{t.hand.mock.live}</Text>
                 <View style={[s.row, { gap: 16 }]}>
-                    <Text style={[s.tab, { color: DIM }, SHADOW]}>Following</Text>
+                    <Text style={[s.tab, { color: DIM }, SHADOW]}>{t.hand.mock.following}</Text>
                     <View style={{ alignItems: 'center', gap: 3 }}>
-                        <Text style={[s.tab, SHADOW]}>For You</Text>
+                        <Text style={[s.tab, SHADOW]}>{t.hand.mock.forYou}</Text>
                         <View style={s.underline} />
                     </View>
                 </View>

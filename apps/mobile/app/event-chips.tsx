@@ -12,6 +12,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, S
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { t as i18n } from '@/lib/i18n';
 import { supabase } from '@/services/supabase';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { demoEvent } from '@/services/screenshot-fixtures';
@@ -20,7 +21,7 @@ import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Button, IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { Card, NavBar, StatePanel } from '@/components/cs/layout';
-import { saveEventChips, savedToDraft, useChipCapture, type ChipDraft, type SavedChip } from '@/components/event/chip-capture';
+import { colorData, saveEventChips, savedToDraft, useChipCapture, type ChipDraft, type SavedChip } from '@/components/event/chip-capture';
 import { ChipRow } from '@/components/event/chip-row';
 import { CaptureCamera } from '@/components/event/chips-setup';
 
@@ -83,7 +84,7 @@ function EventChips() {
                 return i >= 0 && rows[i] ? savedToDraft(rows[i]) : chip;
             }));
         } catch (e) {
-            Alert.alert('Could not save the chip', e instanceof Error ? e.message : 'Please try again.');
+            Alert.alert(i18n.events.eventChips.saveFailed, e instanceof Error ? e.message : i18n.events.shared.pleaseTryAgain);
         } finally {
             fresh.forEach((d) => saving.current.delete(d.id));
         }
@@ -97,9 +98,9 @@ function EventChips() {
         if (SCREENSHOT_MODE) return;
         const { error } = await supabase
             .from('event_chips')
-            .update({ value: chip.value, color_name: chip.colorName?.trim() || null })
+            .update({ value: chip.value, color_name: colorData(chip.colorName) })
             .eq('id', chip.id);
-        if (error) Alert.alert('Could not save the chip', error.message);
+        if (error) Alert.alert(i18n.events.eventChips.saveFailed, error.message);
         else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
 
@@ -109,14 +110,14 @@ function EventChips() {
             return;
         }
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        Alert.alert('Remove chip?', 'Scans of this event will no longer read this denomination.', [
-            { text: 'Cancel', style: 'cancel' },
+        Alert.alert(i18n.events.eventChips.removeTitle, i18n.events.eventChips.removeBody, [
+            { text: i18n.common.cancel, style: 'cancel' },
             {
-                text: 'Delete', style: 'destructive', onPress: async () => {
+                text: i18n.common.delete, style: 'destructive', onPress: async () => {
                     if (!SCREENSHOT_MODE) {
                         const { error } = await supabase.from('event_chips').delete().eq('id', chip.id);
                         if (error) {
-                            Alert.alert('Error', 'Could not delete chip.');
+                            Alert.alert(i18n.events.eventChips.error, i18n.events.eventChips.deleteFailed);
                             return;
                         }
                     }
@@ -132,9 +133,9 @@ function EventChips() {
             router.back();
             return;
         }
-        Alert.alert('Discard unfinished chips?', 'Chips the camera could not read are not saved until you fill them in.', [
-            { text: 'Keep editing', style: 'cancel' },
-            { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+        Alert.alert(i18n.events.eventChips.discardTitle, i18n.events.eventChips.discardBody, [
+            { text: i18n.events.eventChips.keepEditing, style: 'cancel' },
+            { text: i18n.events.eventChips.discard, style: 'destructive', onPress: () => router.back() },
         ]);
     }
 
@@ -148,16 +149,16 @@ function EventChips() {
         <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={[s.fill, { paddingTop: insets.top }]}>
                 <NavBar
-                    title="Chips"
+                    title={i18n.events.detail.chipsLabel}
                     subtitle={event?.name}
                     onBack={back}
-                    right={<IconButton icon="plus" onPress={openCamera} accessibilityLabel="Photograph a chip" />}
+                    right={<IconButton icon="plus" onPress={openCamera} accessibilityLabel={i18n.events.eventChips.photograph} />}
                 />
                 {loading ? (
                     <View style={s.centered}><ActivityIndicator color={c.accentInk} /></View>
                 ) : chips.length === 0 ? (
                     <View style={s.centered}>
-                        <StatePanel title="No chips yet" body="Photograph each denomination once, so scans can read values." />
+                        <StatePanel title={i18n.events.shared.noChipsYet} body={i18n.events.shared.chipsWhy} />
                     </View>
                 ) : (
                     <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -178,15 +179,15 @@ function EventChips() {
                             <Icon name="layers" size={18} color={c.accentInk} />
                             <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>
                                 {where
-                                    ? `Saved as “${where} set” — offered again next time you play there.`
-                                    : 'Saved with this event — offered as a set when you create your next one.'}
+                                    ? i18n.events.eventChips.savedAsSet(i18n.events.chipSets.name(where))
+                                    : i18n.events.eventChips.savedWithEvent}
                             </Text>
                         </View>
                     </ScrollView>
                 )}
                 <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-                    <Button label="Photograph a chip" icon="camera" onPress={openCamera} />
-                    <Button label="Type a chip in" icon="pencil" variant="ghost" onPress={capture.addManual} />
+                    <Button label={i18n.events.eventChips.photograph} icon="camera" onPress={openCamera} />
+                    <Button label={i18n.events.shared.typeChipIn} icon="pencil" variant="ghost" onPress={capture.addManual} />
                 </View>
             </View>
         </KeyboardAvoidingView>

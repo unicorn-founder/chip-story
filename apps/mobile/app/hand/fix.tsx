@@ -22,6 +22,8 @@ import {
     problemSlots, setSlot, slotCard, slotSure, slotTitle, updateHandDraft, useHandDraft, usedCards,
     type HandDraft, type Slot,
 } from '@/lib/hand/store';
+import { t as tr } from '@/lib/i18n';
+import { playerName } from '@/lib/i18n/hand/names';
 
 export default function HandFixRoute() {
     return (
@@ -31,17 +33,17 @@ export default function HandFixRoute() {
     );
 }
 
-const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 function why(d: HandDraft): string {
+    const f = tr.hand.fix;
     const parts: string[] = [];
     const opp = d.players[1];
-    if (!opp.unknown && opp.cards.every((x) => !x)) parts.push('the opponent’s cards are never in the clip');
+    if (!opp.unknown && opp.cards.every((x) => !x)) parts.push(f.oppNeverShown);
     const missingBoard = d.board.filter((x) => !x).length;
-    if (missingBoard) parts.push(`${missingBoard === 1 ? 'one board card is' : `${missingBoard} board cards are`} missing`);
+    if (missingBoard) parts.push(f.boardMissing(missingBoard));
     const unsure = problemSlots(d).filter((s) => slotCard(d, s) && !slotSure(d, s)).length;
-    if (unsure) parts.push(`${unsure === 1 ? 'one card is' : `${unsure} cards are`} hard to read`);
-    const lead = parts.length ? parts.join(', ') : 'a few cards need a look';
-    return `${lead[0].toUpperCase()}${lead.slice(1)}. Tap each amber slot and pick the card — everything else is ready.`;
+    if (unsure) parts.push(f.hardToRead(unsure));
+    const lead = parts.length ? parts.join(', ') : f.aFew;
+    return `${lead[0].toUpperCase()}${lead.slice(1)}. ${f.tail}`;
 }
 
 function HandFix() {
@@ -55,7 +57,7 @@ function HandFix() {
     if (!d) {
         return (
             <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title="No hand in progress" actionLabel="Pick a clip" onAction={() => router.replace(HAND_ROUTES.pick)} />
+                <StatePanel title={tr.hand.noHand} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
             </View>
         );
     }
@@ -88,31 +90,31 @@ function HandFix() {
 
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title="Hand reel" onBack={() => router.back()} backIcon="close" />
+            <NavBar title={tr.hand.title} onBack={() => router.back()} backIcon="close" />
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 150 }]}>
                 <View style={s.warn}><Icon name="alert" size={24} color={c.amber} /></View>
                 <View style={{ gap: 8 }}>
-                    <Text style={t.displayM}>{problems.length ? `${COUNT[problems.length] ?? problems.length} card${problems.length === 1 ? ' needs' : 's need'} you` : 'All cards in'}</Text>
-                    <Text style={[t.bodyM, { color: c.textSecondary }]}>{problems.length ? why(d) : 'Every card is placed. You can still tap one to change it.'}</Text>
+                    <Text style={t.displayM}>{problems.length ? tr.hand.fix.needYou(problems.length) : tr.hand.fix.allIn}</Text>
+                    <Text style={[t.bodyM, { color: c.textSecondary }]}>{problems.length ? why(d) : tr.hand.fix.allPlaced}</Text>
                 </View>
 
                 <Card style={s.cards}>
                     {d.players.map((p, seat) => (
                         <View key={seat} style={s.line}>
-                            <Text style={[t.bodyM, s.lineLabel]} numberOfLines={1}>{p.me ? 'Me' : seat === 1 && p.name === 'Opponent' ? 'Opponent' : p.name}</Text>
+                            <Text style={[t.bodyM, s.lineLabel]} numberOfLines={1}>{p.me ? tr.hand.me : playerName(p.name)}</Text>
                             <CardRow>
                                 {p.unknown ? (
-                                    <Pressable onPress={() => updateHandDraft((x) => ({ ...x, players: x.players.map((q, i) => (i === seat ? { ...q, unknown: false } : q)) }))} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }} accessibilityRole="button" accessibilityLabel="Hand unknown. Tap to pick the cards">
+                                    <Pressable onPress={() => updateHandDraft((x) => ({ ...x, players: x.players.map((q, i) => (i === seat ? { ...q, unknown: false } : q)) }))} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }} accessibilityRole="button" accessibilityLabel={tr.hand.fix.unknownA11y}>
                                         <PlayingCard code={null} tone="back" />
                                         <PlayingCard code={null} tone="back" />
-                                        <Text style={[t.labelS, { color: c.textTertiary }]}>Unknown</Text>
+                                        <Text style={[t.labelS, { color: c.textTertiary }]}>{tr.hand.unknown}</Text>
                                     </Pressable>
                                 ) : [0, 1].map((index) => slotView({ kind: 'player', seat, index }))}
                             </CardRow>
                         </View>
                     ))}
                     <View style={s.line}>
-                        <Text style={[t.bodyM, s.lineLabel]}>Board</Text>
+                        <Text style={[t.bodyM, s.lineLabel]}>{tr.hand.board}</Text>
                         <CardRow>{[0, 1, 2, 3, 4].map((index) => slotView({ kind: 'board', index }))}</CardRow>
                     </View>
                 </Card>
@@ -128,7 +130,7 @@ function HandFix() {
                     >
                         <Icon name="pencil" size={18} color={c.textSecondary} />
                         <Text style={[t.bodyS, { flex: 1, color: c.textSecondary }]}>
-                            Opponent mucked? <Text style={{ color: c.accentInk }}>Mark the hand as unknown</Text> and the reel shows your cards only.
+                            {tr.hand.fix.muckedBefore}<Text style={{ color: c.accentInk }}>{tr.hand.fix.muckedLink}</Text>{tr.hand.fix.muckedAfter}
                         </Text>
                     </Pressable>
                 ) : null}
@@ -137,11 +139,11 @@ function HandFix() {
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
                 {problems.length ? (
                     <>
-                        <Button label={`Fill in ${problems.length} card${problems.length === 1 ? '' : 's'}`} onPress={() => setQueue(problems)} />
-                        <Button label="Continue without them" variant="ghost" onPress={() => router.replace(afterCardsFixed(d))} />
+                        <Button label={tr.hand.fix.fillIn(problems.length)} onPress={() => setQueue(problems)} />
+                        <Button label={tr.hand.fix.continueWithout} variant="ghost" onPress={() => router.replace(afterCardsFixed(d))} />
                     </>
                 ) : (
-                    <Button label="Continue" icon="check" onPress={() => router.replace(afterCardsFixed(d))} />
+                    <Button label={tr.common.continue} icon="check" onPress={() => router.replace(afterCardsFixed(d))} />
                 )}
             </View>
 
@@ -150,7 +152,7 @@ function HandFix() {
                 title={current ? slotTitle(d, current) : ''}
                 initial={current ? slotCard(d, current) : null}
                 used={used}
-                nextLabel={queue && queue.length > 1 ? `Next: ${slotTitle(d, queue[1]).split(' · ')[1]}` : 'Done'}
+                nextLabel={queue && queue.length > 1 ? tr.hand.next(slotTitle(d, queue[1]).split(' · ')[1]) : tr.common.done}
                 onPick={pick}
                 onClose={() => setQueue(null)}
             />

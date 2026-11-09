@@ -10,10 +10,11 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { font } from '@/constants/design';
-import { abbreviate, formatNumber } from '@/components/cs/layout';
-import { money, ordinal, type EventResult } from '@/services/events';
+import { abbreviate } from '@/components/cs/layout';
+import { formatNumber, t } from '@/lib/i18n';
+import { money, type EventResult } from '@/services/events';
 import { BASE_W, type ChartTheme } from './model';
-import { dateRange, daysPlayed, historyTo, type EditorData, type EditorSnap } from './data';
+import { dateRange, daysPlayed, historyTo, place, type EditorData, type EditorSnap } from './data';
 import { Graph } from './stickers';
 
 const CHART_SKINS: Record<ChartTheme, { bg: string; text: string; sub: string; line: string; tile: string }> = {
@@ -31,7 +32,7 @@ export function StoryBackground({ snap, photoUri, height }: { snap: EditorSnap |
     // A typed stack has no photo: a quiet dark card with the chip count big.
     return (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: '#111111', alignItems: 'center', justifyContent: 'center' }]}>
-            <Text style={{ fontFamily: font.monoMedium, fontSize: height * 0.012 + 8, color: '#4A4A4A', letterSpacing: 2 }}>TYPED STACK</Text>
+            <Text style={{ fontFamily: font.monoMedium, fontSize: height * 0.012 + 8, color: '#4A4A4A', letterSpacing: 2 }}>{t.editor.art.typedStack}</Text>
         </View>
     );
 }
@@ -43,10 +44,11 @@ export function ChartPoster({ data, theme, height }: { data: EditorData; theme: 
     const values = historyTo(data, last);
     const peak = values.length ? Math.max(...values) : 0;
     const net = ev.payout != null && ev.buy_in != null ? ev.payout - ev.buy_in : null;
+    const r = t.editor.results;
     const headline = ev.result
-        ? [ev.finish_place ? ordinal(ev.finish_place) : ev.result === 'busted' ? 'Busted' : null, net != null ? money(net, ev.currency ?? 'USD', true) : null].filter(Boolean).join(' · ')
+        ? [ev.finish_place ? place(ev.finish_place) : ev.result === 'busted' ? r.busted : null, net != null ? money(net, ev.currency ?? 'USD', true) : null].filter(Boolean).join(' · ')
         : last ? formatNumber(last.total_value) : '—';
-    const label = ev.result ? (ev.result === 'won' ? 'Won it' : ev.result === 'cashed' ? 'Finished' : 'Busted') : 'Current stack';
+    const label = ev.result ? (ev.result === 'won' ? r.wonIt : ev.result === 'cashed' ? r.finished : r.busted) : t.editor.art.currentStack;
     const accent = theme === 'violet' ? s.text : s.line;
     const chartH = Math.max(120, height * 0.36);
 
@@ -65,9 +67,9 @@ export function ChartPoster({ data, theme, height }: { data: EditorData; theme: 
             </View>
             {/* 260pt of row: three stats and the brand only fit with 12pt gaps. */}
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingBottom: 22, gap: 12 }}>
-                <PosterStat label="Buy-in" value={ev.buy_in != null ? money(ev.buy_in, ev.currency ?? 'USD') : '—'} skin={s} />
-                <PosterStat label="Peak" value={peak ? abbreviate(peak) : '—'} skin={s} />
-                <PosterStat label="Updates" value={String(data.snapshots.length)} skin={s} />
+                <PosterStat label={t.editor.art.buyIn} value={ev.buy_in != null ? money(ev.buy_in, ev.currency ?? 'USD') : '—'} skin={s} />
+                <PosterStat label={t.editor.art.peak} value={peak ? abbreviate(peak) : '—'} skin={s} />
+                <PosterStat label={t.editor.art.updates} value={formatNumber(data.snapshots.length)} skin={s} />
                 <Text style={{ marginLeft: 'auto', fontFamily: font.sansSemiBold, fontSize: 11, color: accent }} numberOfLines={1}>Poker Creator</Text>
             </View>
         </View>
@@ -84,9 +86,9 @@ function PosterStat({ label, value, skin }: { label: string; value: string; skin
 }
 
 const STAMP: Record<EventResult, { word: string; color: string }> = {
-    cashed: { word: 'Cashed', color: '#1F9D57' },
-    busted: { word: 'Busted', color: '#E5483B' },
-    won: { word: 'Won it', color: '#5D3BE7' },
+    cashed: { word: t.editor.results.cashed, color: '#1F9D57' },
+    busted: { word: t.editor.results.busted, color: '#E5483B' },
+    won: { word: t.editor.results.wonIt, color: '#5D3BE7' },
 };
 
 export function RecapCollage({ data, result, photos, height }: { data: EditorData; result: EventResult; photos: number; height: number }) {
@@ -119,17 +121,18 @@ export function RecapCollage({ data, result, photos, height }: { data: EditorDat
             </View>
 
             <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 22, height: photoArea, alignItems: 'center', justifyContent: 'center' }}>
-                <View style={{ transform: [{ rotate: '-8deg' }], borderWidth: 4, borderColor: stamp.color, borderRadius: 12, backgroundColor: 'rgba(245,245,245,0.94)', paddingHorizontal: 16, paddingVertical: 4 }}>
-                    <Text style={{ fontFamily: font.display, fontSize: 40, lineHeight: 48, letterSpacing: 2, color: stamp.color, textTransform: 'uppercase' }}>{stamp.word}</Text>
+                {/* Longer words (EN PREMIOS, ELIMINATO) shrink to fit rather than wrap. */}
+                <View style={{ maxWidth: BASE_W - 40, transform: [{ rotate: '-8deg' }], borderWidth: 4, borderColor: stamp.color, borderRadius: 12, backgroundColor: 'rgba(245,245,245,0.94)', paddingHorizontal: 16, paddingVertical: 4 }}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.display, fontSize: 40, lineHeight: 48, letterSpacing: 2, color: stamp.color, textTransform: 'uppercase' }}>{stamp.word}</Text>
                 </View>
             </View>
 
             <View style={{ position: 'absolute', left: 14, right: 14, bottom: 16, borderRadius: 16, backgroundColor: '#1F1F33', padding: 14, gap: 8 }}>
                 <Text style={{ fontFamily: font.sansSemiBold, fontSize: 15, color: '#F5F5F5' }} numberOfLines={1}>{ev.name}</Text>
                 <View style={{ flexDirection: 'row', gap: 16 }}>
-                    <RecapStat value={ev.finish_place ? ordinal(ev.finish_place) : result === 'busted' ? 'Out' : '—'} label={ev.field_size ? `of ${formatNumber(ev.field_size)}` : 'place'} />
-                    <RecapStat value={net != null ? money(net, ev.currency ?? 'USD', true) : '—'} label="net" accent={net != null && net >= 0} negative={net != null && net < 0} />
-                    <RecapStat value={`${daysPlayed(data)} ${daysPlayed(data) === 1 ? 'day' : 'days'}`} label="played" />
+                    <RecapStat value={ev.finish_place ? place(ev.finish_place) : result === 'busted' ? t.editor.art.out : '—'} label={ev.field_size ? t.editor.art.ofField(formatNumber(ev.field_size)) : t.editor.art.place} />
+                    <RecapStat value={net != null ? money(net, ev.currency ?? 'USD', true) : '—'} label={t.editor.art.net} accent={net != null && net >= 0} negative={net != null && net < 0} />
+                    <RecapStat value={t.editor.art.days(daysPlayed(data))} label={t.editor.art.played(daysPlayed(data))} />
                 </View>
             </View>
         </View>

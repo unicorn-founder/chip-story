@@ -5,6 +5,7 @@
 // recap); either way the whole event is loaded so stickers can show deltas,
 // the stack graph and averages. Screenshot builds use the demo fixtures.
 
+import { formatDate, formatNumber, t } from '@/lib/i18n';
 import { supabase } from '@/services/supabase';
 import type { EventResult, GameType } from '@/services/events';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
@@ -53,7 +54,7 @@ export async function loadEditorData({ snapshotId, eventId }: { snapshotId?: str
         if (error) throw error;
         id = data.event_id as string;
     }
-    if (!id) throw new Error('Nothing to edit.');
+    if (!id) throw new Error(t.editor.errors.nothingToEdit);
 
     const [ev, snaps] = await Promise.all([
         supabase.from('events').select(EVENT_COLUMNS).eq('id', id).single(),
@@ -106,10 +107,20 @@ export function dateRange(data: EditorData): string {
     const first = days[0] ?? data.event.date;
     const last = days[days.length - 1] ?? first;
     if (!first) return '';
-    const fmt = (d: string, opts: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', opts);
-    if (first === last) return fmt(first, { month: 'short', day: 'numeric' });
-    const sameMonth = first.slice(0, 7) === last.slice(0, 7);
-    return `${fmt(first, { month: 'short', day: 'numeric' })} – ${fmt(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`;
+    const fmt = (d: string, opts: Intl.DateTimeFormatOptions) => formatDate(new Date(`${d}T12:00:00`), opts);
+    const full: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+    if (first === last) return fmt(first, full);
+    if (first.slice(0, 7) !== last.slice(0, 7)) return `${fmt(first, full)} – ${fmt(last, full)}`;
+    // One month, written once: "Mar 3 – 5" where the month leads, "3–5 mars" / "3.–5. März" where the day does.
+    const dayFirst = fmt(first, full).match(/^\d+\.?/);
+    return dayFirst
+        ? `${dayFirst[0]}–${fmt(last, full)}`
+        : `${fmt(first, full)} – ${fmt(last, { day: 'numeric' })}`;
+}
+
+/** A finishing place in the app's language: 1st · 1. · 1.º · 1er. */
+export function place(n: number): string {
+    return `${formatNumber(n)}${t.editor.art.ordinalSuffix(n)}`;
 }
 
 export function daysPlayed(data: EditorData): number {

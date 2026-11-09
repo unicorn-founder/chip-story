@@ -13,6 +13,7 @@ import { font, radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Panel } from '@/components/editor/chrome';
 import { clock } from '@/lib/hand/timeline';
+import { t } from '@/lib/i18n';
 
 export interface PickedAsset {
     /** file:// URI. */
@@ -58,11 +59,11 @@ export function LibraryPanel({ kind, title, hint, onPick, onDone }: {
     return (
         <Panel tabs={[{ key: kind, label: title }]} tab={kind} onTab={() => {}} onDone={onDone}>
             <View style={{ paddingTop: 10, gap: 10, flex: 1 }}>
-                <Text style={[s.hint, { color: c.textSecondary }]}>{denied ? 'Allow photo access in Settings to use your own photos and videos.' : hint}</Text>
+                <Text style={[s.hint, { color: c.textSecondary }]}>{denied ? t.hand.library.denied : hint}</Text>
                 {!assets && !denied ? <ActivityIndicator color={c.accentInk} /> : null}
                 <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.grid}>
                     {assets?.map((a) => (
-                        <Pressable key={a.id} onPress={() => void pick(a)} style={[s.cell, { backgroundColor: c.raised }]} accessibilityLabel={`Add ${a.filename}`}>
+                        <Pressable key={a.id} onPress={() => void pick(a)} style={[s.cell, { backgroundColor: c.raised }]} accessibilityLabel={t.hand.library.add(a.filename)}>
                             <Image source={{ uri: a.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
                             {kind === 'video' ? <Text style={s.length}>{clock(a.duration)}</Text> : null}
                             {busy === a.id ? <View style={[StyleSheet.absoluteFill, s.busy]}><ActivityIndicator color="#FFFFFF" /></View> : null}

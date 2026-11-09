@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { t as i18n } from '@/lib/i18n';
 import type { Palette, TypeScale } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Button } from '@/components/cs/controls';
@@ -67,7 +68,7 @@ function ChipSetup({ eventId, onClose, onComplete }: Props) {
         } catch (e) {
             console.error('chip setup save error:', e);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-            Alert.alert('Save failed', e instanceof Error ? e.message : 'Something went wrong.');
+            Alert.alert(i18n.events.shared.saveFailed, e instanceof Error ? e.message : i18n.common.somethingWentWrong);
         } finally {
             setSaving(false);
         }
@@ -78,18 +79,16 @@ function ChipSetup({ eventId, onClose, onComplete }: Props) {
     return (
         <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={[s.fill, { paddingTop: insets.top }]}>
-                <NavBar title="Set up chips" subtitle={here?.name} onBack={onClose} backIcon="close" right={null} />
+                <NavBar title={i18n.events.select.setUpChips} subtitle={here?.name} onBack={onClose} backIcon="close" right={null} />
                 <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                     <View style={{ gap: 6 }}>
-                        <Text style={t.displayM}>Chips</Text>
-                        <Text style={[t.bodyS, { color: c.textSecondary }]}>
-                            Photograph each denomination once, so scans can read values. Same casino as before? Reuse your set.
-                        </Text>
+                        <Text style={t.displayM}>{i18n.events.addEvent.chips}</Text>
+                        <Text style={[t.bodyS, { color: c.textSecondary }]}>{i18n.events.shared.chipsIntro}</Text>
                     </View>
                     <ChipsSetup capture={capture} sets={sets} appliedSet={appliedSet} onUseSet={applySet} />
                 </ScrollView>
                 <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-                    <Button label="Done" onPress={() => void save()} loading={saving} disabled={!canSave} />
+                    <Button label={i18n.common.done} onPress={() => void save()} loading={saving} disabled={!canSave} />
                 </View>
             </View>
         </KeyboardAvoidingView>

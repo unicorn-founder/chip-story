@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Serve per fotografare il tuo stack di fiches.",
+    "NSPhotoLibraryUsageDescription": "Necessario per condividere immagini su Instagram e in altre app.",
+    "NSPhotoLibraryAddUsageDescription": "Necessario per salvare immagini e condividerle su Instagram e in altre app.",
+    "NSLocationWhenInUseUsageDescription": "Serve per precompilare il luogo dell’evento.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Consenti a Poker Creator AI di accedere alla tua posizione.",
+    "NSLocationAlwaysUsageDescription": "Consenti a Poker Creator AI di accedere alla tua posizione.",
+    "NSMicrophoneUsageDescription": "Poker Creator AI usa il microfono per registrare voci fuori campo per i reel delle tue mani.",
+    "NSMotionUsageDescription": "Consenti a Poker Creator AI di accedere ai dati di movimento del dispositivo."
+  }
+}

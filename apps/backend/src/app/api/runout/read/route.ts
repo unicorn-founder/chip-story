@@ -5,9 +5,11 @@
 // overlay and composites the video on-device; this route never sees the video,
 // only a frame mosaic the client built from it (see app/lib/runout/read-runout).
 //
-//   POST { mosaicUrl, fps, cols, frameCount, jobId?, notify? }
+//   POST { mosaicUrl, fps, cols, frameCount, jobId?, notify?, lang? }
 //   `notify`: the app has a push token and wants a push when the read is done
 //   (lib/push.ts) — it can't post its own once iOS has suspended it.
+//   `lang`: the app's language, which that push is written in (en, de, es,
+//   it, fr or pt; English for anything else).
 //   With the eval key, also { model, overviewModel, zoomModel, zoom, effort,
 //   verifyCrops } to A/B the reader without a restart.
 //
@@ -83,6 +85,37 @@ async function signedInUser(req: NextRequest): Promise<string | null> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The push when a read is done, in each language the app speaks (as its own local notification says it). */
+const PUSH = {
+    en: {
+        ready: { title: 'Your hand reel is ready', body: 'The cards are read. Check them and post it.' },
+        failed: { title: 'We couldn’t read that clip', body: 'Open Poker Creator to try again or fill in the cards.' },
+    },
+    de: {
+        ready: { title: 'Dein Hand-Reel ist fertig', body: 'Die Karten sind gelesen. Prüf sie und poste es.' },
+        failed: { title: 'Wir konnten den Clip nicht lesen', body: 'Öffne Poker Creator, um es noch mal zu versuchen oder die Karten einzutragen.' },
+    },
+    es: {
+        ready: { title: 'Tu reel de la mano está listo', body: 'Ya leímos las cartas. Revísalas y publícalo.' },
+        failed: { title: 'No pudimos leer ese clip', body: 'Abre Poker Creator para intentarlo de nuevo o rellenar las cartas.' },
+    },
+    it: {
+        ready: { title: 'Il tuo reel della mano è pronto', body: 'Le carte sono state lette. Controllale e pubblicalo.' },
+        failed: { title: 'Non siamo riusciti a leggere quel clip', body: 'Apri Poker Creator per riprovare o inserire le carte.' },
+    },
+    fr: {
+        ready: { title: 'Ton reel de la main est prêt', body: 'Les cartes sont lues. Vérifie-les et publie-le.' },
+        failed: { title: 'Impossible de lire ce clip', body: 'Ouvre Poker Creator pour réessayer ou saisir les cartes.' },
+    },
+    pt: {
+        ready: { title: 'Seu reel da mão está pronto', body: 'As cartas foram lidas. Confira e poste.' },
+        failed: { title: 'Não conseguimos ler esse clipe', body: 'Abra o Poker Creator para tentar de novo ou preencher as cartas.' },
+    },
+} as const;
+
+type PushLang = keyof typeof PUSH;
+const PUSH_LANGS = Object.keys(PUSH) as PushLang[];
+
 /**
  * Keeps a read's outcome for the app to collect (table runout_reads): iOS
  * suspends the app soon after it leaves the foreground, which drops the stream
@@ -108,6 +141,7 @@ export async function POST(req: NextRequest) {
     const { mosaicUrl } = body;
     const jobId = typeof body.jobId === 'string' && UUID.test(body.jobId) ? body.jobId : null;
     const fps = Number(body.fps), cols = Number(body.cols), frameCount = Number(body.frameCount);
+    const lang: PushLang = PUSH_LANGS.includes(body.lang) ? body.lang : 'en';
 
     // Bookkeeping never stops a read: if usage can't be recorded, it's logged and the read goes ahead.
     const use = userId ? await takeUsage(userId, 'reel').catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
@@ -122,9 +156,7 @@ export async function POST(req: NextRequest) {
     if (body.notify === true && userId && jobId) {
         after(async () => {
             const ok = await outcome;
-            await pushToUser(userId, ok
-                ? { title: 'Your hand reel is ready', body: 'The cards are read. Check them and post it.', data: { url: '/hand/reading', draftId: jobId } }
-                : { title: 'We couldn’t read that clip', body: 'Open Poker Creator to try again or fill in the cards.', data: { url: '/hand/reading', draftId: jobId } });
+            await pushToUser(userId, { ...PUSH[lang][ok ? 'ready' : 'failed'], data: { url: '/hand/reading', draftId: jobId } });
         });
     }
 

@@ -18,14 +18,14 @@ import { SectionLabel } from '@/components/cs/layout';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { deleteDraft, layersOf, openDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
 import { frameUri } from '@/lib/hand/video';
+import { formatDate, formatTime, t } from '@/lib/i18n';
 
 function when(ms: number | undefined): string {
     if (!ms) return '';
     const d = new Date(ms);
     const today = new Date();
-    const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    if (d.toDateString() === today.toDateString()) return t.hand.drafts.today(formatTime(d));
+    return formatDate(d, { day: 'numeric', month: 'short' });
 }
 
 /** Picks a draft up where it was left: the reading screen, the card fix-up or the editor. */
@@ -39,13 +39,13 @@ export function openHandDraft(router: ReturnType<typeof useRouter>, d: HandDraft
 /** Long-press on a draft: delete it with its copy of the clip, after asking. */
 export function confirmDeleteHandDraft(d: HandDraft) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    Alert.alert('Delete this draft?', 'The reel and its copy of the clip are removed. The video stays in Photos.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteDraft(d.id) },
+    Alert.alert(t.hand.drafts.deleteTitle, t.hand.drafts.deleteBody, [
+        { text: t.common.cancel, style: 'cancel' },
+        { text: t.common.delete, style: 'destructive', onPress: () => deleteDraft(d.id) },
     ]);
 }
 
-export function HandDraftsRow({ title = 'Hand reel drafts', drafts: only }: { title?: string; drafts?: HandDraft[] } = {}) {
+export function HandDraftsRow({ title = t.hand.drafts.title, drafts: only }: { title?: string; drafts?: HandDraft[] } = {}) {
     const all = useHandDrafts();
     const drafts = only ?? all;
     const router = useRouter();
@@ -72,10 +72,10 @@ function DraftTile({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => v
     const hook = layersOf(d).find((l) => l.kind === 'text');
     const step = d.read.step;
     const busy = step !== 'done' && step !== 'error';
-    const status = busy ? 'Reading the cards' : step === 'error' ? 'Couldn’t read it' : when(d.updatedAt);
+    const status = busy ? t.hand.readingCards : step === 'error' ? t.hand.couldntRead : when(d.updatedAt);
     return (
         <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 118, gap: 6 }}
-            accessibilityRole="button" accessibilityLabel={`Hand reel draft${hook?.kind === 'text' ? `: ${hook.text}` : ''}. ${status}. Long-press to delete.`}>
+            accessibilityRole="button" accessibilityLabel={t.hand.drafts.a11y(hook?.kind === 'text' ? hook.text : null, status)}>
             <View style={[s.tile, { backgroundColor: c.raised }]}>
                 {thumb ? <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.18)' }]} />

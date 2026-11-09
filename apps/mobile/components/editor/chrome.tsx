@@ -17,6 +17,7 @@ import { Image as ExpoImage } from 'expo-image';
 import { font } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
+import { t } from '@/lib/i18n';
 import { FORMAT_RATIO, type El, type Format, type StickerKind, type Template } from './model';
 
 const WHITE = '#FFFFFF';
@@ -59,23 +60,23 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
     const s = useS();
     return (
         <View style={s.topBar}>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close" style={s.topIcon}>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel={t.common.close} style={s.topIcon}>
                 <Icon name="close" size={24} color={e.fg} />
             </Pressable>
             <View style={{ flex: 1 }} />
             {format && onFormat && !textOpen ? (
-                <Pressable onPress={onFormat} style={s.formatPill} accessibilityLabel="Format">
+                <Pressable onPress={onFormat} style={s.formatPill} accessibilityLabel={t.editor.chrome.format}>
                     <Text style={s.formatText}>{FORMAT_RATIO[format]}</Text>
                     <Icon name="chevron-down" size={12} color={e.fg} />
                 </Pressable>
             ) : null}
             {onSave && !textOpen ? (
                 <Pressable onPress={onSave} disabled={exportDisabled} style={[s.export, { backgroundColor: e.track, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
-                    <Text style={[s.exportText, { color: e.fg }]}>Save</Text>
+                    <Text style={[s.exportText, { color: e.fg }]}>{t.common.save}</Text>
                 </Pressable>
             ) : null}
             <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
-                <Text style={s.exportText}>{textOpen ? 'Done' : 'Export'}</Text>
+                <Text style={s.exportText}>{textOpen ? t.common.done : t.editor.chrome.export}</Text>
             </Pressable>
         </View>
     );
@@ -96,22 +97,22 @@ export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscr
     return (
         <View style={s.playback}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                <Pressable onPress={onFullscreen} hitSlop={10} accessibilityLabel="Preview full screen">
+                <Pressable onPress={onFullscreen} hitSlop={10} accessibilityLabel={t.editor.chrome.previewFullScreen}>
                     <Icon name="maximize" size={20} color={e.fg} />
                 </Pressable>
                 {onPlay ? <Text style={s.playbackLabel}>{label}</Text> : null}
             </View>
             {onPlay ? (
-                <Pressable onPress={onPlay} hitSlop={12} style={s.play} accessibilityLabel={playing ? 'Pause' : 'Play'}>
+                <Pressable onPress={onPlay} hitSlop={12} style={s.play} accessibilityLabel={playing ? t.editor.chrome.pause : t.editor.chrome.play}>
                     <Icon name={playing ? 'pause' : 'play'} size={22} color={e.fg} />
                 </Pressable>
             ) : <Text style={s.playbackLabel}>{label}</Text>}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
                 {extra}
-                <Pressable onPress={onUndo} disabled={!canUndo} hitSlop={10} accessibilityLabel="Undo">
+                <Pressable onPress={onUndo} disabled={!canUndo} hitSlop={10} accessibilityLabel={t.editor.chrome.undo}>
                     <Icon name="undo" size={20} color={canUndo ? e.fg : e.faint} />
                 </Pressable>
-                <Pressable onPress={onRedo} disabled={!canRedo} hitSlop={10} accessibilityLabel="Redo">
+                <Pressable onPress={onRedo} disabled={!canRedo} hitSlop={10} accessibilityLabel={t.editor.chrome.redo}>
                     <Icon name="redo" size={20} color={canRedo ? e.fg : e.faint} />
                 </Pressable>
             </View>
@@ -121,15 +122,12 @@ export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscr
 
 // ── Timeline ──────────────────────────────────────────────────────────
 
-const KIND: Record<StickerKind, string> = {
-    stack: 'Stack', event: 'Event', graph: 'Stack graph', bb: 'Big blinds', players: 'Players left', strip: 'Stats strip',
-    chips: 'Chips', notes: 'Note', time: 'Time', result: 'Result', badge: 'Badge',
-};
+const KIND: Record<StickerKind, string> = { ...t.editor.kinds, chips: t.editor.art.chips };
 
 export function layerLabel(el: El): string {
     if (el.type === 'text') return el.text.replace(/\s+/g, ' ');
     if (el.type === 'gif') return 'GIF';
-    return el.kind === 'badge' ? el.label ?? 'Badge' : KIND[el.kind];
+    return el.kind === 'badge' ? el.label ?? KIND.badge : KIND[el.kind];
 }
 
 const TEMPLATE_ICON: Record<Template, IconName> = { story: 'image', chart: 'trending-up', recap: 'trophy' };
@@ -157,11 +155,11 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                 </View>
             ) : null}
             <View style={s.mainRow}>
-                <Pressable onPress={onCover} style={s.cover} accessibilityLabel="Templates">
+                <Pressable onPress={onCover} style={s.cover} accessibilityLabel={t.editor.tools.templates}>
                     {thumb ? <ExpoImage source={{ uri: thumb }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     <View style={s.coverShade} />
                     <Icon name={TEMPLATE_ICON[template]} size={14} color="#FFFFFF" />
-                    <Text style={s.coverText}>Cover</Text>
+                    <Text style={s.coverText} numberOfLines={1}>{t.editor.chrome.cover}</Text>
                 </Pressable>
                 <View style={s.strip}>
                     {Array.from({ length: 6 }, (_, i) => (
@@ -174,7 +172,7 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                         </View>
                     ))}
                 </View>
-                <Pressable onPress={onAdd} style={s.add} accessibilityLabel="Add a sticker">
+                <Pressable onPress={onAdd} style={s.add} accessibilityLabel={t.editor.chrome.addSticker}>
                     <Icon name="plus" size={22} color={c.canvas} />
                 </Pressable>
             </View>
@@ -182,13 +180,13 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
                 {layers.length === 0 ? (
                     <Pressable onPress={onAdd} style={s.addLayer}>
                         <Icon name="plus" size={14} color={e.muted} />
-                        <Text style={s.addLayerText}>Add text, a sticker or a GIF</Text>
+                        <Text style={s.addLayerText} numberOfLines={1}>{t.editor.chrome.addLayer}</Text>
                     </Pressable>
                 ) : layers.map((el) => {
                     const on = el.id === selectedId;
                     const tint = el.type === 'text' ? '#7C5CFF' : el.type === 'gif' ? '#3A6FD8' : '#5D3BE7';
                     return (
-                        <Pressable key={el.id} onPress={() => onSelect(el.id)} accessibilityLabel={`Select ${layerLabel(el)}`}
+                        <Pressable key={el.id} onPress={() => onSelect(el.id)} accessibilityLabel={t.editor.layer.select(layerLabel(el))}
                             style={[s.bar, { backgroundColor: on ? tint : `${tint}B3` }, on && s.barOn]}>
                             {on ? <View style={[s.handle, { left: 0 }]} /> : null}
                             {el.type === 'gif' ? <ExpoImage source={{ uri: el.uri }} style={s.barThumb} contentFit="cover" /> : (
@@ -216,7 +214,7 @@ export function Toolbar({ items, onPress, onBack }: { items: ToolItem[]; onPress
     return (
         <View style={s.toolbar}>
             {onBack ? (
-                <Pressable onPress={onBack} style={s.back} accessibilityLabel="Back to tools">
+                <Pressable onPress={onBack} style={s.back} accessibilityLabel={t.editor.chrome.backToTools}>
                     <Icon name="chevron-left" size={18} color={e.fg} />
                     <View style={{ marginLeft: -12 }}><Icon name="chevron-left" size={18} color={e.fg} /></View>
                 </Pressable>
@@ -256,7 +254,7 @@ export function Panel<T extends string>({ tabs, tab, onTab, onDone, children }: 
                         </Pressable>
                     ))}
                 </ScrollView>
-                <Pressable onPress={onDone} hitSlop={12} accessibilityLabel="Done">
+                <Pressable onPress={onDone} hitSlop={12} accessibilityLabel={t.common.done}>
                     <Icon name="check" size={24} color={e.fg} />
                 </Pressable>
             </View>

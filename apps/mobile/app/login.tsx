@@ -27,8 +27,27 @@ import { BrandChip, Glow } from '@/components/cs/art';
 import { Icon } from '@/components/cs/icon';
 import { TextField } from '@/components/cs/text-field';
 import { Headline } from '@/components/onboarding/step-shell';
+import { t as i18n } from '@/lib/i18n';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const copy = i18n.account.login;
+
+/** Supabase's auth error in the app's language; one it doesn't know passes through as it came. */
+function authErrorText(error: { code?: string; message: string }): string {
+    switch (error.code) {
+        case 'invalid_credentials': return copy.errors.invalidCredentials;
+        case 'user_already_exists':
+        case 'email_exists': return copy.errors.emailExists;
+        case 'weak_password': return copy.errors.weakPassword;
+        case 'email_not_confirmed': return copy.errors.emailNotConfirmed;
+        case 'email_address_invalid':
+        case 'validation_failed': return copy.errors.invalidEmail;
+        case 'over_request_rate_limit':
+        case 'over_email_send_rate_limit': return copy.errors.tooManyTries;
+        default: return error.message;
+    }
+}
 
 export default function LoginScreen() {
     return (
@@ -116,14 +135,14 @@ function Login() {
             }
         } catch (e: any) {
             console.error('Google login error:', e);
-            setError('Google sign in failed. Please try again.');
+            setError(copy.googleFailed);
         }
     }
 
     async function handleEmailAuth() {
         setError('');
         if (!email.trim() || !password.trim()) {
-            setError('Please enter your email and password.');
+            setError(copy.missingFields);
             return;
         }
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -133,9 +152,9 @@ function Login() {
                 ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
                 : await supabase.auth.signUp({ email: email.trim(), password });
 
-            if (authError) setError(authError.message);
+            if (authError) setError(authErrorText(authError));
         } catch {
-            setError('Something went wrong. Please try again.');
+            setError(i18n.common.somethingWentWrongRetry);
         } finally {
             setLoading(false);
         }
@@ -157,7 +176,7 @@ function Login() {
                     ) : (
                         <IconButton
                             icon="chevron-left"
-                            accessibilityLabel="Back"
+                            accessibilityLabel={i18n.common.back}
                             onPress={() => (router.canGoBack() ? router.back() : router.replace('/onboarding'))}
                         />
                     )}
@@ -169,32 +188,28 @@ function Login() {
                 </View>
 
                 <View style={styles.header}>
-                    {afterPurchase && <Badge label="Pro unlocked" tone="solid" dot />}
+                    {afterPurchase && <Badge label={i18n.account.shared.proUnlocked} tone="solid" dot />}
                     {afterPurchase && signup ? (
-                        <Headline text={'One last step:\nsave your stacks.'} italic="save your stacks." />
+                        <Headline text={copy.afterPurchaseTitle} italic={copy.afterPurchaseAccent} />
                     ) : (
-                        <Headline text={signup ? 'Create your\naccount.' : 'Welcome\nback.'} italic={signup ? 'account.' : 'back.'} />
+                        <Headline text={signup ? copy.signUpTitle : copy.signInTitle} italic={signup ? copy.signUpAccent : copy.signInAccent} />
                     )}
                     <Text style={[t.bodyL, { color: c.textSecondary }]}>
-                        {afterPurchase
-                            ? signup
-                                ? 'Your subscription is active. Create an account so your events and stacks are saved and on every device.'
-                                : 'Sign in and your subscription moves to your account.'
-                            : 'Track your chips. Tell your story.'}
+                        {afterPurchase ? (signup ? copy.afterPurchaseSignUp : copy.afterPurchaseSignIn) : copy.tagline}
                     </Text>
                 </View>
 
                 <View style={styles.form}>
                     {Platform.OS === 'ios' && (
                         <Button
-                            label="Continue with Apple"
+                            label={copy.apple}
                             variant="light"
                             iconNode={<Icon name="apple" size={20} color={c.canvas} />}
                             onPress={handleAppleLogin}
                         />
                     )}
                     <Button
-                        label="Continue with Google"
+                        label={copy.google}
                         variant="secondary"
                         iconNode={<Icon name="google" size={20} />}
                         onPress={handleGoogleLogin}
@@ -202,13 +217,13 @@ function Login() {
 
                     <View style={styles.orRow}>
                         <View style={styles.orLine} />
-                        <Text style={[t.overline, { color: c.textTertiary }]}>or with email</Text>
+                        <Text style={[t.overline, { color: c.textTertiary }]}>{copy.orEmail}</Text>
                         <View style={styles.orLine} />
                     </View>
 
                     <TextField
-                        label="Email"
-                        placeholder="you@example.com"
+                        label={copy.email}
+                        placeholder={copy.emailPlaceholder}
                         value={email}
                         onChangeText={setEmail}
                         autoCapitalize="none"
@@ -219,8 +234,8 @@ function Login() {
                     />
                     <TextField
                         ref={passwordRef}
-                        label="Password"
-                        placeholder={signup ? 'Create a password' : 'Your password'}
+                        label={copy.password}
+                        placeholder={signup ? copy.newPassword : copy.yourPassword}
                         value={password}
                         onChangeText={setPassword}
                         secureTextEntry
@@ -231,11 +246,11 @@ function Login() {
                     />
 
                     <View style={{ gap: 14, paddingTop: 6, alignItems: 'center' }}>
-                        <Button label={signup ? 'Create account' : 'Sign in'} onPress={handleEmailAuth} loading={loading} disabled={loading} />
+                        <Button label={signup ? copy.createAccount : i18n.common.signIn} onPress={handleEmailAuth} loading={loading} disabled={loading} />
                         <Pressable onPress={() => { setError(''); setMode((m) => (m === 'login' ? 'signup' : 'login')); }} hitSlop={8}>
                             <Text style={[t.bodyM, { color: c.textSecondary }]}>
-                                {signup ? 'Already have an account? ' : "Don't have an account? "}
-                                <Text style={{ fontFamily: font.sansSemiBold, color: c.accentInk }}>{signup ? 'Sign in' : 'Sign up'}</Text>
+                                {signup ? copy.haveAccount : copy.noAccount}
+                                <Text style={{ fontFamily: font.sansSemiBold, color: c.accentInk }}>{signup ? i18n.common.signIn : copy.signUp}</Text>
                             </Text>
                         </Pressable>
                     </View>
@@ -244,10 +259,11 @@ function Login() {
                 <View style={{ flex: 1, minHeight: 24 }} />
 
                 <Text style={[t.bodyS, styles.legal]}>
-                    By continuing, you agree to our{' '}
-                    <Text style={styles.legalLink} onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}>Terms of Service</Text>
-                    {' '}and{' '}
-                    <Text style={styles.legalLink} onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}>Privacy Policy</Text>.
+                    {copy.legalBefore}
+                    <Text style={styles.legalLink} onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)}>{i18n.account.shared.terms}</Text>
+                    {copy.legalBetween}
+                    <Text style={styles.legalLink} onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}>{i18n.account.shared.privacy}</Text>
+                    {copy.legalAfter}
                 </Text>
             </ScrollView>
         </KeyboardAvoidingView>

@@ -9,16 +9,13 @@
 
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { t } from '@/lib/i18n';
 
 export type EquityAnim = 'count' | 'roll' | 'pop' | 'fade' | 'none';
 
-export const EQUITY_ANIMS: { id: EquityAnim; label: string }[] = [
-    { id: 'count', label: 'Count' },
-    { id: 'roll', label: 'Roll' },
-    { id: 'pop', label: 'Pop' },
-    { id: 'fade', label: 'Fade' },
-    { id: 'none', label: 'None' },
-];
+/** Each kind, named in the app's language. */
+export const EQUITY_ANIMS: { id: EquityAnim; label: string }[] = (['count', 'roll', 'pop', 'fade', 'none'] as const)
+    .map((id) => ({ id, label: t.reel.motion[id] }));
 
 export const DEFAULT_EQUITY_ANIM: EquityAnim = 'count';
 

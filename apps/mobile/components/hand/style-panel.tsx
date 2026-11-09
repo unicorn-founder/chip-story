@@ -28,10 +28,13 @@ import {
 import { EQUITY_ANIMS, setEquityAnim, useEquityAnim, type EquityAnim } from '@/lib/hand/motion';
 import { useKits, type Kit } from '@/lib/hand/kits';
 import { DENSITY_STOPS, densityLabel } from '@/lib/hand/density';
+import { formatNumber, t } from '@/lib/i18n';
+import { poker } from '@/lib/i18n/poker';
 
 export type StyleTab = 'kit' | 'presets' | 'hook' | 'overlay' | 'stamp';
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
+const pct = (v: number) => formatNumber(v, { style: 'percent', maximumFractionDigits: 0 });
+const L = t.hand.style;
 
 export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOverlay, hookSize, overlaySize, onSize, onSlide, textScope, onEquityAnim, kitId, onKit, density, onDensity, pieces }: {
     tab: StyleTab; onTab: (t: StyleTab) => void; onDone: () => void;
@@ -69,7 +72,7 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
         </SliderRow>
     );
     const size = (part: 'hook' | 'overlay', value: number | null) => value === null ? null : (
-        <SliderRow label="Size">
+        <SliderRow label={L.size}>
             <Slider value={value} min={0.5} max={1.8} mark={1} format={pct} onChange={(z) => onSize(part, z, true)} onSlide={onSlide} />
         </SliderRow>
     );
@@ -81,7 +84,7 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
     }
 
     function save() {
-        const n = name.trim() || `My style ${mine.length + 1}`;
+        const n = name.trim() || L.myStyle(mine.length + 1);
         const saved = saveMyStyle(style, n);
         onStyle(() => saved);
         setName('');
@@ -90,7 +93,7 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
 
     return (
         <Panel
-            tabs={[{ key: 'kit', label: 'Kit' }, { key: 'presets', label: 'Presets' }, { key: 'hook', label: 'Text' }, { key: 'overlay', label: 'Overlay' }, { key: 'stamp', label: 'Stamp' }]}
+            tabs={[{ key: 'kit', label: L.tabs.kit }, { key: 'presets', label: L.tabs.presets }, { key: 'hook', label: L.tabs.hook }, { key: 'overlay', label: L.tabs.overlay }, { key: 'stamp', label: L.tabs.stamp }]}
             tab={tab} onTab={onTab} onDone={onDone}
         >
             <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 16, gap: 14 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -104,27 +107,27 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
                             {[...PRESETS, ...mine].map((p) => (
                                 <PresetTile key={p.id} preset={p} on={style.id === p.id}
                                     onPress={() => apply(p)}
-                                    onLongPress={p.id.startsWith('mine:') ? () => Alert.alert(`Delete “${p.name}”?`, undefined, [
-                                        { text: 'Cancel', style: 'cancel' },
-                                        { text: 'Delete', style: 'destructive', onPress: () => deleteMyStyle(p.id) },
+                                    onLongPress={p.id.startsWith('mine:') ? () => Alert.alert(L.deleteStyle(p.name), undefined, [
+                                        { text: t.common.cancel, style: 'cancel' },
+                                        { text: t.common.delete, style: 'destructive', onPress: () => deleteMyStyle(p.id) },
                                     ]) : undefined} />
                             ))}
                         </ScrollView>
                         <View style={s.saveRow}>
-                            <TextInput value={name} onChangeText={setName} placeholder="Name this look" placeholderTextColor={c.textTertiary}
+                            <TextInput value={name} onChangeText={setName} placeholder={L.namePlaceholder} placeholderTextColor={c.textTertiary}
                                 maxLength={24} style={s.input} returnKeyType="done" onSubmitEditing={save} />
                             <Pressable onPress={save} style={s.saveBtn} accessibilityRole="button">
-                                <Text style={s.saveText}>Save style</Text>
+                                <Text style={s.saveText}>{L.saveStyle}</Text>
                             </Pressable>
                         </View>
-                        <Text style={s.hint}>Saved styles are reused for every new reel. Long-press one of yours to delete it.</Text>
+                        <Text style={s.hint}>{L.savedHint}</Text>
                     </>
                 ) : null}
 
                 {tab === 'hook' ? (
                     <>
-                        <Text style={s.hint}>{textScope === 'one' ? 'Styling the selected text.' : 'Every text without its own look. Tap a text to style just that one.'}</Text>
-                        <Row label="Font">
+                        <Text style={s.hint}>{textScope === 'one' ? L.textOne : L.textAll}</Text>
+                        <Row label={L.font}>
                             {TEXT_FONTS.map((f) => (
                                 <Chip key={f.key} on={style.hook.font === f.key} onPress={() => set('hook', { font: f.key as HookFont })}>
                                     <ChipText on={style.hook.font === f.key} style={TEXT_FAMILY[f.key]}>{f.label}</ChipText>
@@ -133,44 +136,44 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
                             <Chip on={style.hook.caps} onPress={() => set('hook', { caps: !style.hook.caps })}><ChipText on={style.hook.caps}>AA</ChipText></Chip>
                         </Row>
                         {size('hook', hookSize)}
-                        <ColorRow label="Text" value={style.hook.color} onChange={(v) => set('hook', { color: v ?? '#FFFFFF' })} />
-                        <ColorRow label="Box" value={style.hook.bg} onChange={(v) => set('hook', { bg: v })} allowNone />
-                        {style.hook.bg ? opacity('Box opacity', style.hook.bgOpacity, (a) => set('hook', { bgOpacity: a }, true)) : null}
-                        {opacity('Hook opacity', style.hook.alpha, (a) => set('hook', { alpha: a }, true))}
+                        <ColorRow label={L.text} value={style.hook.color} onChange={(v) => set('hook', { color: v ?? '#FFFFFF' })} />
+                        <ColorRow label={L.box} value={style.hook.bg} onChange={(v) => set('hook', { bg: v })} allowNone />
+                        {style.hook.bg ? opacity(L.boxOpacity, style.hook.bgOpacity, (a) => set('hook', { bgOpacity: a }, true)) : null}
+                        {opacity(L.hookOpacity, style.hook.alpha, (a) => set('hook', { alpha: a }, true))}
                     </>
                 ) : null}
 
                 {tab === 'overlay' ? (
                     <>
-                        <Text style={s.hint}>{overlay ? 'Colours apply to every runout overlay; layout and size to the selected one.' : 'Colours apply to every runout overlay. Tap one to change its layout or size.'}</Text>
+                        <Text style={s.hint}>{overlay ? L.overlayOne : L.overlayAll}</Text>
                         {overlay ? (
-                            <Row label="Layout">
+                            <Row label={L.layout}>
                                 {(['card', 'strip'] as const).map((o) => (
-                                    <Chip key={o} on={overlay === o} onPress={() => onOverlay(o)}><ChipText on={overlay === o}>{o[0].toUpperCase() + o.slice(1)}</ChipText></Chip>
+                                    <Chip key={o} on={overlay === o} onPress={() => onOverlay(o)}><ChipText on={overlay === o}>{t.hand[o]}</ChipText></Chip>
                                 ))}
                             </Row>
                         ) : null}
                         {size('overlay', overlaySize)}
-                        <Row label="Equity animation · for every reel">
+                        <Row label={L.equityAnim}>
                             {EQUITY_ANIMS.map((a) => (
                                 <Chip key={a.id} on={equityAnim === a.id} onPress={() => { setEquityAnim(a.id); onEquityAnim?.(a.id); }}>
                                     <ChipText on={equityAnim === a.id}>{a.label}</ChipText>
                                 </Chip>
                             ))}
                         </Row>
-                        <ColorRow label="Background" value={style.overlay.bg} onChange={(v) => set('overlay', { bg: v ?? '#000000' })} />
-                        {opacity('Background opacity', style.overlay.opacity, (a) => set('overlay', { opacity: a }, true))}
-                        {opacity('Overlay opacity · cards and text too', style.overlay.alpha, (a) => set('overlay', { alpha: a }, true))}
-                        <ColorRow label="Text" value={style.overlay.text} onChange={(v) => set('overlay', { text: v ?? '#FFFFFF' })} />
-                        <ColorRow label="Secondary" value={style.overlay.muted} onChange={(v) => set('overlay', { muted: v ?? '#8B8EA8' })} />
-                        <ColorRow label="Accent" value={style.overlay.accent} onChange={(v) => set('overlay', { accent: v ?? '#7C5CFF' })} />
-                        <ColorRow label="Winning" value={style.overlay.win} onChange={(v) => set('overlay', { win: v ?? '#34D27B' })} />
-                        <SliderRow label="Corners">
+                        <ColorRow label={L.background} value={style.overlay.bg} onChange={(v) => set('overlay', { bg: v ?? '#000000' })} />
+                        {opacity(L.backgroundOpacity, style.overlay.opacity, (a) => set('overlay', { opacity: a }, true))}
+                        {opacity(L.overlayOpacity, style.overlay.alpha, (a) => set('overlay', { alpha: a }, true))}
+                        <ColorRow label={L.text} value={style.overlay.text} onChange={(v) => set('overlay', { text: v ?? '#FFFFFF' })} />
+                        <ColorRow label={L.secondary} value={style.overlay.muted} onChange={(v) => set('overlay', { muted: v ?? '#8B8EA8' })} />
+                        <ColorRow label={L.accent} value={style.overlay.accent} onChange={(v) => set('overlay', { accent: v ?? '#7C5CFF' })} />
+                        <ColorRow label={L.winning} value={style.overlay.win} onChange={(v) => set('overlay', { win: v ?? '#34D27B' })} />
+                        <SliderRow label={L.corners}>
                             <Slider value={style.overlay.radius} min={0} max={32} step={1} format={(r) => `${r}`}
                                 onChange={(r) => set('overlay', { radius: r }, true)} onSlide={onSlide} />
                         </SliderRow>
-                        <Row label="Show">
-                            {([['event', 'Event'], ['location', 'Location'], ['stacks', 'Stacks'], ['pot', 'Pot']] as const).map(([k, l]) => (
+                        <Row label={L.show}>
+                            {([['event', L.event], ['location', L.location], ['stacks', L.stacks], ['pot', poker.pot]] as const).map(([k, l]) => (
                                 <Chip key={k} on={style.overlay[k]} onPress={() => set('overlay', { [k]: !style.overlay[k] })}>
                                     {style.overlay[k] ? <Icon name="check" size={13} color={c.onAccent} /> : null}
                                     <ChipText on={style.overlay[k]}>{l}</ChipText>
@@ -182,11 +185,11 @@ export function StylePanel({ tab, onTab, onDone, style, onStyle, overlay, onOver
 
                 {tab === 'stamp' ? (
                     <>
-                        <View style={[s.stampPreview, { backgroundColor: style.stamp.bg, opacity: style.stamp.alpha }]}><Text style={[s.stampPreviewText, { color: style.stamp.color }]}>WIN</Text></View>
-                        <ColorRow label="Background" value={style.stamp.bg} onChange={(v) => set('stamp', { bg: v ?? '#7C5CFF' })} />
-                        <ColorRow label="Text" value={style.stamp.color} onChange={(v) => set('stamp', { color: v ?? '#FFFFFF' })} />
-                        {opacity('Stamp opacity', style.stamp.alpha, (a) => set('stamp', { alpha: a }, true))}
-                        <Text style={s.hint}>Pick which stamp shows with the Stamp tool.</Text>
+                        <View style={[s.stampPreview, { backgroundColor: style.stamp.bg, opacity: style.stamp.alpha }]}><Text style={[s.stampPreviewText, { color: style.stamp.color }]}>{poker.stamps.win}</Text></View>
+                        <ColorRow label={L.background} value={style.stamp.bg} onChange={(v) => set('stamp', { bg: v ?? '#7C5CFF' })} />
+                        <ColorRow label={L.text} value={style.stamp.color} onChange={(v) => set('stamp', { color: v ?? '#FFFFFF' })} />
+                        {opacity(L.stampOpacity, style.stamp.alpha, (a) => set('stamp', { alpha: a }, true))}
+                        <Text style={s.hint}>{L.stampHint}</Text>
                     </>
                 ) : null}
             </ScrollView>
@@ -201,7 +204,7 @@ function PresetTile({ preset, on, onPress, onLongPress }: { preset: ReelStyle; o
     const s = useS();
     const o = preset.overlay;
     return (
-        <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 92, gap: 6 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${preset.name} style`}>
+        <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 92, gap: 6 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={L.styleA11y(preset.name)}>
             <View style={[s.tile, { borderColor: on ? c.accentInk : e.line, borderWidth: on ? 2 : 1 }]}>
                 <View style={[s.tileHook, { backgroundColor: preset.hook.bg ?? 'transparent' }]}>
                     <Text style={[{ fontSize: 9, color: preset.hook.color }, TEXT_FAMILY[preset.hook.font]]} numberOfLines={1}>{preset.hook.caps ? 'HOOK' : 'Hook'}</Text>
@@ -216,12 +219,12 @@ function PresetTile({ preset, on, onPress, onLongPress }: { preset: ReelStyle; o
     );
 }
 
-/** What each How busy level keeps, as the Figma spec says it. */
+/** What each How busy level keeps, as the Figma spec says it: by the nearest stop, calmest first. */
 function busyHint(v: number): string {
-    const label = densityLabel(v);
-    if (label === 'Clean') return 'Board and the hands. Callouts, stickers and extras stay off.';
-    if (label === 'Balanced') return 'Board, hands and the big moments. Extra bursts and stickers stay off.';
-    return 'Everything the style has: every callout, card backs and both stickers.';
+    const stop = DENSITY_STOPS.reduce((a, b) => (Math.abs(b.value - v) < Math.abs(a.value - v) ? b : a));
+    if (stop === DENSITY_STOPS[0]) return L.busyClean;
+    if (stop === DENSITY_STOPS[1]) return L.busyBalanced;
+    return L.busyLoud;
 }
 
 function KitTab({ kitId, onKit, density, onDensity, onSlide, pieces, styleName }: {
@@ -241,13 +244,13 @@ function KitTab({ kitId, onKit, density, onDensity, onSlide, pieces, styleName }
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
                 <KitTile name={styleName} on={!kitId} onPress={() => pick(null)} />
                 {kits.map((k) => <KitTile key={k.id} kit={k} name={k.name} on={kitId === k.id} onPress={() => pick(k.id)} />)}
-                <KitTile name="New · Pro+" add onPress={() => Alert.alert('Create a style', 'Describing your own style is coming in the next update.')} />
+                <KitTile name={L.newKit} add onPress={() => Alert.alert(L.createTitle, L.createBody)} />
             </ScrollView>
             {kitId ? (
                 <>
                     <View style={s.busyHead}>
-                        <Text style={s.label}>How busy</Text>
-                        <Text style={s.count}>{`${pieces.shown} of ${pieces.total} pieces`}</Text>
+                        <Text style={s.label}>{L.howBusy}</Text>
+                        <Text style={s.count}>{L.piecesOf(pieces.shown, pieces.total)}</Text>
                     </View>
                     <Slider value={density} min={0} max={1} step={0.05} format={pct} onChange={onDensity} onSlide={onSlide} />
                     <View style={s.stops}>
@@ -264,7 +267,7 @@ function KitTab({ kitId, onKit, density, onDensity, onSlide, pieces, styleName }
                     <Text style={s.hint}>{busyHint(density)}</Text>
                 </>
             ) : (
-                <Text style={s.hint}>A style kit draws the board, player plates, callouts and stickers in its own art. Picking one lays the reel out again; Undo brings yours back.</Text>
+                <Text style={s.hint}>{L.kitHint}</Text>
             )}
         </>
     );
@@ -275,11 +278,11 @@ function KitTile({ kit, name, on = false, add = false, onPress }: { kit?: Kit; n
     const e = useEditorColors();
     const s = useS();
     return (
-        <Pressable onPress={onPress} style={{ width: 84, gap: 6 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={add ? 'Create a style' : `${name} style`}>
+        <Pressable onPress={onPress} style={{ width: 84, gap: 6 }} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={add ? L.createTitle : L.styleA11y(name)}>
             <View style={[s.kitTile, { borderColor: on ? c.accentInk : e.line, borderWidth: on ? 2 : 1 }, add && { borderStyle: 'dashed', backgroundColor: 'transparent' }]}>
                 {kit ? <Image source={kit.source('mascot')} style={{ width: 70, height: 70 }} contentFit="contain" transition={0} />
                     : add ? <Icon name="plus" size={24} color={c.accentInk} />
-                        : <Text style={s.kitBuiltIn}>All-in.</Text>}
+                        : <Text style={s.kitBuiltIn}>{`${poker.allIn}.`}</Text>}
             </View>
             <Text style={[s.tileName, { color: on ? e.fg : e.muted }]} numberOfLines={1}>{name}</Text>
         </Pressable>
@@ -336,7 +339,7 @@ function ColorRow({ label, value, onChange, allowNone = false }: { label: string
     return (
         <Row label={label}>
             {allowNone ? (
-                <Pressable onPress={() => onChange(null)} accessibilityLabel={`${label}: none`}
+                <Pressable onPress={() => onChange(null)} accessibilityLabel={L.none(label)}
                     style={[s.swatch, s.none, current === null && { borderColor: c.accentInk, borderWidth: 2.5 }]}>
                     <View style={s.noneLine} />
                 </Pressable>

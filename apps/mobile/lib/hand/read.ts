@@ -12,7 +12,8 @@
 // comes back (resumeReads). When it's done the server sends a push
 // notification (lib/push.ts) if this device registered for them; otherwise a
 // read that finishes while the app is still alive in the background posts a
-// local notification.
+// local notification. Both are in the app's language: the request carries it
+// (`lang`) for the server's push. Errors the server sends are shown as sent.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetch as expoFetch } from 'expo/fetch';
@@ -28,6 +29,7 @@ import { prefillFromLive } from '@/lib/hand/live';
 import { COLS, analyzeLoudness, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
 import { pushReady, registerPush } from '@/lib/push';
 import { resumeClipUploads, uploadClip } from '@/lib/hand/clip-upload';
+import { lang, t } from '@/lib/i18n';
 
 const READ_PATH = '/api/runout/read';
 const BUCKET = 'chip-photos';
@@ -35,6 +37,14 @@ const BUCKET = 'chip-photos';
 export { workDir };
 
 const running = new Set<string>();
+
+/**
+ * An error the reader's answer itself raised (signed out, a refusal), as
+ * opposed to the stream dropping: it fails the read rather than collecting it.
+ * Marked, not matched by its words, which are in the app's language.
+ */
+const refused = (message: string) => Object.assign(new Error(message), { refused: true });
+const isRefused = (e: unknown) => e instanceof Error && (e as Error & { refused?: boolean }).refused === true;
 
 /**
  * Copies the picked clip into the app's own storage, so the editor's player and
@@ -114,21 +124,21 @@ async function runRead(id: string) {
         const got: { result: RunoutResult | null; failed: string | null } = { result: null, failed: null };
         set((x) => ({ ...x, read: { ...x.read, sentAt: Date.now() } }));
         try {
-            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id, notify }, session?.access_token, () => {
+            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id, notify, lang }, session?.access_token, () => {
                 // The server has the read: from here it finishes there even if this stream drops.
                 set((x) => ({ ...x, read: { ...x.read, requestedAt: Date.now(), push: notify } }));
             }, (ev) => {
                 if (ev.phase === 'frames') set((x) => ({ ...x, read: { ...x.read, step: 'overview' } }));
                 else if (ev.phase === 'overview' || ev.phase === 'zoom') set((x) => ({ ...x, read: { ...x.read, step: 'board' } }));
                 else if (ev.phase === 'result') got.result = ev as unknown as RunoutResult;
-                else if (ev.phase === 'error') got.failed = String(ev.error ?? 'The read failed.');
+                else if (ev.phase === 'error') got.failed = String(ev.error ?? t.reel.read.failed);
             });
         } catch (e) {
             if (__DEV__) console.warn('[hand read] the stream ended with an error:', e);
             // The stream can error as it closes, after the result came through: use it.
             if (got.result) { finish(id, got.result); return; }
             if (got.failed) throw new Error(got.failed);
-            if (e instanceof Error && /^(Sign in again|The reader answered)/.test(e.message)) throw e;
+            if (isRefused(e)) throw e;
             // The stream dropped (the app was suspended, the network blinked). The server
             // carries on and keeps the outcome, so collect it — also when no answer came at
             // all: the app may have been suspended after the request left, and the server
@@ -141,21 +151,21 @@ async function runRead(id: string) {
         if (!r) { await collect(id); return; }
         finish(id, r);
     } catch (e) {
-        fail(id, e instanceof Error ? e.message : 'Something went wrong.');
+        fail(id, e instanceof Error ? e.message : t.common.somethingWentWrong);
     }
 }
 
 function finish(id: string, r: RunoutResult) {
     const pushed = !!getDraft(id)?.read.push;
     updateHandDraft((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: x.frames?.count, result: r, startedAt: x.read.startedAt } }), id);
-    if (!pushed) void notifyIfAway(id, 'Your hand reel is ready', 'The cards are read. Check them and post it.');
+    if (!pushed) void notifyIfAway(id, t.reel.read.readyTitle, t.reel.read.readyBody);
 }
 
 function fail(id: string, message: string) {
     // Set only once the server took the read: one that never reached it sends no push.
     const pushed = !!getDraft(id)?.read.push;
     updateHandDraft((x) => ({ ...x, read: { ...x.read, step: 'error', error: message } }), id);
-    if (!pushed) void notifyIfAway(id, 'We couldn’t read that clip', 'Open Poker Creator to try again or fill in the cards.');
+    if (!pushed) void notifyIfAway(id, t.reel.read.failedTitle, t.reel.read.failedBody);
 }
 
 /** How long a read the server is still working on may take before we give up waiting. */
@@ -189,16 +199,16 @@ async function collect(id: string) {
                 await runRead(id);
                 return;
             }
-            fail(id, 'The connection dropped while the cards were being read. Try again.');
+            fail(id, t.reel.read.dropped);
             return;
         }
         if (data?.result) { finish(id, data.result as RunoutResult); return; }
         if (data?.error) { fail(id, data.error); return; }
         const waited = Date.now() - since;
         // Never answered and never marked: the request didn't get there.
-        if (!data && !answered && waited > ARRIVED_WITHIN_MS) { fail(id, 'Couldn’t reach the reader. Check your connection and try again.'); return; }
+        if (!data && !answered && waited > ARRIVED_WITHIN_MS) { fail(id, t.reel.read.unreachable); return; }
         // Asked at least once, however long the app was away: the outcome may be there.
-        if (waited > COLLECT_FOR_MS) { fail(id, 'The read was interrupted. Try again.'); return; }
+        if (waited > COLLECT_FOR_MS) { fail(id, t.reel.read.interrupted); return; }
         await new Promise((r) => setTimeout(r, 4000));
     }
 }
@@ -218,7 +228,7 @@ export async function resumeReads() {
             const took = d.read.requestedAt || (d.read.sentAt && await kept(d.id).catch(() => null));
             if (took) await collect(d.id);
             else await runRead(d.id);
-        })().catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')).finally(() => running.delete(d.id));
+        })().catch((e) => fail(d.id, e instanceof Error ? e.message : t.common.somethingWentWrong)).finally(() => running.delete(d.id));
     }
     void resumeClipUploads();
 }
@@ -255,7 +265,7 @@ async function upload(fileUri: string, id: string): Promise<string> {
     const { data: { user } } = await supabase.auth.getUser();
     // Storage only accepts uploads into the user's own folder; a lapsed session would
     // otherwise surface as a row-level security error.
-    if (!user) throw new Error('Your session expired. Sign in again to read the clip.');
+    if (!user) throw new Error(t.reel.read.sessionExpired);
     // A new name per upload: the bucket's policies let a user add files to their folder
     // but not replace one, and "Try again" on a draft would otherwise reuse its name.
     const path = `runouts/${user.id}/${id}-${Date.now().toString(36)}.jpg`;
@@ -266,7 +276,7 @@ async function upload(fileUri: string, id: string): Promise<string> {
         if (!error) break;
         // An earlier attempt that timed out on our side may have landed: it's there.
         if (/already exists|duplicate/i.test(error.message)) break;
-        if (attempt >= 3) throw new Error(`Upload failed: ${error.message}`);
+        if (attempt >= 3) throw new Error(t.reel.read.uploadFailed(error.message));
         await new Promise((r) => setTimeout(r, 3000 * attempt));
     }
     return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
@@ -279,8 +289,8 @@ async function postStream(path: string, body: unknown, token: string | undefined
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body),
     });
-    if (res.status === 401) throw new Error('Sign in again to read the clip.');
-    if (!res.ok) throw new Error(`The reader answered ${res.status}.`);
+    if (res.status === 401) throw refused(t.reel.read.signInAgain);
+    if (!res.ok) throw refused(t.reel.read.answered(res.status));
     onOpen();
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();

@@ -16,6 +16,7 @@ import { useStyles, useTheme } from '@/hooks/use-theme';
 import { IconButton } from '@/components/cs/controls';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Divider, SheetGrabber } from '@/components/cs/layout';
+import { t as tr } from '@/lib/i18n';
 
 /** Same Facebook app id snapshot-detail uses for Instagram Stories. */
 const FACEBOOK_APP_ID = '934211069229145';
@@ -26,7 +27,7 @@ const TARGETS: Target[] = [
     { key: 'reels', label: 'Reels', icon: 'film' },
     { key: 'whatsapp', label: 'WhatsApp', icon: 'message' },
     { key: 'telegram', label: 'Telegram', icon: 'send' },
-    { key: 'more', label: 'More', icon: 'more' },
+    { key: 'more', label: tr.hand.ready.more, icon: 'more' },
 ];
 
 export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWatermark, feature, onToggleFeature, onClose }: {
@@ -67,23 +68,23 @@ export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWa
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
             <View style={s.fill}>
-                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel="Close" />
+                <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
                 <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
                     <SheetGrabber />
                     <View style={s.head}>
                         {posterUri ? <Image source={{ uri: posterUri }} style={s.poster} contentFit="cover" /> : <View style={[s.poster, { backgroundColor: c.surface }]} />}
                         <View style={{ flex: 1, gap: 4 }}>
-                            <Text style={t.titleL}>Ready to post</Text>
+                            <Text style={t.titleL}>{tr.hand.ready.title}</Text>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                 <Icon name="check" size={14} color={c.positive} />
-                                <Text style={[t.bodyS, { color: c.textSecondary }]}>Saved to Photos · 1080×1920</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.ready.saved}</Text>
                             </View>
                         </View>
-                        <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel="Close" />
+                        <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
                     </View>
                     <View style={s.targets}>
                         {TARGETS.map((x) => (
-                            <Pressable key={x.key} onPress={() => share(x.key)} style={({ pressed }) => [s.target, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={`Share to ${x.label}`}>
+                            <Pressable key={x.key} onPress={() => share(x.key)} style={({ pressed }) => [s.target, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={tr.hand.ready.shareTo(x.label)}>
                                 <View style={[s.targetTile, x.key === 'reels' || x.key === 'stories' ? { backgroundColor: c.accent } : { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle }]}>
                                     <Icon name={x.icon} size={24} color={x.key === 'reels' || x.key === 'stories' ? c.onAccent : c.text} />
                                 </View>
@@ -93,21 +94,21 @@ export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWa
                     </View>
                     <View style={s.rows}>
                         <Pressable onPress={onToggleWatermark} style={s.row} accessibilityRole="switch" accessibilityState={{ checked: watermark }}>
-                            <Text style={[t.bodyM, { flex: 1 }]}>Add the Poker Creator watermark</Text>
-                            <Text style={[t.labelM, { color: watermark ? c.accentInk : c.textTertiary }]}>{watermark ? 'On' : 'Off'}</Text>
+                            <Text style={[t.bodyM, { flex: 1 }]}>{tr.hand.ready.watermark}</Text>
+                            <Text style={[t.labelM, { color: watermark ? c.accentInk : c.textTertiary }]}>{watermark ? tr.common.on : tr.common.off}</Text>
                         </Pressable>
                         <Divider />
                         <View style={s.row}>
-                            <Text style={[t.bodyM, { flex: 1 }]}>Format</Text>
-                            <Text style={[t.labelM, { color: c.textTertiary }]}>Reel 9:16</Text>
+                            <Text style={[t.bodyM, { flex: 1 }]}>{tr.hand.ready.format}</Text>
+                            <Text style={[t.labelM, { color: c.textTertiary }]}>{tr.hand.ready.formatValue}</Text>
                         </View>
                         <Divider />
                         <Pressable onPress={onToggleFeature} style={[s.row, s.tallRow]} accessibilityRole="switch" accessibilityState={{ checked: feature }}>
                             <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={t.bodyM}>Let Poker Creator feature this hand</Text>
-                                <Text style={[t.bodyS, { color: c.textSecondary }]}>We may use your clip and this reel in our posts and ads. Change it any time in Profile.</Text>
+                                <Text style={t.bodyM}>{tr.hand.ready.feature}</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.ready.featureBody}</Text>
                             </View>
-                            <Text style={[t.labelM, { color: feature ? c.accentInk : c.textTertiary }]}>{feature ? 'On' : 'Off'}</Text>
+                            <Text style={[t.labelM, { color: feature ? c.accentInk : c.textTertiary }]}>{feature ? tr.common.on : tr.common.off}</Text>
                         </Pressable>
                     </View>
                 </View>

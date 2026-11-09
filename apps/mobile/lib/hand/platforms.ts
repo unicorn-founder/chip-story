@@ -17,15 +17,19 @@
 
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { t } from '@/lib/i18n';
+import type { ReelMessages } from '@/lib/i18n/reel/en';
 
 export type PlatformId = 'ig-reels' | 'ig-stories' | 'tiktok';
 
 /** A rectangle as fractions of the frame: x and w of its width, y and h of its height. */
 export interface Rect { x: number; y: number; w: number; h: number }
 
+type ZoneId = keyof ReelMessages['platforms']['zones'];
+
 export interface Zone extends Rect {
     id: string;
-    /** What the platform draws there, as the warning says it: "caption", "buttons". */
+    /** What the platform draws there, as the warning says it, in the app's language: "caption", "buttons". */
     label: string;
 }
 
@@ -39,31 +43,31 @@ export interface Platform {
 
 const W = 1080;
 const H = 1920;
-/** A zone in pixels of the 1080×1920 frame. */
-const px = (id: string, label: string, x: number, y: number, w: number, h: number): Zone => ({ id, label, x: x / W, y: y / H, w: w / W, h: h / H });
+/** A zone in pixels of the 1080×1920 frame, labelled from its id. */
+const px = (id: ZoneId, x: number, y: number, w: number, h: number): Zone => ({ id, label: t.reel.platforms.zones[id], x: x / W, y: y / H, w: w / W, h: h / H });
 
 export const PLATFORMS: Platform[] = [
     {
         id: 'ig-reels', name: 'Instagram Reels', short: 'IG Reels',
         zones: [
-            px('header', 'header', 0, 0, 1080, 220),
-            px('caption', 'caption', 0, 1500, 1080, 420),
-            px('buttons', 'buttons', 940, 900, 140, 750),
+            px('header', 0, 0, 1080, 220),
+            px('caption', 0, 1500, 1080, 420),
+            px('buttons', 940, 900, 140, 750),
         ],
     },
     {
         id: 'ig-stories', name: 'Instagram Stories', short: 'IG Stories',
         zones: [
-            px('top', 'progress bar', 0, 0, 1080, 250),
-            px('reply', 'reply bar', 0, 1670, 1080, 250),
+            px('top', 0, 0, 1080, 250),
+            px('reply', 0, 1670, 1080, 250),
         ],
     },
     {
         id: 'tiktok', name: 'TikTok', short: 'TikTok',
         zones: [
-            px('tabs', 'tabs', 0, 0, 1080, 150),
-            px('caption', 'caption', 0, 1440, 1080, 480),
-            px('buttons', 'buttons', 920, 700, 160, 800),
+            px('tabs', 0, 0, 1080, 150),
+            px('caption', 0, 1440, 1080, 480),
+            px('buttons', 920, 700, 160, 800),
         ],
     },
 ];
@@ -123,10 +127,11 @@ export function coverage(box: Rect, ids: PlatformId[]): Hit[] {
     return PLATFORMS.filter((p) => ids.includes(p.id)).flatMap((p) => p.zones.filter((z) => overlaps(box, z)).map((zone) => ({ platform: p.id, zone })));
 }
 
-/** "TikTok caption", "Instagram Reels buttons and TikTok buttons". */
+/** "TikTok caption", "Instagram Reels buttons and TikTok buttons", in the app's language. */
 export function hitText(hits: Hit[]): string {
-    const parts = [...new Set(hits.map((h) => `${platformOf(h.platform).name} ${h.zone.label}`))];
-    return parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+    const w = t.reel.platforms;
+    const parts = [...new Set(hits.map((h) => w.zone(platformOf(h.platform).name, h.zone.label)))];
+    return parts.length <= 2 ? parts.join(` ${w.and} `) : `${parts.slice(0, -1).join(', ')} ${w.and} ${parts[parts.length - 1]}`;
 }
 
 /** A placement: its top-left corner (fractions of the frame) and a scale from that corner. */

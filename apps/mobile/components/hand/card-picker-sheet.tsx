@@ -15,8 +15,9 @@ import { Button, IconButton } from '@/components/cs/controls';
 import { SheetGrabber } from '@/components/cs/layout';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { PICKER_RANKS, PICKER_SUITS, cardName, isRed, rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
+import { t as tr } from '@/lib/i18n';
 
-export function CardPickerSheet({ visible, title, subtitle = 'Cards already on the table are greyed out', initial, used, nextLabel, onPick, onClose, extra }: {
+export function CardPickerSheet({ visible, title, subtitle = tr.hand.cardPicker.subtitle, initial, used, nextLabel, onPick, onClose, extra }: {
     visible: boolean;
     title: string;
     subtitle?: string;
@@ -53,7 +54,7 @@ function Sheet({ title, subtitle, initial, used, nextLabel, onPick, onClose, ext
 
     return (
         <View style={s.fill}>
-            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel="Close" />
+            <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel={tr.common.close} />
             <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
                 <SheetGrabber />
                 <View style={s.head}>
@@ -61,7 +62,7 @@ function Sheet({ title, subtitle, initial, used, nextLabel, onPick, onClose, ext
                         <Text style={t.titleL}>{title}</Text>
                         <Text style={[t.bodyS, { color: c.textSecondary }]}>{subtitle}</Text>
                     </View>
-                    <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel="Close" />
+                    <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
                 </View>
                 <View style={{ gap: 8 }}>
                     {PICKER_SUITS.map((suit) => (
@@ -94,7 +95,7 @@ function Sheet({ title, subtitle, initial, used, nextLabel, onPick, onClose, ext
                     ))}
                 </View>
                 <View style={s.pickedRow}>
-                    <Text style={[t.bodyS, { color: c.textSecondary }]}>Picked</Text>
+                    <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.cardPicker.picked}</Text>
                     <PlayingCard code={picked} size="s" />
                 </View>
                 {extra}

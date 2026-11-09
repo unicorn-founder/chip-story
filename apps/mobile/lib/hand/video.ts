@@ -19,11 +19,13 @@
 //   encodeForUpload — the 1080p HEVC copy of a clip kept in Storage
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
-// with a space cannot split.
+// with a space cannot split. Errors a screen shows are in the app's language;
+// ffmpeg's own log stays as it is.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { FFmpegKit, FFprobeKit, ReturnCode } from 'ffmpeg-kit-react-native';
 import { mixGraph, type MixSound } from '@/lib/hand/mix';
+import { t } from '@/lib/i18n';
 
 export const COLS = 10;
 const MAX_FRAMES = 300;
@@ -75,7 +77,7 @@ export async function probeDuration(uri: string): Promise<number> {
     const session = await FFprobeKit.getMediaInformation(toPath(uri));
     const info = session.getMediaInformation();
     const d = Number(info?.getDuration());
-    if (!(d > 0)) throw new Error('Could not read the clip’s length.');
+    if (!(d > 0)) throw new Error(t.reel.errors.noLength);
     return d;
 }
 
@@ -103,7 +105,7 @@ export async function sampleClip(uri: string, duration: number, dir: string): Pr
         `${toPath(dir)}f%04d.jpg`,
     ]);
     const count = (await FileSystem.readDirectoryAsync(dir)).filter((f) => /^f\d{4}\.jpg$/.test(f)).length;
-    if (count < 2) throw new Error('The clip is too short to read.');
+    if (count < 2) throw new Error(t.reel.errors.tooShort);
     return { fps, count };
 }
 
@@ -125,7 +127,7 @@ export async function buildMosaic(dir: string, count: number, out: string): Prom
         const info = await FileSystem.getInfoAsync(out);
         if (info.exists && info.size <= MAX_MOSAIC_BYTES) return;
     }
-    throw new Error('The clip is too long to read in one go. Trim it to the hand.');
+    throw new Error(t.reel.errors.tooLong);
 }
 
 export interface OverlayLayer {
@@ -181,7 +183,7 @@ async function hasSound(uri: string): Promise<boolean> {
 
 /** The sound of a video as AAC in an m4a; its length in seconds. */
 export async function extractSound(videoUri: string, out: string): Promise<number> {
-    if (!(await hasSound(videoUri))) throw new Error('That video has no sound.');
+    if (!(await hasSound(videoUri))) throw new Error(t.reel.errors.noSound);
     await run(['-y', '-i', toPath(videoUri), '-vn', '-c:a', 'aac', '-b:a', '192k', toPath(out)]);
     return probeDuration(out);
 }
