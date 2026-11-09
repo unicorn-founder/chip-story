@@ -39,7 +39,6 @@ import type { EquityAnim } from '@/lib/hand/motion';
 import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { KIT_W, type Kit } from '@/lib/hand/kits';
-import { t } from '@/lib/i18n';
 import { actionLabel, poker } from '@/lib/i18n/poker';
 
 export const CANVAS_W = 360;
@@ -61,7 +60,9 @@ const placed = (p: Placement, width: number): ViewStyle => ({
 /** The rotation, about the box's own centre (inside the scaled wrapper, so the wrapper still measures upright). */
 const turned = (p: Placement): ViewStyle | null => (p.rotation ? { transform: [{ rotate: `${p.rotation}deg` }] } : null);
 
-const STREET_LABEL = { preflop: poker.preflop, flop: poker.flop, turn: poker.turn, river: poker.river } as const;
+const STREET_LABEL = {
+    get preflop() { return poker.preflop; }, get flop() { return poker.flop; }, get turn() { return poker.turn; }, get river() { return poker.river; },
+};
 
 /** A seat's label from hand.ts ("Bet 7M", "7M to call", "+32M") as the chip shows it, in the app's language. */
 const chipLabel = (label: string) => actionLabel(label);

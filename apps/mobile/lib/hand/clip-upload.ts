@@ -30,7 +30,7 @@ const MAX_ATTEMPTS = 5;
 /** The version of the Ready sheet's featuring wording; change it whenever that wording changes. */
 export const FEATURE_TERMS = '2026-11-09';
 /** What a row records as the wording the user saw: its version, and the language it was in. */
-const TERMS_SEEN = `${FEATURE_TERMS} ${lang}`;
+const termsSeen = () => `${FEATURE_TERMS} ${lang}`;
 
 const queued = new Set<string>();
 let queue: Promise<void> = Promise.resolve();
@@ -104,7 +104,7 @@ async function saveRow(d: HandDraft, userId: string, extra: Record<string, unkno
         path: `${userId}/${d.id}.mp4`,
         duration_s: d.clip.duration > 0 ? d.clip.duration : null,
         filmed_at: d.clip.createdAt ? new Date(d.clip.createdAt).toISOString() : null,
-        ...(d.feature ? { feature_ok: d.feature.ok, feature_ok_at: new Date(d.feature.at).toISOString(), feature_terms: TERMS_SEEN } : {}),
+        ...(d.feature ? { feature_ok: d.feature.ok, feature_ok_at: new Date(d.feature.at).toISOString(), feature_terms: termsSeen() } : {}),
         updated_at: new Date().toISOString(),
         ...extra,
     }, { onConflict: 'user_id,draft_id' });
@@ -146,7 +146,7 @@ export async function setFeatureHands(on: boolean) {
         if (d.feature?.ok) updateHandDraft((x) => ({ ...x, feature: { ok: false, at } }), d.id);
     }
     const { error: rowsError } = await supabase.from('hand_clips')
-        .update({ feature_ok: false, feature_ok_at: new Date(at).toISOString(), feature_terms: TERMS_SEEN, updated_at: new Date(at).toISOString() })
+        .update({ feature_ok: false, feature_ok_at: new Date(at).toISOString(), feature_terms: termsSeen(), updated_at: new Date(at).toISOString() })
         .eq('user_id', session.user.id)
         .eq('feature_ok', true);
     if (rowsError) throw rowsError;

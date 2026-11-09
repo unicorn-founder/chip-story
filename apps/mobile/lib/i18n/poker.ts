@@ -12,7 +12,7 @@
 
 import type { HAND_NAMES } from '@/lib/hand/equity';
 import type { StampKind } from '@/lib/hand/store';
-import { lang, t } from './index';
+import { lang, live, t } from './index';
 import type { Lang } from './types';
 
 export type HandName = (typeof HAND_NAMES)[number];
@@ -129,8 +129,8 @@ const WORDS: Record<Lang, PokerWords> = {
     },
 };
 
-/** The poker words in the app's language. */
-export const poker: PokerWords = WORDS[lang];
+/** The poker words in the app's current language (read live, so a switch in Profile reaches them). */
+export const poker: PokerWords = live(() => WORDS[lang]);
 
 /** The poker words in one language, for a reel made in another than the app's. */
 export function pokerIn(l: Lang): PokerWords {

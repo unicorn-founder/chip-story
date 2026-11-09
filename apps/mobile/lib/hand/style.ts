@@ -66,25 +66,25 @@ const base: Omit<ReelStyle, 'id' | 'name'> = {
 export const PRESETS: ReelStyle[] = [
     { id: 'preset:creator', name: 'Poker Creator', ...base },
     {
-        id: 'preset:stream', name: t.reel.styles.stream,
+        id: 'preset:stream', get name() { return t.reel.styles.stream; },
         hook: { ...base.hook, font: 'bold', bg: '#F26B1D', caps: true },
         overlay: { ...base.overlay, bg: '#14161A', opacity: 0.82, accent: '#D4E815', win: '#D4E815', radius: 12 },
         stamp: { ...base.stamp, bg: '#F26B1D' },
     },
     {
-        id: 'preset:midnight', name: t.reel.styles.midnight,
+        id: 'preset:midnight', get name() { return t.reel.styles.midnight; },
         hook: { ...base.hook, font: 'serif', bg: null },
         overlay: { ...base.overlay, bg: '#000000', opacity: 0.7, muted: '#9A9A9A', accent: '#FFFFFF', win: '#FFFFFF', radius: 8 },
         stamp: { ...base.stamp, bg: '#FFFFFF', color: '#000000' },
     },
     {
-        id: 'preset:paper', name: t.reel.styles.paper,
+        id: 'preset:paper', get name() { return t.reel.styles.paper; },
         hook: { ...base.hook, color: '#11142A', bg: '#FFFFFF', bgOpacity: 0.92 },
         overlay: { ...base.overlay, bg: '#FFFFFF', opacity: 0.94, text: '#11142A', muted: '#6B7088', accent: '#5D3BE7', win: '#16A34A', radius: 16 },
         stamp: { ...base.stamp, bg: '#11142A' },
     },
     {
-        id: 'preset:lime', name: t.reel.styles.felt,
+        id: 'preset:lime', get name() { return t.reel.styles.felt; },
         hook: { ...base.hook, font: 'marker', color: '#0A0A0A', bg: '#D4E815' },
         overlay: { ...base.overlay, bg: '#0F2A1E', opacity: 0.88, muted: '#9FB8A8', accent: '#D4E815', win: '#D4E815', radius: 20 },
         stamp: { ...base.stamp, bg: '#D4E815', color: '#0A0A0A' },

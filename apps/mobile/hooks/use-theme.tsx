@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useIsFocused } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { palettes, typeFor, type Palette, type TypeScale } from '@/constants/design';
+import { useLanguage } from '@/lib/i18n';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -51,6 +52,7 @@ function setStoredPreference(p: ThemePreference) {
 export function AppThemeProvider({ children, statusBarStyle }: { children: React.ReactNode; statusBarStyle?: 'light' | 'dark' }) {
     const system = useColorScheme();
     const focused = useIsFocused();
+    const language = useLanguage();
     const [preference, setPreference] = useState<ThemePreference>(storedPreference);
     useEffect(() => {
         listeners.add(setPreference);
@@ -66,7 +68,9 @@ export function AppThemeProvider({ children, statusBarStyle }: { children: React
     }), [scheme, preference]);
     return (
         <ThemeContext.Provider value={value}>
-            {children}
+            {/* A new language remounts the screen: the React Compiler keeps JSX built from module-level
+                text (lib/i18n) for as long as an instance lives, so only fresh instances read the new words. */}
+            <React.Fragment key={language}>{children}</React.Fragment>
             {/* Only while focused, so a dark legacy screen pushed on top gets the root's light bar back. */}
             {focused ? <StatusBar style={statusBarStyle ?? (scheme === 'dark' ? 'light' : 'dark')} /> : null}
         </ThemeContext.Provider>
@@ -86,7 +90,9 @@ export function DarkTheme({ children, screen = false }: { children: React.ReactN
     );
 }
 
+/** The palette and text styles; also re-renders the caller when the app's language changes (lib/i18n). */
 export function useTheme(): Theme {
+    useLanguage();
     return useContext(ThemeContext);
 }
 

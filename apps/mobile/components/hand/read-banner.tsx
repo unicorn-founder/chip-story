@@ -17,7 +17,10 @@ import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { openDraft, updateHandDraft, useHandDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
 import { t } from '@/lib/i18n';
 
-const STEP_LABEL = { sampling: t.hand.banner.sampling, uploading: t.hand.banner.uploading, overview: t.hand.findingHands, board: t.hand.readingBoard };
+const STEP_LABEL = {
+    get sampling() { return t.hand.banner.sampling; }, get uploading() { return t.hand.banner.uploading; },
+    get overview() { return t.hand.findingHands; }, get board() { return t.hand.readingBoard; },
+};
 
 export function HandReadBanner() {
     return (

@@ -122,12 +122,12 @@ export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscr
 
 // ── Timeline ──────────────────────────────────────────────────────────
 
-const KIND: Record<StickerKind, string> = { ...t.editor.kinds, chips: t.editor.art.chips };
+const kindLabel = (kind: StickerKind): string => (kind === 'chips' ? t.editor.art.chips : t.editor.kinds[kind]);
 
 export function layerLabel(el: El): string {
     if (el.type === 'text') return el.text.replace(/\s+/g, ' ');
     if (el.type === 'gif') return 'GIF';
-    return el.kind === 'badge' ? el.label ?? KIND.badge : KIND[el.kind];
+    return el.kind === 'badge' ? el.label ?? kindLabel('badge') : kindLabel(el.kind);
 }
 
 const TEMPLATE_ICON: Record<Template, IconName> = { story: 'image', chart: 'trending-up', recap: 'trophy' };

@@ -6,7 +6,7 @@
 // and account. Only reachable with an active subscription — the root layout
 // routes everyone else to the paywall — so it always shows Pro.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
@@ -32,15 +32,24 @@ import { endCardOf } from '@/components/hand/end-card';
 import { useCreator } from '@/lib/hand/creator';
 import { featureDefault, setFeatureHands } from '@/lib/hand/clip-upload';
 import { unregisterPush } from '@/lib/push';
-import { formatNumber, t as i18n } from '@/lib/i18n';
+import { LANG_NAMES, LANGS, canChooseLanguage, chooseLanguage, chosenLanguage, formatNumber, lang, phoneLanguage, t as i18n, type Lang } from '@/lib/i18n';
 
 const copy = i18n.account.profile;
 
 const APPEARANCE: { key: ThemePreference; label: string }[] = [
-    { key: 'system', label: copy.system },
-    { key: 'light', label: copy.light },
-    { key: 'dark', label: copy.dark },
+    { key: 'system', get label() { return copy.system; } },
+    { key: 'light', get label() { return copy.light; } },
+    { key: 'dark', get label() { return copy.dark; } },
 ];
+
+/** Profile → Language: the phone's language, then the six by their own names. */
+const LANGUAGE_CHOICES: (Lang | null)[] = [null, ...LANGS];
+
+/**
+ * Picking a language remounts the screen (hooks/use-theme). This carries the
+ * open list and the scroll position across it, so the switch looks in place.
+ */
+const carried = { languageOpen: false, scrollY: 0 };
 
 export default function ProfileRoute() {
     return (
@@ -59,6 +68,9 @@ function Profile() {
     const creator = useCreator();
     const [stats, setStats] = useState<LifetimeStats | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
+    const [languageOpen, setLanguageOpen] = useState(() => { const open = carried.languageOpen; carried.languageOpen = false; return open; });
+    const [initialY] = useState(() => { const y = carried.scrollY; carried.scrollY = 0; return y; });
+    const scrollY = useRef(initialY);
     /** Whether we may feature this user's hands in our marketing; null until read. */
     const [featureHands, setFeatureHandsState] = useState<boolean | null>(null);
 
@@ -104,7 +116,13 @@ function Profile() {
     return (
         <View style={s.container}>
             <AmbientGlow strength={0.7} />
-            <ScrollView contentContainerStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + 32 }} showsVerticalScrollIndicator={false}>
+            <ScrollView
+                contentContainerStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + 32 }}
+                showsVerticalScrollIndicator={false}
+                contentOffset={{ x: 0, y: initialY }}
+                onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }}
+                scrollEventThrottle={32}
+            >
                 <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={copy.backToLive} hitSlop={10} style={s.back}>
                     <Icon name="chevron-left" size={22} color={c.text} />
                     {/* The tab's name, Live in every language. */}
@@ -157,6 +175,23 @@ function Profile() {
                         <View style={{ padding: 8 }}>
                             <Segmented options={APPEARANCE} value={preference} onChange={setPreference} />
                         </View>
+                        {canChooseLanguage ? (
+                            <Row icon="globe" label={copy.language} detail={LANG_NAMES[lang]} onPress={() => setLanguageOpen((o) => !o)} />
+                        ) : null}
+                        {canChooseLanguage && languageOpen ? LANGUAGE_CHOICES.map((choice) => (
+                            <Choice
+                                key={choice ?? 'phone'}
+                                label={choice ? LANG_NAMES[choice] : `${copy.languagePhone} · ${LANG_NAMES[phoneLanguage()]}`}
+                                selected={choice === chosenLanguage()}
+                                // Switches every screen at once, as Appearance does.
+                                onPress={() => {
+                                    void Haptics.selectionAsync();
+                                    carried.languageOpen = true;
+                                    carried.scrollY = scrollY.current;
+                                    chooseLanguage(choice);
+                                }}
+                            />
+                        )) : null}
                     </Group>
 
                     <Group title={copy.subscription}>
@@ -204,6 +239,19 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
                 ))}
             </View>
         </View>
+    );
+}
+
+/** One of Language's options, ticked when it's the one in use. */
+function Choice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+    const { c, t } = useTheme();
+    const s = useStyles(makeStyles);
+    return (
+        <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected }} style={({ pressed }) => [s.listRow, pressed && { backgroundColor: c.raised }]}>
+            <View style={{ width: 20 }} />
+            <Text style={[t.labelM, { color: c.text, flex: 1 }]} numberOfLines={1}>{label}</Text>
+            {selected ? <Icon name="check" size={18} color={c.accentInk} /> : null}
+        </Pressable>
     );
 }
 

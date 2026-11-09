@@ -47,9 +47,9 @@ export default function AddEventRoute() {
 const STEPS = 4;
 
 const GAMES: { key: GameType; sub: string }[] = [
-    { key: 'tournament', sub: i18n.events.addEvent.gameSubs.tournament },
-    { key: 'cash', sub: i18n.events.addEvent.gameSubs.cash },
-    { key: 'home', sub: i18n.events.addEvent.gameSubs.home },
+    { key: 'tournament', get sub() { return i18n.events.addEvent.gameSubs.tournament; } },
+    { key: 'cash', get sub() { return i18n.events.addEvent.gameSubs.cash; } },
+    { key: 'home', get sub() { return i18n.events.addEvent.gameSubs.home; } },
 ];
 
 /** Typed text stays as typed and is saved with parseInt; at rest it shows grouped ("10,000"). */

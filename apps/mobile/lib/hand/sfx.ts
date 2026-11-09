@@ -22,7 +22,7 @@ export type SoundGroup = 'cards' | 'moves' | 'hits' | 'tension' | 'result' | 'cr
 
 /** The groups Audio → Sound FX lists them under, in order. */
 export const SOUND_GROUPS: { key: SoundGroup; label: string }[] = (['cards', 'moves', 'hits', 'tension', 'result', 'crowd'] as const)
-    .map((key) => ({ key, label: t.reel.sfx.groups[key] }));
+    .map((key) => ({ key, get label() { return t.reel.sfx.groups[key]; } }));
 
 export interface SoundEffect {
     id: string;
@@ -99,7 +99,7 @@ const BUNDLED: (Omit<SoundEffect, 'id' | 'name'> & { id: SfxId })[] = [
     { id: 'airhorn', length: 1.36, icon: 'volume', group: 'crowd', source: require('@/assets/sfx/airhorn.m4a') },
 ];
 
-export const SOUND_EFFECTS: SoundEffect[] = BUNDLED.map((fx) => ({ ...fx, name: t.reel.sfx.names[fx.id] }));
+export const SOUND_EFFECTS: SoundEffect[] = BUNDLED.map((fx) => ({ ...fx, get name() { return t.reel.sfx.names[fx.id]; } }));
 
 /** Anything Audio → Sound FX can play and add: a bundled effect, or a style kit's sound on the phone. */
 export type SoundChoice = Pick<SoundEffect, 'id' | 'name' | 'length' | 'icon'> & { source: number | { uri: string } };

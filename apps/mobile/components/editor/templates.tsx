@@ -86,9 +86,9 @@ function PosterStat({ label, value, skin }: { label: string; value: string; skin
 }
 
 const STAMP: Record<EventResult, { word: string; color: string }> = {
-    cashed: { word: t.editor.results.cashed, color: '#1F9D57' },
-    busted: { word: t.editor.results.busted, color: '#E5483B' },
-    won: { word: t.editor.results.wonIt, color: '#5D3BE7' },
+    cashed: { get word() { return t.editor.results.cashed; }, color: '#1F9D57' },
+    busted: { get word() { return t.editor.results.busted; }, color: '#E5483B' },
+    won: { get word() { return t.editor.results.wonIt; }, color: '#5D3BE7' },
 };
 
 export function RecapCollage({ data, result, photos, height }: { data: EditorData; result: EventResult; photos: number; height: number }) {

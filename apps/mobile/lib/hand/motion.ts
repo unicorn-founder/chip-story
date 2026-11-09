@@ -15,7 +15,7 @@ export type EquityAnim = 'count' | 'roll' | 'pop' | 'fade' | 'none';
 
 /** Each kind, named in the app's language. */
 export const EQUITY_ANIMS: { id: EquityAnim; label: string }[] = (['count', 'roll', 'pop', 'fade', 'none'] as const)
-    .map((id) => ({ id, label: t.reel.motion[id] }));
+    .map((id) => ({ id, get label() { return t.reel.motion[id]; } }));
 
 export const DEFAULT_EQUITY_ANIM: EquityAnim = 'count';
 

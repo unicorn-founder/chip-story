@@ -85,10 +85,10 @@ export function RetakeBanner({ reason, onDismiss }: { reason: string; onDismiss:
 export type CaptureMode = 'chipFace' | 'stack' | 'hand' | 'type';
 
 const MODES: { key: CaptureMode; label: string }[] = [
-    { key: 'chipFace', label: copy.modes.chipFace },
-    { key: 'stack', label: copy.modes.stack },
-    { key: 'hand', label: copy.modes.hand },
-    { key: 'type', label: copy.modes.type },
+    { key: 'chipFace', get label() { return copy.modes.chipFace; } },
+    { key: 'stack', get label() { return copy.modes.stack; } },
+    { key: 'hand', get label() { return copy.modes.hand; } },
+    { key: 'type', get label() { return copy.modes.type; } },
 ];
 
 /** CHIP FACE · STACK · HAND · TYPE. Modes without a handler are shown but not tappable yet. */

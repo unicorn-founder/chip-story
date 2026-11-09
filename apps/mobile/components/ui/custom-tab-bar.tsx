@@ -26,7 +26,7 @@ const CAPSULE_H = TAB_H + 16;
 // The Live tab is called Live in every language.
 const TAB_CONFIG: Record<string, { label: string; icon: IconName }> = {
     index: { label: 'Live', icon: 'chart-line' },
-    events: { label: t.account.tabs.events, icon: 'layers' },
+    events: { get label() { return t.account.tabs.events; }, icon: 'layers' },
 };
 
 /** Space a tab screen should leave below its scroll content so the last row clears the bar. */

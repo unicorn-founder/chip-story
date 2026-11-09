@@ -318,6 +318,9 @@ export const en = {
         system: 'System',
         light: 'Light',
         dark: 'Dark',
+        /** Profile → Language: the app's own language, or the phone's; it switches at once. */
+        language: 'Language',
+        languagePhone: 'Phone language',
         subscription: 'Subscription',
         manage: 'Manage',
         account: 'Account',

@@ -92,7 +92,7 @@ export const SHARE_TARGETS: { key: ShareTarget; label: string; colors: [string, 
     { key: 'reels', label: 'Reels', colors: ['#833AB4', '#E1306C'], icon: 'film' },
     { key: 'whatsapp', label: 'WhatsApp', colors: ['#25D366', '#128C7E'], icon: 'message' },
     { key: 'telegram', label: 'Telegram', colors: ['#2AABEE', '#229ED9'], icon: 'send' },
-    { key: 'more', label: t.editor.ready.more, colors: ['#2A2A2A', '#1A1A1A'], icon: 'more' },
+    { key: 'more', get label() { return t.editor.ready.more; }, colors: ['#2A2A2A', '#1A1A1A'], icon: 'more' },
 ];
 
 export async function shareTo(target: ShareTarget, file: Rendered): Promise<void> {

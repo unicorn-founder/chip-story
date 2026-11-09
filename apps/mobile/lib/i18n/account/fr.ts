@@ -288,6 +288,8 @@ export const fr: AccountMessages = {
         system: 'Système',
         light: 'Clair',
         dark: 'Sombre',
+        language: 'Langue',
+        languagePhone: 'Langue du téléphone',
         subscription: 'Abonnement',
         manage: 'Gérer',
         account: 'Compte',

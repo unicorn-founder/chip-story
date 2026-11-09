@@ -38,10 +38,10 @@ export const DEFAULT_SOUNDS = 0.6;
 
 /** The stops on the Sounds slider, named in the app's language. */
 export const SOUND_STOPS = [
-    { value: 0, label: t.reel.sounds.off },
-    { value: 0.35, label: t.reel.sounds.subtle },
-    { value: 0.6, label: t.reel.sounds.balanced },
-    { value: 1, label: t.reel.sounds.loud },
+    { value: 0, get label() { return t.reel.sounds.off; } },
+    { value: 0.35, get label() { return t.reel.sounds.subtle; } },
+    { value: 0.6, get label() { return t.reel.sounds.balanced; } },
+    { value: 1, get label() { return t.reel.sounds.loud; } },
 ] as const;
 
 /** The draft's Sounds level: its own, else the creator's default. */
@@ -100,7 +100,7 @@ interface Cue {
 interface Fx { id: string; name: string; length: number; uri: string }
 
 /** A kit sound's name on its layer, after the kit's: "Chipmon · Win". */
-const SLOT_NAME: Record<KitSoundSlot, string> = { ...t.reel.sfx.kit, 'card-2': t.reel.sfx.kit.card };
+const slotName = (slot: KitSoundSlot): string => (slot === 'card-2' ? t.reel.sfx.kit.card : t.reel.sfx.kit[slot]);
 
 export interface SoundMoments {
     /** The hook shows from the first frame. */
@@ -129,7 +129,7 @@ export function autoSounds(d: HandDraft, states: OverlayState[], m: SoundMoments
     const fxOf = (id: string): Fx | null => {
         if (id.startsWith('kit:')) {
             const slot = id.slice(4) as KitSoundSlot, s = m.kit?.sounds[slot];
-            return s ? { id, name: `${m.kit!.name} · ${SLOT_NAME[slot]}`, length: s.length, uri: s.uri } : null;
+            return s ? { id, name: `${m.kit!.name} · ${slotName(slot)}`, length: s.length, uri: s.uri } : null;
         }
         const fx = soundEffect(id);
         return fx ? { id, name: fx.name, length: fx.length, uri: sfxPath(id) } : null;

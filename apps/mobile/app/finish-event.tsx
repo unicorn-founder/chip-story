@@ -31,9 +31,9 @@ export default function FinishEventRoute() {
 }
 
 const RESULTS: { key: EventResult; label: string; icon: IconName }[] = [
-    { key: 'busted', label: i18n.events.result.busted, icon: 'skull' },
-    { key: 'cashed', label: i18n.events.result.cashed, icon: 'trophy' },
-    { key: 'won', label: i18n.events.result.wonIt, icon: 'star' },
+    { key: 'busted', get label() { return i18n.events.result.busted; }, icon: 'skull' },
+    { key: 'cashed', get label() { return i18n.events.result.cashed; }, icon: 'trophy' },
+    { key: 'won', get label() { return i18n.events.result.wonIt; }, icon: 'star' },
 ];
 
 const copy = i18n.events.finish;

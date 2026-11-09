@@ -38,8 +38,10 @@ export default function HandBettingRoute() {
     );
 }
 
-const STREET_NAME: Record<Street, string> = { preflop: poker.preflop, flop: poker.flop, turn: poker.turn, river: poker.river };
-const SIZES = [{ label: '½', f: 1 / 2 }, { label: '⅔', f: 2 / 3 }, { label: poker.pot, f: 1 }];
+const STREET_NAME: Record<Street, string> = {
+    get preflop() { return poker.preflop; }, get flop() { return poker.flop; }, get turn() { return poker.turn; }, get river() { return poker.river; },
+};
+const SIZES = [{ label: '½', f: 1 / 2 }, { label: '⅔', f: 2 / 3 }, { get label() { return poker.pot; }, f: 1 }];
 
 function revealOf(d: HandDraft, s: Street): number | null {
     return s === 'preflop' ? 0 : d.reveals[s];

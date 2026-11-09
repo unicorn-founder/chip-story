@@ -35,10 +35,10 @@ const STACKS_PHOTO = require('@/assets/images/onboarding-stacks.jpg');
 
 type Filter = 'all' | GameType;
 const FILTERS: { key: Filter; label: string }[] = [
-    { key: 'all', label: i18n.events.eventsTab.filterAll },
-    { key: 'tournament', label: i18n.events.eventsTab.filterTournaments },
-    { key: 'cash', label: i18n.events.eventsTab.filterCash },
-    { key: 'home', label: i18n.events.eventsTab.filterHome },
+    { key: 'all', get label() { return i18n.events.eventsTab.filterAll; } },
+    { key: 'tournament', get label() { return i18n.events.eventsTab.filterTournaments; } },
+    { key: 'cash', get label() { return i18n.events.eventsTab.filterCash; } },
+    { key: 'home', get label() { return i18n.events.eventsTab.filterHome; } },
 ];
 
 const dateOf = (e: EventWithSnapshots) => new Date(e.date ? `${e.date}T12:00:00` : e.created_at);

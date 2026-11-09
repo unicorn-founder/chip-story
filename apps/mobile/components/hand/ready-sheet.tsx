@@ -27,7 +27,7 @@ const TARGETS: Target[] = [
     { key: 'reels', label: 'Reels', icon: 'film' },
     { key: 'whatsapp', label: 'WhatsApp', icon: 'message' },
     { key: 'telegram', label: 'Telegram', icon: 'send' },
-    { key: 'more', label: tr.hand.ready.more, icon: 'more' },
+    { key: 'more', get label() { return tr.hand.ready.more; }, icon: 'more' },
 ];
 
 export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWatermark, feature, onToggleFeature, onClose }: {

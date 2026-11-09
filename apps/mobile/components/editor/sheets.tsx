@@ -61,8 +61,8 @@ export function Sheet({ title, onClose, children, height }: { title?: string; on
 const STICKER_TABS = ['Stats', 'Event', 'Chips', 'Hands', 'Badges'] as const;
 type StickerTab = typeof STICKER_TABS[number];
 const TAB_LABEL: Record<StickerTab, string> = {
-    Stats: tr.editor.stickers.tabs.stats, Event: tr.editor.stickers.tabs.event, Chips: tr.editor.stickers.tabs.chips,
-    Hands: tr.editor.stickers.tabs.hands, Badges: tr.editor.stickers.tabs.badges,
+    get Stats() { return tr.editor.stickers.tabs.stats; }, get Event() { return tr.editor.stickers.tabs.event; }, get Chips() { return tr.editor.stickers.tabs.chips; },
+    get Hands() { return tr.editor.stickers.tabs.hands; }, get Badges() { return tr.editor.stickers.tabs.badges; },
 };
 const TAB_KINDS: Record<Exclude<StickerTab, 'Hands' | 'Badges'>, StickerKind[]> = {
     Stats: ['stack', 'bb', 'graph', 'players', 'strip'],

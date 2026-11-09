@@ -24,9 +24,9 @@ export const OUTPUT: Record<Format, { w: number; h: number }> = {
 export const FORMAT_RATIO: Record<Format, string> = { story: '9:16', post: '4:5', square: '1:1' };
 /** "Story 9:16", in the app's language. */
 export const FORMAT_LABEL: Record<Format, string> = {
-    story: `${t.editor.formats.story} ${FORMAT_RATIO.story}`,
-    post: `${t.editor.formats.post} ${FORMAT_RATIO.post}`,
-    square: `${t.editor.formats.square} ${FORMAT_RATIO.square}`,
+    get story() { return `${t.editor.formats.story} ${FORMAT_RATIO.story}`; },
+    get post() { return `${t.editor.formats.post} ${FORMAT_RATIO.post}`; },
+    get square() { return `${t.editor.formats.square} ${FORMAT_RATIO.square}`; },
 };
 
 /** Stickers and text are laid out for a canvas this wide and scaled to the real one. */
@@ -81,16 +81,16 @@ export function sticker(kind: StickerKind, at: { cx: number; cy: number }, theme
 export const BADGES: string[] = Object.values(t.editor.badges);
 export const STICKER_THEMES: StickerTheme[] = ['ink', 'paper', 'violet', 'lavender'];
 export const CHART_THEMES: { key: ChartTheme; label: string }[] = [
-    { key: 'ink', label: t.editor.themes.ink },
-    { key: 'paper', label: t.editor.themes.paper },
-    { key: 'night', label: t.editor.themes.night },
-    { key: 'violet', label: t.editor.themes.violet },
+    { key: 'ink', get label() { return t.editor.themes.ink; } },
+    { key: 'paper', get label() { return t.editor.themes.paper; } },
+    { key: 'night', get label() { return t.editor.themes.night; } },
+    { key: 'violet', get label() { return t.editor.themes.violet; } },
 ];
 export const TEXT_FONTS: { key: TextFont; label: string }[] = [
-    { key: 'grotesk', label: t.editor.fonts.grotesk },
-    { key: 'serif', label: t.editor.fonts.serif },
-    { key: 'mono', label: t.editor.fonts.mono },
-    { key: 'marker', label: t.editor.fonts.marker },
-    { key: 'bold', label: t.editor.fonts.bold },
+    { key: 'grotesk', get label() { return t.editor.fonts.grotesk; } },
+    { key: 'serif', get label() { return t.editor.fonts.serif; } },
+    { key: 'mono', get label() { return t.editor.fonts.mono; } },
+    { key: 'marker', get label() { return t.editor.fonts.marker; } },
+    { key: 'bold', get label() { return t.editor.fonts.bold; } },
 ];
 export const TEXT_COLORS = ['#FFFFFF', '#7C5CFF', '#D4E815', '#F5A524', '#FF6B6B', '#11142A'];

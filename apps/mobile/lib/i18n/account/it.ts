@@ -286,6 +286,8 @@ export const it: AccountMessages = {
         system: 'Sistema',
         light: 'Chiaro',
         dark: 'Scuro',
+        language: 'Lingua',
+        languagePhone: 'Lingua del telefono',
         subscription: 'Abbonamento',
         manage: 'Gestisci',
         account: 'Account',

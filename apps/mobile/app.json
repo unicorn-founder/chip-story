@@ -2,7 +2,7 @@
   "expo": {
     "name": "Poker Creator AI",
     "slug": "app",
-    "version": "1.0.1",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon-light.png",
     "scheme": "chipstory",
@@ -30,7 +30,8 @@
           "tg",
           "discord"
         ]
-      }
+      },
+      "buildNumber": "6"
     },
     "android": {
       "versionCode": 2,

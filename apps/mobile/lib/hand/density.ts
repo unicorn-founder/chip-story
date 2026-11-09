@@ -19,9 +19,9 @@ export const DEFAULT_DENSITY = 0.5;
 
 /** The three stops on the slider, named in the app's language. */
 export const DENSITY_STOPS = [
-    { value: 0.2, label: t.reel.density.clean },
-    { value: 0.5, label: t.reel.density.balanced },
-    { value: 1, label: t.reel.density.loud },
+    { value: 0.2, get label() { return t.reel.density.clean; } },
+    { value: 0.5, get label() { return t.reel.density.balanced; } },
+    { value: 1, get label() { return t.reel.density.loud; } },
 ] as const;
 
 const CW = 360, CH = 640;

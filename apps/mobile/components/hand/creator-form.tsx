@@ -22,8 +22,6 @@ import { t as tr } from '@/lib/i18n';
 
 const PREVIEW_W = 168;
 const THUMB_W = 72;
-/** Shown in the preview until a handle is typed. */
-const SAMPLE_HANDLE = tr.hand.creator.sampleHandle;
 
 export function CreatorForm({ value, onChange, background, reelStyle, autoFocus = false }: {
     value: CreatorProfile;
@@ -37,7 +35,7 @@ export function CreatorForm({ value, onChange, background, reelStyle, autoFocus 
     const [photos, setPhotos] = useState<MediaLibrary.Asset[] | null>(null);
     const [picking, setPicking] = useState<string | null>(null);
     const set = (patch: Partial<CreatorProfile>) => onChange({ ...value, ...patch });
-    const shown: CreatorProfile = { ...value, handle: cleanHandle(value.handle) || SAMPLE_HANDLE };
+    const shown: CreatorProfile = { ...value, handle: cleanHandle(value.handle) || tr.hand.creator.sampleHandle };
     const handle = cleanHandle(value.handle);
 
     async function openPhotos() {

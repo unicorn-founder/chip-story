@@ -24,11 +24,11 @@ export type TimelineEntry =
 export type TimelineFilter = 'all' | 'stacks' | 'photos' | 'reels' | 'notes';
 
 export const TIMELINE_FILTERS: { key: TimelineFilter; label: string }[] = [
-    { key: 'all', label: t.chips.timeline.filters.all },
-    { key: 'stacks', label: t.chips.timeline.filters.stacks },
-    { key: 'photos', label: t.chips.timeline.filters.photos },
-    { key: 'reels', label: t.chips.timeline.filters.reels },
-    { key: 'notes', label: t.chips.timeline.filters.notes },
+    { key: 'all', get label() { return t.chips.timeline.filters.all; } },
+    { key: 'stacks', get label() { return t.chips.timeline.filters.stacks; } },
+    { key: 'photos', get label() { return t.chips.timeline.filters.photos; } },
+    { key: 'reels', get label() { return t.chips.timeline.filters.reels; } },
+    { key: 'notes', get label() { return t.chips.timeline.filters.notes; } },
 ];
 
 const ms = (iso: string) => new Date(iso).getTime();

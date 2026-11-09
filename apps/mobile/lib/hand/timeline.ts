@@ -305,7 +305,8 @@ export function countCuts(states: OverlayState[], spans: { from: number; to: num
 const word = (w: string) => (lang === 'de' ? w : w.toLowerCase());
 /** The action words a summary uses; posts are left out of it. */
 const VERB: Record<Action['type'], string> = {
-    post: '', check: word(poker.check), bet: word(poker.bet), call: word(poker.call), raise: word(poker.raiseTo), allin: word(poker.allIn), fold: word(poker.fold),
+    post: '', get check() { return word(poker.check); }, get bet() { return word(poker.bet); }, get call() { return word(poker.call); },
+    get raise() { return word(poker.raiseTo); }, get allin() { return word(poker.allIn); }, get fold() { return word(poker.fold); },
 };
 
 /** "Flop bet 7M, call · Turn check, check · River all-in, call", in the app's language. */

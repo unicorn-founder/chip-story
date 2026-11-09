@@ -31,15 +31,15 @@ export interface EndCardTemplate {
 const NAME = t.reel.endCards;
 
 export const END_CARDS: EndCardTemplate[] = [
-    { id: 'spotlight', name: NAME.spotlight, blur: true },
-    { id: 'black', name: NAME.black, blur: false },
-    { id: 'brand', name: NAME.brand, blur: false },
-    { id: 'gradient', name: NAME.gradient, blur: false },
-    { id: 'card', name: NAME.card, blur: true },
-    { id: 'lower', name: NAME.lower, blur: false },
-    { id: 'poster', name: NAME.poster, blur: true },
-    { id: 'split', name: NAME.split, blur: false },
-    { id: 'neon', name: NAME.neon, blur: false },
+    { id: 'spotlight', get name() { return NAME.spotlight; }, blur: true },
+    { id: 'black', get name() { return NAME.black; }, blur: false },
+    { id: 'brand', get name() { return NAME.brand; }, blur: false },
+    { id: 'gradient', get name() { return NAME.gradient; }, blur: false },
+    { id: 'card', get name() { return NAME.card; }, blur: true },
+    { id: 'lower', get name() { return NAME.lower; }, blur: false },
+    { id: 'poster', get name() { return NAME.poster; }, blur: true },
+    { id: 'split', get name() { return NAME.split; }, blur: false },
+    { id: 'neon', get name() { return NAME.neon; }, blur: false },
 ];
 
 export function endCardOf(id: OutroTemplate | undefined): EndCardTemplate {

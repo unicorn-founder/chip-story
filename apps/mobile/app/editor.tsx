@@ -59,14 +59,14 @@ const HISTORY = 50;
 const TITLE: Record<Template, string> = t.editor.templates;
 const TEMPLATE_ICON = { story: 'image', chart: 'trending-up', recap: 'trophy' } as const;
 const STATS: { key: StatKey; label: string; icon: 'layers' | 'zap' | 'users' | 'trending-up' | 'chart-line' }[] = [
-    { key: 'stack', label: t.editor.stats.stack, icon: 'layers' },
-    { key: 'bb', label: t.editor.stats.bb, icon: 'zap' },
-    { key: 'players', label: t.editor.stats.players, icon: 'users' },
-    { key: 'avg', label: t.editor.stats.average, icon: 'trending-up' },
-    { key: 'chart', label: t.editor.stats.chart, icon: 'chart-line' },
+    { key: 'stack', get label() { return t.editor.stats.stack; }, icon: 'layers' },
+    { key: 'bb', get label() { return t.editor.stats.bb; }, icon: 'zap' },
+    { key: 'players', get label() { return t.editor.stats.players; }, icon: 'users' },
+    { key: 'avg', get label() { return t.editor.stats.average; }, icon: 'trending-up' },
+    { key: 'chart', get label() { return t.editor.stats.chart; }, icon: 'chart-line' },
 ];
 const RESULTS: { key: EventResult; label: string }[] = [
-    { key: 'cashed', label: t.editor.results.cashed }, { key: 'busted', label: t.editor.results.busted }, { key: 'won', label: t.editor.results.won },
+    { key: 'cashed', get label() { return t.editor.results.cashed; } }, { key: 'busted', get label() { return t.editor.results.busted; } }, { key: 'won', get label() { return t.editor.results.won; } },
 ];
 const PHOTO_COUNTS = [1, 2, 4, 6];
 const FORMAT_NAME: Record<Format, string> = t.editor.formats;
