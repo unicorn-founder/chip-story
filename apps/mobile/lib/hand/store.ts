@@ -56,6 +56,9 @@ export interface RunoutResult {
     shown: { near: { frame: number; t: number } | null; far: { frame: number; t: number } | null };
     /** Further face-up hands (a three-way all-in), seats 2 and up. Unset from a backend before multiway. */
     others?: { cards: (CardCode | null)[]; sure: boolean[]; shown: { frame: number; t: number } | null }[];
+    /** False when none of the hands is the filmer's (filmed from the rail or by the dealer): near and far
+     *  are then just the first two hands found. Unset from a backend before this, which means true. */
+    hero?: boolean;
     flags: string[];
     notes: string[];
     equity: {
@@ -543,8 +546,12 @@ export function applyResult(d: HandDraft, r: RunoutResult): HandDraft {
         ...(r.others ?? []),
     ];
     const seats = Math.max(d.players.length, read.length);
+    // Filmed from the rail: seat 0 holds the first hand found, not the user's,
+    // so it is no longer "You" and the default "Opponent" becomes a plain seat.
+    const rail = r.hero === false;
     const players = Array.from({ length: seats }, (_, i): HandPlayer => {
-        const p = d.players[i] ?? { name: `Player ${i + 1}`, stack: null, cards: [null, null], sure: [false, false], unknown: false, me: false };
+        let p = d.players[i] ?? { name: `Player ${i + 1}`, stack: null, cards: [null, null], sure: [false, false], unknown: false, me: false };
+        if (rail && (p.me || (i === 1 && p.name === 'Opponent'))) p = { ...p, name: `Player ${i + 1}`, me: false };
         const got = read[i];
         if (!got) return p;
         const cards = got.cards.slice(0, 2) as [CardCode | null, CardCode | null];

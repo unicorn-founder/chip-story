@@ -121,6 +121,14 @@ export interface MosaicSpec {
 /** Face-up hands beyond near and far the reader reports: up to a six-way pot. */
 const MAX_OTHERS = 4;
 
+/** Frames the overview may ask to have looked at again. It used to put these
+ *  in its notes ("re-check around frames 84, 105, 120 and 138"), which nothing
+ *  read; on that clip they were exactly the deal the verify pass never saw. */
+const MAX_RECHECK = 8;
+/** Most frames added to cover a stretch where the overview saw board cards but
+ *  timed no street. ~800 tokens each at 576px, so a miss costs ~16K more. */
+const MAX_GAP_FRAMES = 20;
+
 const card = z.enum(ALL_CARDS as [CardCode, ...CardCode[]]);
 const maybeCard = card.nullable();
 const frameNo = z.number().int().nonnegative().nullable();
@@ -148,6 +156,10 @@ const overviewSchema = z.object({
     })).max(MAX_OTHERS).describe(
         'Hole cards of every OTHER player whose hand is turned face up in the clip, beyond the near and far player: '
         + 'a third or fourth player all in, or shown at showdown. Empty for a hand between two players.',
+    ),
+    recheckFrames: z.array(z.number().int().nonnegative()).max(MAX_RECHECK).describe(
+        'Frames worth a second look at full resolution: where cards are dealt, turned over or lie face up but are '
+        + 'too small to read or to time here. Empty if everything above is settled.',
     ),
     notes: z.string().describe('Anything unusual: cards never shown, a mucked hand, a camera pan.'),
 });
@@ -229,6 +241,10 @@ export interface RunoutRead {
     /** Hands beyond near and far that are turned face up (a three-way all-in), in
      *  the order the reader found them. Empty between two players. */
     others: { cards: (CardCode | null)[]; sure: boolean[]; shown: { frame: number; t: number } | null }[];
+    /** False when none of the hands is the filmer's (a spectator or the dealer
+     *  filmed it): near and far are then just the first two hands found, and the
+     *  app should not call either one "me". */
+    hero: boolean;
     /** Human-readable reasons the confirm screen should stop the user. */
     flags: string[];
     notes: string[];
@@ -374,6 +390,20 @@ function verifyFrames(o: Overview, spec: MosaicSpec): Map<number, Set<Region>> {
         for (let d = -1; d <= step + 2; d++) add(f + d, r);
     }
     for (const x of o.others) if (x.clearestFrame !== null) add(x.clearestFrame, 'other');
+    // Whatever the overview could see happening but not read. Its region is
+    // unknown, so in crop mode these frames go whole.
+    for (const f of o.recheckFrames ?? []) {
+        for (let d = -1; d <= step; d++) add(f + d, 'other');
+    }
+    // A street the overview did not time gets no window above, so the verify
+    // pass never sees it dealt: it then finds the board already down, cannot
+    // time it, and orders the cards by where they lie. When a street is missing
+    // but its cards (or a later street) were seen, cover the whole stretch it
+    // must lie in, from the last timed street before it to the first after.
+    for (const g of untimedStretches(o, spec)) {
+        const stride = Math.max(step, Math.ceil((g.to - g.from) / MAX_GAP_FRAMES));
+        for (let f = g.from; f <= g.to; f += stride) add(f, 'board');
+    }
     // The finished board almost always sits still at the end of the clip, and
     // that is where it is sharpest. The overview does not reliably pick it as
     // the clearest board frame, and without it the verify pass refused a board
@@ -388,6 +418,28 @@ function verifyFrames(o: Overview, spec: MosaicSpec): Map<number, Set<Region>> {
         for (let k = 1; k <= 8; k++) add(o.riverFrame + k * Math.round(spec.fps / 2), 'board');
     }
     return new Map([...out].sort((a, b) => a[0] - b[0]));
+}
+
+/** Frame ranges in which a street the overview did not time must have been
+ *  dealt: one per run of untimed streets whose cards, or a later street, were
+ *  seen. A street simply not dealt in the clip (no cards, nothing after) is
+ *  left alone. */
+export function untimedStretches(o: Pick<Overview, 'flopFrame' | 'turnFrame' | 'riverFrame' | 'board'>, spec: MosaicSpec): { from: number; to: number; streets: Street[] }[] {
+    const frames = [o.flopFrame, o.turnFrame, o.riverFrame];
+    const names: Street[] = ['flop', 'turn', 'river'];
+    const slots = [[0, 1, 2], [3], [4]];
+    const seen = (i: number) => slots.slice(i).some((s) => s.some((k) => o.board[k] !== null)) || frames.slice(i + 1).some((f) => f !== null);
+    const out: { from: number; to: number; streets: Street[] }[] = [];
+    for (let i = 0; i < 3; i++) {
+        if (frames[i] !== null || !seen(i)) continue;
+        let j = i;
+        while (j + 1 < 3 && frames[j + 1] === null) j++;
+        const before = frames.slice(0, i).filter((f): f is number => f !== null);
+        const after = frames.slice(j + 1).find((f): f is number => f !== null);
+        out.push({ from: before.length ? Math.max(...before) : 0, to: after ?? spec.frameCount - 1, streets: names.slice(i, j + 1) });
+        i = j;
+    }
+    return out;
 }
 
 /** A crop rectangle, in fractions of the frame. */
@@ -528,7 +580,10 @@ A first look at smaller frames read:
   flop / turn / river first face up at frames ${overview.flopFrame} / ${overview.turnFrame} / ${overview.riverFrame}
   near / far hand first face up at frames ${overview.nearShownFrame} / ${overview.farShownFrame}
 ${overview.others.length ? overview.others.map((x, k) => `  other hand ${k + 1} (${x.where}): ${fmt(x.cards)}, first face up at frame ${x.shownFrame}`).join('\n') : '  no other face-up hands'}
-
+${untimedStretches(overview, spec).map((g) => `\nThe first look could not time the ${g.streets.join(' and ')}, so frames ${g.from}–${g.to} are
+spread over the stretch where ${g.streets.length > 1 ? 'they were' : 'it was'} dealt: find the first frame with each street's
+cards face up, and take the deal order from the order the cards appear, not
+from where they lie.`).join('')}
 That first look may be wrong, and it often misses a third hand. Check every
 frame for face-up hole cards that belong to neither the near nor the far player:
 often a pair at the edge of the frame after the camera moves, or by another seat
@@ -644,15 +699,29 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
         });
         return { cards, sure };
     };
-    const near = slot('Near hand', o.near, v.near);
-    const far = slot('Far hand', o.far, v.far);
+    // Every face-up hand as both passes read it. Further hands are matched to
+    // the first look by position; one the verify pass names but can't read a
+    // card of is noise, not a player.
+    type Raw = { first: (CardCode | null)[]; second: Verify['near']; shownFrame: number | null };
+    const readSome = (h: Raw) => h.second.some((c) => c.card !== null) || h.first.some((c) => c !== null);
+    const nearRaw: Raw = { first: o.near, second: v.near, shownFrame: v.nearShownFrame ?? o.nearShownFrame };
+    const farRaw: Raw = { first: o.far, second: v.far, shownFrame: v.farShownFrame ?? o.farShownFrame };
+    const otherRaw: Raw[] = v.others
+        .map((x, k) => ({ first: o.others[k]?.cards ?? [null, null], second: x.cards, shownFrame: x.shownFrame ?? o.others[k]?.shownFrame ?? null }))
+        .filter(readSome);
+    // The person filming is usually the near player, but a spectator or the
+    // dealer films two other players: the near slot stays empty and the second
+    // hand lands under "others", and the app showed an empty "Me" row and a
+    // three-way pot for a heads-up hand, with equity waiting on cards that do
+    // not exist. With no near hand and a further one read, the hands move up a
+    // slot and `hero` says none of them is the filmer's.
+    const hero = readSome(nearRaw) || otherRaw.length === 0;
+    const raws = hero ? [nearRaw, farRaw, ...otherRaw] : [farRaw, ...otherRaw].filter(readSome);
+    const named = (i: number) => (!hero ? `Player ${i + 1} hand` : i === 0 ? 'Near hand' : i === 1 ? 'Far hand' : `Player ${i + 1} hand`);
+    const hands = raws.map((h, i) => ({ ...slot(named(i), h.first, h.second), shownFrame: h.shownFrame }));
+    const none = { cards: [null, null] as (CardCode | null)[], sure: [false, false], shownFrame: null as number | null };
+    const near = hands[0] ?? none, far = hands[1] ?? none, others = hands.slice(2);
     const board = z ? zoomSlot(v.board, z, flags) : slot('Board', o.board, v.board);
-    // Further face-up hands, matched to the first look by position. One the
-    // verify pass names but can't read a card of is noise, not a player.
-    const others = v.others
-        .map((x, k) => ({ x, k, first: o.others[k]?.cards ?? [null, null] }))
-        .filter(({ x, first }) => x.cards.some((c) => c.card !== null) || first.some((c) => c !== null))
-        .map(({ x, k, first }, n) => ({ ...slot(`Player ${n + 3} hand`, first, x.cards), shownFrame: x.shownFrame ?? o.others[k]?.shownFrame ?? null }));
 
     const all = [...near.cards, ...far.cards, ...others.flatMap((x) => x.cards), ...board.cards].filter((c): c is CardCode => c !== null);
     const dupes = all.filter((c, i) => all.indexOf(c) !== i);
@@ -701,11 +770,11 @@ function merge(o: Overview, v: Verify, z: Zoom | null, spec: MosaicSpec, usage: 
     // Frame 0 means "already on the table when the clip starts".
     const startStreet: StartStreet = reveals.river?.frame === 0 ? 'river' : reveals.turn?.frame === 0 ? 'turn' : reveals.flop?.frame === 0 ? 'flop' : 'preflop';
     const at = (f: number | null) => (f === null ? null : { frame: f, t: Math.round((f / spec.fps) * 100) / 100 });
-    const shown = { near: at(v.nearShownFrame ?? o.nearShownFrame), far: at(v.farShownFrame ?? o.farShownFrame) };
+    const shown = { near: at(near.shownFrame), far: at(far.shownFrame) };
     if (!shown.far && far.cards.every((c) => c === null)) flags.push('The far hand is never shown — mark it as mucked, or pick the cards if you know them.');
 
     return {
-        near: near.cards, far: far.cards, board: board.cards,
+        near: near.cards, far: far.cards, board: board.cards, hero,
         sure: { near: near.sure, far: far.sure, board: board.sure },
         reveals, startStreet, shown,
         others: others.map((x) => ({ cards: x.cards, sure: x.sure, shown: at(x.shownFrame) })),
