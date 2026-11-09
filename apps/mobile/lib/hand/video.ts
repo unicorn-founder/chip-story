@@ -107,14 +107,20 @@ export async function sampleClip(uri: string, duration: number, dir: string): Pr
     return { fps, count };
 }
 
-/** Tile the sampled frames into one JPEG; the last row is padded black. */
+/**
+ * Tile the sampled frames into one JPEG; the last row is padded black.
+ *
+ * Standard Huffman tables: with the default "optimal" ones ffmpeg's JPEG encoder
+ * allocates 6 bytes per pixel up front, 829 MB for a 7200×19200 mosaic, which an
+ * iPhone 13 Pro refused ("Error while opening encoder"). Same pixels, ~7% bigger file.
+ */
 export async function buildMosaic(dir: string, count: number, out: string): Promise<void> {
     const rows = Math.ceil(count / COLS);
     for (const q of [4, 8, 14]) {
         await FileSystem.deleteAsync(out, { idempotent: true });
         await run([
             '-v', 'error', '-framerate', '1', '-i', `${toPath(dir)}f%04d.jpg`,
-            '-vf', `tile=${COLS}x${rows}`, '-frames:v', '1', '-q:v', String(q), '-y', toPath(out),
+            '-vf', `tile=${COLS}x${rows}`, '-frames:v', '1', '-q:v', String(q), '-huffman', 'default', '-y', toPath(out),
         ]);
         const info = await FileSystem.getInfoAsync(out);
         if (info.exists && info.size <= MAX_MOSAIC_BYTES) return;
