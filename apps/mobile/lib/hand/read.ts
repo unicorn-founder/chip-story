@@ -27,6 +27,7 @@ import {
 import { prefillFromLive } from '@/lib/hand/live';
 import { COLS, analyzeLoudness, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
 import { pushReady, registerPush } from '@/lib/push';
+import { resumeClipUploads, uploadClip } from '@/lib/hand/clip-upload';
 
 const READ_PATH = '/api/runout/read';
 const BUCKET = 'chip-photos';
@@ -81,7 +82,7 @@ async function runRead(id: string) {
         // A read run again after a dropped connection keeps its start time and its one retry.
         set((x) => ({ ...x, readSeen: false, read: { step: 'sampling', startedAt: x.read.retried ? x.read.startedAt : Date.now(), retried: x.read.retried } }));
         // The copy runs alongside sampling, which reads the original while it still may.
-        void keepClip(id, clipUri).then((kept) => {
+        const copied = keepClip(id, clipUri).then((kept) => {
             if (kept !== clipUri) set((x) => ({ ...x, clip: { ...x.clip, uri: kept } }));
         });
 
@@ -102,6 +103,9 @@ async function runRead(id: string) {
         const mosaic = `${workDir(id)}mosaic.jpg`;
         await buildMosaic(frames.dir, frames.count, mosaic);
         const mosaicUrl = await upload(mosaic, id);
+        // The clip itself goes up too, once the app has its copy (lib/hand/clip-upload).
+        // Started after sampling, so the two don't share the encoder; never awaited.
+        void copied.then(() => uploadClip(id));
 
         const { data: { session } } = await supabase.auth.getSession();
         // The server pushes when it's done if this device is registered for it.
@@ -216,6 +220,7 @@ export async function resumeReads() {
             else await runRead(d.id);
         })().catch((e) => fail(d.id, e instanceof Error ? e.message : 'Something went wrong.')).finally(() => running.delete(d.id));
     }
+    void resumeClipUploads();
 }
 
 AppState.addEventListener('change', (s) => { if (s === 'active') void resumeReads(); });

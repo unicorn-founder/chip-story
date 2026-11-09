@@ -96,7 +96,7 @@ export default function Page() {
 
         <p style={{
           fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-        }}>Last updated: May 2026</p>
+        }}>Last updated: November 2026</p>
 
         {/* Intro card */}
         <div style={{
@@ -190,10 +190,19 @@ export default function Page() {
         {/* ── 5. User Content ── */}
         <Section title="5. Your Content">
           <P>
-            You retain ownership of any photos, chip counts, and tournament data you create or upload
+            You retain ownership of any photos, videos, chip counts, and tournament data you create or upload
             using the Service ("Your Content"). By using the Service, you grant us a limited, worldwide,
             royalty-free licence to store, process, and display Your Content solely to provide the Service
-            to you.
+            to you, except as described in the next paragraph.
+          </P>
+          <P>
+            <strong>Featured hands.</strong> When the &ldquo;Let Poker Creator feature this hand&rdquo; switch is
+            on for a hand reel, you also grant us a non-exclusive, worldwide, royalty-free licence to use, copy,
+            edit, and publish that video clip and the reel made from it in our marketing, including on social
+            media, our website, app store listings, and ads. You can turn the switch off at any time, on the reel
+            or for all your clips in Profile; we then stop using those clips in new marketing, but need not
+            remove what was published before. You confirm that you may grant this licence, including on behalf
+            of anyone who can be seen or heard in the clip.
           </P>
           <P>
             You represent and warrant that you have all rights necessary to grant this licence and that

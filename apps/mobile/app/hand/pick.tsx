@@ -128,7 +128,7 @@ function HandPick() {
                     <View style={{ paddingHorizontal: 20 }}>{header}</View>
                     <StatePanel
                         title="Allow your videos"
-                        body="Poker Creator needs to see your videos to read a hand. Nothing leaves the phone except sampled frames."
+                        body="Poker Creator needs to see your videos to read a hand. Only the clip you pick is uploaded, privately to your account."
                         actionLabel="Open Settings"
                         onAction={() => void Linking.openSettings()}
                         illustration={<Icon name="film" size={40} color={c.accentInk} />}

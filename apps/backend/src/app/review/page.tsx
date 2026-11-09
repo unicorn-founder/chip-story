@@ -15,6 +15,11 @@ interface EventOpt { id: string; name: string; }
 interface TestCase { id: string; eventId: string; eventName: string | null; imageUrl: string; label: string | null; expected: { totalChips?: number; totalValue?: number; denoms?: { value: number; count: number }[] }; createdAt: string; }
 type Cmp = { pass: boolean; totalChips: { exp: number; act: number; ok: boolean } | null; totalValue: { exp: number; act: number; ok: boolean } | null; denoms: { value: number; exp: number; act: number; ok: boolean }[] };
 type Api = (p: string, i?: RequestInit) => Promise<Response>;
+interface FeaturedClip {
+    id: string; filmedAt: string | null; featureOkAt: string; durationS: number | null; bytes: number | null;
+    watchUrl: string | null; downloadUrl: string | null;
+    cards: { near: (string | null)[] | null; far: (string | null)[] | null; board: (string | null)[] | null } | null;
+}
 
 const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString());
 
@@ -35,7 +40,7 @@ export default function ReviewPage() {
     const [mounted, setMounted] = useState(false);
     const [key, setKey] = useState('');
     const [authed, setAuthed] = useState(false);
-    const [view, setView] = useState<'review' | 'tests'>('review');
+    const [view, setView] = useState<'review' | 'tests' | 'clips'>('review');
     const [filter, setFilter] = useState<'all' | 'incorrect' | 'pending' | 'ignored'>('all');
     const [snaps, setSnaps] = useState<Snapshot[]>([]);
     const [events, setEvents] = useState<EventOpt[]>([]);
@@ -114,6 +119,7 @@ export default function ReviewPage() {
                 <div className="rv-seg">
                     <button className={`rv-segbtn ${view === 'review' ? 'on' : ''}`} onClick={() => setView('review')}>Review</button>
                     <button className={`rv-segbtn ${view === 'tests' ? 'on' : ''}`} onClick={() => setView('tests')}>Tests</button>
+                    <button className={`rv-segbtn ${view === 'clips' ? 'on' : ''}`} onClick={() => setView('clips')}>Clips</button>
                 </div>
                 {view === 'review' && <div className="rv-tabs">
                     {(['all', 'incorrect', 'pending', 'ignored'] as const).map((f) => (
@@ -159,8 +165,10 @@ export default function ReviewPage() {
                         </div>
                     )}
                 </>
-            ) : (
+            ) : view === 'tests' ? (
                 <TestSuite api={api} events={events} />
+            ) : (
+                <Clips api={api} />
             )}
 
             {selected && <Detail snap={selected} api={api} onClose={() => setSelected(null)} onUploaded={load} onIgnore={ignore} />}
@@ -433,6 +441,47 @@ function TestCount({ api, events, onClose }: { api: Api; events: EventOpt[]; onC
     );
 }
 
+/** Hand clips users have let us feature in marketing (the Ready sheet's switch in the app), to watch and download. */
+function Clips({ api }: { api: Api }) {
+    const [clips, setClips] = useState<FeaturedClip[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [err, setErr] = useState<string | null>(null);
+
+    const load = useCallback(async () => {
+        setLoading(true); setErr(null);
+        try { const res = await api('/api/review/clips'); const d = await res.json(); if (!res.ok) throw new Error(d.error); setClips(d.clips || []); }
+        catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+        finally { setLoading(false); }
+    }, [api]);
+    useEffect(() => { load(); }, [load]);
+
+    const cardsOf = (xs: (string | null)[] | null | undefined) => (xs ?? []).map((x) => x ?? '?').join(' ');
+    return (
+        <div className="rv-tests">
+            {err && <div className="rv-err">{err}</div>}
+            <div className="rv-testshead">
+                <button className="rv-btn" onClick={load} disabled={loading}>{loading ? '…' : 'Refresh'}</button>
+                <span className="rv-dim" style={{ marginLeft: 'auto' }}>{clips.length} clip{clips.length === 1 ? '' : 's'} users let us feature · links last an hour</span>
+            </div>
+            <div className="rv-clips">
+                {clips.map((c) => (
+                    <div key={c.id} className="rv-clip">
+                        {c.watchUrl ? <video className="rv-clipvid" src={c.watchUrl} controls preload="metadata" playsInline /> : <div className="rv-clipvid" />}
+                        {c.cards && <div style={{ fontSize: 13 }}>{cardsOf(c.cards.near)} vs {cardsOf(c.cards.far)} · {cardsOf(c.cards.board)}</div>}
+                        <div className="rv-dim" style={{ fontSize: 12 }}>
+                            {c.filmedAt ? new Date(c.filmedAt).toLocaleDateString() : '—'}
+                            {c.durationS ? ` · ${Math.round(c.durationS)} s` : ''}
+                            {c.bytes ? ` · ${(c.bytes / 1e6).toFixed(0)} MB` : ''}
+                        </div>
+                        <div className="rv-dim" style={{ fontSize: 12 }}>Allowed {new Date(c.featureOkAt).toLocaleString()}</div>
+                        {c.downloadUrl && <a className="rv-btn" href={c.downloadUrl}>Download</a>}
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 function TestSuite({ api, events }: { api: Api; events: EventOpt[] }) {
     const [cases, setCases] = useState<TestCase[]>([]);
     const [results, setResults] = useState<Record<string, { cmp: Cmp; raw: any } | { error: true }>>({});
@@ -665,6 +714,10 @@ const CSS = `
 .rv-tests{display:flex;flex-direction:column;gap:12px}
 .rv-testshead{display:flex;align-items:center;gap:10px}
 .rv-tc{display:flex;gap:14px;background:${SURFACE};border:1px solid ${BORDER};border-radius:12px;padding:12px}
+.rv-clips{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.rv-clip{display:flex;flex-direction:column;gap:6px;background:${SURFACE};border:1px solid ${BORDER};border-radius:12px;padding:10px}
+.rv-clipvid{width:100%;aspect-ratio:9/16;background:#000;border-radius:8px;object-fit:contain}
+.rv-clip .rv-btn{text-align:center;text-decoration:none}
 .rv-tcimg{width:120px;height:120px;object-fit:cover;border-radius:8px;background:#000;cursor:pointer;flex:none}
 .rv-tcbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .rv-tchead{display:flex;justify-content:space-between;align-items:center;gap:8px}

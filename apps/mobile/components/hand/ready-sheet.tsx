@@ -2,7 +2,8 @@
 //
 // "Ready to post" (Figma 61:1083): the exported reel is already in Photos;
 // this sheet hands it to Instagram Stories / Reels, WhatsApp, Telegram or the
-// system share sheet, and offers the watermark switch and the format.
+// system share sheet, and offers the watermark switch, the format, and the
+// switch that lets us feature the hand in our marketing (lib/hand/clip-upload).
 
 import React from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -28,12 +29,14 @@ const TARGETS: Target[] = [
     { key: 'more', label: 'More', icon: 'more' },
 ];
 
-export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWatermark, onClose }: {
+export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWatermark, feature, onToggleFeature, onClose }: {
     visible: boolean;
     videoUri: string | null;
     posterUri: string | null;
     watermark: boolean;
     onToggleWatermark: () => void;
+    feature: boolean;
+    onToggleFeature: () => void;
     onClose: () => void;
 }) {
     const { c, t } = useTheme();
@@ -98,6 +101,14 @@ export function ReadySheet({ visible, videoUri, posterUri, watermark, onToggleWa
                             <Text style={[t.bodyM, { flex: 1 }]}>Format</Text>
                             <Text style={[t.labelM, { color: c.textTertiary }]}>Reel 9:16</Text>
                         </View>
+                        <Divider />
+                        <Pressable onPress={onToggleFeature} style={[s.row, s.tallRow]} accessibilityRole="switch" accessibilityState={{ checked: feature }}>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={t.bodyM}>Let Poker Creator feature this hand</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary }]}>We may use your clip and this reel in our posts and ads. Change it any time in Profile.</Text>
+                            </View>
+                            <Text style={[t.labelM, { color: feature ? c.accentInk : c.textTertiary }]}>{feature ? 'On' : 'Off'}</Text>
+                        </Pressable>
                     </View>
                 </View>
             </View>
@@ -118,4 +129,5 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     targetTile: { width: 56, height: 56, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
     rows: { backgroundColor: c.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: c.borderSubtle, overflow: 'hidden' },
     row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 52 },
+    tallRow: { gap: 12, paddingVertical: 12 },
 });

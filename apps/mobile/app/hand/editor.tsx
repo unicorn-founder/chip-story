@@ -40,6 +40,7 @@ import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { ReadySheet } from '@/components/hand/ready-sheet';
+import { featureDefault, recordFeature } from '@/lib/hand/clip-upload';
 import { CreatorSheet } from '@/components/hand/creator-sheet';
 import { CANVAS_H, CANVAS_W, ReelOverlay, STAMP_PART, type PartRect } from '@/components/hand/reel-overlay';
 import { SafePanel } from '@/components/hand/safe-panel';
@@ -393,6 +394,13 @@ function HandEditor() {
     useEffect(() => {
         if (id && !reading0) updateHandDraft(withDefaultReveals, id);
     }, [id, reading0, boardKey]);
+
+    // The featuring switch on the Ready sheet is recorded the first time the sheet shows it,
+    // at the account's setting (on unless turned off in Profile).
+    const featureSet = !!d?.feature;
+    useEffect(() => {
+        if (id && ready && !featureSet) void featureDefault().then((ok) => recordFeature(id, ok));
+    }, [id, ready, featureSet]);
 
     if (!d) {
         return (
@@ -1435,6 +1443,8 @@ function HandEditor() {
                     // Re-render with the new setting; the draft is read fresh inside.
                     setTimeout(() => void runExport(), 350);
                 }}
+                feature={draft.feature?.ok ?? true}
+                onToggleFeature={() => void recordFeature(draft.id, !(draft.feature?.ok ?? true))}
                 onClose={() => setReady(false)}
             />
 

@@ -25,6 +25,14 @@ export interface Clip {
     thumbUri?: string;
     /** When the clip was filmed, ms since epoch. */
     createdAt?: number;
+    /** Its copy in Storage (lib/hand/clip-upload.ts); unset until that starts. */
+    upload?: ClipUpload;
+}
+
+export interface ClipUpload {
+    state: 'encoding' | 'uploading' | 'done' | 'failed';
+    /** Tries so far, interrupted ones included; it stops after a few. */
+    attempts: number;
 }
 
 /** The sampled frames, kept on disk for the editor's preview and timeline. */
@@ -301,6 +309,11 @@ export interface HandDraft {
     /** When the stamp shows; unset, from the moment the hand is decided to the end. */
     stampSpan?: { from: number; to: number };
     watermark: boolean;
+    /**
+     * The Ready sheet's "Let Poker Creator feature this hand" switch, and when it
+     * was last set; unset until the sheet has shown (lib/hand/clip-upload.ts).
+     */
+    feature?: { ok: boolean; at: number };
     /** Unset on drafts made before layers; see layersOf. */
     layers?: ReelLayer[];
     /** The clip's own sound, 0..1 (0 mutes it). */

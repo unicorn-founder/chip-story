@@ -6,7 +6,7 @@
 // and account. Only reachable with an active subscription — the root layout
 // routes everyone else to the paywall — so it always shows Pro.
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
@@ -30,6 +30,7 @@ import { GradientAvatar, useAccountEmail } from '@/components/live/profile-butto
 import { Avatar } from '@/components/hand/reel-overlay';
 import { endCardOf } from '@/components/hand/end-card';
 import { useCreator } from '@/lib/hand/creator';
+import { featureDefault, setFeatureHands } from '@/lib/hand/clip-upload';
 import { unregisterPush } from '@/lib/push';
 
 const APPEARANCE: { key: ThemePreference; label: string }[] = [
@@ -55,6 +56,20 @@ function Profile() {
     const creator = useCreator();
     const [stats, setStats] = useState<LifetimeStats | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
+    /** Whether we may feature this user's hands in our marketing; null until read. */
+    const [featureHands, setFeatureHandsState] = useState<boolean | null>(null);
+
+    useEffect(() => { void featureDefault().then(setFeatureHandsState); }, []);
+
+    function toggleFeatureHands() {
+        if (featureHands === null) return;
+        const next = !featureHands;
+        setFeatureHandsState(next);
+        setFeatureHands(next).catch((e) => {
+            setFeatureHandsState(!next);
+            Alert.alert('Could not change it', e instanceof Error ? e.message : 'Try again in a moment.');
+        });
+    }
 
     useFocusEffect(useCallback(() => {
         if (SCREENSHOT_MODE) return;
@@ -124,6 +139,12 @@ function Profile() {
                                     {[creator.primary, creator.secondary].map((col, i) => (col ? <View key={i} style={[s.swatch, { backgroundColor: col, borderColor: c.borderSubtle }]} /> : null))}
                                 </View>
                             ) : undefined}
+                        />
+                        <Row
+                            icon="star"
+                            label="Let us feature your hands"
+                            detail={featureHands === null ? '' : featureHands ? 'On' : 'Off'}
+                            onPress={toggleFeatureHands}
                         />
                     </Group>
 

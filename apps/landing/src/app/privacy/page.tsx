@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: May 2026</p>
+          }}>Last updated: November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -135,6 +135,12 @@ export default function Page() {
                 <strong style={{ color: COLORS.white }}>Camera & chip stack photos</strong> — photos taken
                 within the app of your chip stacks, used to count and record chip denominations. Camera access
                 is requested only when you use the chip-scanning feature.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>Hand reel videos</strong> — the video clips you pick or
+                record to make a hand reel. When a hand is read, sampled frames of the clip and a copy of the clip
+                itself, reduced to 1080p, are uploaded to our private storage. A clip can show other people at the
+                table, and what they say.
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Chip stack data</strong> — the denomination counts you
@@ -178,6 +184,8 @@ export default function Page() {
               "To sync your data securely across your devices via your account.",
               "To improve the app experience based on anonymised usage patterns.",
               "To develop and improve AI-powered chip counting — see Section 4 for full details and your opt-out rights.",
+              "To read the hands in your hand reel videos, read them again when our reader improves, and see what you filmed when you ask us for help.",
+              "To feature hand reels in our marketing, but only clips you let us feature — see Section 5.",
             ]} />
           </Section>
 
@@ -231,8 +239,19 @@ export default function Page() {
               "Camera access: revoke via iOS Settings → Chips Story → Camera.",
               "Analytics: opt out via Settings → Privacy → Analytics inside the app.",
               "AI training: opt out via Settings → Privacy → AI Training inside the app.",
+              "Featuring your hands: turn off the switch on a reel's Ready to post sheet, or Profile → Let us feature your hands for all of them.",
               "Full account deletion: available via Settings → Account → Delete Account (see Section 9).",
             ]} />
+            <P>
+              <strong style={{ color: COLORS.white }}>Featuring your hands in our marketing.</strong> When a
+              hand reel is ready to post, the app shows a switch, &ldquo;Let Poker Creator feature this
+              hand&rdquo;. It is on unless you have turned it off in Profile. While it is on, we may use that
+              clip and the reel you made from it in our own marketing (our social media accounts, website,
+              app store listings and ads) and edit them for it. We record when you set the switch and the
+              wording you saw. Turn it off on that reel, or for every clip in Profile, and we stop using those
+              clips in anything new; posts already published may stay up. Leave it on only if you are allowed
+              to share the clip, including by the people who can be seen or heard in it.
+            </P>
           </Section>
 
           {/* ── 6. Data Storage & Processing ── */}
@@ -241,6 +260,11 @@ export default function Page() {
               Your data is stored in <strong style={{ color: COLORS.white }}>Supabase</strong>, a cloud
               database platform hosted on AWS in the EU (Frankfurt, eu-central-1). All data is encrypted
               in transit (TLS 1.2+) and at rest (AES-256).
+            </P>
+            <P>
+              Photos and videos are kept in Supabase Storage in the same region. Hand reel videos are stored
+              privately: only you, through the app, and our team can reach them. We keep them until you delete
+              your account.
             </P>
           </Section>
 
@@ -253,7 +277,7 @@ export default function Page() {
             </P>
             <UL items={[
               <>
-                <strong style={{ color: COLORS.white }}>Supabase</strong> (database &amp; authentication)
+                <strong style={{ color: COLORS.white }}>Supabase</strong> (database, authentication &amp; file storage)
                 — stores your account and app data on EU infrastructure. Privacy policy:{" "}
                 <a href="https://supabase.com/privacy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">supabase.com/privacy</a>
               </>,
@@ -303,7 +327,7 @@ export default function Page() {
             <P>
               Alternatively, you can request deletion by emailing{" "}
               <a href={`mailto:${PRIVACY_EMAIL}`} style={{ color: COLORS.greenLight }}>{PRIVACY_EMAIL}</a>.
-              Chip stack photos are deleted alongside your account. Anonymised, aggregated data that has
+              Chip stack photos and hand reel videos are deleted alongside your account. Anonymised, aggregated data that has
               already been incorporated into AI model training may be retained, as it is no longer
               personally identifiable.
             </P>
@@ -314,7 +338,7 @@ export default function Page() {
             <P>
               Waitlist emails are kept until you ask us to remove them or we close the waitlist after launch.
               We retain your personal data for as long as your account is active. Upon account deletion,
-              all personal data and chip stack photos are permanently deleted within 30 days. Aggregated,
+              all personal data, chip stack photos and hand reel videos are permanently deleted within 30 days. Aggregated,
               anonymised data derived from your data (e.g., trained model weights) may be retained
               indefinitely as it cannot be traced back to you.
             </P>

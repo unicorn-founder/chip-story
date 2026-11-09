@@ -16,6 +16,7 @@
 //   analyzeLoudness — the clip's level every 0.1 s, for auto sounds to keep
 //                 off the players' reactions
 //   extractSound — the sound of a video from Photos, as an m4a to add as a layer
+//   encodeForUpload — the 1080p HEVC copy of a clip kept in Storage
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
 // with a space cannot split.
@@ -272,6 +273,46 @@ export async function analyzeLoudness(uri: string, scratch: string): Promise<num
         const v = Number(l.split('=')[1]);
         return Number.isFinite(v) ? Math.round(v) : -90;
     });
+}
+
+/** A clip at or under this whole-file bitrate (and 1080p) is uploaded as it is: 8 Mb/s of video plus sound. */
+const UPLOAD_COPY_MAX_BITRATE = 9e6;
+
+/**
+ * The copy of a clip kept in Storage (lib/hand/clip-upload): the short side at
+ * most 1080 px, HEVC at 8 Mb/s from the hardware encoder, with the clip's own
+ * sound. About 60 MB a minute, where a 4K original is several hundred. Tagged
+ * hvc1 so QuickTime and browsers play it. A clip that is already that small,
+ * in codecs mp4 holds, is only rewrapped as mp4: encoding it would make it bigger.
+ */
+export async function encodeForUpload(uri: string, out: string): Promise<void> {
+    const info = (await FFprobeKit.getMediaInformation(toPath(uri))).getMediaInformation();
+    const streams = info?.getStreams() ?? [];
+    const video = streams.find((s) => s.getType() === 'video');
+    const audio = streams.find((s) => s.getType() === 'audio');
+    const bitrate = Number(info?.getBitrate());
+    const small = !!video && Math.min(video.getWidth(), video.getHeight()) <= 1080 && bitrate > 0 && bitrate <= UPLOAD_COPY_MAX_BITRATE;
+    if (small && ['h264', 'hevc'].includes(video.getCodec()) && (!audio || audio.getCodec() === 'aac')) {
+        try {
+            await run(['-v', 'error', '-y', '-i', toPath(uri), '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
+                ...(video.getCodec() === 'hevc' ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', toPath(out)]);
+            return;
+        } catch {
+            // Encoded below instead.
+        }
+    }
+    const scale = "scale='if(gt(iw,ih),-2,min(iw,1080))':'if(gt(iw,ih),min(ih,1080),-2)',format=yuv420p";
+    const common = ['-v', 'error', '-y', '-i', toPath(uri), '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale];
+    const tail = ['-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', toPath(out)];
+    try {
+        await run([...common, '-c:v', 'hevc_videotoolbox', '-b:v', '8M', '-tag:v', 'hvc1', ...tail]);
+    } catch {
+        try {
+            await run([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
+        } catch {
+            await run([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
+        }
+    }
 }
 
 /** One JPEG from the exported reel, for the "Ready to post" sheet. */
