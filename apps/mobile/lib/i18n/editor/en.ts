@@ -90,6 +90,9 @@ export const en = {
         addSticker: 'Add a sticker',
         addLayer: 'Add text, a sticker or a GIF',
         backToTools: 'Back to tools',
+        /** Pinned after the tools when they run past the edge: pages the row on, and at its end goes back. */
+        more: 'More',
+        back: 'Back',
     },
     /** Accessibility names for a layer's controls; `label` is the layer's text or sticker name. */
     layer: {

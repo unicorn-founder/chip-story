@@ -432,6 +432,8 @@ export const es: HandMessages = {
     },
     chat: {
         entry: 'Dale vida al reel',
+        /** The pinned first tool in the editor's toolbar. */
+        tool: 'Chat',
         entryHint: 'Añade ciegas, stacks y apuestas',
         introTitle: 'Cuéntalo como a un amigo',
         introBody: 'Ciegas, stacks, quién estaba en la mano y quién apostó qué. Lo ponemos en la mano y tú lo revisas en el reel.',

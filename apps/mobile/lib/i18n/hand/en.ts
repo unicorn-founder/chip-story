@@ -461,6 +461,8 @@ export const en = {
     // ── The hand chat (lib/hand/chat.ts) ───────────────────────────────
     chat: {
         entry: 'Bring the reel to life',
+        /** The pinned first tool in the editor's toolbar. */
+        tool: 'Chat',
         entryHint: 'Add blinds, stacks and bets',
         introTitle: 'Tell it like you’d tell a friend',
         introBody: 'Blinds, stacks, who was in and who bet what. We put it into the hand, and you check it on the reel.',

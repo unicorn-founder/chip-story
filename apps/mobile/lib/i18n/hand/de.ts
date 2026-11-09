@@ -433,6 +433,8 @@ export const de: HandMessages = {
     },
     chat: {
         entry: 'Bring das Reel zum Leben',
+        /** The pinned first tool in the editor's toolbar. */
+        tool: 'Chat',
         entryHint: 'Blinds, Stacks und Einsätze ergänzen',
         introTitle: 'Erzähl es wie einem Freund',
         introBody: 'Blinds, Stacks, wer dabei war und wer was gesetzt hat. Wir tragen es in die Hand ein, und du prüfst es im Reel.',

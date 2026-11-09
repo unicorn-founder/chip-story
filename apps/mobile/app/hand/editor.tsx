@@ -967,6 +967,8 @@ function HandEditor() {
     const names = tr.hand.editor.tools;
     const tools: ToolItem[] = [
         { key: 'cards', label: unsure ? names.cardsN(unsure) : names.cards, icon: 'spade', active: panel === 'cards', disabled: reading },
+        { key: 'action', label: names.action, icon: 'zap', disabled: reading },
+        { key: 'players', label: tr.hand.editor.players, icon: 'users', disabled: reading },
         { key: 'auto', label: names.auto, icon: 'wand', disabled: reading },
         { key: 'safe', label: issues.length ? names.safeN(issues.length) : names.safe, icon: issues.length ? 'alert' : 'shield', active: panel === 'safe' },
         { key: 'text', label: names.text, icon: 'type' },
@@ -977,8 +979,6 @@ function HandEditor() {
         { key: 'stamp', label: names.stamp, icon: 'trophy', active: panel === 'stamp' },
         { key: 'endcard', label: names.endCard, icon: 'user', active: hold > 0 },
         { key: 'style', label: names.style, icon: 'palette', active: panel === 'style' },
-        { key: 'players', label: tr.hand.editor.players, icon: 'users', disabled: reading },
-        { key: 'action', label: names.action, icon: 'zap', disabled: reading },
     ];
     const spanTools: ToolItem[] = [
         { key: 'split', label: names.split, icon: 'scissors', disabled: !canSplit },
@@ -1220,7 +1220,6 @@ function HandEditor() {
                     {/* Writing: the stage ends where the composer starts, so the reel stays in view. */}
                     <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>
                         {reel}
-                        {writing || selected ? null : <ChatButton onPress={() => { setPlaying(false); setChatOpen(true); }} />}
                     </View>
                     {writing ? null : (
                     <>
@@ -1381,7 +1380,11 @@ function HandEditor() {
                                 </ZoomTimeline>
                                 {selectedTools
                                     ? <Toolbar items={selectedTools} onPress={onTool} onBack={() => setSelected(null)} />
-                                    : <Toolbar items={tools} onPress={onTool} />}
+                                    : (
+                                        <Toolbar items={tools} onPress={onTool} more
+                                            // The hand chat: pinned at the end of the tools, not one of them.
+                                            pinned={{ label: tr.hand.chat.tool, hint: tr.hand.chat.entryHint, icon: 'sparkles', onPress: () => { setPlaying(false); setChatOpen(true); } }} />
+                                    )}
                             </View>
                         )}
                     </View>
@@ -1615,26 +1618,6 @@ function HandPanel({
 }
 
 /** A grip where the preview meets the deck: drag up to grow the deck, down to shrink it back; a double tap resets it. */
-/**
- * The hand chat's way in (Figma HC 2): not a tool among the others but a button
- * on the stage, since telling the hand in a sentence is the quickest way to
- * fill in the players, stacks, blinds and betting the reel shows.
- */
-function ChatButton({ onPress }: { onPress: () => void }) {
-    const { c } = useTheme();
-    const w = tr.hand.chat;
-    return (
-        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={w.entry} accessibilityHint={w.entryHint}
-            style={({ pressed }) => [styles.chatButton, { backgroundColor: c.accent }, pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] }]}>
-            <Icon name="sparkles" size={18} color={c.onAccent} />
-            <View>
-                <Text style={[styles.chatTitle, { color: c.onAccent }]} numberOfLines={1}>{w.entry}</Text>
-                <Text style={[styles.chatHint, { color: c.onAccent }]} numberOfLines={1}>{w.entryHint}</Text>
-            </View>
-        </Pressable>
-    );
-}
-
 function DeckHandle({ height, max, onHeight }: { height: number; max: number; onHeight: (h: number) => void }) {
     const e = useEditorColors();
     const [active, setActive] = useState(false);
@@ -1683,13 +1666,6 @@ const styles = StyleSheet.create({
     previewChip: { position: 'absolute', top: 10, right: 16 },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: TRACK_INSET, paddingTop: 8 },
-    chatButton: {
-        position: 'absolute', right: 14, bottom: 14, flexDirection: 'row', alignItems: 'center', gap: 8,
-        paddingLeft: 14, paddingRight: 18, paddingVertical: 8, borderRadius: radius.full,
-        shadowColor: '#5D3BE7', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
-    },
-    chatTitle: { fontFamily: font.sansSemiBold, fontSize: 14, lineHeight: 17 },
-    chatHint: { fontFamily: font.sansMedium, fontSize: 12, lineHeight: 15, opacity: 0.78 },
     bannerText: { flexShrink: 1, fontFamily: font.sans, fontSize: 12 },
     flag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     hint: { fontFamily: font.sans, fontSize: 12 },

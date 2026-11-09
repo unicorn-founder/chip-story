@@ -432,6 +432,8 @@ export const pt: HandMessages = {
     },
     chat: {
         entry: 'Dê vida ao reel',
+        /** The pinned first tool in the editor's toolbar. */
+        tool: 'Chat',
         entryHint: 'Adicione blinds, stacks e apostas',
         introTitle: 'Conte como contaria a um amigo',
         introBody: 'Blinds, stacks, quem estava na mão e quem apostou o quê. A gente coloca na mão e você confere no reel.',

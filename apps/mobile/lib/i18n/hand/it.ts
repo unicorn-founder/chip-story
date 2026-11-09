@@ -432,6 +432,8 @@ export const it: HandMessages = {
     },
     chat: {
         entry: 'Dai vita al reel',
+        /** The pinned first tool in the editor's toolbar. */
+        tool: 'Chat',
         entryHint: 'Aggiungi bui, stack e puntate',
         introTitle: 'Raccontala come a un amico',
         introBody: 'Bui, stack, chi era in mano e chi ha puntato cosa. Lo inseriamo nella mano e tu lo controlli sul reel.',

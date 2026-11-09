@@ -206,11 +206,50 @@ export function Timeline({ template, thumb, elements, selectedId, seconds, onSel
 
 export type ToolItem = { key: string; label: string; icon: IconName; active?: boolean; disabled?: boolean; danger?: boolean };
 
-/** The white icon row along the bottom. With `onBack` it is the clip toolbar, led by «. */
-export function Toolbar({ items, onPress, onBack }: { items: ToolItem[]; onPress: (key: string) => void; onBack?: () => void }) {
+/** One tool's width in the row, and so the step More pages by. */
+const TOOL_W = 64;
+
+/**
+ * The white icon row along the bottom. With `onBack` it is the clip toolbar, led by «.
+ * `pinned` sits at the right end, outside the tools and set apart by a rule.
+ *
+ * `more`: a row that merely can be swiped is a row most people never swipe. When
+ * the tools run past the edge, More sits pinned after them and pages the row on
+ * by the whole tools that fit; at the far end it turns into Back, so it is never
+ * a dead end (as in Smaipa's editor dock).
+ */
+export function Toolbar({ items, onPress, onBack, pinned, more }: {
+    items: ToolItem[];
+    onPress: (key: string) => void;
+    onBack?: () => void;
+    pinned?: { label: string; hint?: string; icon: IconName; onPress: () => void };
+    more?: boolean;
+}) {
     const { c } = useTheme();
     const e = useEditorColors();
     const s = useS();
+    const scroller = useRef<ScrollView>(null);
+    const [viewport, setViewport] = useState(0);
+    const [content, setContent] = useState(0);
+    const [atEnd, setAtEnd] = useState(false);
+    /** The live offset, so a second tap pages on from where the first one is heading. */
+    const offset = useRef(0);
+    const pages = !!more && !onBack;
+    const overflows = pages && viewport > 0 && content > viewport + 1;
+
+    function page() {
+        void Haptics.selectionAsync();
+        const max = Math.max(0, content - viewport);
+        const whole = Math.max(1, Math.floor(viewport / TOOL_W));
+        // Land on a tool's edge (the row starts after its 8pt inset), never part-way through one.
+        const shownFirst = Math.max(0, Math.round((offset.current - 8) / TOOL_W));
+        const next = atEnd ? 0 : Math.min(8 + (shownFirst + whole) * TOOL_W, max);
+        offset.current = next;
+        // Turned now rather than on the scroll event, so the word under the thumb is right when the row settles.
+        setAtEnd(next >= max);
+        scroller.current?.scrollTo({ x: next, animated: true });
+    }
+
     return (
         <View style={s.toolbar}>
             {onBack ? (
@@ -219,7 +258,21 @@ export function Toolbar({ items, onPress, onBack }: { items: ToolItem[]; onPress
                     <View style={{ marginLeft: -12 }}><Icon name="chevron-left" size={18} color={e.fg} /></View>
                 </Pressable>
             ) : null}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: onBack ? 4 : 8 }}>
+            <ScrollView
+                ref={scroller}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingHorizontal: onBack ? 4 : 8 }}
+                onLayout={(ev) => setViewport(ev.nativeEvent.layout.width)}
+                onContentSizeChange={(w) => setContent(w)}
+                onScroll={(ev) => {
+                    const { contentOffset, contentSize, layoutMeasurement } = ev.nativeEvent;
+                    offset.current = contentOffset.x;
+                    setAtEnd(contentOffset.x >= contentSize.width - layoutMeasurement.width - 2);
+                }}
+                scrollEventThrottle={64}
+            >
                 {items.map((x) => {
                     const tint = x.disabled ? e.faint : x.danger ? c.negative : x.active ? c.accentInk : e.fg;
                     return (
@@ -230,6 +283,27 @@ export function Toolbar({ items, onPress, onBack }: { items: ToolItem[]; onPress
                     );
                 })}
             </ScrollView>
+            {overflows ? (
+                <Pressable onPress={page} style={({ pressed }) => [s.more, pressed && { opacity: 0.6 }]} accessibilityRole="button"
+                    accessibilityLabel={atEnd ? t.editor.chrome.back : t.editor.chrome.more}>
+                    <View style={s.moreIcon}>
+                        <Icon name={atEnd ? 'chevron-left' : 'chevron-right'} size={18} color={e.fg} />
+                        <View style={{ marginLeft: -12 }}><Icon name={atEnd ? 'chevron-left' : 'chevron-right'} size={18} color={e.fg} /></View>
+                    </View>
+                    <Text style={[s.toolText, { color: e.fg }]} numberOfLines={1}>{atEnd ? t.editor.chrome.back : t.editor.chrome.more}</Text>
+                </Pressable>
+            ) : null}
+            {pinned && !onBack ? (
+                <>
+                    {/* A clear rule, not the hairline the deck uses: the chat is set apart from the tools. */}
+                    <View style={[s.pinLine, { backgroundColor: c.borderStrong }]} />
+                    <Pressable onPress={pinned.onPress} style={({ pressed }) => [s.tool, s.pinned, pressed && { opacity: 0.7 }]}
+                        accessibilityRole="button" accessibilityLabel={pinned.label} accessibilityHint={pinned.hint}>
+                        <View style={[s.pinBadge, { backgroundColor: c.accent }]}><Icon name={pinned.icon} size={17} color={c.onAccent} /></View>
+                        <Text style={[s.toolText, s.pinText, { color: c.accentInk }]} numberOfLines={1}>{pinned.label}</Text>
+                    </Pressable>
+                </>
+            ) : null}
         </View>
     );
 }
@@ -392,7 +466,13 @@ const makeS = (e: EditorColors) => StyleSheet.create({
     toolbar: { height: 64, flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: e.line },
     back: { width: 40, height: 44, marginLeft: 10, borderRadius: 8, backgroundColor: e.chip, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     tool: { width: 64, alignItems: 'center', gap: 5 },
+    more: { width: 56, height: 64, alignItems: 'center', justifyContent: 'center', gap: 5 },
+    moreIcon: { flexDirection: 'row', height: 22, alignItems: 'center' },
     toolText: { fontFamily: font.sans, fontSize: 11 },
+    pinned: { marginRight: 6, gap: 3 },
+    pinBadge: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+    pinText: { fontFamily: font.sansSemiBold },
+    pinLine: { width: 1.5, height: 40, borderRadius: 1, marginLeft: 2, marginRight: 6 },
     panel: { flex: 1, backgroundColor: e.panel, paddingHorizontal: 16 },
     panelHead: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: e.line },
     tab: { fontFamily: font.sansMedium, fontSize: 14 },

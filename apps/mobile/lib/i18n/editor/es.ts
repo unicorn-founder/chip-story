@@ -74,6 +74,9 @@ export const es: EditorMessages = {
         addSticker: 'Añadir un sticker',
         addLayer: 'Añade texto, un sticker o un GIF',
         backToTools: 'Volver a las herramientas',
+        /** Pinned after the tools when they run past the edge: pages the row on, and at its end goes back. */
+        more: 'Más',
+        back: 'Volver',
     },
     layer: {
         select: (label: string) => `Seleccionar ${label}`,

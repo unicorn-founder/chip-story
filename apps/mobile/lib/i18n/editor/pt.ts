@@ -74,6 +74,9 @@ export const pt: EditorMessages = {
         addSticker: 'Adicionar figurinha',
         addLayer: 'Adicione texto, uma figurinha ou um GIF',
         backToTools: 'Voltar às ferramentas',
+        /** Pinned after the tools when they run past the edge: pages the row on, and at its end goes back. */
+        more: 'Mais',
+        back: 'Voltar',
     },
     layer: {
         select: (label: string) => `Selecionar ${label}`,
