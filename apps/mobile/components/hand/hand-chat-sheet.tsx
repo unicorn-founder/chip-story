@@ -25,8 +25,8 @@ import { changesOf, drawImages, sendChat, type ChatAnswer, type ChatChange, type
 import { rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
 import { getDraft, useDraft, type HandDraft } from '@/lib/hand/store';
 import { createKit } from '@/lib/hand/kits';
-import { getCreator, setCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
-import { applyEndCard, changesAnything, drawEndCardArt, endCardRows, type EndCardChange } from '@/lib/hand/end-card-chat';
+import { getCreator, newCreator, setCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
+import { animateEndCardArt, applyEndCard, changesAnything, drawEndCardArt, endCardRows, type EndCardChange } from '@/lib/hand/end-card-chat';
 import { t as tr } from '@/lib/i18n';
 import { playerName } from '@/lib/i18n/hand/names';
 import { poker } from '@/lib/i18n/poker';
@@ -72,6 +72,7 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [drawing, setDrawing] = useState(false);
+    const [animating, setAnimating] = useState(false);
     // The message whose changes the player stepped out to see; the sheet is away meanwhile (ChatPeek).
     const [peek, setPeek] = useState<number | null>(null);
     const scroll = useRef<ScrollView>(null);
@@ -111,6 +112,11 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
                 setDrawing(true);
                 try { ch = await drawEndCardArt(ch); } catch (e) { failed.push(e instanceof Error ? e.message : w.drawFailed); }
                 setDrawing(false);
+            }
+            if (ch.bgAnimate && ch.bgAnimate !== 'none') {
+                setAnimating(true);
+                try { ch = await animateEndCardArt(applyEndCard(getCreator(), ch) ?? getCreator() ?? newCreator(), ch); } catch (e) { failed.push(e instanceof Error ? e.message : tr.hand.endCard.bg.failed); }
+                setAnimating(false);
             }
             const prev = getCreator();
             const next = changesAnything(ch) ? applyEndCard(prev, ch) : null;
@@ -253,7 +259,7 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
                     {busy ? (
                         <View style={[s.bubble, s.theirs, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
                             <ActivityIndicator size="small" color={c.accentInk} />
-                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{drawing ? w.drawing : w.thinking}</Text>
+                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{animating ? tr.hand.endCard.bg.working : drawing ? w.drawing : w.thinking}</Text>
                         </View>
                     ) : null}
                 </ScrollView>

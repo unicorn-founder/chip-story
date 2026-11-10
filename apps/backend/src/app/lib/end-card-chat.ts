@@ -31,12 +31,16 @@ export const endCardFields = {
     noArt: z.boolean().optional().describe('end-card: true to remove the drawn background.'),
     handle: z.string().max(40).optional().describe('end-card: the Instagram @handle, only when the player gives it.'),
     duration: z.number().min(2).max(6).optional().describe('end-card: how long it runs, seconds.'),
+    bgMove: z.enum(['none', 'zoom-in', 'zoom-out', 'pan', 'drift', 'shake']).optional().describe('end-card: how the background art moves on its own, a slow camera move.'),
+    bgFx: z.array(z.enum(['embers', 'sparkles', 'snow', 'smoke', 'rain', 'glow'])).max(4).optional().describe('end-card: effects over the background, replacing the ones there; [] for none.'),
+    bgStrength: z.number().min(0.1).max(1).optional().describe('end-card: how strong the motion and effects are, 0.1–1.'),
+    bgAnimate: z.string().max(300).optional().describe('end-card: how the background art itself should come to life, in English ("the dragon breathes fire, embers drift"); "none" to stop it.'),
     overlay: z.union([z.number().min(0).max(1), z.literal('default')]).optional().describe('end-card: how dark the layer between the background and the card is, 0–1 (lower shows more of the art), or "default" for the layout\'s own.'),
     anims: z.array(z.object({
         element: z.enum(['avatar', 'handle', 'cta', 'line', 'all']),
         in: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(),
         out: z.enum(['none', 'fade']).optional(),
-        loop: z.enum(['none', 'pulse']).optional(),
+        loop: z.enum(['none', 'pulse', 'float', 'sway', 'wiggle', 'hop', 'spin']).optional(),
         at: z.number().min(0).max(6).optional(),
         speed: z.number().min(0.15).max(1.2).optional(),
     })).max(6).optional().describe('end-card: how elements animate; only the fields that change.'),
@@ -71,6 +75,8 @@ export interface EndCardNow {
         kit?: string | null;
         /** The layer over the background now, 0–1; null for a layout without one. */
         overlay?: number | null;
+        /** How the background moves now; `animated` is the motion of its clip, if it has one. */
+        bg?: { move: string; fx: string[]; strength: number; animated: string | null };
     };
     /** What the app has: music beds and sound effects, by id. */
     catalog?: { music: { id: string; name: string; mood: string }[]; sounds: { id: string; name: string }[]; kits?: { id: string; name: string; stickers: string[] }[] };
@@ -98,6 +104,15 @@ fields that change:
   card can't show: ask for it.
 It is also a short clip of its own:
 - "duration" 2–6 seconds.
+- The background can come alive. "bgMove" is a slow camera move over the art
+  (zoom-in, zoom-out, pan, drift, shake, none) and "bgFx" effects over it
+  (embers, sparkles, snow, smoke, rain, glow); "bgStrength" 0.1–1. Both are
+  instant and free: use them whenever they want it livelier or more alive.
+- "bgAnimate" makes the art itself move with a video model: describe the motion
+  of what is in the picture in one English sentence ("the dragon flaps its wings
+  and breathes fire, embers swirl"). It needs a background (art or a kit), takes
+  one to two minutes and counts as one of their drawings, so only when they ask
+  for the background or its characters to move. "none" stops it.
 - "overlay": how dark the layer between the background and the card is, 0–1.
   Lower shows more of the art ("I want to see more of the background": go
   about 0.2 lower than now); "default" goes back to the layout's own. Lower and
@@ -127,7 +142,7 @@ export function describeEndCard(c: EndCardNow): string {
         `  call to action "${c.cta}"; line "${c.line}"; colours ${c.primary ?? 'from the reel style'} / ${c.secondary ?? 'orange'}`,
         ...(c.on === undefined ? [] : [`  this reel ${c.on ? 'ends on it' : 'has it turned off'}`]),
         ...(c.design ? [
-            `  style kit ${c.design.kit ?? 'none'}; length ${c.design.duration}s; overlay ${c.design.overlay ?? 'none'}; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
+            `  style kit ${c.design.kit ?? 'none'}; length ${c.design.duration}s; overlay ${c.design.overlay ?? 'none'}; background motion ${c.design.bg ? `${c.design.bg.move}, effects ${c.design.bg.fx.join(', ') || 'none'}, strength ${c.design.bg.strength}${c.design.bg.animated ? `, animated: "${c.design.bg.animated}"` : ''}` : 'none'}; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
             ...Object.entries(c.design.anims).map(([k, a]) => `  ${k}: in ${a.in} at ${a.at}s over ${a.speed}s, out ${a.out}, loop ${a.loop}`),
         ] : []),
         ...(c.catalog ? [

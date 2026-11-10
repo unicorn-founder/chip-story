@@ -19,7 +19,8 @@ export const CARD_ELEMENTS: CardElement[] = ['avatar', 'handle', 'cta', 'line'];
 
 export type AnimIn = 'none' | 'fade' | 'pop' | 'slide' | 'bounce' | 'type';
 export type AnimOut = 'none' | 'fade';
-export type AnimLoop = 'none' | 'pulse';
+export type AnimLoop = 'none' | 'pulse' | 'float' | 'sway' | 'wiggle' | 'hop' | 'spin';
+export const ANIM_LOOPS: AnimLoop[] = ['none', 'pulse', 'float', 'sway', 'wiggle', 'hop', 'spin'];
 export const ANIM_INS: AnimIn[] = ['none', 'fade', 'pop', 'slide', 'bounce', 'type'];
 
 export interface Anim {
@@ -55,6 +56,23 @@ export interface CardMusic { id: string; name: string; uri?: string; volume: num
 /** A sound effect (lib/hand/sfx) or a file, from `at` seconds. */
 export interface CardSound { id: string; fx?: string; uri?: string; name: string; at: number; volume: number }
 
+/** How the art behind the card moves on its own: a slow camera move over the still, or none. */
+export type BgMove = 'none' | 'zoom-in' | 'zoom-out' | 'pan' | 'drift' | 'shake';
+export const BG_MOVES: BgMove[] = ['none', 'zoom-in', 'zoom-out', 'pan', 'drift', 'shake'];
+/** Effects drawn over the art: particles and light. */
+export type BgFx = 'embers' | 'sparkles' | 'snow' | 'smoke' | 'rain' | 'glow';
+export const BG_FX: BgFx[] = ['embers', 'sparkles', 'snow', 'smoke', 'rain', 'glow'];
+
+/** The background brought to life: moved, with effects, or as a clip an image-to-video model made of the art. */
+export interface CardBg {
+    move: BgMove;
+    fx: BgFx[];
+    /** 0–1: how far it moves, how many particles. */
+    strength: number;
+    /** The art animated (apps/backend app/lib/end-card-animate): a silent mp4 on the phone, looped under the card. */
+    video: { uri: string; motion: string } | null;
+}
+
 /** One of the card's own elements moved or resized in the editor: canvas pixels off where the layout puts it, and a size. */
 export interface CardPlace { dx: number; dy: number; scale: number }
 
@@ -72,6 +90,7 @@ export interface EndCardDesign {
     places: Partial<Record<CardElement, CardPlace>>;
     /** The card's own elements the creator deleted; they keep their room, so the rest stay put. */
     hidden: CardElement[];
+    bg: CardBg;
 }
 
 export const MIN_LENGTH = 2;
@@ -81,7 +100,7 @@ const fade = (at = 0): Anim => ({ in: 'fade', out: 'none', loop: 'none', at, spe
 
 /** What every end card did before the editor: the whole card fading in over 0.35 s, for 3 s, silent. */
 export function defaultDesign(): EndCardDesign {
-    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [], overlay: null, places: {}, hidden: [] };
+    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [], overlay: null, places: {}, hidden: [], bg: { move: 'none', fx: [], strength: 0.6, video: null } };
 }
 
 /** A saved design with anything an older version left out filled in. */
@@ -98,6 +117,7 @@ export function normalizeDesign(d: Partial<EndCardDesign> | null | undefined): E
         overlay: typeof d.overlay === 'number' ? clamp(d.overlay, 0, 1) : null,
         places: d.places ?? {},
         hidden: d.hidden ?? [],
+        bg: { ...base.bg, ...(d.bg ?? {}) },
     };
 }
 
@@ -113,9 +133,9 @@ function easeOutBounce(p: number): number {
 }
 
 /** How an element looks at `t`: fully there when `t` is undefined (a still preview). `chars` is how much of a text a typewriter shows. */
-export interface AnimState { opacity: number; translateY: number; scale: number; chars: number | null }
+export interface AnimState { opacity: number; translateY: number; scale: number; chars: number | null; translateX: number; rotate: number }
 
-const SHOWN: AnimState = { opacity: 1, translateY: 0, scale: 1, chars: null };
+const SHOWN: AnimState = { opacity: 1, translateY: 0, scale: 1, chars: null, translateX: 0, rotate: 0 };
 
 export function animState(a: Anim, t: number | undefined, duration: number, length = 0): AnimState {
     if (t === undefined) return SHOWN;
@@ -132,7 +152,19 @@ export function animState(a: Anim, t: number | undefined, duration: number, leng
     } else if (t < a.at) {
         s.opacity = 0;
     }
-    if (a.loop === 'pulse' && t > a.at + a.speed) s.scale *= 1 + 0.045 * Math.sin(((t - a.at - a.speed) / 1.1) * Math.PI * 2);
+    // Idle loops once it has come in, from rest, so nothing jumps when one starts.
+    const u = t - a.at - (a.in !== 'none' ? a.speed : 0);
+    if (u > 0) {
+        const w = (period: number) => Math.sin((u / period) * Math.PI * 2);
+        switch (a.loop) {
+            case 'pulse': s.scale *= 1 + 0.045 * w(1.1); break;
+            case 'float': s.translateY += -10 * w(2.4); break;
+            case 'sway': s.rotate += 6 * w(2); break;
+            case 'wiggle': s.rotate += 7 * Math.sin(u * 22) * (0.5 + 0.5 * w(1.4)); break;
+            case 'hop': s.translateY += -26 * Math.abs(w(1.6)); s.scale *= 1 + 0.03 * Math.abs(w(1.6)); break;
+            case 'spin': s.rotate += (u * 120) % 360; break;
+        }
+    }
     if (a.out === 'fade') s.opacity *= clamp((duration - t) / Math.max(0.05, a.speed), 0, 1);
     return s;
 }
@@ -149,6 +181,26 @@ function moving(d: EndCardDesign): [number, number][] {
 
 /** Frames per second the export captures moving stretches at. */
 export const CAPTURE_FPS = 15;
+/** And while the background moves the whole time: a camera move steps visibly at 15. */
+const ALIVE_FPS = 24;
+
+/** Whether the art moves or has effects for the whole card (a clip under it is laid in by the export, not captured). */
+export const bgAlive = (d: EndCardDesign) => d.bg.move !== 'none' || d.bg.fx.length > 0;
+
+/** Where a background's camera move is at `t`: a scale and a shift in canvas pixels, the same on the phone and in the export. */
+export function bgMotion(bg: CardBg, t: number, duration: number): { scale: number; x: number; y: number } {
+    const k = bg.strength;
+    const p = Math.max(0, Math.min(1, t / duration));
+    switch (bg.move) {
+        case 'zoom-in': return { scale: 1 + 0.16 * k * easeInOut(p), x: 0, y: 0 };
+        case 'zoom-out': return { scale: 1 + 0.16 * k * (1 - easeInOut(p)), x: 0, y: 0 };
+        case 'pan': return { scale: 1 + 0.14 * k, x: 46 * k * (easeInOut(p) * 2 - 1), y: 0 };
+        case 'drift': return { scale: 1 + 0.12 * k, x: Math.sin(t * 0.9) * 22 * k, y: Math.cos(t * 0.7) * 16 * k };
+        case 'shake': return { scale: 1 + 0.06 * k, x: (Math.sin(t * 37) + Math.sin(t * 23)) * 3.5 * k, y: (Math.cos(t * 31) + Math.sin(t * 19)) * 3.5 * k };
+        default: return { scale: 1, x: 0, y: 0 };
+    }
+}
+const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
 
 /**
  * The moments the export captures the card at, each shown until the next: every
@@ -156,9 +208,11 @@ export const CAPTURE_FPS = 15;
  */
 export function endCardFrames(d: EndCardDesign): { t: number; from: number; to: number }[] {
     const ts = new Set<number>([0]);
-    for (const [a, b] of moving(d)) {
+    const alive = bgAlive(d);
+    const fps = alive ? ALIVE_FPS : CAPTURE_FPS;
+    for (const [a, b] of alive ? [[0, d.duration] as [number, number]] : moving(d)) {
         const lo = clamp(a, 0, d.duration), hi = clamp(b, 0, d.duration);
-        for (let x = lo; x < hi; x += 1 / CAPTURE_FPS) ts.add(Math.round(x * 1000) / 1000);
+        for (let x = lo; x < hi; x += 1 / fps) ts.add(Math.round(x * 1000) / 1000);
         ts.add(Math.round(hi * 1000) / 1000);
     }
     const sorted = [...ts].filter((x) => x < d.duration - 0.01).sort((a, b) => a - b);

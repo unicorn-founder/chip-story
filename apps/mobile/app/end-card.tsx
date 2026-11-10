@@ -13,7 +13,7 @@
 // the profile (lib/hand/creator) and every reel ends on it.
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,13 +30,14 @@ import { END_CARDS, EndCard, OVERLAY, endCardOf, extraSize, overlayOf, type Card
 import { CenterGuides, LayerHandle, type Guides, type LayerChange } from '@/components/editor/layer-handle';
 import { Preview } from '@/components/hand/creator-form';
 import { BrandChatSheet } from '@/components/hand/brand-chat-sheet';
+import { animateEndCardArt, liftEndCardElement } from '@/lib/hand/end-card-chat';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
 import { CANVAS_H, CANVAS_W } from '@/components/hand/reel-overlay';
 import { frameAt } from '@/components/hand/reel-preview';
 import { cleanHandle, getCreator, newCreator, setCreator, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import {
-    ANIM_INS, CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign,
-    type Anim, type AnimIn, type CardElement, type CardExtra, type EndCardDesign,
+    ANIM_INS, ANIM_LOOPS, BG_FX, BG_MOVES, CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign,
+    type Anim, type AnimIn, type AnimLoop, type CardElement, type CardExtra, type EndCardDesign,
 } from '@/lib/hand/end-card-design';
 import { MUSIC_BEDS, moodOf, musicBed, useEndCardSounds } from '@/lib/hand/end-card-music';
 import { SOUND_EFFECTS } from '@/lib/hand/sfx';
@@ -48,7 +49,9 @@ import { SWATCHES } from '@/lib/hand/style';
 import { formatNumber, t as tr } from '@/lib/i18n';
 
 const L = () => tr.hand.endCard;
-type PanelKey = 'layout' | 'style' | 'animate' | 'music' | 'text' | 'own-music' | 'edit';
+const LOOP_ICON: Record<AnimLoop, IconName> = { none: 'close', pulse: 'heart', float: 'chevron-up', sway: 'fade', wiggle: 'zap', hop: 'trending-up', spin: 'rotate' };
+
+type PanelKey = 'layout' | 'style' | 'bg' | 'animate' | 'music' | 'text' | 'own-music' | 'edit';
 type LayoutTab = 'layouts' | 'background' | 'length';
 type Target = { kind: 'element'; el: CardElement } | { kind: 'extra'; id: string };
 const secs = (v: number) => `${formatNumber(Math.round(v * 10) / 10)} s`;
@@ -71,6 +74,13 @@ function EndCardEditor() {
     // The profile being edited, with an undo history; Save keeps it.
     const [profile, setProfile] = useState<CreatorProfile>(() => getCreator() ?? newCreator());
     const past = useRef<CreatorProfile[]>([]);
+    // The profile as it is now, for work that lands later (the background's clip, a minute on).
+    const now = useRef(profile);
+    now.current = profile;
+    const [animating, setAnimating] = useState(false);
+    const [animateError, setAnimateError] = useState<string | null>(null);
+    // Lifting an element out of the background: the box drawn on the card (fractions), while it's drawn and sent.
+    const [lift, setLift] = useState<{ box: Box | null; busy: boolean; error: string | null } | null>(null);
     const future = useRef<CreatorProfile[]>([]);
     const [dirty, setDirty] = useState(false);
     const design = normalizeDesign(profile.endCard);
@@ -156,6 +166,7 @@ function EndCardEditor() {
     const tools: ToolItem[] = [
         { key: 'layout', label: L().tools.layout, icon: 'layers', active: panel === 'layout' },
         { key: 'style', label: L().tools.style, icon: 'palette', active: panel === 'style' },
+        { key: 'bg', label: L().tools.bg, icon: 'image', active: panel === 'bg' },
         { key: 'animate', label: L().tools.animate, icon: 'wand', active: panel === 'animate' },
         { key: 'music', label: L().tools.music, icon: 'music', active: panel === 'music' },
         { key: 'text', label: L().tools.text, icon: 'type', active: panel === 'text' },
@@ -217,6 +228,55 @@ function EndCardEditor() {
         }
     };
 
+    /** The art brought to life by the video model; it lands on the card as it is then, as one undo step. */
+    const bringToLife = async (motion: string) => {
+        setAnimating(true);
+        setAnimateError(null);
+        try {
+            const ch = await animateEndCardArt(now.current, { bgAnimate: motion });
+            const at = now.current;
+            const d = normalizeDesign(at.endCard);
+            if (ch.bgClipUri) commitFrom(at, { ...at, endCard: { ...d, bg: { ...d.bg, video: { uri: ch.bgClipUri, motion } } } });
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch (e) {
+            setAnimateError(e instanceof Error ? e.message : L().bg.failed);
+        } finally {
+            setAnimating(false);
+        }
+    };
+    /** The boxed element cut out and put back where it was, as a layer that floats, over the art without it. */
+    const liftOut = async (label: string) => {
+        const box = lift?.box;
+        if (!box) return;
+        setLift({ box, busy: true, error: null });
+        try {
+            const r = await liftEndCardElement(now.current, box, label);
+            const at = now.current;
+            const d = normalizeDesign(at.endCard);
+            // As large as fits the box, centred on it (extras are 150 canvas pixels wide at scale 1).
+            const bw = box.w * CANVAS_W, bh = box.h * CANVAS_H;
+            const w = Math.min(bw, bh * r.aspect);
+            const x: CardExtra = {
+                id: newLayerId(), kind: 'image', uri: r.layer, aspect: r.aspect, label: label || L().lift.element,
+                x: box.x + box.w / 2, y: box.y + box.h / 2, scale: w / 150, anim: { in: 'none', out: 'none', loop: 'float', at: 0, speed: 0.4 },
+            };
+            commitFrom(at, { ...at, art: r.background, endCard: { ...d, bg: { ...d.bg, video: null }, extras: [...d.extras, x] } });
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            setLift(null);
+            setSelected(`x:${x.id}`);
+            setTarget({ kind: 'extra', id: x.id });
+            setPanel('animate');
+        } catch (e) {
+            setLift({ box, busy: false, error: e instanceof Error ? e.message : L().lift.failed });
+        }
+    };
+    function commitFrom(from: CreatorProfile, next: CreatorProfile) {
+        past.current = [...past.current.slice(-49), from];
+        future.current = [];
+        setProfile(next);
+        setDirty(true);
+    }
+
     const bottomSafe = Math.max(insets.bottom, 8);
     const cardH = Math.max(120, stageH - 20);
     const cardW = (cardH * CANVAS_W) / CANVAS_H;
@@ -267,7 +327,9 @@ function EndCardEditor() {
                     <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} picking={preview ? null : picking} />
                 </View>
             </Pressable>
-            {preview ? null : (
+            {lift && !preview ? (
+                <BoxDraw w={cardW} h={cardH} box={lift.box} busy={lift.busy} onBox={(box) => setLift({ box, busy: false, error: null })} />
+            ) : preview ? null : (
                 <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
                     <CenterGuides guides={guides} area={{ w: cardW, h: cardH }} />
                     {elements.map((el) => {
@@ -353,6 +415,11 @@ function EndCardEditor() {
                             <Panel tabs={[{ key: 'style', label: L().tools.style }]} tab="style" onTab={() => {}} onDone={() => setPanel(null)}>
                                 <KitTab design={design} hasArt={!!profile.art} template={profile.outro} time={clock.get()} onEdit={edit} />
                             </Panel>
+                        ) : panel === 'bg' ? (
+                            <BgPanel design={design} hasArt={!!profile.art || !!design.kitId} animating={animating} error={animateError} lift={lift}
+                                onLiftStart={() => { setPlaying(false); setSelected(null); setLift({ box: null, busy: false, error: null }); }}
+                                onLiftCancel={() => setLift(null)} onLift={(label) => void liftOut(label)}
+                                onEdit={edit} onAnimate={(m) => void bringToLife(m)} onDone={() => { setLift(null); setPanel(null); }} />
                         ) : panel === 'edit' && selected ? (
                             <EditPanel key={selected} selected={selected} profile={profile} design={design} onProfile={commit} onEdit={edit} onDone={() => setPanel(null)} />
                         ) : panel === 'text' ? (
@@ -480,7 +547,7 @@ function AnimatePanel({ design, target, elements, onTarget, onEdit, profile, onD
         ? ANIM_INS.map((a) => ({ key: a, label: L().anims[a], icon: ANIM_ICON[a], on: anim.in === a, apply: () => set({ in: a }) }))
         : tab === 'out'
             ? (['none', 'fade'] as const).map((a) => ({ key: a, label: L().anims[a], icon: ANIM_ICON[a], on: anim.out === a, apply: () => set({ out: a }) }))
-            : (['none', 'pulse'] as const).map((a) => ({ key: a, label: a === 'none' ? L().anims.none : L().anims.pulse, icon: a === 'none' ? 'close' : 'heart', on: anim.loop === a, apply: () => set({ loop: a }) }));
+            : ANIM_LOOPS.map((a) => ({ key: a, label: L().anims[a], icon: LOOP_ICON[a], on: anim.loop === a, apply: () => set({ loop: a }) }));
     return (
         <Panel tabs={[{ key: 'in', label: L().tabs.in }, { key: 'out', label: L().tabs.out }, { key: 'loop', label: L().tabs.loop }]} tab={tab} onTab={setTab} onDone={onDone}>
             <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }} showsVerticalScrollIndicator={false}>
@@ -829,6 +896,138 @@ function Swatches({ label, value, onPick }: { label: string; value: string | nul
     );
 }
 
+// ── Background ────────────────────────────────────────────────────────
+
+/** The art behind the card brought to life: a camera move, effects over it, or the art itself animated by a video model. */
+function BgPanel({ design, hasArt, animating, error, lift, onLiftStart, onLiftCancel, onLift, onEdit, onAnimate, onDone }: {
+    design: EndCardDesign; hasArt: boolean; animating: boolean; error: string | null;
+    lift: { box: Box | null; busy: boolean; error: string | null } | null;
+    onLiftStart: () => void; onLiftCancel: () => void; onLift: (label: string) => void;
+    onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onAnimate: (motion: string) => void; onDone: () => void;
+}) {
+    const { c } = useTheme();
+    const e = useEditorColors();
+    const [tab, setTab] = useState<'motion' | 'effects' | 'life' | 'lift'>(design.bg.video ? 'life' : 'motion');
+    const [motion, setMotion] = useState('');
+    const [label, setLabel] = useState('');
+    const pick = (next: typeof tab) => { if (next !== 'lift') onLiftCancel(); setTab(next); };
+    const B = L().bg;
+    const bg = design.bg;
+    const set = (patch: Partial<EndCardDesign['bg']>) => { void Haptics.selectionAsync(); onEdit((d) => ({ ...d, bg: { ...d.bg, ...patch } })); };
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const strength = (
+        <SliderRow label={B.strength}>
+            <Slider value={bg.strength} min={0.1} max={1} step={0.05} format={pct} onChange={(v) => onEdit((d) => ({ ...d, bg: { ...d.bg, strength: v } }))} />
+        </SliderRow>
+    );
+    const chip = (key: string, label: string, on: boolean, onPress: () => void) => (
+        <Pressable key={key} onPress={onPress} style={[s.chip, { backgroundColor: on ? c.accent : e.chip }]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+            <Text style={[s.chipText, { color: on ? c.onAccent : e.fg }]}>{label}</Text>
+        </Pressable>
+    );
+    return (
+        <Panel tabs={[{ key: 'motion', label: B.tabs.motion }, { key: 'effects', label: B.tabs.effects }, { key: 'lift', label: L().lift.tab }, { key: 'life', label: B.tabs.life }]} tab={tab} onTab={pick} onDone={onDone}>
+            <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+                {tab === 'motion' ? (
+                    <>
+                        <Text style={[s.hint, { color: e.muted }]}>{bg.video ? B.lifeHint : B.hint}</Text>
+                        <View style={s.wrap}>{BG_MOVES.map((m) => chip(m, B.moves[m], bg.move === m, () => set({ move: m })))}</View>
+                        {bg.move !== 'none' ? strength : null}
+                    </>
+                ) : tab === 'lift' ? (
+                    <>
+                        <Text style={[s.hint, { color: e.muted }]}>{!hasArt ? B.needsArt : !lift ? L().lift.hint : !lift.box ? L().lift.draw : L().lift.name}</Text>
+                        {hasArt && !lift ? (
+                            <Pressable onPress={onLiftStart} accessibilityRole="button" style={[s.lifeBtn, { backgroundColor: c.accent }]}>
+                                <Icon name="scan" size={15} color={c.onAccent} />
+                                <Text style={[s.lifeText, { color: c.onAccent }]}>{L().lift.start}</Text>
+                            </Pressable>
+                        ) : null}
+                        {lift?.box ? (
+                            <>
+                                <View style={[s.field, { backgroundColor: e.chip }]}>
+                                    <TextInput value={label} onChangeText={setLabel} placeholder={L().lift.placeholder} placeholderTextColor={e.faint} style={[s.input, { color: e.fg }]}
+                                        editable={!lift.busy} maxLength={60} returnKeyType="done" onSubmitEditing={() => { if (!lift.busy) onLift(label.trim()); }} />
+                                </View>
+                                <Pressable onPress={() => onLift(label.trim())} disabled={lift.busy} accessibilityRole="button"
+                                    style={[s.lifeBtn, { backgroundColor: c.accent, opacity: lift.busy ? 0.6 : 1 }]}>
+                                    {lift.busy ? <ActivityIndicator size="small" color={c.onAccent} /> : <Icon name="scissors" size={15} color={c.onAccent} />}
+                                    <Text style={[s.lifeText, { color: c.onAccent }]}>{lift.busy ? L().lift.working : L().lift.go}</Text>
+                                </Pressable>
+                            </>
+                        ) : null}
+                        {lift && !lift.busy ? (
+                            <Pressable onPress={onLiftCancel} hitSlop={8} style={{ alignSelf: 'center' }}><Text style={[s.linkText, { color: e.muted }]}>{tr.common.cancel}</Text></Pressable>
+                        ) : null}
+                        {lift?.error ? <Text style={[s.hint, { color: c.negative }]}>{lift.error}</Text> : null}
+                    </>
+                ) : tab === 'effects' ? (
+                    <>
+                        <Text style={[s.hint, { color: e.muted }]}>{B.hint}</Text>
+                        <View style={s.wrap}>{BG_FX.map((f) => chip(f, B.fxs[f], bg.fx.includes(f), () => set({ fx: bg.fx.includes(f) ? bg.fx.filter((x) => x !== f) : [...bg.fx, f] })))}</View>
+                        {bg.fx.length ? strength : null}
+                    </>
+                ) : (
+                    <>
+                        <Text style={[s.hint, { color: e.muted }]}>{hasArt ? B.lifeHint : B.needsArt}</Text>
+                        {bg.video ? (
+                            <View style={[s.added, { backgroundColor: e.chip }]}>
+                                <Icon name="film" size={14} color={e.fg} />
+                                <Text style={[s.addedText, { color: e.fg }]} numberOfLines={2}>{bg.video.motion || B.alive}</Text>
+                                <Pressable onPress={() => set({ video: null })} hitSlop={8}><Text style={[s.linkText, { color: c.negative }]}>{B.remove}</Text></Pressable>
+                            </View>
+                        ) : null}
+                        {hasArt ? (
+                            <>
+                                <View style={[s.field, { backgroundColor: e.chip }]}>
+                                    <TextInput value={motion} onChangeText={setMotion} placeholder={B.placeholder} placeholderTextColor={e.faint} style={[s.input, { color: e.fg }]}
+                                        editable={!animating} maxLength={200} returnKeyType="done" onSubmitEditing={() => { if (motion.trim() && !animating) onAnimate(motion.trim()); }} />
+                                </View>
+                                <Pressable onPress={() => onAnimate(motion.trim())} disabled={!motion.trim() || animating} accessibilityRole="button"
+                                    style={[s.lifeBtn, { backgroundColor: c.accent, opacity: !motion.trim() || animating ? 0.5 : 1 }]}>
+                                    {animating ? <ActivityIndicator size="small" color={c.onAccent} /> : <Icon name="sparkles" size={15} color={c.onAccent} />}
+                                    <Text style={[s.lifeText, { color: c.onAccent }]}>{animating ? B.working : B.animate}</Text>
+                                </Pressable>
+                            </>
+                        ) : null}
+                        {error ? <Text style={[s.hint, { color: c.negative }]}>{error}</Text> : null}
+                    </>
+                )}
+            </ScrollView>
+        </Panel>
+    );
+}
+
+/** A box on the card, as fractions of it. */
+interface Box { x: number; y: number; w: number; h: number }
+
+/** Drawing a box around something in the background with a finger, over the whole card. */
+function BoxDraw({ w, h, box, busy, onBox }: { w: number; h: number; box: Box | null; busy: boolean; onBox: (b: Box) => void }) {
+    const live = useRef({ w, h, onBox, busy });
+    live.current = { w, h, onBox, busy };
+    const start = useRef({ x: 0, y: 0 });
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const pan = useRef(PanResponder.create({
+        onStartShouldSetPanResponder: () => !live.current.busy,
+        onMoveShouldSetPanResponder: () => !live.current.busy,
+        onPanResponderGrant: (ev) => { start.current = { x: ev.nativeEvent.locationX, y: ev.nativeEvent.locationY }; },
+        onPanResponderMove: (_, g) => {
+            const { w: W, h: H } = live.current;
+            const x0 = start.current.x, y0 = start.current.y, x1 = x0 + g.dx, y1 = y0 + g.dy;
+            live.current.onBox({ x: clamp01(Math.min(x0, x1) / W), y: clamp01(Math.min(y0, y1) / H), w: Math.abs(x1 - x0) / W, h: Math.abs(y1 - y0) / H });
+        },
+    })).current;
+    return (
+        <View {...pan.panHandlers} style={[StyleSheet.absoluteFill, { backgroundColor: box ? 'rgba(0,0,0,0.25)' : 'rgba(0,0,0,0.12)' }]}>
+            {box ? (
+                <View pointerEvents="none" style={[s.liftBox, { left: box.x * w, top: box.y * h, width: box.w * w, height: box.h * h }]}>
+                    {busy ? <ActivityIndicator color="#FFFFFF" /> : null}
+                </View>
+            ) : null}
+        </View>
+    );
+}
+
 // ── Edit what's picked ────────────────────────────────────────────────
 
 const TEXT_COLOURS = ['#FFFFFF', '#000000', '#FFD54A', '#F26B1D', '#FF4D8D', '#7C5CFF', '#2F80ED', '#22C55E'];
@@ -958,6 +1157,9 @@ const s = StyleSheet.create({
     rulerText: { position: 'absolute', top: 0, fontFamily: font.monoMedium, fontSize: 10 },
     chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full },
     chipText: { fontFamily: font.sansMedium, fontSize: 13 },
+    liftBox: { position: 'absolute', borderWidth: 2, borderColor: '#7C5CFF', borderStyle: 'dashed', borderRadius: 6, backgroundColor: 'rgba(124,92,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+    lifeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 11, borderRadius: radius.full },
+    lifeText: { fontFamily: font.sansSemiBold, fontSize: 14 },
     fxChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 11, paddingRight: 5, paddingVertical: 5, borderRadius: radius.full, borderWidth: 1 },
     fxAdd: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

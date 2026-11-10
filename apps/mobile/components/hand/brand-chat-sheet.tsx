@@ -21,7 +21,7 @@ import { SheetModal } from '@/components/cs/sheet-modal';
 import { ChatPeek } from '@/components/hand/chat-peek';
 import { SeeIt } from '@/components/hand/hand-chat-sheet';
 import { Preview } from '@/components/hand/creator-form';
-import { applyEndCard, changesAnything, drawEndCardArt, endCardRows, sendBrandChat, type BrandTurn } from '@/lib/hand/end-card-chat';
+import { animateEndCardArt, applyEndCard, changesAnything, drawEndCardArt, endCardRows, sendBrandChat, type BrandTurn } from '@/lib/hand/end-card-chat';
 import { cleanHandle, type CreatorProfile } from '@/lib/hand/creator';
 import type { ReelStyle } from '@/lib/hand/style';
 import { t as tr } from '@/lib/i18n';
@@ -55,6 +55,7 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [drawing, setDrawing] = useState(false);
+    const [animating, setAnimating] = useState(false);
     // The message whose changes the player stepped out to see (ChatPeek).
     const [peek, setPeek] = useState<number | null>(null);
     const scroll = useRef<ScrollView>(null);
@@ -81,6 +82,12 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                 setDrawing(true);
                 try { ch = await drawEndCardArt(ch); } catch (e) { failed = e instanceof Error ? e.message : tr.hand.chat.drawFailed; }
                 setDrawing(false);
+            }
+            // Bringing the background to life, on the art as this change leaves it.
+            if (ch.bgAnimate && ch.bgAnimate !== 'none') {
+                setAnimating(true);
+                try { ch = await animateEndCardArt(applyEndCard(current.current, ch) ?? current.current, ch); } catch (e) { failed = e instanceof Error ? e.message : tr.hand.endCard.bg.failed; }
+                setAnimating(false);
             }
             const before = current.current;
             const after = changesAnything(ch) ? applyEndCard(before, ch) : null;
@@ -171,7 +178,7 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                     {busy ? (
                         <View style={[s.bubble, s.theirs, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
                             <ActivityIndicator size="small" color={c.accentInk} />
-                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{drawing ? tr.hand.chat.drawing : tr.hand.chat.thinking}</Text>
+                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{animating ? tr.hand.endCard.bg.working : drawing ? tr.hand.chat.drawing : tr.hand.chat.thinking}</Text>
                         </View>
                     ) : null}
                 </ScrollView>

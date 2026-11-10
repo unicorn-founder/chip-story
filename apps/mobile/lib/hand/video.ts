@@ -173,7 +173,11 @@ export interface CompositeExtras {
      * card — one where nothing moves, one per captured frame where something does
      * (lib/hand/end-card-design endCardFrames).
      */
-    outro?: { frames: { uri: string; from: number; to: number }[]; hold: number; blur: boolean };
+    outro?: {
+        frames: { uri: string; from: number; to: number }[]; hold: number; blur: boolean;
+        /** The background brought to life (lib/hand/end-card-design CardBg.video): looped under the captured card, which leaves it out. */
+        clip?: string;
+    };
 }
 
 /** The clip's sound fades out over its last moment when an end card follows, rather than cutting off. */
@@ -209,6 +213,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
         ...(outro ? outro.frames.flatMap((f) => ['-i', toPath(f.uri)]) : []),
+        ...(outro?.clip ? ['-stream_loop', '-1', '-i', toPath(outro.clip)] : []),
     ];
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
     const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
@@ -233,6 +238,13 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         chain.push(`[v${v}][g${j}]overlay=${Math.round(g.cx - bw / 2)}:${Math.round(g.cy - bh / 2)}:${between(g.from, g.to)}[v${v + 1}]`);
         v++;
     });
+    if (outro?.clip) {
+        // The animated background, from the clip's end for the hold, over the held last frame and under the card.
+        const input = 1 + layers.length + gifs.length + sounds.length + outro.frames.length;
+        chain.push(`[${input}:v]trim=duration=${outro.hold.toFixed(3)},setpts=PTS-STARTPTS+${duration.toFixed(3)}/TB,scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1,fps=30[bgclip]`);
+        chain.push(`[v${v}][bgclip]overlay=0:0:eof_action=pass:enable='gte(t,${duration.toFixed(3)})'[v${v + 1}]`);
+        v++;
+    }
     if (outro) {
         // Each captured frame of the card for its stretch; its own fade in is in the captures.
         const first = 1 + layers.length + gifs.length + sounds.length;

@@ -33,6 +33,7 @@ import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/st
 import { t } from '@/lib/i18n';
 import { animState, normalizeDesign, type Anim, type CardElement, type CardExtra, type EndCardDesign } from '@/lib/hand/end-card-design';
 import { useKit, type Kit, type PieceSource } from '@/lib/hand/kits';
+import { Ambient, Backdrop } from '@/components/hand/end-card-bg';
 
 export interface EndCardTemplate {
     id: OutroTemplate;
@@ -122,7 +123,7 @@ function useEl(el: CardElement, length = 0): { style: ViewStyle; chars: number |
     const place = design.places[el] ?? { dx: 0, dy: 0, scale: 1 };
     const hidden = design.hidden.includes(el);
     return {
-        style: { opacity: hidden ? 0 : st.opacity, transform: [{ translateX: place.dx }, { translateY: place.dy + st.translateY }, { scale: st.scale * place.scale }] },
+        style: { opacity: hidden ? 0 : st.opacity, transform: [{ translateX: place.dx + st.translateX }, { translateY: place.dy + st.translateY }, { scale: st.scale * place.scale }, { rotate: `${st.rotate}deg` }] },
         chars: st.chars,
         pick,
     };
@@ -130,17 +131,19 @@ function useEl(el: CardElement, length = 0): { style: ViewStyle; chars: number |
 
 function styleOf(a: Anim, at: number | undefined, duration: number, length = 0): { style: ViewStyle; chars: number | null } {
     const st = animState(a, at, duration, length);
-    return { style: { opacity: st.opacity, transform: [{ translateY: st.translateY }, { scale: st.scale }] }, chars: st.chars };
+    return { style: { opacity: st.opacity, transform: [{ translateX: st.translateX }, { translateY: st.translateY }, { scale: st.scale }, { rotate: `${st.rotate}deg` }] }, chars: st.chars };
 }
 
 const cut = (text: string, chars: number | null) => (chars === null ? text : text.slice(0, chars));
 
-export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, picking = null }: {
+export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, picking = null, clip = true }: {
     creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle>;
     /** Seconds into the end card; leave out to draw it at rest. */
     t?: number;
     /** In the editor: the card's elements take taps. */
     picking?: CardPicking | null;
+    /** False in the export's captures: it lays an animated background's clip in under them itself. */
+    clip?: boolean;
 }) {
     const canvas = useRef<View>(null);
     const design = normalizeDesign(creator.endCard);
@@ -150,15 +153,16 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, pick
     const primary = creator.primary ?? kit?.palette[0] ?? brand.primary;
     const secondary = creator.secondary ?? kit?.palette[1] ?? brand.secondary;
     const background: PieceSource | null = creator.art ? { uri: creator.art } : kit ? kit.source('endcard') : null;
-    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!background, dim: overlayOf(endCardOf(creator.outro).id, design) ?? 0 };
+    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!background || !!design.bg.video, dim: overlayOf(endCardOf(creator.outro).id, design) ?? 0 };
     const Body = BODIES[endCardOf(creator.outro).id];
     return (
         <DarkTheme>
             <Moment.Provider value={{ t: at, design }}>
             <Picking.Provider value={{ pick: picking, canvas }}>
                 <View ref={canvas} style={[s.canvas, style]} pointerEvents={picking ? 'box-none' : 'none'} collapsable={false}>
-                    {background ? <Image source={background} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
+                    <Backdrop source={background} bg={design.bg} t={at ?? 0} duration={design.duration} clip={clip} />
                     <Body {...props} />
+                    <Ambient fx={design.bg.fx} strength={design.bg.strength} t={at ?? 0} glow={primary} />
                     {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} kit={kit} />)}
                 </View>
             </Picking.Provider>

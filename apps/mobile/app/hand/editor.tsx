@@ -881,7 +881,7 @@ function HandEditor() {
             }
             const out = await compositeAndSave(cur.clip.uri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
-                outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur } : undefined,
+                outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -1244,7 +1244,7 @@ function HandEditor() {
                 <View ref={canvas} collapsable={false} style={styles.canvas}>
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
-                        ? <EndCard creator={job.endCard} reelStyle={job.style} t={job.endCardT} />
+                        ? <EndCard creator={job.endCard} reelStyle={job.style} t={job.endCardT} clip={false} />
                         : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting} />}
                 </View>
             ) : null}

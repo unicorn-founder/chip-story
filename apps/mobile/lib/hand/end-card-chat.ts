@@ -9,13 +9,16 @@
 // /api/brand/chat directly (backend app/lib/end-card-chat). A change applies to
 // the profile at once and can be undone.
 
+import * as FileSystem from 'expo-file-system/legacy';
+import { Asset } from 'expo-asset';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
 import { cleanHandle, keepArt, newCreator, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import { isHex } from '@/lib/hand/style';
 import { endCardOf, overlayOf } from '@/components/hand/end-card';
-import { CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign, type AnimIn, type AnimLoop, type AnimOut, type CardElement, type EndCardDesign } from '@/lib/hand/end-card-design';
+import { BG_FX, BG_MOVES, CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign, type AnimIn, type AnimLoop, type AnimOut, type BgFx, type BgMove, type CardElement, type EndCardDesign } from '@/lib/hand/end-card-design';
 import { MUSIC_BEDS, moodOf, musicBed } from '@/lib/hand/end-card-music';
 import { SOUND_EFFECTS, soundEffect } from '@/lib/hand/sfx';
 import { newLayerId } from '@/lib/hand/store';
@@ -46,6 +49,14 @@ export interface EndCardChange {
     kitPieces?: string[];
     /** How dark the layer over the art is, 0–1; "default" goes back to the layout's own. */
     overlay?: number | 'default';
+    /** The background's camera move, its effects (replacing what's there) and how strong. */
+    bgMove?: BgMove;
+    bgFx?: BgFx[];
+    bgStrength?: number;
+    /** How the art should come to life, in English; animateEndCardArt turns it into `bgClipUri`. "none" removes a clip. */
+    bgAnimate?: string;
+    /** The clip on the phone; set by animateEndCardArt, not the server. */
+    bgClipUri?: string;
 }
 
 /** The card as the server is told about it. */
@@ -63,6 +74,7 @@ export function endCardNow(p: CreatorProfile | null, on?: boolean) {
             texts: d.extras.flatMap((x) => (x.text ? [x.text] : [])),
             kit: d.kitId ? kitById(d.kitId)?.name ?? null : null,
             overlay: overlayOf(c.outro, d),
+            bg: { move: d.bg.move, fx: d.bg.fx, strength: d.bg.strength, animated: d.bg.video?.motion ?? null },
         },
         catalog: {
             music: MUSIC_BEDS.map((m) => ({ id: m.id, name: m.name, mood: moodOf(m.id) })),
@@ -79,6 +91,11 @@ function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
     let x = d;
     if (ch.duration !== undefined) x = { ...x, duration: Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, ch.duration)) };
     if (ch.overlay !== undefined) x = { ...x, overlay: ch.overlay === 'default' ? null : Math.max(0, Math.min(1, ch.overlay)) };
+    if (ch.bgMove && BG_MOVES.includes(ch.bgMove)) x = { ...x, bg: { ...x.bg, move: ch.bgMove } };
+    if (ch.bgFx) x = { ...x, bg: { ...x.bg, fx: ch.bgFx.filter((f) => BG_FX.includes(f)) } };
+    if (ch.bgStrength !== undefined) x = { ...x, bg: { ...x.bg, strength: Math.max(0.1, Math.min(1, ch.bgStrength)) } };
+    if (ch.bgAnimate === 'none') x = { ...x, bg: { ...x.bg, video: null } };
+    else if (ch.bgClipUri) x = { ...x, bg: { ...x.bg, video: { uri: ch.bgClipUri, motion: ch.bgAnimate ?? '' } } };
     for (const a of ch.anims ?? []) {
         const keys = a.element === 'all' ? CARD_ELEMENTS : [a.element];
         const patch = Object.fromEntries(Object.entries({ in: a.in, out: a.out, loop: a.loop, at: a.at, speed: a.speed }).filter(([, v]) => v !== undefined));
@@ -115,7 +132,7 @@ function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
     return x;
 }
 
-const movesOrSounds = (ch: EndCardChange) => !!(ch.overlay !== undefined || ch.kit || ch.kitPieces?.length || ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
+const movesOrSounds = (ch: EndCardChange) => !!(ch.overlay !== undefined || ch.bgMove || ch.bgFx || ch.bgStrength !== undefined || ch.bgClipUri || ch.bgAnimate === 'none' || ch.kit || ch.kitPieces?.length || ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
 
 /** The profile with the change in; a profile is started when there was none and the change gives a handle. */
 export function applyEndCard(p: CreatorProfile | null, ch: EndCardChange): CreatorProfile | null {
@@ -141,6 +158,64 @@ export const changesAnything = (ch: EndCardChange) =>
 async function authHeaders(): Promise<Record<string, string>> {
     const { data: { session } } = await supabase.auth.getSession();
     return { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) };
+}
+
+const CLIP_DIR = `${FileSystem.documentDirectory}end-card-clips/`;
+
+/** The art behind the card as a file to send: the drawn background, else the kit's end card art. */
+async function artFile(p: CreatorProfile): Promise<string | null> {
+    if (p.art) return p.art;
+    const src = kitById(normalizeDesign(p.endCard).kitId)?.source('endcard');
+    if (!src) return null;
+    if (typeof src === 'number') {
+        const asset = Asset.fromModule(src);
+        await asset.downloadAsync();
+        return asset.localUri ?? null;
+    }
+    if (src.uri.startsWith('file:')) return src.uri;
+    const to = `${FileSystem.cacheDirectory}end-card-art-${Date.now().toString(36)}`;
+    return (await FileSystem.downloadAsync(src.uri, to)).uri;
+}
+
+/**
+ * Brings the card's background to life (apps/backend app/api/hand/animate): the
+ * art and how it should move go to an image-to-video model, which takes one to
+ * two minutes; the clip is kept on the phone. The change with `bgClipUri`.
+ */
+export async function animateEndCardArt(p: CreatorProfile, ch: EndCardChange): Promise<EndCardChange> {
+    const motion = ch.bgAnimate?.trim();
+    if (!motion || motion === 'none' || ch.bgClipUri) return ch;
+    const file = await artFile(p);
+    if (!file) throw new Error(t.hand.endCard.bg.needsArt);
+    // Small enough to send; the clip comes back at this size.
+    const img = await manipulateAsync(file, [{ resize: { width: 720 } }], { compress: 0.9, format: SaveFormat.JPEG, base64: true });
+    const res = await fetch(`${API_BASE_URL}/api/hand/animate`, {
+        method: 'POST', headers: await authHeaders(), body: JSON.stringify({ image: img.base64, motion }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.url) throw new Error(body?.error ?? t.hand.endCard.bg.failed);
+    await FileSystem.makeDirectoryAsync(CLIP_DIR, { intermediates: true });
+    const dest = `${CLIP_DIR}bg-${Date.now().toString(36)}.mp4`;
+    await FileSystem.downloadAsync(body.url, dest);
+    return { ...ch, bgClipUri: dest };
+}
+
+/**
+ * Lifts one element out of the card's background (apps/backend app/api/hand/lift):
+ * `box` as fractions of the card. Back come the element cut out and the art
+ * without it, both kept on the phone; about fifteen seconds.
+ */
+export async function liftEndCardElement(p: CreatorProfile, box: { x: number; y: number; w: number; h: number }, label: string): Promise<{ layer: string; aspect: number; background: string }> {
+    const file = await artFile(p);
+    if (!file) throw new Error(t.hand.endCard.bg.needsArt);
+    const img = await manipulateAsync(file, [{ resize: { width: 900 } }], { compress: 0.92, format: SaveFormat.JPEG, base64: true });
+    const res = await fetch(`${API_BASE_URL}/api/hand/lift`, {
+        method: 'POST', headers: await authHeaders(), body: JSON.stringify({ image: img.base64, box, label }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.layer?.url) throw new Error(body?.error ?? t.hand.endCard.lift.failed);
+    const [layer, background] = await Promise.all([keepArt(body.layer.url), keepArt(body.background.url)]);
+    return { layer, aspect: body.layer.w / body.layer.h, background };
 }
 
 /** Draws the background a change asks for (about fifteen seconds) and saves it; the change with `artUri`. */
@@ -181,9 +256,13 @@ export function endCardRows(ch: EndCardChange): { title: string; detail: string 
     const L = t.hand.endCard;
     if (ch.duration !== undefined) rows.push({ title: L.length, detail: `${ch.duration} s` });
     if (ch.overlay !== undefined) rows.push({ title: L.overlay, detail: ch.overlay === 'default' ? L.overlayReset : `${Math.round(ch.overlay * 100)}%` });
+    if (ch.bgMove) rows.push({ title: L.bg.move, detail: L.bg.moves[ch.bgMove] });
+    if (ch.bgFx) rows.push({ title: L.bg.fx, detail: ch.bgFx.map((f) => L.bg.fxs[f]).join(' · ') || w.off });
+    if (ch.bgClipUri) rows.push({ title: L.bg.alive, detail: ch.bgAnimate ?? '' });
+    if (ch.bgAnimate === 'none') rows.push({ title: L.bg.alive, detail: w.off });
     for (const a of ch.anims ?? []) {
         const what = a.element === 'all' ? L.everything : L.elements[a.element];
-        const how = [a.in ? L.anims[a.in] : null, a.out === 'fade' ? `${L.tabs.out}: ${L.anims.fade}` : null, a.loop === 'pulse' ? L.anims.pulse : null, a.at !== undefined ? `${a.at} s` : null].filter(Boolean).join(' · ');
+        const how = [a.in ? L.anims[a.in] : null, a.out === 'fade' ? `${L.tabs.out}: ${L.anims.fade}` : null, a.loop && a.loop !== 'none' ? L.anims[a.loop] : null, a.at !== undefined ? `${a.at} s` : null].filter(Boolean).join(' · ');
         rows.push({ title: `${w.animation} · ${what}`, detail: how });
     }
     if (ch.music) rows.push({ title: L.tabs.music, detail: ch.music === 'none' ? w.off : musicBed(ch.music)?.name ?? ch.music });
