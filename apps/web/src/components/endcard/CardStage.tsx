@@ -8,7 +8,9 @@
 // the card's length; Fit, which zooms the card in and back. Click a part or
 // an extra to select it, drag it where you want it — it snaps to the middle,
 // with a guide — and a small toolbar over it edits its words or style,
-// duplicates it or deletes it.
+// duplicates it or deletes it. Drag across empty card to select several
+// (shift-click adds or drops one) and drag any of them to move them all
+// (components/editor/marquee.ts).
 //
 // Parts are moved as an offset from where the layout puts them, in the phone's
 // canvas pixels (design.places, ÷ PX); extras by their centre as fractions of
@@ -23,6 +25,7 @@ import type { CardElement, CardPlace, EndCardDesign } from '@/lib/reel/end-card'
 import type { SafeArea } from '@/lib/reel/types';
 import { isPart, placeFromDrag, type Selection } from './model';
 import type { CardClock } from './clock';
+import { clampMove, paintOutlines, rectOf, toggles, touching, union } from '@/components/editor/marquee';
 import editor from '@/components/editor/editor.module.css';
 import styles from './endcard.module.css';
 
@@ -38,7 +41,7 @@ export interface LayerTools {
     remove: () => void;
 }
 
-export function CardStage({ clock, profile, design, video, safeArea, onSafeArea, selected, onSelect, onBegin, onEnd, onPlace, onMoveExtra, tools, banner }: {
+export function CardStage({ clock, profile, design, video, safeArea, onSafeArea, selected, onSelect, group, onGroup, onBegin, onEnd, onPlace, onMoveExtra, onMoveGroup, tools, banner }: {
     clock: CardClock;
     profile: RenderProfile;
     design: EndCardDesign;
@@ -48,10 +51,15 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
     onSafeArea: (s: SafeArea) => void;
     selected: Selection;
     onSelect: (s: Selection) => void;
+    /** Several parts and extras selected at once; empty when one or none is. */
+    group: string[];
+    onGroup: (ids: string[]) => void;
     onBegin: () => void;
     onEnd: () => void;
     onPlace: (el: CardElement, place: CardPlace) => void;
     onMoveExtra: (id: string, at: { x: number; y: number }) => void;
+    /** The group dragged together: the parts' new places and the extras' new centres. */
+    onMoveGroup: (moves: { places: Partial<Record<CardElement, CardPlace>>; extras: Record<string, { x: number; y: number }> }) => void;
     /** The selected layer's toolbar; null hides it. */
     tools: LayerTools | null;
     banner?: React.ReactNode;
@@ -61,10 +69,14 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
     const outline = useRef<HTMLDivElement>(null);
     const bar = useRef<HTMLDivElement>(null);
     const guide = useRef<HTMLDivElement>(null);
+    const multi = useRef<HTMLDivElement>(null);
+    const marquee = useRef<HTMLDivElement>(null);
     const boxes = useRef<CardBox[]>([]);
+    /** While a marquee is out: what it touches, outlined before it's committed. */
+    const preview = useRef<string[] | null>(null);
     const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
     const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(1);
-    const latest = useRef({ profile, design, safeArea, selected, video });
+    const latest = useRef({ profile, design, safeArea, selected, video, group });
 
     // Fit a 9:16 card into the stage.
     useEffect(() => {
@@ -83,9 +95,11 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
         const c = canvas.current;
         const ctx = c?.getContext('2d');
         if (!c || !ctx) return;
-        const { profile: p, design: d, safeArea: sa, selected: sel, video: v } = latest.current;
+        const { profile: p, design: d, safeArea: sa, selected: sel, video: v, group: grp } = latest.current;
         boxes.current = drawCardFrame(ctx, { profile: p, design: d, t: clock.t, video: v(), scale: c.width / 1080, safeArea: sa });
-        const box = sel ? boxes.current.find((b) => b.id === sel) : null;
+        const ids = preview.current ?? grp;
+        paintOutlines(multi.current, boxes.current.filter((b) => ids.includes(b.id)), editor.multiOutline, editor.multiGroup);
+        const box = sel && ids.length < 2 ? boxes.current.find((b) => b.id === sel) : null;
         for (const el of [outline.current, bar.current]) if (el) el.style.display = box ? 'flex' : 'none';
         if (!box) return;
         const o = outline.current;
@@ -105,7 +119,7 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
     }, [clock]);
 
     useEffect(() => {
-        latest.current = { profile, design, safeArea, selected, video };
+        latest.current = { profile, design, safeArea, selected, video, group };
         draw();
     });
 
@@ -120,12 +134,93 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
     };
     const hit = (p: { x: number; y: number }) => [...boxes.current].reverse().find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) ?? null;
 
+    /** One layer selected, several, or none. */
+    const choose = (ids: string[]) => {
+        if (ids.length > 1) onGroup(ids);
+        else onSelect((ids[0] as Selection) ?? null);
+    };
+    const current = () => (group.length > 1 ? group : selected && (isPart(selected) || selected.startsWith('extra:')) ? [selected] : []);
+
+    /** Drag across empty card: everything the box touches joins the selection (added to it with shift). */
+    const startMarquee = (e: React.PointerEvent<HTMLCanvasElement>, p: { x: number; y: number }) => {
+        const base = toggles(e) ? current() : [];
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        let dragged = false;
+        const move = (ev: PointerEvent) => {
+            const q = at(ev);
+            if (!dragged && Math.hypot(q.x - p.x, ((q.y - p.y) * 16) / 9) < 0.01) return;
+            if (!dragged) clock.pause();
+            dragged = true;
+            const r = rectOf(p, q);
+            const m = marquee.current;
+            if (m) Object.assign(m.style, { display: 'block', left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+            preview.current = [...new Set([...base, ...touching(boxes.current, r)])];
+            draw();
+        };
+        const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+            if (marquee.current) marquee.current.style.display = 'none';
+            const picked = preview.current;
+            preview.current = null;
+            choose(dragged && picked ? picked : base);
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+    };
+
+    /** Drag any of the group: they all move by the same amount, held on the card together. */
+    const startGroupDrag = (e: React.PointerEvent<HTMLCanvasElement>, p: { x: number; y: number }) => {
+        const d = latest.current.design;
+        const members = boxes.current.filter((b) => group.includes(b.id));
+        const around = union(members)!;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        el.style.cursor = 'grabbing';
+        let began = false;
+        const move = (ev: PointerEvent) => {
+            const q = at(ev);
+            if (!began) { if (Math.hypot(q.x - p.x, ((q.y - p.y) * 16) / 9) < 0.008) return; began = true; clock.pause(); onBegin(); }
+            const { dx, dy } = clampMove(around, q.x - p.x, q.y - p.y);
+            const places: Partial<Record<CardElement, CardPlace>> = {};
+            const extras: Record<string, { x: number; y: number }> = {};
+            for (const b of members) {
+                const id = b.id as Selection;
+                if (isPart(id)) places[id] = placeFromDrag(d.places[id], dx, dy);
+                else {
+                    const x = d.extras.find((xx) => `extra:${xx.id}` === b.id);
+                    if (x) extras[x.id] = { x: round3(x.x + dx), y: round3(x.y + dy) };
+                }
+            }
+            onMoveGroup({ places, extras });
+        };
+        const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+            el.style.cursor = 'grab';
+            if (began) onEnd();
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+    };
+
     const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (e.button !== 0) return;
         const p = at(e);
         const b = hit(p);
-        onSelect((b?.id as Selection) ?? null);
-        if (!b) return;
+        if (!b) { startMarquee(e, p); return; }
+        if (toggles(e)) {
+            const now = current();
+            choose(now.includes(b.id) ? now.filter((x) => x !== b.id) : [...now, b.id]);
+            return;
+        }
+        if (group.length > 1 && group.includes(b.id)) { startGroupDrag(e, p); return; }
+        onSelect(b.id as Selection);
         const id = b.id as Selection;
         const d = latest.current.design;
         const extra = !isPart(id) ? d.extras.find((x) => `extra:${x.id}` === id) : undefined;
@@ -207,6 +302,8 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
                         <div ref={outline} className={`${editor.selection} ${styles.selection}`} aria-hidden>
                             <i /><i /><i /><i />
                         </div>
+                        <div ref={multi} className={editor.multiLayer} aria-hidden />
+                        <div ref={marquee} className={editor.marquee} aria-hidden />
                         <div ref={guide} className={editor.centreGuide} aria-hidden />
                         <div ref={bar} className={styles.layerBar} role="toolbar" aria-label="Selected layer" style={{ display: 'none' }}>
                             {tools ? (

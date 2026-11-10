@@ -39,7 +39,7 @@ function pack(layers: ReelLayer[]): ReelLayer[][] {
 
 const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · strip', stamp: 'Stamp', action: 'Action', image: 'Picture' };
 
-export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, onSelect, onTiming, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
+export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, group = [], onSelect, onTiming, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
     player: Player;
     doc: ReelDoc;
     read: ReadResult | null;
@@ -48,6 +48,8 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     clipUrl: string | null;
     mode: 'reading' | 'failed' | 'edit';
     selected: string | null;
+    /** Several layers selected on the stage: their bars light up too. */
+    group?: string[];
     onSelect: (id: string | null) => void;
     onTiming: (id: string, from: number, until: number) => void;
     onBegin: () => void;
@@ -165,7 +167,7 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
         const tone = l.kind === 'text' ? styles.barText : styles.barOverlay;
         return (
             <div
-                key={l.id} data-bar className={`${styles.bar} ${tone}`} aria-pressed={selected === l.id} role="button" tabIndex={0}
+                key={l.id} data-bar className={`${styles.bar} ${tone}`} aria-pressed={selected === l.id || group.includes(l.id)} role="button" tabIndex={0}
                 style={{ left: x(l.from), width: Math.max(10, (l.until - l.from) * pps) }}
                 onPointerDown={(e) => drag(e, l, 'move')}
                 onKeyDown={(e) => { if (e.key === 'Enter') onSelect(l.id); }}

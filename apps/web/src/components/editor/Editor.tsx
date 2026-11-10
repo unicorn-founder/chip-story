@@ -20,9 +20,9 @@
 // A failed save retries every 5 s and keeps a copy in localStorage until it
 // goes through. Demo mode never saves.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui/client';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
 import { clipLength, reelLength, type RenderProfile } from '@/lib/reel/render';
 import { withEquity, type ChatProfile } from '@/lib/reel/chat';
@@ -30,7 +30,7 @@ import type { CardCode, ReadResult, ReelDoc, ReelDraft, ReelLayer, ReelStatus, S
 import { saveReel, pollReel } from '@/app/(editor)/actions';
 import { Player } from './player';
 import { useHistory } from './history';
-import { safeIssues, type SafeIssue } from './safe';
+import { layerName, safeIssues, type SafeIssue } from './safe';
 import { TopBar } from './TopBar';
 import { ToolRail, type Tool } from './ToolRail';
 import { HandPanel, type CardTarget } from './HandPanel';
@@ -48,6 +48,8 @@ import { CardPicker } from './CardPicker';
 import { ExportDialog } from './ExportDialog';
 import { Preview } from './Preview';
 import styles from './editor.module.css';
+
+const KIND_ICON: Record<ReelLayer['kind'], IconName> = { text: 'type', players: 'users', runout: 'layers', stamp: 'trophy', action: 'zap', image: 'image' };
 
 export interface EditorProfile extends RenderProfile, ChatProfile {
     endCardOn: boolean;
@@ -111,7 +113,12 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
 
     // ── Selection and tools ───────────────────────────────────────
     const [tool, setTool] = useState<Tool>('hand');
-    const [selected, setSelected] = useState<string | null>(null);
+    const [selected, setSelectedOnly] = useState<string | null>(null);
+    /** Several layers selected on the stage at once (marquee.ts); empty when one or none is. */
+    const [group, setGroup] = useState<string[]>([]);
+    /** Selecting one layer, from anywhere, ends a group selection. */
+    const setSelected = useCallback((v: SetStateAction<string | null>) => { setSelectedOnly(v); setGroup([]); }, []);
+    const selectGroup = useCallback((ids: string[]) => { setSelectedOnly(null); setGroup(ids); }, []);
     const selectedLayer = doc.layers.find((l) => l.id === selected) ?? null;
     const [askOpen, setAskOpen] = useState(false);
     const [picker, setPicker] = useState<CardTarget | null>(null);
@@ -261,6 +268,16 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     const deleteLayer = useCallback((id: string) => {
         setDoc((d) => ({ ...d, layers: d.layers.filter((l) => l.id !== id), hookId: d.hookId === id ? null : d.hookId }));
         setSelected((s) => (s === id ? null : s));
+    }, [setDoc, setSelected]);
+
+    const deleteLayers = useCallback((ids: string[]) => {
+        setDoc((d) => ({ ...d, layers: d.layers.filter((l) => !ids.includes(l.id)), hookId: d.hookId && ids.includes(d.hookId) ? null : d.hookId }));
+        setSelected(null);
+    }, [setDoc, setSelected]);
+
+    /** The group dragged on the stage together: each layer to its new centre, in one edit. */
+    const moveGroup = useCallback((moves: { id: string; x: number; y: number }[]) => {
+        setDoc((d) => ({ ...d, layers: d.layers.map((l) => { const m = moves.find((x) => x.id === l.id); return m ? { ...l, x: m.x, y: m.y } : l; }) }));
     }, [setDoc]);
 
     const duplicateLayer = useCallback((id: string) => {
@@ -271,7 +288,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         const copy: ReelLayer = { ...l, id: layerId(), from: round1(from), until: round1(Math.min(clip, from + len)) };
         setDoc((d) => ({ ...d, layers: [...d.layers, copy] }));
         setSelected(copy.id);
-    }, [doc.layers, clip, setDoc]);
+    }, [doc.layers, clip, setDoc, setSelected]);
 
     const splitLayer = useCallback((id: string) => {
         const t = round1(player.t);
@@ -288,14 +305,14 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
             return { ...d, layers };
         });
         setSelected(second.id);
-    }, [doc.layers, player, setDoc, toast]);
+    }, [doc.layers, player, setDoc, toast, setSelected]);
 
     const addText = useCallback((text = 'Your text') => {
         const t = Math.min(round1(player.t), Math.max(0, clip - 0.5));
         const layer: ReelLayer = { id: layerId(), kind: 'text', text, from: t, until: round1(Math.min(clip, t + 2.5)), y: 0.5, animation: 'pop' };
         setDoc((d) => ({ ...d, layers: [...d.layers, layer], hookId: d.hookId ?? (t < 0.5 ? layer.id : null) }));
         setSelected(layer.id);
-    }, [clip, player, setDoc]);
+    }, [clip, player, setDoc, setSelected]);
 
     const setSafeArea = useCallback((safeArea: SafeArea) => setDoc((d) => ({ ...d, safeArea })), [setDoc]);
 
@@ -345,7 +362,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         });
         setSelected(null);
         toast({ kind: 'success', message: 'Laid out again — ⌘Z puts it back' });
-    }, [read, clip, setDoc, toast]);
+    }, [read, clip, setDoc, toast, setSelected]);
 
     const ask = useAsk({
         state: history.present, duration: clip, profile,
@@ -368,12 +385,13 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
             if (e.code === 'Space') { e.preventDefault(); player.toggle(); }
             else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
             else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+            else if ((e.key === 'Backspace' || e.key === 'Delete') && group.length > 1 && mode === 'edit') { e.preventDefault(); deleteLayers(group); }
             else if ((e.key === 'Backspace' || e.key === 'Delete') && selected && mode === 'edit') { e.preventDefault(); deleteLayer(selected); }
             else if (e.key === 'Escape') setSelected(null);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [player, undo, redo, selected, mode, deleteLayer]);
+    }, [player, undo, redo, selected, group, mode, deleteLayer, deleteLayers, setSelected]);
 
     // ── Layout ────────────────────────────────────────────────────
     const saveLabel = demo ? { kind: 'demo' as const, text: 'Demo · not saved' }
@@ -418,7 +436,26 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     }
 
     let right;
-    if (askOpen) {
+    if (group.length > 1 && !askOpen) {
+        right = (
+            <div className={styles.panel}>
+                <div className={styles.panelHead}>
+                    <span className="overline">Selected · {group.length} layers</span>
+                    <h2 className={`h-3 ${styles.panelTitle}`}>{group.length} layers</h2>
+                    <span className="body-s">Drag any of them on the reel to move them together. Shift-click one to add it or take it out.</span>
+                </div>
+                <div className={styles.groupList}>
+                    {doc.layers.filter((l) => group.includes(l.id)).map((l) => (
+                        <div key={l.id} className={styles.groupItem}><Icon name={KIND_ICON[l.kind]} /><span className="grow">{layerName(l)}</span></div>
+                    ))}
+                </div>
+                <div className="row gap-8">
+                    <button type="button" className="btn btn-secondary btn-s" onClick={() => deleteLayers(group)}><Icon name="trash" />Delete them</button>
+                    <button type="button" className="btn btn-ghost btn-s" onClick={() => setSelected(null)}>Clear</button>
+                </div>
+            </div>
+        );
+    } else if (askOpen) {
         right = (
             <AskPanel ask={ask} disabled={!editable || !online} onClose={() => setAskOpen(false)} />
         );
@@ -455,8 +492,8 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 <aside className={styles.left}>{left}</aside>
                 <Stage
                     player={player} draft={renderDraft} profile={profile} safeArea={doc.safeArea} onSafeArea={setSafeArea}
-                    mode={mode} selected={selected} onSelect={setSelected}
-                    onBegin={begin} onEnd={end} onMove={(id, at) => updateLayer(id, at)}
+                    mode={mode} selected={selected} onSelect={setSelected} group={group} onGroup={selectGroup}
+                    onBegin={begin} onEnd={end} onMove={(id, at) => updateLayer(id, at)} onMoveGroup={moveGroup}
                     banner={banner && (
                         <StageBanner banner={banner} onRetry={() => void flush()} onRestore={restoreBackup} onDismiss={() => setBackupDismissed(true)} />
                     )}
@@ -464,7 +501,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 <aside className={styles.right}>{right}</aside>
                 <Timeline
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}
-                    selected={selected} onSelect={setSelected}
+                    selected={selected} group={group} onSelect={setSelected}
                     onTiming={(id, from, until) => updateLayer(id, { from, until })}
                     onBegin={begin} onEnd={end}
                     onSplit={() => selected && splitLayer(selected)}

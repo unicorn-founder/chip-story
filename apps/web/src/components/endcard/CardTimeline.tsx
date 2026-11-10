@@ -51,11 +51,13 @@ export function lanesOf(design: EndCardDesign, parts: CardElement[], names: Reco
     ];
 }
 
-export function CardTimeline({ clock, lanes, duration, selected, onSelect, onTiming, onBegin, onEnd, onDuplicate, onDelete, canDuplicate, canDelete, onUndo, onRedo, canUndo, canRedo }: {
+export function CardTimeline({ clock, lanes, duration, selected, group = [], onSelect, onTiming, onBegin, onEnd, onDuplicate, onDelete, canDuplicate, canDelete, onUndo, onRedo, canUndo, canRedo }: {
     clock: CardClock;
     lanes: Lane[];
     duration: number;
     selected: Selection;
+    /** Several layers selected on the stage: their bars light up too. */
+    group?: string[];
     onSelect: (s: Selection) => void;
     /** A bar dragged: when it starts now. */
     onTiming: (id: Selection, at: number) => void;
@@ -185,7 +187,7 @@ export function CardTimeline({ clock, lanes, duration, selected, onSelect, onTim
                             <span className={`${editor.tlLabel} ${styles.tlLabel}`}>{l.label}</span>
                             {l.bars.map((b) => (
                                 <div
-                                    key={b.id} data-bar role="button" tabIndex={0} aria-pressed={selected === b.id}
+                                    key={b.id} data-bar role="button" tabIndex={0} aria-pressed={selected === b.id || (!!b.id && group.includes(b.id))}
                                     className={`${editor.bar} ${styles.bar} ${tone[b.tone]}`} data-fixed={!b.movable || undefined}
                                     style={{ left: x(b.from), width: Math.max(12, (b.until - b.from) * pps) }}
                                     onPointerDown={(e) => drag(e, b)}

@@ -22,7 +22,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
 import type { Kit } from '@/lib/data/profile';
-import type { CardElement, EndCardDesign } from '@/lib/reel/end-card';
+import type { CardElement, CardPlace, EndCardDesign } from '@/lib/reel/end-card';
 import type { SafeArea } from '@/lib/reel/types';
 import { saveEndCard } from '@/app/(editor)/end-card/actions';
 import { useHistory } from '@/components/editor/history';
@@ -131,7 +131,12 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
     const [tool, setTool] = useState<CardTool>('layout');
     const [layoutTab, setLayoutTab] = useState<LayoutTab>('layouts');
     const [soundTab, setSoundTab] = useState<SoundTab>('music');
-    const [selected, setSelected] = useState<Selection>(null);
+    const [selected, setSelectedOnly] = useState<Selection>(null);
+    /** Several parts and extras selected on the stage at once (components/editor/marquee.ts); empty when one or none is. */
+    const [group, setGroup] = useState<string[]>([]);
+    /** Selecting one thing, from anywhere, ends a group selection. */
+    const setSelected = useCallback((s: Selection) => { setSelectedOnly(s); setGroup([]); }, []);
+    const selectGroup = useCallback((ids: string[]) => { setSelectedOnly(null); setGroup(ids); }, []);
     const [askOpen, setAskOpen] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [safeArea, setSafeArea] = useState<SafeArea>('tiktok');
@@ -185,17 +190,27 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
 
     // ── Edits ─────────────────────────────────────────────────────
     const deleteSelected = useCallback(() => {
+        if (group.length > 1) {
+            editDesign((x) => group.reduce((acc, id) => remove(id as Selection)(acc), x));
+            setSelected(null);
+            return;
+        }
         if (!selected || selected === 'bg') return;
         editDesign(remove(selected));
         setSelected(null);
-    }, [selected, editDesign]);
+    }, [selected, group, editDesign, setSelected]);
+
+    /** The group dragged on the stage together, in one edit. */
+    const moveGroup = useCallback((m: { places: Partial<Record<CardElement, CardPlace>>; extras: Record<string, { x: number; y: number }> }) => {
+        editDesign((x) => ({ ...x, places: { ...x.places, ...m.places }, extras: x.extras.map((e) => (m.extras[e.id] ? { ...e, ...m.extras[e.id] } : e)) }));
+    }, [editDesign]);
 
     const duplicateSelected = useCallback(() => {
         const r = duplicate(d, selected);
         if (!r) return;
         editDesign(() => r.design);
         setSelected(r.selected);
-    }, [d, selected, editDesign]);
+    }, [d, selected, editDesign, setSelected]);
 
     const onTiming = useCallback((id: Selection, t: number) => {
         if (isPart(id) || isExtra(id)) editDesign(setAnim(id, { at: t }));
@@ -223,15 +238,15 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
             else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
             else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
             else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
-            else if ((e.key === 'Backspace' || e.key === 'Delete') && selected) { e.preventDefault(); deleteSelected(); }
+            else if ((e.key === 'Backspace' || e.key === 'Delete') && (selected || group.length > 1)) { e.preventDefault(); deleteSelected(); }
             else if (e.key === 'Escape') setSelected(null);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [clock, undo, redo, save, selected, deleteSelected, duplicateSelected]);
+    }, [clock, undo, redo, save, selected, group, deleteSelected, duplicateSelected, setSelected]);
 
     // ── Layout ────────────────────────────────────────────────────
-    const select = useCallback((s: Selection) => setSelected(s), []);
+    const select = setSelected;
     let left;
     if (tool === 'layout') {
         left = (
@@ -254,8 +269,24 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
         left = <SafePanel safeArea={safeArea} onSafeArea={setSafeArea} />;
     }
 
+    const groupName = (id: string) => (isPart(id as Selection) ? names[id as CardElement] : (() => { const x = d.extras.find((e) => `extra:${e.id}` === id); return x?.kind === 'text' ? `“${x.text ?? ''}”` : x?.label || 'Picture'; })());
     const right = askOpen ? (
         <CardAskPanel ask={ask} disabled={askDisabled} onClose={() => setAskOpen(false)} />
+    ) : group.length > 1 ? (
+        <div className={editor.panel}>
+            <div className={editor.panelHead}>
+                <span className="overline">Selected · {group.length} layers</span>
+                <h2 className={`h-3 ${editor.panelTitle}`}>{group.length} layers</h2>
+                <span className="body-s">Drag any of them on the card to move them together. Shift-click one to add it or take it out.</span>
+            </div>
+            <div className={editor.groupList}>
+                {group.map((id) => <div key={id} className={editor.groupItem}><Icon name={isPart(id as Selection) ? 'user' : 'type'} /><span className="grow">{groupName(id)}</span></div>)}
+            </div>
+            <div className="row gap-8">
+                <button type="button" className="btn btn-secondary btn-s" onClick={deleteSelected}><Icon name="trash" />Delete them</button>
+                <button type="button" className="btn btn-ghost btn-s" onClick={() => setSelected(null)}>Clear</button>
+            </div>
+        </div>
     ) : (
         <CardInspector
             state={state} selected={selected} names={names} kits={kits} hasClip={hasClip} focusText={focusText}
@@ -291,9 +322,10 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 <aside className={editor.left}>{left}</aside>
                 <CardStage
                     clock={clock} profile={profile} design={d} video={video} safeArea={safeArea} onSafeArea={setSafeArea}
-                    selected={selected} onSelect={select} onBegin={begin} onEnd={end}
+                    selected={selected} onSelect={select} group={group} onGroup={selectGroup} onBegin={begin} onEnd={end}
                     onPlace={(el, place) => editDesign((x) => ({ ...x, places: { ...x.places, [el]: place } }))}
                     onMoveExtra={(id, p) => editDesign(setExtra(id, p))}
+                    onMoveGroup={moveGroup}
                     tools={tools}
                     banner={saveError && dirty && !saving ? (
                         <div className={`${editor.stageBanner} ${editor.bannerWarn}`} role="alert">
@@ -305,10 +337,10 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 />
                 <aside className={editor.right}>{right}</aside>
                 <CardTimeline
-                    clock={clock} lanes={lanes} duration={d.duration} selected={selected} onSelect={select}
+                    clock={clock} lanes={lanes} duration={d.duration} selected={selected} group={group} onSelect={select}
                     onTiming={onTiming} onBegin={begin} onEnd={end}
                     onDuplicate={duplicateSelected} onDelete={deleteSelected}
-                    canDuplicate={isExtra(selected) || isSound(selected)} canDelete={!!selected && selected !== 'bg'}
+                    canDuplicate={isExtra(selected) || isSound(selected)} canDelete={(!!selected && selected !== 'bg') || group.length > 1}
                     onUndo={undo} onRedo={redo} canUndo={history.canUndo} canRedo={history.canRedo}
                 />
                 <Splitter edge="left" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
