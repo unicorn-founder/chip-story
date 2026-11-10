@@ -21,7 +21,7 @@ own `package.json` and deploys separately.
 | `apps/portal/` | Developer dashboard: API keys, usage, docs, playground | `portal.chipsstory.com` |
 | `apps/landing/` | Marketing, privacy, terms, support | `chipsstory.com` |
 | `apps/mobile/` | Expo/React Native mobile app | App Store / Play |
-| `apps/web/` | The creator studio in a browser: hand reels, editor, export, tournaments, brand kit | `app.pokercreator.ai` (not deployed yet) |
+| `apps/web/` | The creator studio in a browser: hand reels, editor, export, tournaments, brand kit | `app.pokercreator.ai` |
 | `docs/` | Pipeline, eval, value-error and API docs; `STATUS.md` | — |
 | `supabase/app/`, `supabase/portal/` | Migrations, one folder per Supabase project (below) | applied by hand |
 | `tools/` | `roboflow/` training-set upload scripts, the Apple OAuth key generator | not deployed |
