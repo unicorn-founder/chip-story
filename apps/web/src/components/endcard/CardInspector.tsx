@@ -2,16 +2,18 @@
 
 // src/components/endcard/CardInspector.tsx
 //
-// The end card editor's right column (Figma 272:5058 Inspector · Card element,
-// 275:5215 button, 275:5620 music, 276:5437 the whole card): what's selected.
+// The top half of the end card editor's right column while something is
+// selected, over Ask (Figma 272:5058 Inspector · Card element, 275:5215
+// button, 275:5620 music): what's selected.
 // A part of the card gets its animation (Comes in / Goes / Loops, as tiles
 // with the Anim icons from 267:5056, its speed and start), its size and where
 // it is; the handle, avatar and line say they come from Brand kit. An added
 // text gets its words, colour and size; a picture its size. The music gets
 // its volume and switches, a sound its volume and start, the background what
-// it is and how it moves. With nothing selected it's the whole card: the call
-// to action, the line under the handle and the colours, which are the brand's
-// and save with it. Typing or dragging a slider is one undo step.
+// it is and how it moves. The brand's own words and colours sit on their
+// parts: the call to action and both colours on the button, the line on the
+// line; they save with the brand. With nothing selected the editor shows Ask
+// alone. Typing or dragging a slider is one undo step.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -71,28 +73,8 @@ export function CardInspector({ state, selected, names, kits, hasClip, focusText
         </div>
     );
 
-    // ── The whole card ───────────────────────────────────────────
-    if (!selected) {
-        return (
-            <div className={editor.panel}>
-                {head('Card', 'The whole card', {})}
-                <p className={styles.brandNote}>These are your brand’s, so every reel ends on them.</p>
-                <label className="field">
-                    <span className="label">Call to action</span>
-                    <input ref={words} className="input" value={state.look.cta} maxLength={60} placeholder="Follow for more poker" onFocus={onBegin} onBlur={onEnd} onChange={(e) => look({ cta: e.target.value })} />
-                </label>
-                <label className="field">
-                    <span className="label">Line under the handle</span>
-                    <input className="input" value={state.look.platforms} maxLength={60} placeholder="Twitch · YouTube" onFocus={onBegin} onBlur={onEnd} onChange={(e) => look({ platforms: e.target.value })} />
-                </label>
-                <section className={editor.section}>
-                    <h3 className={editor.sectionTitle}>Colours</h3>
-                    <Swatches label="Button" value={state.look.primary} onPick={(c) => look({ primary: c })} />
-                    <Swatches label="Second" value={state.look.secondary} onPick={(c) => look({ secondary: c })} />
-                </section>
-            </div>
-        );
-    }
+    // Nothing selected: the editor shows Ask alone.
+    if (!selected) return null;
 
     // ── Background ───────────────────────────────────────────────
     if (selected === 'bg') {
@@ -159,17 +141,32 @@ export function CardInspector({ state, selected, names, kits, hasClip, focusText
         <div className={editor.panel}>
             {head(kind, title, { duplicate: !part, remove: true })}
 
-            {part && part !== 'cta' ? (
+            {part === 'avatar' || part === 'handle' ? (
                 <p className={styles.brandNote}>
-                    <span className="grow">Your handle, avatar and links come from Brand kit.</span>
+                    <span className="grow">Your handle and avatar come from Brand kit.</span>
                     <Link href="/brand" className="link">Edit</Link>
                 </p>
             ) : null}
             {part === 'cta' ? (
+                <>
+                    <label className="field">
+                        <span className="label">Call to action</span>
+                        <input ref={words} className="input" value={state.look.cta} maxLength={60} placeholder="Follow for more poker" onFocus={onBegin} onBlur={onEnd} onChange={(e) => look({ cta: e.target.value })} />
+                        <span className="hint">Your brand’s button, on every reel.</span>
+                    </label>
+                    <section className={editor.section}>
+                        <h3 className={editor.sectionTitle}>Colours</h3>
+                        <Swatches label="Button" value={state.look.primary} onPick={(c) => look({ primary: c })} />
+                        <Swatches label="Second" value={state.look.secondary} onPick={(c) => look({ secondary: c })} />
+                        <span className={styles.panelSub}>Your brand’s, on every reel.</span>
+                    </section>
+                </>
+            ) : null}
+            {part === 'line' ? (
                 <label className="field">
-                    <span className="label">Call to action</span>
-                    <input ref={words} className="input" value={state.look.cta} maxLength={60} onFocus={onBegin} onBlur={onEnd} onChange={(e) => look({ cta: e.target.value })} />
-                    <span className="hint">Your brand’s button, on every reel.</span>
+                    <span className="label">Line under the handle</span>
+                    <input ref={words} className="input" value={state.look.platforms} maxLength={60} placeholder="Twitch · YouTube" onFocus={onBegin} onBlur={onEnd} onChange={(e) => look({ platforms: e.target.value })} />
+                    <span className="hint">Your brand’s, on every reel.</span>
                 </label>
             ) : null}
             {extra?.kind === 'text' ? (

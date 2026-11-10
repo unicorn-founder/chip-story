@@ -6,8 +6,8 @@
 // Layout 272:5058, Animate 275:5215, Music & sounds 275:5620, Style 276:5437,
 // Ask 276:5833, opening it and the notes 277:5702): the card every reel ends
 // on as a short reel of its own, in the reel editor's shell — top bar, tool
-// rail, the tool's panel, the stage, the inspector, Ask (always open, on the
-// right) and the timeline,
+// rail, the tool's panel, the stage, Ask on the right (with the inspector over
+// it while something is selected) and the timeline,
 // the panels resizing from their inner edges (components/editor/Splitter.tsx).
 // The behaviour follows the phone's (apps/mobile/app/end-card.tsx).
 //
@@ -147,7 +147,7 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
     // ── Panel sizes ───────────────────────────────────────────────
     const bodyRef = useRef<HTMLDivElement>(null);
     const sizes = usePanelSizes(SIZES_KEY);
-    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.chat]: `${sizes.chat}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
+    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
 
     // ── The clock and the sound ───────────────────────────────────
     const [clock] = useState(() => new CardClock(restTime(initial), initial.design.duration));
@@ -270,6 +270,8 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
     }
 
     const groupName = (id: string) => (isPart(id as Selection) ? names[id as CardElement] : (() => { const x = d.extras.find((e) => `extra:${e.id}` === id); return x?.kind === 'text' ? `“${x.text ?? ''}”` : x?.label || 'Picture'; })());
+    // The right column is Ask; what's selected gets its top half.
+    const inspecting = !!selected || group.length > 1;
     const right = group.length > 1 ? (
         <div className={editor.panel}>
             <div className={editor.panelHead}>
@@ -295,7 +297,7 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
 
     const extra = isExtra(selected) ? d.extras.find((x) => `extra:${x.id}` === selected) : undefined;
     const tools: LayerTools | null = isPart(selected) || extra ? {
-        text: extra?.kind === 'text' || selected === 'cta' ? () => setFocusText((n) => n + 1) : undefined,
+        text: extra?.kind === 'text' || selected === 'cta' || selected === 'line' ? () => setFocusText((n) => n + 1) : undefined,
         style: () => setTool('style'),
         duplicate: extra ? duplicateSelected : undefined,
         remove: deleteSelected,
@@ -333,8 +335,10 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                         </div>
                     ) : null}
                 />
-                <aside className={editor.right}>{right}</aside>
-                <aside className={editor.chat} aria-label="Ask"><CardAskPanel ask={ask} disabled={askDisabled} /></aside>
+                <aside className={editor.right} data-split={inspecting || undefined}>
+                    {inspecting ? <div className={editor.rightProps}>{right}</div> : null}
+                    <div className={editor.rightAsk} aria-label="Ask"><CardAskPanel ask={ask} disabled={askDisabled} /></div>
+                </aside>
                 <CardTimeline
                     clock={clock} lanes={lanes} duration={d.duration} selected={selected} group={group} onSelect={select}
                     onTiming={onTiming} onBegin={begin} onEnd={end}
@@ -344,7 +348,6 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 />
                 <Splitter edge="left" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
                 <Splitter edge="right" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
-                <Splitter edge="chat" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
                 <Splitter edge="timeline" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
             </div>
             <CardPreview open={previewOpen} onClose={() => { setPreviewOpen(false); clock.pause(); }} clock={clock} profile={profile} design={d} video={video} />

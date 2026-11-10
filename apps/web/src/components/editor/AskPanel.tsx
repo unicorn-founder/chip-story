@@ -10,7 +10,8 @@
 // What the web can't do yet is said in the thread, never pretended. Running
 // out of asks (429) shows the allowance message from BackendCallError; any
 // other failure offers Try again, which sends the same message once more.
-// Always open in the editor's right-hand column (Editor.tsx).
+// Always open in the editor's right-hand column: the whole of it, or its
+// bottom half while something is selected (Editor.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackendCallError } from '@/lib/backend';
@@ -107,7 +108,8 @@ export function useAsk({ state, duration, profile, onApply, onUndo }: {
 
 export type Ask = ReturnType<typeof useAsk>;
 
-export function AskPanel({ ask, disabled }: { ask: Ask; disabled: boolean }) {
+/** `disabled` says why Ask can't be used now (offline, the hand still being read); null when it can. */
+export function AskPanel({ ask, disabled }: { ask: Ask; disabled: string | null }) {
     const [input, setInput] = useState('');
     const end = useRef<HTMLDivElement>(null);
     const { thread, pending, send, retry, undoChange } = ask;
@@ -128,7 +130,7 @@ export function AskPanel({ ask, disabled }: { ask: Ask; disabled: boolean }) {
                 {!thread.length ? <p className="body-s">Try “make the hook shorter”, “the river was the K♣” or “add a WIN stamp on the river”.</p> : null}
                 {thread.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={styles.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || disabled} />;
+                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
                     const open = it.changes.filter((c) => !c.undone).length;
                     return (
                         <div key={i} className="stack gap-8">
@@ -151,7 +153,7 @@ export function AskPanel({ ask, disabled }: { ask: Ask; disabled: boolean }) {
                             {it.problems.length ? <div className={styles.msgNote}><Icon name="alert" />Nothing changed: {it.problems.join(' ')}</div> : null}
                             {it.choices.length && i === thread.length - 1 ? (
                                 <div className={styles.choices}>
-                                    {it.choices.map((c) => <button key={c} type="button" className={styles.choice} disabled={pending || disabled} onClick={() => void send(c)}>{c}</button>)}
+                                    {it.choices.map((c) => <button key={c} type="button" className={styles.choice} disabled={pending || !!disabled} onClick={() => void send(c)}>{c}</button>)}
                                 </div>
                             ) : null}
                         </div>
@@ -161,8 +163,8 @@ export function AskPanel({ ask, disabled }: { ask: Ask; disabled: boolean }) {
                 <div ref={end} />
             </div>
             <form className={styles.chatInput} onSubmit={(e) => { e.preventDefault(); if (!disabled && !pending) { void send(input); setInput(''); } }}>
-                <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={disabled ? 'Ask waits until you’re back online' : 'Ask for a change…'} aria-label="Ask for a change" disabled={disabled} />
-                <button type="submit" className="icon-btn filled round" aria-label="Send" disabled={disabled || pending || !input.trim()}><Icon name="arrow-up" /></button>
+                <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={disabled ?? 'Ask for a change…'} aria-label="Ask for a change" disabled={!!disabled} />
+                <button type="submit" className="icon-btn filled round" aria-label="Send" disabled={!!disabled || pending || !input.trim()}><Icon name="arrow-up" /></button>
             </form>
             {suggestions.length ? (
                 <div className={styles.suggestions}>

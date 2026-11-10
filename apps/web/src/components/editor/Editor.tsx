@@ -128,7 +128,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     // ── Panel sizes ───────────────────────────────────────────────
     const bodyRef = useRef<HTMLDivElement>(null);
     const sizes = usePanelSizes();
-    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.chat]: `${sizes.chat}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
+    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
 
     // ── Playback ──────────────────────────────────────────────────
     const [player] = useState(() => new Player());
@@ -432,7 +432,9 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         left = <SafePanel safeArea={doc.safeArea} onSafeArea={setSafeArea} issues={issues} onFix={fixIssue} onSelect={(id) => { setSelected(id); }} />;
     }
 
-    let right;
+    // The right column is Ask; what's selected gets its top half.
+    const inspecting = !!selectedLayer || group.length > 1;
+    let right = null;
     if (group.length > 1) {
         right = (
             <div className={styles.panel}>
@@ -452,7 +454,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 </div>
             </div>
         );
-    } else {
+    } else if (selectedLayer) {
         right = (
             <Inspector
                 layer={selectedLayer} isHook={!!selectedLayer && selectedLayer.id === doc.hookId} ideas={ideas} clip={clip} mode={mode} profile={profile} names={names}
@@ -491,8 +493,12 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                         <StageBanner banner={banner} onRetry={() => void flush()} onRestore={restoreBackup} onDismiss={() => setBackupDismissed(true)} />
                     )}
                 />
-                <aside className={styles.right}>{right}</aside>
-                <aside className={styles.chat} aria-label="Ask"><AskPanel ask={ask} disabled={!editable || !online} /></aside>
+                <aside className={styles.right} data-split={inspecting || undefined}>
+                    {inspecting ? <div className={styles.rightProps}>{right}</div> : null}
+                    <div className={styles.rightAsk} aria-label="Ask">
+                        <AskPanel ask={ask} disabled={!editable ? (mode === 'failed' ? 'Ask opens once the hand is read' : 'Ask opens once the cards are in') : !online ? 'Ask waits until you’re back online' : null} />
+                    </div>
+                </aside>
                 <Timeline
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}
                     selected={selected} group={group} onSelect={setSelected}
@@ -505,7 +511,6 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 />
                 <Splitter edge="left" sizes={sizes} body={bodyRef} />
                 <Splitter edge="right" sizes={sizes} body={bodyRef} />
-                <Splitter edge="chat" sizes={sizes} body={bodyRef} />
                 <Splitter edge="timeline" sizes={sizes} body={bodyRef} />
             </div>
             <CardPicker target={picker} read={read} clipUrl={clipUrl} onClose={() => setPicker(null)} onUse={(card) => { if (picker) setCard(picker, card); setPicker(null); }} />
