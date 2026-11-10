@@ -4,9 +4,10 @@
 // writes the style brief every piece shares (look, colours, mascot, a name for
 // the kit); each piece then adds the structure the app needs from it — plain
 // dark-navy card slots it can find and draw cards into, plain areas for names,
-// bars and words — and no text of its own. Named games and franchises are kept
-// as the user asked: what they ask for is their content, and their kits stay
-// private to them.
+// bars and words — and no text of its own. A game or franchise the user names
+// sets the genre, mood and colours, but every character is an original one
+// (ORIGINAL): the art ends up in reels posted in public, so it never draws a
+// franchise's own characters or logos, in any environment.
 //
 // The structure is what three test kits (an original one, Pokémon and
 // Yu-Gi-Oh) needed for the measuring in measure.ts to work.
@@ -39,7 +40,7 @@ const briefSchema = z.object({
     style: z.string().describe('One paragraph every piece shares: art style, rendering, outlines, colours, materials and motifs. No layout, no background, no text instructions.'),
     mascot: z.string().describe('The mascot or main character drawn first and used as the reference for every other piece: who or what it is and how it looks, full body.'),
     palette: z.array(z.string()).describe('Five hex colours of the style, lightest to darkest; the last is a dark ink colour for words on light parts.'),
-    sound: z.string().describe('How this world sounds, for its sound effects, in one sentence: the instruments, textures and character, e.g. "bright 8-bit chiptune blips and arcade synths" or "anime card-battle whooshes with magical shimmer and heavy taiko hits". Keep any game or franchise it is based on.'),
+    sound: z.string().describe('How this world sounds, for its sound effects, in one sentence: the instruments, textures and character, e.g. "bright 8-bit chiptune blips and arcade synths" or "anime card-battle whooshes with magical shimmer and heavy taiko hits". Keep the mood of any game it is based on.'),
     flavor: z.object({
         board: z.string().describe('What the board plate holding five cards looks like in this world, e.g. "a duel field with gold trim".'),
         nameplate: z.string().describe('What a player\'s status box looks like in this world, e.g. "a battle status box".'),
@@ -65,7 +66,8 @@ export async function writeBrief(description: string): Promise<{ brief: Brief; c
                 + 'Write the brief an image model will draw the style\'s pieces from: a board plate for the five community cards, '
                 + 'player status plates, three callout bubbles, a card back, a cutaway card frame, stickers and an end screen, '
                 + 'and how its sound effects should sound. '
-                + 'Keep whatever games, characters or franchises the creator named, as they asked; describe them so the image model draws them faithfully. '
+                + 'When the creator names a game, show or franchise, take its genre, mood and colours but invent original characters and a mascot in that spirit, '
+                + 'never the franchise\'s own characters, logos or names, and describe them so the image model draws them as new designs. '
                 + 'Every piece is decoration only: cards, names, numbers and words are drawn by the app on top, so nothing in the art may contain text.',
         }],
     });
@@ -80,8 +82,8 @@ export interface PieceSpec {
     prompt: (b: Brief) => string;
 }
 
-const BACKGROUND = `BACKGROUND: one perfectly flat solid magenta ${KEY.hex} filling everything outside the artwork, no gradient, no shadow on the background, and no magenta or hot pink anywhere inside the artwork itself.`;
-const NO_TEXT = 'NO text, letters, numbers, logos or symbols that read as words anywhere in the image.';
+export const BACKGROUND = `BACKGROUND: one perfectly flat solid magenta ${KEY.hex} filling everything outside the artwork, no gradient, no shadow on the background, and no magenta or hot pink anywhere inside the artwork itself.`;
+export const NO_TEXT = 'NO text, letters, numbers, logos or symbols that read as words anywhere in the image.';
 /** For the pieces that are a frame, a panel or a bubble: the mascot reference must not turn them into a character scene. */
 const NO_CHARACTER = 'No characters, creatures or people in this piece: it is an object only.';
 
@@ -135,14 +137,17 @@ export const PIECES: PieceSpec[] = [
 ];
 
 /** The full prompt for one piece: the shared style, the piece, and the rules every piece follows. */
+/** Said to the image model with every drawing: named worlds inspire, they are never copied. */
+export const ORIGINAL = 'Every character, creature and mascot is an original design: if the description names a game, show, brand or franchise, take its genre, mood and colours but invent new characters, never its actual ones, and draw no logos.';
+
 export function piecePrompt(spec: PieceSpec, brief: Brief): string {
     const object = ['board', 'nameplate', 'check', 'bet', 'allin', 'cardBack', 'cutaway'].includes(spec.id);
-    return `STYLE: ${brief.style}\n\nMAKE: ${spec.prompt(brief)}${object ? ` ${NO_CHARACTER}` : ''}\n\n${NO_TEXT}${spec.keyed ? `\n\n${BACKGROUND}` : ''}`;
+    return `STYLE: ${brief.style}\n\nMAKE: ${spec.prompt(brief)}${object ? ` ${NO_CHARACTER}` : ''}\n\n${ORIGINAL}\n\n${NO_TEXT}${spec.keyed ? `\n\n${BACKGROUND}` : ''}`;
 }
 
 /** A sticker in the kit's style, from a description (Ask's "draw a sticker"). */
 export function stickerPrompt(brief: Pick<Brief, 'style'>, description: string): string {
-    return `STYLE: ${brief.style}\n\nMAKE: a single sticker of ${description}, with a thick outline and a white sticker rim. Isolated, centred.\n\n${NO_TEXT}\n\n${BACKGROUND}`;
+    return `STYLE: ${brief.style}\n\nMAKE: a single sticker of ${description}, with a thick outline and a white sticker rim. Isolated, centred.\n\n${ORIGINAL}\n\n${NO_TEXT}\n\n${BACKGROUND}`;
 }
 
 /** The look of a sticker the hand chat draws without a kit: bold enough to read over a poker video. */
@@ -155,12 +160,12 @@ export function chatStickerPrompt(description: string): string {
 
 /** An end card's background: the whole vertical frame, calm in the middle where the avatar, handle and button go. */
 export function endCardArtPrompt(description: string): string {
-    return `MAKE: a vertical 9:16 background for the end card of a short poker video: ${description}. Rich and atmospheric at the edges, darker and calmer in the middle third so a round profile photo, a name and a button read clearly on top of it. No people's faces.\n\n${NO_TEXT}`;
+    return `MAKE: a vertical 9:16 background for the end card of a short poker video: ${description}. Rich and atmospheric at the edges, darker and calmer in the middle third so a round profile photo, a name and a button read clearly on top of it. No people's faces.\n\n${ORIGINAL}\n\n${NO_TEXT}`;
 }
 
 /** A full picture for the hand chat, shown as an inset over the reel. */
 export function picturePrompt(description: string): string {
-    return `MAKE: a striking, high-contrast image for a short vertical poker video, filling the whole frame: ${description}. Cinematic light, one clear subject, readable at phone size.\n\n${NO_TEXT}`;
+    return `MAKE: a striking, high-contrast image for a short vertical poker video, filling the whole frame: ${description}. Cinematic light, one clear subject, readable at phone size.\n\n${ORIGINAL}\n\n${NO_TEXT}`;
 }
 
 /** A kit's sound for one moment of a hand (the app's auto sounds, apps/mobile/lib/hand/autosound.ts). */
