@@ -48,12 +48,16 @@ function useS() {
 
 // ── Top bar ───────────────────────────────────────────────────────────
 
-export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport, onSave }: {
+export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport, onSave, exportLabel, title }: {
     /** Omit for a fixed-format editor (the 9:16 hand reel). */
     format?: Format; textOpen?: boolean; exportDisabled?: boolean;
     onClose: () => void; onFormat?: () => void; onExport: () => void;
     /** A quieter Save before Export (the hand reel: render it into the app without Photos). */
     onSave?: () => void;
+    /** The main button's word, when it isn't Export (the end card editor's Save). */
+    exportLabel?: string;
+    /** A title in the middle (the end card editor). */
+    title?: string;
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
@@ -64,6 +68,7 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
                 <Icon name="close" size={24} color={e.fg} />
             </Pressable>
             <View style={{ flex: 1 }} />
+            {title ? <Text style={[s.topTitle, { color: e.fg }]} numberOfLines={1} pointerEvents="none">{title}</Text> : null}
             {format && onFormat && !textOpen ? (
                 <Pressable onPress={onFormat} style={s.formatPill} accessibilityLabel={t.editor.chrome.format}>
                     <Text style={s.formatText}>{FORMAT_RATIO[format]}</Text>
@@ -76,7 +81,7 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
                 </Pressable>
             ) : null}
             <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
-                <Text style={s.exportText}>{textOpen ? t.common.done : t.editor.chrome.export}</Text>
+                <Text style={s.exportText}>{textOpen ? t.common.done : exportLabel ?? t.editor.chrome.export}</Text>
             </Pressable>
         </View>
     );
@@ -85,7 +90,8 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
 // ── Playback row ──────────────────────────────────────────────────────
 
 export function PlaybackRow({ label, canUndo, canRedo, onUndo, onRedo, onFullscreen, playing, onPlay, extra }: {
-    label: string; canUndo: boolean; canRedo: boolean;
+    /** The time; a node when it changes every frame (the end card editor's clock). */
+    label: React.ReactNode; canUndo: boolean; canRedo: boolean;
     onUndo: () => void; onRedo: () => void; onFullscreen: () => void;
     /** A video editor: play/pause in the middle, the time beside fullscreen. */
     playing?: boolean; onPlay?: () => void;
@@ -438,6 +444,7 @@ const makeS = (e: EditorColors) => StyleSheet.create({
     sliderKnob: { position: 'absolute', top: 5, width: 22, height: 22, borderRadius: 11, backgroundColor: WHITE, borderWidth: StyleSheet.hairlineWidth, borderColor: e.ring, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
     sliderValue: { width: 46, textAlign: 'right', fontFamily: font.monoMedium, fontSize: 13, color: e.fg },
     topBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 },
+    topTitle: { position: 'absolute', left: 80, right: 80, textAlign: 'center', fontFamily: font.sansSemiBold, fontSize: 17 },
     topIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
     formatPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 10, borderRadius: 6, backgroundColor: e.chip },
     formatText: { fontFamily: font.sansSemiBold, fontSize: 12, color: e.fg },

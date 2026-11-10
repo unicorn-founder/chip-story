@@ -486,6 +486,7 @@ export const en = {
         keepEditing: 'Keep editing',
         discard: 'Discard',
         tools: {
+            style: 'Style',
             layout: 'Layout',
             animate: 'Animate',
             music: 'Music',

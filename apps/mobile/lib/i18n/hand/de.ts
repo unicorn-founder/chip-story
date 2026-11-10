@@ -458,6 +458,7 @@ export const de: HandMessages = {
         keepEditing: 'Weiter bearbeiten',
         discard: 'Verwerfen',
         tools: {
+            style: 'Stil',
             layout: 'Layout',
             animate: 'Animieren',
             music: 'Musik',

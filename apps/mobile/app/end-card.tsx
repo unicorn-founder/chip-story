@@ -23,7 +23,8 @@ import * as Haptics from 'expo-haptics';
 import { font, radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
-import { Panel, Slider, Toolbar, useEditorColors, type ToolItem } from '@/components/editor/chrome';
+import { Panel, PlaybackRow, Slider, Toolbar, TopBar, useEditorColors, type ToolItem } from '@/components/editor/chrome';
+import { ReelTracks, TRACK_INSET, type Track } from '@/components/hand/reel-tracks';
 import { END_CARDS, EndCard, endCardOf } from '@/components/hand/end-card';
 import { Preview } from '@/components/hand/creator-form';
 import { BrandChatSheet } from '@/components/hand/brand-chat-sheet';
@@ -45,8 +46,8 @@ import { SWATCHES } from '@/lib/hand/style';
 import { formatNumber, t as tr } from '@/lib/i18n';
 
 const L = () => tr.hand.endCard;
-type PanelKey = 'layout' | 'animate' | 'music' | 'text' | 'own-music';
-type LayoutTab = 'layouts' | 'style' | 'background' | 'length';
+type PanelKey = 'layout' | 'style' | 'animate' | 'music' | 'text' | 'own-music';
+type LayoutTab = 'layouts' | 'background' | 'length';
 type Target = { kind: 'element'; el: CardElement } | { kind: 'extra'; id: string };
 const secs = (v: number) => `${formatNumber(Math.round(v * 10) / 10)} s`;
 
@@ -61,7 +62,6 @@ export default function EndCardScreen() {
 function EndCardEditor() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { c } = useTheme();
     const e = useEditorColors();
     const { chat } = useLocalSearchParams<{ chat?: string }>();
     const { width: SW } = useWindowDimensions();
@@ -117,8 +117,12 @@ function EndCardEditor() {
     const [panel, setPanel] = useState<PanelKey | null>(null);
     const [layoutTab, setLayoutTab] = useState<LayoutTab>('layouts');
     const [target, setTarget] = useState<Target>({ kind: 'element', el: 'handle' });
+    const [selected, setSelected] = useState<string | null>(null);
     const [chatOpen, setChatOpen] = useState(chat === '1');
+    const [preview, setPreview] = useState(false);
     const [stageH, setStageH] = useState(0);
+    // A trim or move being dragged: one undo step when it ends.
+    const dragStart = useRef<CreatorProfile | null>(null);
 
     // The latest reel's last frame under the card, as on Your brand.
     const [latest] = useState(() => allDrafts().find((d) => d.frames) ?? null);
@@ -140,82 +144,149 @@ function EndCardEditor() {
     };
 
     const elements = CARD_ELEMENTS.filter((k) => (k === 'cta' ? !!profile.cta : k === 'line' ? !!profile.platforms : true));
-    const openAnimate = (tg: Target) => { setTarget(tg); setPanel('animate'); void Haptics.selectionAsync(); };
+    const openPanel = (key: PanelKey) => { setPlaying(false); setPanel(key); };
+    const openAnimate = (tg: Target) => { setTarget(tg); openPanel('animate'); void Haptics.selectionAsync(); };
     const tools: ToolItem[] = [
         { key: 'layout', label: L().tools.layout, icon: 'layers', active: panel === 'layout' },
+        { key: 'style', label: L().tools.style, icon: 'palette', active: panel === 'style' },
         { key: 'animate', label: L().tools.animate, icon: 'wand', active: panel === 'animate' },
         { key: 'music', label: L().tools.music, icon: 'music', active: panel === 'music' },
         { key: 'text', label: L().tools.text, icon: 'type', active: panel === 'text' },
     ];
 
-    const cardH = Math.max(120, stageH - 24);
+    // The tracks, top layer first as in the reel editor: what's added, the card's elements, then the sound.
+    const elLabel = (el: CardElement) => (el === 'handle' ? `@${shown.handle}` : L().elements[el]);
+    const withAnim = (label: string, a: Anim) => (a.in === 'none' ? label : `${label} · ${L().anims[a.in]}`);
+    const tracks: Track[] = [
+        ...design.extras.map((x) => ({ key: `x:${x.id}`, icon: (x.kind === 'image' ? 'image' : 'type') as IconName, color: '#F26B1D',
+            parts: [{ t0: x.anim.at, t1: design.duration, label: withAnim(x.text ?? x.label ?? '', x.anim) }], span: { from: x.anim.at, to: design.duration } })),
+        ...elements.map((el) => ({ key: `el:${el}`, icon: ELEMENT_ICON[el], color: LANE_COLORS[el],
+            parts: [{ t0: design.anims[el].at, t1: design.duration, label: withAnim(elLabel(el), design.anims[el]) }], span: { from: design.anims[el].at, to: design.duration } })),
+        ...(design.music ? [{ key: 'music', icon: 'music' as IconName, color: '#16A34A', parts: [{ t0: 0, t1: design.duration, label: design.music.fadeOut ? `${design.music.name} · ${L().fadeOut}` : design.music.name }] }] : []),
+        ...design.sounds.map((sd) => ({ key: `snd:${sd.id}`, icon: 'zap' as IconName, color: '#2F80ED',
+            parts: [{ t0: sd.at, t1: Math.min(design.duration, sd.at + 0.8), label: sd.name }], span: { from: sd.at, to: Math.min(design.duration, sd.at + 0.8) } })),
+    ];
+    /** A dragged edge: an element or text starts later or sooner; a sound moves. */
+    const onSpan = (key: string, from: number) => {
+        const at = Math.max(0, Math.min(design.duration - 0.3, Math.round(from * 100) / 100));
+        const next = (fn: (d: EndCardDesign) => EndCardDesign) => setProfile((p) => ({ ...p, endCard: fn(normalizeDesign(p.endCard)) }));
+        if (key.startsWith('el:')) { const el = key.slice(3) as CardElement; next((d) => ({ ...d, anims: { ...d.anims, [el]: { ...d.anims[el], at } } })); }
+        else if (key.startsWith('x:')) { const id = key.slice(2); next((d) => ({ ...d, extras: d.extras.map((x) => (x.id === id ? { ...x, anim: { ...x.anim, at } } : x)) })); }
+        else if (key.startsWith('snd:')) { const id = key.slice(4); next((d) => ({ ...d, sounds: d.sounds.map((x) => (x.id === id ? { ...x, at } : x)) })); }
+    };
+    const onDragging = (on: boolean) => {
+        if (on) { dragStart.current = profile; return; }
+        if (dragStart.current) { past.current = [...past.current.slice(-49), dragStart.current]; future.current = []; setDirty(true); }
+        dragStart.current = null;
+    };
+    // The selected track's own tools, led by « as in the reel editor.
+    const selTools: ToolItem[] | null = !selected ? null
+        : selected === 'music' ? [{ key: 'music', label: L().tools.music, icon: 'music' }, { key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
+            : selected.startsWith('snd:') ? [{ key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
+                : selected.startsWith('x:') ? [{ key: 'animate', label: L().tools.animate, icon: 'wand' }, { key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
+                    : [{ key: 'animate', label: L().tools.animate, icon: 'wand' }];
+    const onSelTool = (key: string) => {
+        if (!selected) return;
+        if (key === 'music') { openPanel('music'); return; }
+        if (key === 'animate') {
+            openAnimate(selected.startsWith('x:') ? { kind: 'extra', id: selected.slice(2) } : { kind: 'element', el: selected.slice(3) as CardElement });
+            return;
+        }
+        if (key === 'remove') {
+            void Haptics.selectionAsync();
+            const id = selected.includes(':') ? selected.slice(selected.indexOf(':') + 1) : '';
+            edit((d) => (selected === 'music' ? { ...d, music: null }
+                : selected.startsWith('snd:') ? { ...d, sounds: d.sounds.filter((x) => x.id !== id) }
+                    : { ...d, extras: d.extras.filter((x) => x.id !== id) }));
+            setSelected(null);
+        }
+    };
+
+    const bottomSafe = Math.max(insets.bottom, 8);
+    const cardH = Math.max(120, stageH - 20);
     const cardW = (cardH * CANVAS_W) / CANVAS_H;
     const k = cardW / CANVAS_W;
     const blur = endCardOf(profile.outro).blur;
+    const card = stageH ? (
+        <Pressable onPress={preview ? () => setPreview(false) : play} style={{ width: cardW, height: cardH, borderRadius: 10, overflow: 'hidden' }}
+            accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
+            {background
+                ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
+                : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
+            <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
+                <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} />
+            </View>
+        </Pressable>
+    ) : null;
 
     return (
-        <View style={[s.screen, { backgroundColor: e.deck, paddingTop: insets.top }]}>
-            <View style={s.top}>
-                <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr.common.close}><Icon name="close" size={24} color={e.fg} /></Pressable>
-                <Text style={[s.title, { color: e.fg }]}>{L().title}</Text>
-                <Pressable onPress={save} style={[s.save, { backgroundColor: c.accent }]} accessibilityRole="button"><Text style={s.saveText}>{tr.common.save}</Text></Pressable>
+        <View style={[s.screen, { backgroundColor: e.stage, paddingTop: insets.top }]}>
+            {preview ? null : <TopBar title={L().title} onClose={close} onExport={save} exportLabel={tr.common.save} />}
+            <View style={[s.stage, { paddingBottom: preview ? bottomSafe : 0 }]} onLayout={(ev) => setStageH(ev.nativeEvent.layout.height)}>
+                {card}
             </View>
-
-            <View style={[s.stage, { backgroundColor: e.stage }]} onLayout={(ev) => setStageH(ev.nativeEvent.layout.height)}>
-                {stageH ? (
-                    <Pressable onPress={play} style={{ width: cardW, height: cardH, borderRadius: 10, overflow: 'hidden' }} accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
-                        {background
-                            ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
-                            : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
-                        <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
-                            <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} />
-                        </View>
-                    </Pressable>
-                ) : null}
-                <Pressable onPress={() => { setPanel('layout'); setLayoutTab('length'); }} style={[s.lengthChip, { backgroundColor: e.chip }]} accessibilityRole="button">
-                    <Icon name="clock" size={13} color={e.muted} />
-                    <Text style={[s.mono, { color: e.fg }]}>{secs(design.duration)}</Text>
-                </Pressable>
-            </View>
-
-            <View style={s.playback}>
-                <TimeLabel clock={clock} duration={design.duration} color={e.fg} />
-                <Pressable onPress={play} hitSlop={10} accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
-                    <Icon name={playing ? 'pause' : 'play'} size={24} color={e.fg} />
-                </Pressable>
-                <View style={{ flexDirection: 'row', gap: 18, width: 110, justifyContent: 'flex-end' }}>
-                    <Pressable onPress={() => travel('undo')} disabled={!past.current.length} hitSlop={8} accessibilityLabel={tr.editor.chrome.undo}><Icon name="undo" size={20} color={past.current.length ? e.fg : e.faint} /></Pressable>
-                    <Pressable onPress={() => travel('redo')} disabled={!future.current.length} hitSlop={8} accessibilityLabel={tr.editor.chrome.redo}><Icon name="redo" size={20} color={future.current.length ? e.fg : e.faint} /></Pressable>
-                </View>
-            </View>
-
-            <View style={{ height: 356 + insets.bottom }}>
-                {panel === 'animate' ? (
-                    <AnimatePanel design={design} target={target} elements={elements} onTarget={setTarget} onEdit={edit} profile={profile} onDone={() => setPanel(null)} />
-                ) : panel === 'music' ? (
-                    <MusicPanel design={design} time={clock.get()} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
-                ) : panel === 'own-music' ? (
-                    <LibraryPanel kind="video" title={L().ownSound} hint={L().ownSoundHint} onPick={(a) => addOwnMusic(a, edit).then(() => setPanel('music'))} onDone={() => setPanel('music')} />
-                ) : panel === 'layout' ? (
-                    <LayoutPanel tab={layoutTab} onTab={setLayoutTab} profile={profile} shown={shown} design={design} background={background} reelStyle={reelStyle} onProfile={commit} onEdit={edit} time={clock.get()} onDone={() => setPanel(null)} />
-                ) : panel === 'text' ? (
-                    <TextPanel design={design} time={clock.get()} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
-                ) : (
-                    <>
-                        <Timeline design={design} profile={profile} elements={elements} clock={clock} width={SW - 32}
-                            onSeek={(x) => { setPlaying(false); clock.set(x); }}
-                            onElement={(el) => openAnimate({ kind: 'element', el })} onExtra={(id) => openAnimate({ kind: 'extra', id })} onAudio={() => setPanel('music')} />
-                        <Toolbar items={tools} onPress={(key) => setPanel(key as PanelKey)} more
-                            pinned={{ label: tr.hand.chat.tool, icon: 'sparkles', onPress: () => { setPlaying(false); setChatOpen(true); } }} />
-                    </>
-                )}
-            </View>
+            {preview ? null : (
+                <>
+                    <View style={{ backgroundColor: e.stage }}>
+                        <PlaybackRow
+                            label={<TimeLabel clock={clock} duration={design.duration} />}
+                            playing={playing}
+                            onPlay={play}
+                            canUndo={past.current.length > 0}
+                            canRedo={future.current.length > 0}
+                            onUndo={() => travel('undo')}
+                            onRedo={() => travel('redo')}
+                            onFullscreen={() => { setPreview(true); setPlaying(false); clock.set(0); setTimeout(() => setPlaying(true), 50); }}
+                            extra={
+                                <Pressable onPress={() => { setLayoutTab('length'); openPanel('layout'); }} hitSlop={8} style={[s.lengthChip, { backgroundColor: e.track }]} accessibilityRole="button" accessibilityLabel={L().length}>
+                                    <Icon name="clock" size={13} color={e.fg} />
+                                    <Text style={[s.mono, { color: e.fg }]}>{secs(design.duration)}</Text>
+                                </Pressable>
+                            }
+                        />
+                    </View>
+                    {/* The deck runs to the screen's edge, as in the reel editor: its colour fills the safe area under the toolbar. */}
+                    <View style={{ height: DECK_H + bottomSafe, paddingBottom: bottomSafe, backgroundColor: e.deck }}>
+                        {panel === 'animate' ? (
+                            <AnimatePanel design={design} target={target} elements={elements} onTarget={setTarget} onEdit={edit} profile={profile} onDone={() => setPanel(null)} />
+                        ) : panel === 'music' ? (
+                            <MusicPanel design={design} time={clock.get()} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
+                        ) : panel === 'own-music' ? (
+                            <LibraryPanel kind="video" title={L().ownSound} hint={L().ownSoundHint} onPick={(a) => addOwnMusic(a, edit).then(() => setPanel('music'))} onDone={() => setPanel('music')} />
+                        ) : panel === 'layout' ? (
+                            <LayoutPanel tab={layoutTab} onTab={setLayoutTab} profile={profile} shown={shown} design={design} background={background} reelStyle={reelStyle} onProfile={commit} onEdit={edit} onDone={() => setPanel(null)} />
+                        ) : panel === 'style' ? (
+                            <Panel tabs={[{ key: 'style', label: L().tools.style }]} tab="style" onTab={() => {}} onDone={() => setPanel(null)}>
+                                <KitTab design={design} hasArt={!!profile.art} time={clock.get()} onEdit={edit} />
+                            </Panel>
+                        ) : panel === 'text' ? (
+                            <TextPanel design={design} time={clock.get()} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
+                        ) : (
+                            <>
+                                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
+                                    <Ruler duration={design.duration} width={SW - 2 * TRACK_INSET} onSeek={(x) => { setPlaying(false); clock.set(x); }} />
+                                    <LiveTracks clock={clock} tracks={tracks} duration={design.duration} selected={selected}
+                                        onSelect={(key) => { void Haptics.selectionAsync(); setPlaying(false); setSelected((cur) => (cur === key ? null : key)); }}
+                                        onSpan={(key, from) => onSpan(key, from)} onDragging={onDragging} />
+                                </ScrollView>
+                                {selTools
+                                    ? <Toolbar items={selTools} onPress={onSelTool} onBack={() => setSelected(null)} />
+                                    : <Toolbar items={tools} onPress={(key) => openPanel(key as PanelKey)} more
+                                        pinned={{ label: tr.hand.chat.tool, icon: 'sparkles', onPress: () => { setPlaying(false); setChatOpen(true); } }} />}
+                            </>
+                        )}
+                    </View>
+                </>
+            )}
 
             <CardSounds clock={clock} layers={soundLayers} playing={playing} />
             <BrandChatSheet visible={chatOpen} value={profile} onChange={commit} background={background} reelStyle={reelStyle} onClose={() => setChatOpen(false)} editor />
         </View>
     );
 }
+
+/** The deck's height above the safe area: the reel editor's. */
+const DECK_H = 268;
 
 /** The playhead, outside React state: set every frame while playing, read by the few parts that show it. */
 interface Clock { get: () => number; set: (t: number) => void; subscribe: (l: () => void) => () => void }
@@ -236,15 +307,28 @@ function LiveCard({ clock, creator, reelStyle }: { clock: Clock; creator: Creato
     return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} />;
 }
 
-function TimeLabel({ clock, duration, color }: { clock: Clock; duration: number; color: string }) {
+/** The playback row's time, ticking with the clock; it sits in the row's own text style. */
+function TimeLabel({ clock, duration }: { clock: Clock; duration: number }) {
     const t = useTime(clock);
-    return <Text style={[s.mono, { color, width: 110 }]}>{`${secs(Math.min(t, duration))} / ${secs(duration)}`}</Text>;
+    return <Text>{`${secs(Math.min(t, duration))} / ${secs(duration)}`}</Text>;
 }
 
-function Playhead({ clock, duration, px }: { clock: Clock; duration: number; px: number }) {
-    const { c } = useTheme();
-    const t = useTime(clock);
-    return <View pointerEvents="none" style={[s.playhead, { left: 16 + Math.min(t, duration) * px, backgroundColor: c.text }]} />;
+/** The reel editor's tracks, with the playhead as the clock has it. */
+function LiveTracks({ clock, ...props }: { clock: Clock } & Omit<React.ComponentProps<typeof ReelTracks>, 't'>) {
+    return <ReelTracks {...props} t={useTime(clock)} />;
+}
+
+/** Seconds along the top of the tracks; tap to move the playhead there. */
+function Ruler({ duration, width, onSeek }: { duration: number; width: number; onSeek: (t: number) => void }) {
+    const e = useEditorColors();
+    const px = width / duration;
+    return (
+        <Pressable onPress={(ev) => onSeek(Math.max(0, Math.min(duration, ev.nativeEvent.locationX / px)))} style={[s.ruler, { marginHorizontal: TRACK_INSET, width }]}>
+            {Array.from({ length: Math.floor(duration) + 1 }, (_, i) => (
+                <Text key={i} style={[s.rulerText, { color: e.muted, left: Math.min(width - 16, i * px) }]}>{`${i}s`}</Text>
+            ))}
+        </Pressable>
+    );
 }
 
 /** The music and sounds, in step with the clock. */
@@ -269,39 +353,6 @@ async function addOwnMusic(a: PickedAsset, edit: (fn: (d: EndCardDesign) => EndC
 
 const LANE_COLORS: Record<CardElement, string> = { avatar: '#D1497B', handle: '#7C5CFF', cta: '#5D3BE7', line: '#2A7BD5' };
 const ELEMENT_ICON: Record<CardElement, IconName> = { avatar: 'user', handle: 'type', cta: 'layers', line: 'align-left' };
-
-function Timeline({ design, profile, elements, clock, width, onSeek, onElement, onExtra, onAudio }: {
-    design: EndCardDesign; profile: CreatorProfile; elements: CardElement[]; clock: Clock; width: number;
-    onSeek: (t: number) => void; onElement: (el: CardElement) => void; onExtra: (id: string) => void; onAudio: () => void;
-}) {
-    const e = useEditorColors();
-    const px = width / design.duration;
-    const elLabel = (el: CardElement) => (el === 'handle' ? `@${cleanHandle(profile.handle) || tr.hand.creator.sampleHandle}` : L().elements[el]);
-    const bar = (key: string, from: number, to: number, color: string, icon: IconName, label: string, badge: string | null, onPress: () => void) => (
-        <View key={key} style={s.lane}>
-            <Pressable onPress={onPress} style={[s.bar, { left: from * px, width: Math.max(44, (to - from) * px), backgroundColor: color }]} accessibilityRole="button" accessibilityLabel={label}>
-                <Icon name={icon} size={13} color="#FFFFFF" />
-                <Text style={s.barText} numberOfLines={1}>{label}</Text>
-                {badge ? <View style={s.badge}><Icon name="wand" size={10} color="#FFFFFF" /><Text style={s.badgeText}>{badge}</Text></View> : null}
-            </Pressable>
-        </View>
-    );
-    const animName = (a: Anim) => (a.in === 'none' ? null : L().anims[a.in]);
-    return (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 6 }}>
-            <Pressable onPress={(ev) => onSeek(Math.max(0, Math.min(design.duration, ev.nativeEvent.locationX / px)))} style={s.ruler}>
-                {Array.from({ length: Math.floor(design.duration) + 1 }, (_, i) => (
-                    <Text key={i} style={[s.rulerText, { color: e.muted, left: Math.min(width - 16, i * px) }]}>{`${i}s`}</Text>
-                ))}
-            </Pressable>
-            {elements.map((el) => bar(el, design.anims[el].at, design.duration, LANE_COLORS[el], ELEMENT_ICON[el], elLabel(el), animName(design.anims[el]), () => onElement(el)))}
-            {design.extras.map((x) => bar(x.id, x.anim.at, design.duration, '#F26B1D', x.kind === 'image' ? 'image' : 'type', x.text ?? x.label ?? '', animName(x.anim), () => onExtra(x.id)))}
-            {design.music ? bar('music', 0, design.duration, '#16A34A', 'music', design.music.name, design.music.fadeOut ? L().fadeOut : null, onAudio) : null}
-            {design.sounds.map((sd) => bar(sd.id, sd.at, Math.min(design.duration, sd.at + 0.8), '#2F80ED', 'zap', sd.name, null, onAudio))}
-            <Playhead clock={clock} duration={design.duration} px={px} />
-        </ScrollView>
-    );
-}
 
 // ── Animate ───────────────────────────────────────────────────────────
 
@@ -457,16 +508,16 @@ function Row({ on, icon, title, sub, onPress, dashed = false }: { on: boolean; i
 
 // ── Layout, background, length ────────────────────────────────────────
 
-function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle, onProfile, onEdit, time, onDone }: {
+function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle, onProfile, onEdit, onDone }: {
     tab: LayoutTab; onTab: (t: LayoutTab) => void; profile: CreatorProfile; shown: CreatorProfile; design: EndCardDesign;
     background: string | null; reelStyle: ReturnType<typeof styleOf> | undefined;
-    onProfile: (p: CreatorProfile) => void; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; time: number; onDone: () => void;
+    onProfile: (p: CreatorProfile) => void; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onDone: () => void;
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
     const current = tab;
     return (
-        <Panel tabs={[{ key: 'layouts', label: L().tabs.layouts }, { key: 'style', label: L().tabs.style }, { key: 'background', label: L().tabs.background }, { key: 'length', label: L().tabs.length }]}
+        <Panel tabs={[{ key: 'layouts', label: L().tabs.layouts }, { key: 'background', label: L().tabs.background }, { key: 'length', label: L().tabs.length }]}
             tab={current} onTab={onTab} onDone={onDone}>
             {current === 'layouts' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 10 }}>
@@ -485,8 +536,6 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
                         })}
                     </ScrollView>
                 </ScrollView>
-            ) : current === 'style' ? (
-                <KitTab design={design} hasArt={!!profile.art} time={time} onEdit={onEdit} />
             ) : current === 'background' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }}>
                     <Swatches label={L().primary} value={profile.primary} onPick={(v) => onProfile({ ...profile, primary: v })} />
@@ -660,22 +709,11 @@ function SliderRow({ label, value, children }: { label: string; value: string; c
 
 const s = StyleSheet.create({
     screen: { flex: 1 },
-    top: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-    title: { fontFamily: font.sansSemiBold, fontSize: 17, position: 'absolute', left: 0, right: 0, textAlign: 'center' },
-    save: { paddingHorizontal: 16, height: 35, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-    saveText: { fontFamily: font.sansSemiBold, fontSize: 15, color: '#FFFFFF' },
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    lengthChip: { position: 'absolute', top: 10, right: 16, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 26, borderRadius: radius.full },
+    lengthChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 26, borderRadius: radius.full },
     mono: { fontFamily: font.monoMedium, fontSize: 12 },
-    playback: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
-    ruler: { height: 16 },
+    ruler: { height: 18, marginTop: 6 },
     rulerText: { position: 'absolute', top: 0, fontFamily: font.monoMedium, fontSize: 10 },
-    lane: { height: 26 },
-    bar: { position: 'absolute', top: 0, height: 26, borderRadius: 7, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, overflow: 'hidden' },
-    barText: { fontFamily: font.sansSemiBold, fontSize: 11, color: '#FFFFFF', flexShrink: 1 },
-    badge: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.full, backgroundColor: 'rgba(255,255,255,0.22)' },
-    badgeText: { fontFamily: font.sansSemiBold, fontSize: 9, color: '#FFFFFF' },
-    playhead: { position: 'absolute', top: 6, bottom: 0, width: 2 },
     chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full },
     chipText: { fontFamily: font.sansMedium, fontSize: 13 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

@@ -457,6 +457,7 @@ export const pt: HandMessages = {
         keepEditing: 'Continuar editando',
         discard: 'Descartar',
         tools: {
+            style: 'Estilo',
             layout: 'Layout',
             animate: 'Animar',
             music: 'Música',
