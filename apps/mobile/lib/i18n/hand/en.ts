@@ -491,6 +491,7 @@ export const en = {
             animate: 'Animate',
             music: 'Music',
             text: 'Text',
+            edit: 'Edit',
         },
         tabs: {
             style: 'Style',
@@ -540,6 +541,9 @@ export const en = {
         overlay: 'Overlay',
         overlayHint: 'How dark the layer over the art is. Lower shows more of it.',
         overlayReset: 'Layout’s own',
+        deleted: 'Deleted · tap to bring back',
+        colour: 'Colour',
+        size: 'Size',
         layoutsHint: 'Start from a layout: your animations, music and sounds stay.',
         primary: 'Main colour',
         secondary: 'Second colour',

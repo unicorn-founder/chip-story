@@ -20,8 +20,8 @@
 // for brand colours the creator hasn't set, and its mascot and stickers can be
 // layers on top.
 
-import React, { createContext, useContext } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import React, { createContext, useContext, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { font } from '@/constants/design';
@@ -88,10 +88,44 @@ export function overlayOf(template: OutroTemplate, design: EndCardDesign): numbe
 /** The moment being drawn, for the pieces: undefined draws everything in place. */
 const Moment = createContext<{ t: number | undefined; design: EndCardDesign }>({ t: undefined, design: normalizeDesign(null) });
 
+/** A box on the card, in canvas pixels. */
+export interface CardRect { x: number; y: number; w: number; h: number }
+
+/** In the end card editor: tapping an element picks it, and each reports where it sits so the editor can outline it. */
+export interface CardPicking {
+    onPick: (el: CardElement) => void;
+    onRect: (el: CardElement, r: CardRect) => void;
+}
+const Picking = createContext<{ pick: CardPicking | null; canvas: React.RefObject<View | null> | null }>({ pick: null, canvas: null });
+
+/** The props that make an element pickable: a tap, and its box measured against the canvas whenever it lays out. */
+function usePick(el: CardElement) {
+    const { pick, canvas } = useContext(Picking);
+    const ref = useRef<View & Text>(null);
+    if (!pick) return {};
+    return {
+        ref,
+        onPress: () => pick.onPick(el),
+        onLayout: () => {
+            const root = canvas?.current;
+            if (root) ref.current?.measureLayout(root, (x, y, w, h) => pick.onRect(el, { x, y, w, h }));
+        },
+    };
+}
+
 /** An element's look at the moment being drawn, and how much of its text a typewriter shows. */
-function useEl(el: CardElement, length = 0): { style: ViewStyle; chars: number | null } {
+function useEl(el: CardElement, length = 0): { style: ViewStyle; chars: number | null; pick: ReturnType<typeof usePick> } {
     const { t: at, design } = useContext(Moment);
-    return styleOf(design.anims[el], at, design.duration, length);
+    const pick = usePick(el);
+    const st = animState(design.anims[el], at, design.duration, length);
+    // Moved and sized in the editor on top of how it animates; a deleted one keeps its room, unseen.
+    const place = design.places[el] ?? { dx: 0, dy: 0, scale: 1 };
+    const hidden = design.hidden.includes(el);
+    return {
+        style: { opacity: hidden ? 0 : st.opacity, transform: [{ translateX: place.dx }, { translateY: place.dy + st.translateY }, { scale: st.scale * place.scale }] },
+        chars: st.chars,
+        pick,
+    };
 }
 
 function styleOf(a: Anim, at: number | undefined, duration: number, length = 0): { style: ViewStyle; chars: number | null } {
@@ -101,11 +135,14 @@ function styleOf(a: Anim, at: number | undefined, duration: number, length = 0):
 
 const cut = (text: string, chars: number | null) => (chars === null ? text : text.slice(0, chars));
 
-export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
+export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, picking = null }: {
     creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle>;
     /** Seconds into the end card; leave out to draw it at rest. */
     t?: number;
+    /** In the editor: the card's elements take taps. */
+    picking?: CardPicking | null;
 }) {
+    const canvas = useRef<View>(null);
     const design = normalizeDesign(creator.endCard);
     const kit = useKit(design.kitId);
     // The kit's colours where the creator has set none.
@@ -118,11 +155,13 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
     return (
         <DarkTheme>
             <Moment.Provider value={{ t: at, design }}>
-                <View style={[s.canvas, style]} pointerEvents="none" collapsable={false}>
+            <Picking.Provider value={{ pick: picking, canvas }}>
+                <View ref={canvas} style={[s.canvas, style]} pointerEvents={picking ? 'box-none' : 'none'} collapsable={false}>
                     {background ? <Image source={background} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
                     <Body {...props} />
                     {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} kit={kit} />)}
                 </View>
+            </Picking.Provider>
             </Moment.Provider>
         </DarkTheme>
     );
@@ -135,13 +174,19 @@ function pieceOf(x: CardExtra, kit: Kit | null): PieceSource | null {
     return 'sticker' in x.kitPiece ? kit.stickerSource(x.kitPiece.sticker) : kit.source('mascot');
 }
 
+/** An added text's or image's box on the card, in canvas pixels; it grows with the extra's scale. */
+export function extraSize(x: CardExtra): { w: number; h: number } {
+    if (x.kind !== 'image') return { w: 300 * x.scale, h: 80 * x.scale };
+    const w = 150 * x.scale;
+    return { w, h: w / (x.aspect && x.aspect > 0 ? x.aspect : 1) };
+}
+
 function Extra({ x, family, t: at, duration, kit }: { x: CardExtra; family: Props['family']; t: number | undefined; duration: number; kit: Kit | null }) {
     const text = x.text ?? '';
     const { style, chars } = styleOf(x.anim, at, duration, text.length);
-    const w = x.kind === 'image' ? 150 * x.scale : 300;
-    const h = x.kind === 'image' ? w / (x.aspect && x.aspect > 0 ? x.aspect : 1) : 80;
+    const { w, h } = extraSize(x);
     return (
-        <View style={[{ position: 'absolute', left: x.x * CANVAS_W - w / 2, top: x.y * CANVAS_H - h / 2, width: w, height: h, alignItems: 'center', justifyContent: 'center' }, style]}>
+        <View pointerEvents="none" style={[{ position: 'absolute', left: x.x * CANVAS_W - w / 2, top: x.y * CANVAS_H - h / 2, width: w, height: h, alignItems: 'center', justifyContent: 'center' }, style]}>
             {x.kind === 'image' && (x.uri || pieceOf(x, kit))
                 ? <Image source={pieceOf(x, kit) ?? { uri: x.uri! }} style={{ width: w, height: h }} contentFit="contain" transition={0} />
                 : <Text style={[s.extra, family, { fontSize: 26 * x.scale, color: x.color ?? '#FFFFFF' }]} numberOfLines={2} adjustsFontSizeToFit>{cut(text, chars).toUpperCase()}</Text>}
@@ -154,25 +199,26 @@ function Extra({ x, family, t: at, duration, kit }: { x: CardExtra; family: Prop
 function Handle({ c, family, size, color, style }: { c: CreatorProfile; family: Props['family']; size: number; color: string; style?: StyleProp<TextStyle> }) {
     const text = `@${c.handle}`;
     const a = useEl('handle', text.length);
-    return <Text style={[s.handle, family, { fontSize: size, color }, style, a.style as TextStyle]} numberOfLines={1} adjustsFontSizeToFit>{cut(text, a.chars)}</Text>;
+    return <Text {...a.pick} style={[s.handle, family, { fontSize: size, color }, style, a.style as TextStyle]} numberOfLines={1} adjustsFontSizeToFit>{cut(text, a.chars)}</Text>;
 }
 
 function Cta({ c, family, bg, color, style }: { c: CreatorProfile; family: Props['family']; bg: string; color?: string; style?: StyleProp<TextStyle> }) {
     const text = c.cta.toUpperCase();
     const a = useEl('cta', text.length);
-    return c.cta ? <Text style={[s.cta, family, { backgroundColor: bg, color: color ?? onColor(bg) }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
+    return c.cta ? <Text {...a.pick} style={[s.cta, family, { backgroundColor: bg, color: color ?? onColor(bg) }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
 }
 
 function Line({ c, family, color, style }: { c: CreatorProfile; family: Props['family']; color: string; style?: StyleProp<TextStyle> }) {
     const text = c.platforms.toUpperCase();
     const a = useEl('line', text.length);
-    return c.platforms ? <Text style={[s.line, family, { color }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
+    return c.platforms ? <Text {...a.pick} style={[s.line, family, { color }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
 }
 
 /** The avatar as the design animates it. */
 function Face(props: React.ComponentProps<typeof Avatar>) {
     const a = useEl('avatar');
-    return <View style={a.style}><Avatar {...props} /></View>;
+    const { onPress, ...measure } = a.pick;
+    return <Pressable {...measure} onPress={onPress} disabled={!onPress} style={a.style}><Avatar {...props} /></Pressable>;
 }
 
 const Shade = ({ alpha }: { alpha: number }) => <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(8,9,16,${alpha})` }]} />;
@@ -276,9 +322,9 @@ function Poster(p: Props) {
             <Shade alpha={p.dim} />
             <View style={s.poster}>
                 <Line c={p.c} family={p.family} color={p.secondary} style={{ fontSize: 13, textAlign: 'left', marginTop: 0 }} />
-                <Text style={[s.posterHandle, p.family, h.style as TextStyle]} numberOfLines={2} adjustsFontSizeToFit>{cut(handle, h.chars)}</Text>
+                <Text {...h.pick} style={[s.posterHandle, p.family, h.style as TextStyle]} numberOfLines={2} adjustsFontSizeToFit>{cut(handle, h.chars)}</Text>
                 <View style={[s.rule, { backgroundColor: p.primary }]} />
-                {p.c.cta ? <Text style={[s.posterCta, p.family, b.style as TextStyle]} numberOfLines={3}>{cut(cta, b.chars)}</Text> : null}
+                {p.c.cta ? <Text {...b.pick} style={[s.posterCta, p.family, b.style as TextStyle]} numberOfLines={3}>{cut(cta, b.chars)}</Text> : null}
                 <View style={{ marginTop: 18 }}><Face uri={p.c.avatar} handle={p.c.handle} size={64} /></View>
             </View>
         </>
@@ -312,7 +358,7 @@ function Neon(p: Props) {
                 <Face uri={p.c.avatar} handle={p.c.handle} size={124} ring={p.primary} />
                 <Handle c={p.c} family={p.family} size={36} color={p.primary} style={[{ marginTop: 6 }, glow(p.primary)]} />
                 {p.c.cta ? (
-                    <Text style={[s.cta, p.family, s.outline, { borderColor: p.secondary, color: p.secondary }, glow(p.secondary), b.style as TextStyle]} numberOfLines={2}>
+                    <Text {...b.pick} style={[s.cta, p.family, s.outline, { borderColor: p.secondary, color: p.secondary }, glow(p.secondary), b.style as TextStyle]} numberOfLines={2}>
                         {cut(cta, b.chars)}
                     </Text>
                 ) : null}

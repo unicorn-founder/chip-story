@@ -26,7 +26,8 @@ import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Panel, PlaybackRow, Slider, Toolbar, TopBar, useEditorColors, type ToolItem } from '@/components/editor/chrome';
 import { ReelTracks, TRACK_INSET, type Track } from '@/components/hand/reel-tracks';
-import { END_CARDS, EndCard, OVERLAY, endCardOf, overlayOf } from '@/components/hand/end-card';
+import { END_CARDS, EndCard, OVERLAY, endCardOf, extraSize, overlayOf, type CardPicking, type CardRect } from '@/components/hand/end-card';
+import { CenterGuides, LayerHandle, type Guides, type LayerChange } from '@/components/editor/layer-handle';
 import { Preview } from '@/components/hand/creator-form';
 import { BrandChatSheet } from '@/components/hand/brand-chat-sheet';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
@@ -47,7 +48,7 @@ import { SWATCHES } from '@/lib/hand/style';
 import { formatNumber, t as tr } from '@/lib/i18n';
 
 const L = () => tr.hand.endCard;
-type PanelKey = 'layout' | 'style' | 'animate' | 'music' | 'text' | 'own-music';
+type PanelKey = 'layout' | 'style' | 'animate' | 'music' | 'text' | 'own-music' | 'edit';
 type LayoutTab = 'layouts' | 'background' | 'length';
 type Target = { kind: 'element'; el: CardElement } | { kind: 'extra'; id: string };
 const secs = (v: number) => `${formatNumber(Math.round(v * 10) / 10)} s`;
@@ -122,6 +123,10 @@ function EndCardEditor() {
     const [chatOpen, setChatOpen] = useState(chat === '1');
     const [preview, setPreview] = useState(false);
     const [stageH, setStageH] = useState(0);
+    // Where the card's own elements sit, in canvas pixels, to outline the picked one; and the snap guides of a dragged text or image.
+    const [rects, setRects] = useState<Partial<Record<CardElement, CardRect>>>({});
+    const [guides, setGuides] = useState<Guides | null>(null);
+    const moving = useRef(false);
     // A trim or move being dragged: one undo step when it ends.
     const dragStart = useRef<CreatorProfile | null>(null);
 
@@ -144,7 +149,8 @@ function EndCardEditor() {
         router.back();
     };
 
-    const elements = CARD_ELEMENTS.filter((k) => (k === 'cta' ? !!profile.cta : k === 'line' ? !!profile.platforms : true));
+    // The card's elements on show: a button or line without words isn't drawn, and a deleted one is gone from the lanes.
+    const elements = CARD_ELEMENTS.filter((k) => !design.hidden.includes(k) && (k === 'cta' ? !!profile.cta : k === 'line' ? !!profile.platforms : true));
     const openPanel = (key: PanelKey) => { setPlaying(false); setPanel(key); };
     const openAnimate = (tg: Target) => { setTarget(tg); openPanel('animate'); void Haptics.selectionAsync(); };
     const tools: ToolItem[] = [
@@ -181,14 +187,21 @@ function EndCardEditor() {
         dragStart.current = null;
     };
     // The selected track's own tools, led by « as in the reel editor.
+    const removeTool: ToolItem = { key: 'remove', label: tr.common.remove, icon: 'trash', danger: true };
+    const editTool: ToolItem = { key: 'edit', label: L().tools.edit, icon: 'pencil' };
+    const animateTool: ToolItem = { key: 'animate', label: L().tools.animate, icon: 'wand' };
+    const selExtra = selected?.startsWith('x:') ? design.extras.find((x) => x.id === selected.slice(2)) : undefined;
     const selTools: ToolItem[] | null = !selected ? null
-        : selected === 'music' ? [{ key: 'music', label: L().tools.music, icon: 'music' }, { key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
-            : selected.startsWith('snd:') ? [{ key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
-                : selected.startsWith('x:') ? [{ key: 'animate', label: L().tools.animate, icon: 'wand' }, { key: 'remove', label: tr.common.remove, icon: 'trash', danger: true }]
-                    : [{ key: 'animate', label: L().tools.animate, icon: 'wand' }];
+        : selected === 'music' ? [{ key: 'music', label: L().tools.music, icon: 'music' }, removeTool]
+            : selected.startsWith('snd:') ? [removeTool]
+                : selected.startsWith('x:') ? [...(selExtra?.kind === 'text' ? [editTool] : []), animateTool, removeTool]
+                    // The button and the line are the creator's words, to edit.
+                    : selected === 'el:cta' || selected === 'el:line' ? [editTool, animateTool, removeTool]
+                        : [animateTool, removeTool];
     const onSelTool = (key: string) => {
         if (!selected) return;
         if (key === 'music') { openPanel('music'); return; }
+        if (key === 'edit') { openPanel('edit'); return; }
         if (key === 'animate') {
             openAnimate(selected.startsWith('x:') ? { kind: 'extra', id: selected.slice(2) } : { kind: 'element', el: selected.slice(3) as CardElement });
             return;
@@ -196,6 +209,7 @@ function EndCardEditor() {
         if (key === 'remove') {
             void Haptics.selectionAsync();
             const id = selected.includes(':') ? selected.slice(selected.indexOf(':') + 1) : '';
+            if (selected.startsWith('el:')) { removeEl(selected.slice(3) as CardElement); return; }
             edit((d) => (selected === 'music' ? { ...d, music: null }
                 : selected.startsWith('snd:') ? { ...d, sounds: d.sounds.filter((x) => x.id !== id) }
                     : { ...d, extras: d.extras.filter((x) => x.id !== id) }));
@@ -208,16 +222,95 @@ function EndCardEditor() {
     const cardW = (cardH * CANVAS_W) / CANVAS_H;
     const k = cardW / CANVAS_W;
     const blur = endCardOf(profile.outro).blur;
+    // Tapping the card's avatar, handle, button or line picks it, as its lane does.
+    const picking: CardPicking = {
+        onPick: (el) => { void Haptics.selectionAsync(); setPlaying(false); setSelected(`el:${el}`); },
+        onRect: (el, r) => setRects((cur) => {
+            const was = cur[el];
+            return was && was.x === r.x && was.y === r.y && was.w === r.w && was.h === r.h ? cur : { ...cur, [el]: r };
+        }),
+    };
+    /** A layer dragged or resized on the card, as in the reel editor: live while the finger moves, one undo step for the gesture. */
+    const placeLayer = (key: string, fn: (d: EndCardDesign) => EndCardDesign, done: boolean) => {
+        if (!moving.current) { moving.current = true; onDragging(true); setPlaying(false); }
+        setProfile((p) => ({ ...p, endCard: fn(normalizeDesign(p.endCard)) }));
+        if (done) { moving.current = false; onDragging(false); setSelected(key); }
+    };
+    const placeExtra = (id: string, ch: LayerChange, done: boolean) => {
+        const x = Math.max(0, Math.min(1, ch.cx / cardW));
+        const y = Math.max(0, Math.min(1, ch.cy / cardH));
+        placeLayer(`x:${id}`, (d) => ({ ...d, extras: d.extras.map((e) => (e.id === id ? { ...e, x, y, scale: ch.scale } : e)) }), done);
+    };
+    /** The card's own element moved: kept as how far it is from where the layout puts it. */
+    const placeEl = (el: CardElement, r: CardRect, ch: LayerChange, done: boolean) => {
+        const place = { dx: Math.round(ch.cx / k - (r.x + r.w / 2)), dy: Math.round(ch.cy / k - (r.y + r.h / 2)), scale: ch.scale };
+        placeLayer(`el:${el}`, (d) => ({ ...d, places: { ...d.places, [el]: place } }), done);
+    };
+    function removeEl(el: CardElement) {
+        edit((d) => ({ ...d, hidden: [...d.hidden.filter((x) => x !== el), el] }));
+        setSelected(null);
+    }
+    const selectLayer = (key: string, editable: boolean) => {
+        setPlaying(false);
+        // Tapping a selected text edits it, as in the reel editor.
+        if (editable && selected === key) { openPanel('edit'); return; }
+        setSelected(key);
+    };
     const card = stageH ? (
-        <Pressable onPress={preview ? () => setPreview(false) : play} style={{ width: cardW, height: cardH, borderRadius: 10, overflow: 'hidden' }}
-            accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
-            {background
-                ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
-                : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
-            <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
-                <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} />
-            </View>
-        </Pressable>
+        <View style={{ width: cardW, height: cardH }}>
+            <Pressable onPress={preview ? () => setPreview(false) : selected ? () => setSelected(null) : play} style={{ width: cardW, height: cardH, borderRadius: 10, overflow: 'hidden' }}
+                accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
+                {background
+                    ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
+                    : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
+                <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
+                    <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} picking={preview ? null : picking} />
+                </View>
+            </Pressable>
+            {preview ? null : (
+                <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+                    <CenterGuides guides={guides} area={{ w: cardW, h: cardH }} />
+                    {elements.map((el) => {
+                        const r = rects[el];
+                        if (!r) return null;
+                        const p = design.places[el] ?? { dx: 0, dy: 0, scale: 1 };
+                        return (
+                            <LayerHandle
+                                key={el}
+                                box={{ cx: (r.x + r.w / 2 + p.dx) * k, cy: (r.y + r.h / 2 + p.dy) * k, w: r.w * p.scale * k, h: r.h * p.scale * k, rotation: 0, scale: p.scale }}
+                                area={{ w: cardW, h: cardH }}
+                                scaleRange={[0.4, 3]}
+                                selected={selected === `el:${el}`}
+                                label={elLabel(el)}
+                                onSelect={() => selectLayer(`el:${el}`, el === 'cta' || el === 'line')}
+                                onChange={(ch) => placeEl(el, r, ch, false)}
+                                onEnd={(ch) => placeEl(el, r, ch, true)}
+                                onRemove={() => removeEl(el)}
+                                onGuides={setGuides}
+                            />
+                        );
+                    })}
+                    {design.extras.map((x) => {
+                        const size = extraSize(x);
+                        return (
+                            <LayerHandle
+                                key={x.id}
+                                box={{ cx: x.x * cardW, cy: x.y * cardH, w: size.w * k, h: size.h * k, rotation: 0, scale: x.scale }}
+                                area={{ w: cardW, h: cardH }}
+                                scaleRange={[0.3, 3]}
+                                selected={selected === `x:${x.id}`}
+                                label={x.text ?? x.label ?? L().tools.text}
+                                onSelect={() => selectLayer(`x:${x.id}`, x.kind === 'text')}
+                                onChange={(ch) => placeExtra(x.id, { ...ch, rotation: 0 }, false)}
+                                onEnd={(ch) => placeExtra(x.id, { ...ch, rotation: 0 }, true)}
+                                onRemove={() => { edit((d) => ({ ...d, extras: d.extras.filter((e) => e.id !== x.id) })); setSelected(null); }}
+                                onGuides={setGuides}
+                            />
+                        );
+                    })}
+                </View>
+            )}
+        </View>
     ) : null;
 
     return (
@@ -260,6 +353,8 @@ function EndCardEditor() {
                             <Panel tabs={[{ key: 'style', label: L().tools.style }]} tab="style" onTab={() => {}} onDone={() => setPanel(null)}>
                                 <KitTab design={design} hasArt={!!profile.art} template={profile.outro} time={clock.get()} onEdit={edit} />
                             </Panel>
+                        ) : panel === 'edit' && selected ? (
+                            <EditPanel key={selected} selected={selected} profile={profile} design={design} onProfile={commit} onEdit={edit} onDone={() => setPanel(null)} />
                         ) : panel === 'text' ? (
                             <TextPanel design={design} time={clock.get()} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
                         ) : (
@@ -304,8 +399,8 @@ function createClock(start: number): Clock {
 
 const useTime = (clock: Clock) => useSyncExternalStore(clock.subscribe, clock.get, clock.get);
 
-function LiveCard({ clock, creator, reelStyle }: { clock: Clock; creator: CreatorProfile; reelStyle: ReturnType<typeof styleOf> | undefined }) {
-    return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} />;
+function LiveCard({ clock, creator, reelStyle, picking }: { clock: Clock; creator: CreatorProfile; reelStyle: ReturnType<typeof styleOf> | undefined; picking: CardPicking | null }) {
+    return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} picking={picking} />;
 }
 
 /** The playback row's time, ticking with the clock; it sits in the row's own text style. */
@@ -569,6 +664,20 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
             {current === 'layouts' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 10 }}>
                     <Text style={[s.hint, { color: e.muted }]}>{L().layoutsHint}</Text>
+                    {design.hidden.length ? (
+                        <View style={{ gap: 7 }}>
+                            <Text style={[s.label, { color: e.muted }]}>{L().deleted}</Text>
+                            <View style={s.wrap}>
+                                {design.hidden.map((el) => (
+                                    <Pressable key={el} onPress={() => { void Haptics.selectionAsync(); onEdit((d) => ({ ...d, hidden: d.hidden.filter((x) => x !== el) })); }}
+                                        style={[s.chip, { backgroundColor: e.chip, flexDirection: 'row', alignItems: 'center', gap: 5 }]} accessibilityRole="button">
+                                        <Icon name="plus" size={12} color={e.fg} />
+                                        <Text style={[s.chipText, { color: e.fg }]}>{L().elements[el]}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                        </View>
+                    ) : null}
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
                         {END_CARDS.map((tpl) => {
                             const on = tpl.id === profile.outro;
@@ -717,6 +826,66 @@ function Swatches({ label, value, onPick }: { label: string; value: string | nul
                 ))}
             </ScrollView>
         </View>
+    );
+}
+
+// ── Edit what's picked ────────────────────────────────────────────────
+
+const TEXT_COLOURS = ['#FFFFFF', '#000000', '#FFD54A', '#F26B1D', '#FF4D8D', '#7C5CFF', '#2F80ED', '#22C55E'];
+
+/** The picked button, line or added text: its words, and for a text its colour and size. */
+function EditPanel({ selected, profile, design, onProfile, onEdit, onDone }: {
+    selected: string; profile: CreatorProfile; design: EndCardDesign;
+    onProfile: (p: CreatorProfile) => void; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onDone: () => void;
+}) {
+    const { c } = useTheme();
+    const e = useEditorColors();
+    const extra = selected.startsWith('x:') ? design.extras.find((x) => x.id === selected.slice(2)) : undefined;
+    const field = selected === 'el:cta' ? 'cta' : selected === 'el:line' ? 'platforms' : null;
+    const saved = extra ? extra.text ?? '' : field ? profile[field] : '';
+    // Kept here while typing, so a sentence is one undo step, not one per letter.
+    const [text, setText] = useState(saved);
+    const keep = () => {
+        const words = text.trim();
+        if (words === saved || (!words && extra)) return;
+        if (extra) onEdit((d) => ({ ...d, extras: d.extras.map((x) => (x.id === extra.id ? { ...x, text: words } : x)) }));
+        else if (field) onProfile({ ...profile, [field]: words });
+    };
+    const setExtra = (patch: Partial<CardExtra>) => {
+        if (!extra) return;
+        void Haptics.selectionAsync();
+        onEdit((d) => ({ ...d, extras: d.extras.map((x) => (x.id === extra.id ? { ...x, ...patch } : x)) }));
+    };
+    const label = extra ? L().tabs.text : selected === 'el:cta' ? L().elements.cta : L().elements.line;
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    return (
+        <Panel tabs={[{ key: 'edit', label }]} tab="edit" onTab={() => {}} onDone={() => { keep(); onDone(); }}>
+            <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+                <View style={[s.field, { backgroundColor: e.chip }]}>
+                    <TextInput value={text} onChangeText={setText} onEndEditing={keep} onSubmitEditing={keep} returnKeyType="done" maxLength={60}
+                        placeholder={extra ? L().textPlaceholder : label} placeholderTextColor={e.faint} style={[s.input, { color: e.fg }]} autoFocus={!!field} />
+                </View>
+                {extra ? (
+                    <>
+                        <View style={{ gap: 7 }}>
+                            <Text style={[s.label, { color: e.muted }]}>{L().colour}</Text>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+                                {TEXT_COLOURS.map((hex) => {
+                                    const on = (extra.color ?? '#FFFFFF').toUpperCase() === hex;
+                                    return (
+                                        <Pressable key={hex} onPress={() => setExtra({ color: hex })} accessibilityRole="button" accessibilityLabel={hex}
+                                            style={[s.swatch, { backgroundColor: hex, borderColor: on ? c.accentInk : e.line, borderWidth: on ? 3 : 1 }]} />
+                                    );
+                                })}
+                            </ScrollView>
+                        </View>
+                        <SliderRow label={L().size}>
+                            <Slider value={extra.scale} min={0.3} max={3} step={0.05} format={pct} onChange={(v) => onEdit((d) => ({ ...d, extras: d.extras.map((x) => (x.id === extra.id ? { ...x, scale: v } : x)) }))} />
+                        </SliderRow>
+                    </>
+                ) : null}
+            </ScrollView>
+        </Panel>
     );
 }
 

@@ -466,6 +466,7 @@ export const fr: HandMessages = {
             animate: 'Animer',
             music: 'Musique',
             text: 'Texte',
+            edit: 'Modifier',
         },
         tabs: {
             style: 'Style',
@@ -515,6 +516,9 @@ export const fr: HandMessages = {
         overlay: 'Voile',
         overlayHint: 'L’opacité du voile sur le fond. Moins en montre davantage.',
         overlayReset: 'Comme la mise en page',
+        deleted: 'Supprimés · touche pour les remettre',
+        colour: 'Couleur',
+        size: 'Taille',
         layoutsHint: 'Pars d’une mise en page : tes animations, ta musique et tes sons restent.',
         primary: 'Couleur principale',
         secondary: 'Couleur secondaire',

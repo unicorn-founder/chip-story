@@ -462,6 +462,7 @@ export const es: HandMessages = {
             animate: 'Animar',
             music: 'Música',
             text: 'Texto',
+            edit: 'Editar',
         },
         tabs: {
             style: 'Estilo',
@@ -511,6 +512,9 @@ export const es: HandMessages = {
         overlay: 'Capa',
         overlayHint: 'Lo oscura que es la capa sobre el fondo. Menos deja ver más.',
         overlayReset: 'Como el diseño',
+        deleted: 'Eliminado · toca para recuperar',
+        colour: 'Color',
+        size: 'Tamaño',
         layoutsHint: 'Empieza con un diseño: tus animaciones, música y sonidos se quedan.',
         primary: 'Color principal',
         secondary: 'Color secundario',

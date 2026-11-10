@@ -463,6 +463,7 @@ export const de: HandMessages = {
             animate: 'Animieren',
             music: 'Musik',
             text: 'Text',
+            edit: 'Bearbeiten',
         },
         tabs: {
             style: 'Stil',
@@ -512,6 +513,9 @@ export const de: HandMessages = {
         overlay: 'Überlagerung',
         overlayHint: 'Wie dunkel die Schicht über dem Bild ist. Weniger zeigt mehr davon.',
         overlayReset: 'Wie im Layout',
+        deleted: 'Gelöscht · tippen zum Zurückholen',
+        colour: 'Farbe',
+        size: 'Größe',
         layoutsHint: 'Starte mit einem Layout: Animationen, Musik und Sounds bleiben.',
         primary: 'Hauptfarbe',
         secondary: 'Zweitfarbe',

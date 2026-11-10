@@ -55,6 +55,9 @@ export interface CardMusic { id: string; name: string; uri?: string; volume: num
 /** A sound effect (lib/hand/sfx) or a file, from `at` seconds. */
 export interface CardSound { id: string; fx?: string; uri?: string; name: string; at: number; volume: number }
 
+/** One of the card's own elements moved or resized in the editor: canvas pixels off where the layout puts it, and a size. */
+export interface CardPlace { dx: number; dy: number; scale: number }
+
 export interface EndCardDesign {
     duration: number;
     /** The style kit the card is drawn in: its end card art and colours; null draws the layout on its own. */
@@ -65,6 +68,10 @@ export interface EndCardDesign {
     sounds: CardSound[];
     /** How dark the layer over the art behind the card is, 0–1; null keeps the layout's own (components/hand/end-card OVERLAY). */
     overlay: number | null;
+    /** The card's own elements as the creator moved and sized them; absent sit where the layout puts them. */
+    places: Partial<Record<CardElement, CardPlace>>;
+    /** The card's own elements the creator deleted; they keep their room, so the rest stay put. */
+    hidden: CardElement[];
 }
 
 export const MIN_LENGTH = 2;
@@ -74,7 +81,7 @@ const fade = (at = 0): Anim => ({ in: 'fade', out: 'none', loop: 'none', at, spe
 
 /** What every end card did before the editor: the whole card fading in over 0.35 s, for 3 s, silent. */
 export function defaultDesign(): EndCardDesign {
-    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [], overlay: null };
+    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [], overlay: null, places: {}, hidden: [] };
 }
 
 /** A saved design with anything an older version left out filled in. */
@@ -89,6 +96,8 @@ export function normalizeDesign(d: Partial<EndCardDesign> | null | undefined): E
         music: d.music ?? null,
         sounds: d.sounds ?? [],
         overlay: typeof d.overlay === 'number' ? clamp(d.overlay, 0, 1) : null,
+        places: d.places ?? {},
+        hidden: d.hidden ?? [],
     };
 }
 

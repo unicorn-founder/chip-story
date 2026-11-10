@@ -462,6 +462,7 @@ export const it: HandMessages = {
             animate: 'Anima',
             music: 'Musica',
             text: 'Testo',
+            edit: 'Modifica',
         },
         tabs: {
             style: 'Stile',
@@ -511,6 +512,9 @@ export const it: HandMessages = {
         overlay: 'Velatura',
         overlayHint: 'Quanto è scuro lo strato sopra lo sfondo. Meno ne mostra di più.',
         overlayReset: 'Come il layout',
+        deleted: 'Eliminati · tocca per ripristinare',
+        colour: 'Colore',
+        size: 'Dimensione',
         layoutsHint: 'Parti da un layout: animazioni, musica e suoni restano.',
         primary: 'Colore principale',
         secondary: 'Secondo colore',
