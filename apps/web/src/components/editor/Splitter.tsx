@@ -8,9 +8,11 @@
 // this browser, and the stage always keeps room for the reel.
 //
 // While dragging, the handle writes the size straight into the editor grid's
-// CSS variables so nothing re-renders; it saves when you let go.
+// CSS variables so nothing re-renders; it saves when you let go. The end card
+// editor (components/endcard/) lays out the same way and keeps its own sizes
+// under its own key (`storageKey`).
 
-import { useMemo, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useMemo, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import styles from './editor.module.css';
 
 export type PanelEdge = 'left' | 'right' | 'timeline';
@@ -26,31 +28,35 @@ const LABEL: Record<PanelEdge, string> = { left: 'Resize the tool panel', right:
 
 const KEY = 'pc.editor.panels';
 const listeners = new Set<() => void>();
-let raw: string | null | undefined;
+/** What each key holds in localStorage, read once per visit. */
+const raw = new Map<string, string | null>();
 
-function snapshot(): string | null {
-    if (raw === undefined) {
-        try { raw = localStorage.getItem(KEY); } catch { raw = null; }
+function snapshot(key: string): string | null {
+    if (!raw.has(key)) {
+        try { raw.set(key, localStorage.getItem(key)); } catch { raw.set(key, null); }
     }
-    return raw;
+    return raw.get(key) ?? null;
 }
 
-function subscribe(fn: () => void) {
+function subscribe(key: string, fn: () => void) {
     listeners.add(fn);
-    const onStorage = (e: StorageEvent) => { if (e.key === KEY) { raw = e.newValue; fn(); } };
+    const onStorage = (e: StorageEvent) => { if (e.key === key) { raw.set(key, e.newValue); fn(); } };
     window.addEventListener('storage', onStorage);
     return () => { listeners.delete(fn); window.removeEventListener('storage', onStorage); };
 }
 
-function save(sizes: PanelSizes) {
-    raw = JSON.stringify(sizes);
-    try { localStorage.setItem(KEY, raw); } catch { /* private window: this visit only */ }
+function save(sizes: PanelSizes, key: string) {
+    const json = JSON.stringify(sizes);
+    raw.set(key, json);
+    try { localStorage.setItem(key, json); } catch { /* private window: this visit only */ }
     listeners.forEach((fn) => fn());
 }
 
-/** The panel sizes kept in this browser; the defaults on the server and the first render. */
-export function usePanelSizes(): PanelSizes {
-    const stored = useSyncExternalStore(subscribe, snapshot, () => null);
+/** The panel sizes kept in this browser under `storageKey`; the defaults on the server and the first render. */
+export function usePanelSizes(storageKey = KEY): PanelSizes {
+    const sub = useCallback((fn: () => void) => subscribe(storageKey, fn), [storageKey]);
+    const snap = useCallback(() => snapshot(storageKey), [storageKey]);
+    const stored = useSyncExternalStore(sub, snap, () => null);
     return useMemo(() => {
         try {
             const v = stored ? (JSON.parse(stored) as Partial<PanelSizes>) : {};
@@ -62,7 +68,7 @@ export function usePanelSizes(): PanelSizes {
     }, [stored]);
 }
 
-export function Splitter({ edge, sizes, body }: { edge: PanelEdge; sizes: PanelSizes; body: RefObject<HTMLDivElement | null> }) {
+export function Splitter({ edge, sizes, body, storageKey = KEY }: { edge: PanelEdge; sizes: PanelSizes; body: RefObject<HTMLDivElement | null>; storageKey?: string }) {
     const across = edge !== 'timeline';
     const [min, max] = LIMITS[edge];
 
@@ -102,7 +108,7 @@ export function Splitter({ edge, sizes, body }: { edge: PanelEdge; sizes: PanelS
             delete handle.dataset.active;
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
-            if (size !== sizes[edge]) save({ ...sizes, [edge]: size });
+            if (size !== sizes[edge]) save({ ...sizes, [edge]: size }, storageKey);
         };
         handle.addEventListener('pointermove', move);
         handle.addEventListener('pointerup', up);
@@ -115,7 +121,7 @@ export function Splitter({ edge, sizes, body }: { edge: PanelEdge; sizes: PanelS
         const step = e.shiftKey ? 64 : 16;
         if (e.key !== grow && e.key !== shrink) return;
         e.preventDefault();
-        save({ ...sizes, [edge]: clamp(sizes[edge] + (e.key === grow ? step : -step)) });
+        save({ ...sizes, [edge]: clamp(sizes[edge] + (e.key === grow ? step : -step)) }, storageKey);
     };
 
     return (
@@ -131,7 +137,7 @@ export function Splitter({ edge, sizes, body }: { edge: PanelEdge; sizes: PanelS
             className={`${styles.splitter} ${styles[`split_${edge}`]}`}
             onPointerDown={onPointerDown}
             onKeyDown={onKeyDown}
-            onDoubleClick={() => save({ ...sizes, [edge]: DEFAULT_SIZES[edge] })}
+            onDoubleClick={() => save({ ...sizes, [edge]: DEFAULT_SIZES[edge] }, storageKey)}
         />
     );
 }

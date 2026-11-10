@@ -6,6 +6,7 @@
 // (supabase/app/migrations/20261110120000_web_studio.sql).
 
 import type { Platform } from '@/components/ui/primitives';
+import type { EndCardDesign } from './end-card';
 
 /** Backend card code: rank then suit letter, "As", "Td", "9c". */
 export type CardCode = string;
@@ -85,6 +86,8 @@ export interface ReelDoc {
     watermark: boolean;
     /** Ready to post's "Let Poker Creator feature this hand"; unset until shown. */
     featureOk?: boolean;
+    /** This reel's own end card ("just this reel" in the end card editor); unset ends on the brand's. */
+    endCardDesign?: EndCardDesign;
     /** The names on the plates, by seat (Players tool); a blank one keeps "You", "Opponent" or "Player n". */
     players?: string[];
 }

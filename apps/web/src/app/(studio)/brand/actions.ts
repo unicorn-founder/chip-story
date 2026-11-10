@@ -15,6 +15,7 @@ import { isDemo } from '@/lib/demo';
 import { CURRENCIES } from '@/lib/format';
 import { END_CARDS, type EndCardLayout } from '@/lib/data/profile';
 import { cleanHandle, normalizeHex, type ProfilePatch, type SaveResult } from '@/components/brand/brand';
+import { checkDesign } from '@/lib/reel/end-card-check';
 
 const NOTIFY_KINDS = ['ready', 'check', 'posting', 'billing', 'tips'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,6 +84,14 @@ export async function saveProfile(patch: ProfilePatch): Promise<SaveResult> {
         notify.billing = { email: true, phone: true };
         row.notify = notify;
     }
+    if (patch.endCardDesign !== undefined) {
+        if (patch.endCardDesign === null) row.end_card_design = null;
+        else {
+            const checked = checkDesign(patch.endCardDesign);
+            if (!checked.ok) return { ok: false, error: checked.error };
+            row.end_card_design = checked.design;
+        }
+    }
     if (!Object.keys(row).length) return { ok: true };
 
     const { error } = await supabase
@@ -90,7 +99,10 @@ export async function saveProfile(patch: ProfilePatch): Promise<SaveResult> {
         .upsert({ ...row, user_id: user.id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
     if (error) {
         const missingTable = error.code === '42P01' || error.code === 'PGRST205';
+        // The end card's column comes with its own migration (20261111090000_end_card_design.sql).
+        const missingColumn = error.code === '42703' || error.code === 'PGRST204';
         console.error('[web] save creator profile failed', error);
+        if (missingColumn && 'end_card_design' in row) return { ok: false, error: 'The end card can’t be saved yet: its database column isn’t there. Apply the end card migration.', missingTable: true };
         return { ok: false, error: missingTable ? 'Your brand kit can’t be saved yet.' : 'Couldn’t save your changes. Try again.', missingTable };
     }
     return { ok: true };

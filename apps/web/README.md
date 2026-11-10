@@ -39,6 +39,7 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 | `/tournaments`, `/tournaments/[id]` | Results and lifetime numbers; one tournament's chart, timeline, chips, stack-photo count |
 | `/tournaments/new`, `…/[id]/stack`, `…/[id]/finish` | Start one, log or edit a stack, record the result |
 | `/brand` | Brand kit: handle, colours, reel style and kits, end card, sound |
+| `/end-card` | The end card editor: the card as a short reel of its own — layouts, each part's animation and place, texts and pictures, the background and how it moves, music and sound effects, a style kit, Ask. From Brand kit it edits every reel's card; from a reel (`?reel=<id>`) every reel's or just that one's |
 | `/settings` | Plan & billing, account and sign-in methods, notifications, reel defaults, danger zone |
 | `/templates` | Behind the `templates` flag (off) |
 | `/login`, `/signup`, `/auth/*` | Apple, Google, email; check your email; password reset; the OAuth callback |

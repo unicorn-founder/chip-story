@@ -12,7 +12,7 @@ Last updated 2026-11-03. **Read this first in a new session**, then the root
 | Portal | `apps/portal` — API keys, usage, docs, playground. Deploys to `portal.chipsstory.com`. |
 | Landing page | `apps/landing` — marketing, privacy, terms, support. Deploys to `chipsstory.com`. |
 | Mobile app | `apps/mobile` — Expo / React Native, Expo Router (`app/`). |
-| Web app | `apps/web` — the creator studio in a browser (Studio, reels and the editor with in-browser rendering, tournaments, brand kit, settings, sign-up and checkout), designed first on the Figma page "Web app — Studio (draft)". Same Supabase project and accounts as the phone, gated on the RevenueCat entitlement. Needs `supabase/app/migrations/20261110120000_web_studio.sql` applied. Feature flags in `src/lib/flags.ts` (templates, direct posting, send to phone, tournament recaps: all off). Will deploy to `app.pokercreator.ai`; setup in `apps/web/README.md`. |
+| Web app | `apps/web` — the creator studio in a browser (Studio, reels and the editor with in-browser rendering, tournaments, brand kit, settings, sign-up and checkout), designed first on the Figma page "Web app — Studio (draft)". Same Supabase project and accounts as the phone, gated on the RevenueCat entitlement. Needs `supabase/app/migrations/20261110120000_web_studio.sql` and, for the end card editor (`/end-card`), `20261111090000_end_card_design.sql` applied. Feature flags in `src/lib/flags.ts` (templates, direct posting, send to phone, tournament recaps: all off). Live at `app.pokercreator.ai` (Vercel); setup in `apps/web/README.md`. |
 | Supabase | **Chip Story App** `tjadjjtogvjmjmaltyqd` (migrations `supabase/app/migrations`) and **Chip Story API Portal** `bapjasproxdorykaqxjq` (migrations `supabase/portal/migrations`). |
 | Docs | `docs/pipeline.md`, `docs/value-errors.md`, `docs/eval.md`, `docs/api-portal.md` (code paths in them are relative to `apps/backend/`). |
 | Tools | `tools/roboflow` (training-set uploads), `tools/generate-apple-oauth-key.rb`. |
@@ -55,8 +55,10 @@ The landing page (`apps/landing`) was redesigned on 2026-11-03 for the rebrand t
 Web checkout (RevenueCat Web Billing) is built and half set up: the Poker Creator
 Stripe account is linked, and the web products (`poker_creator_pro_yearly` $79.99
 with a one-month trial, `poker_creator_pro_monthly` $9.99) sit in `chips_story_pro`
-and the `default` offering. Still open: the purchase link, which needs a public
-success URL, so it waits for `app.pokercreator.ai` to be deployed. Before it ships,
+and the `default` offering, and the purchase link is in `.env.local` (one link,
+`?package_id=` picks the plan). Still open: its success redirect to
+`https://app.pokercreator.ai/welcome`, the same three `NEXT_PUBLIC_RC_*` variables
+on Vercel, and a sandbox test purchase. Before it ships,
 the mobile app needs three small changes so web subscribers can use it: manage the
 subscription through `customerInfo.managementURL`, name the right store in the
 cancel copy, and a plain "Already subscribed on the web? Sign in" on the paywall.

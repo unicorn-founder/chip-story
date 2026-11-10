@@ -7,7 +7,8 @@
 
 import 'server-only';
 import { createClient } from '@/lib/supabase/server';
-import { isDemo } from '@/lib/demo';
+import { DEMO_END_CARD, isDemo } from '@/lib/demo';
+import type { EndCardDesign } from '@/lib/reel/end-card';
 
 export const END_CARDS = ['spotlight', 'black', 'brand', 'gradient', 'card', 'lower', 'poster', 'split', 'neon'] as const;
 export type EndCardLayout = (typeof END_CARDS)[number];
@@ -28,19 +29,21 @@ export interface CreatorProfile {
     reelLang: string;
     currency: string;
     notify: Record<string, { email: boolean; phone: boolean }>;
+    /** How the end card moves and sounds (lib/reel/end-card.ts); null until the end card editor saves one. */
+    endCardDesign: EndCardDesign | null;
     /** False until the row exists (the user never saved their brand kit). */
     saved: boolean;
 }
 
 export const DEFAULT_PROFILE: CreatorProfile = {
     handle: '', avatarUrl: null, platforms: '', cta: 'Follow for more poker', primary: '#5D3BE7', secondary: '#F26B1D',
-    endCard: 'neon', endCardOn: true, badgeOn: true, kitId: null, density: 0.5, sounds: 0.5, reelLang: 'en', currency: 'USD', notify: {}, saved: false,
+    endCard: 'neon', endCardOn: true, badgeOn: true, kitId: null, density: 0.5, sounds: 0.5, reelLang: 'en', currency: 'USD', notify: {}, endCardDesign: null, saved: false,
 };
 
 const isMissingTable = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205');
 
 export async function getProfile(): Promise<CreatorProfile> {
-    if (isDemo()) return { ...DEFAULT_PROFILE, handle: 'felix', platforms: 'Twitch · YouTube', saved: true };
+    if (isDemo()) return { ...DEFAULT_PROFILE, handle: 'felix', platforms: 'Twitch · YouTube', endCardDesign: DEMO_END_CARD, saved: true };
     const supabase = await createClient();
     const { data, error } = await supabase.from('creator_profiles').select('*').maybeSingle();
     if (isMissingTable(error) || !data) return DEFAULT_PROFILE;
@@ -49,7 +52,9 @@ export async function getProfile(): Promise<CreatorProfile> {
         handle: data.handle ?? '', avatarUrl: data.avatar_url, platforms: data.platforms ?? '', cta: data.cta ?? DEFAULT_PROFILE.cta,
         primary: data.primary_color ?? DEFAULT_PROFILE.primary, secondary: data.secondary_color ?? DEFAULT_PROFILE.secondary,
         endCard: data.end_card, endCardOn: data.end_card_on, badgeOn: data.badge_on, kitId: data.kit_id, density: data.density, sounds: data.sounds,
-        reelLang: data.reel_lang, currency: data.currency, notify: data.notify ?? {}, saved: true,
+        reelLang: data.reel_lang, currency: data.currency, notify: data.notify ?? {},
+        // Read with select('*'), so it's simply absent until the end card migration is applied.
+        endCardDesign: data.end_card_design ?? null, saved: true,
     };
 }
 

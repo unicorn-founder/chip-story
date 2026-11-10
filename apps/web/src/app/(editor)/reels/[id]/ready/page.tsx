@@ -9,10 +9,12 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { getReel, listReels, signedUrl } from '@/lib/data/reels';
+import { getProfile } from '@/lib/data/profile';
 import { createClient } from '@/lib/supabase/server';
 import { isDemo } from '@/lib/demo';
 import { allFlags } from '@/lib/flags';
 import { captionsFor } from '@/lib/reel/hand';
+import { reelLength } from '@/lib/reel/render';
 import { ReadyView } from '@/components/editor/ReadyView';
 
 export const metadata: Metadata = { title: 'Ready to post' };
@@ -53,7 +55,7 @@ export default async function ReadyPage(props: PageProps<'/reels/[id]/ready'>) {
     }
 
     const since = weekStart();
-    const { reels } = await listReels({ limit: 200 });
+    const [{ reels }, profile] = await Promise.all([listReels({ limit: 200 }), getProfile()]);
     const thisWeek = reels.filter((r) => r.exportedAt && r.exportedAt >= since).length;
     const written = captionsFor(draft);
     const flags = allFlags();
@@ -66,7 +68,7 @@ export default async function ReadyPage(props: PageProps<'/reels/[id]/ready'>) {
             downloadUrl={downloadUrl}
             shareUrl={shareUrl}
             format={ext === 'webm' ? 'WebM' : 'MP4'}
-            duration={(draft.clipDuration ?? 20) + (draft.doc.endCard ? draft.doc.endCardSeconds : 0)}
+            duration={reelLength(draft, draft.clipDuration ?? 20, profile)}
             size={size}
             watermark={draft.doc.watermark}
             featureOk={draft.doc.featureOk ?? false}

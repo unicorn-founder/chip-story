@@ -7,16 +7,23 @@
 // 1080×1920 canvas, and the canvas (captureStream at 30 fps) plus the clip's
 // sound (WebAudio: MediaElementSource → MediaStreamDestination) go into a
 // MediaRecorder. MP4 (H.264/AAC) where the browser records it, else WebM
-// (VP9/Opus). Past the clip the end card plays on a clock.
+// (VP9/Opus). Past the clip the end card plays on a clock, and its music and
+// sound effects (lib/reel/end-card.ts cardAudio), decoded up front, are
+// scheduled into the same recording on the reel's own clock — the music may
+// start under the clip's last seconds. A clip without sound still gets a sound
+// track when the card has some.
 //
 // A hidden tab stops drawing, so the recording pauses while the tab is in the
 // background and picks up when it's back. Cancel stops it at once.
 //
 // The AudioContext must be created in the click that starts the export
 // (browsers only let sound start from a user gesture); the dialog passes it in.
+// It is suspended with the recording while the tab is hidden, so the card's
+// scheduled sounds wait too.
 
 import { createClient } from '@/lib/supabase/browser';
-import { clipLength, drawFrame, loadImages, reelLength, type RenderDraft, type RenderProfile } from '@/lib/reel/render';
+import { cardAudio } from '@/lib/reel/end-card';
+import { cardDesign, clipLength, drawFrame, loadImages, reelLength, type RenderDraft, type RenderProfile } from '@/lib/reel/render';
 
 export interface Format { mime: string; ext: 'mp4' | 'webm'; type: string }
 
@@ -85,6 +92,27 @@ async function loadVideo(src: string): Promise<{ video: HTMLVideoElement; url: s
     return { video, url };
 }
 
+/** The end card's sound files, decoded once and kept for every export after (a failed one is tried again next time). */
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+
+function decoded(audio: AudioContext, src: string): Promise<AudioBuffer | null> {
+    let buffer = buffers.get(src);
+    if (!buffer) {
+        buffer = fetch(src)
+            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+            .then((data) => audio.decodeAudioData(data))
+            .catch(() => { buffers.delete(src); return null; });
+        buffers.set(src, buffer);
+    }
+    return buffer;
+}
+
+/** One of the card's sounds, decoded: from `at` to `until` seconds into the card (cardAudio). */
+type Cue = ReturnType<typeof cardAudio>[number] & { buffer: AudioBuffer };
+
+/** How far ahead of its moment a card sound is scheduled, in seconds: a frame or two late on the reel's clock still starts it on time. */
+const LEAD = 0.25;
+
 function seek(v: HTMLVideoElement, t: number): Promise<void> {
     return new Promise((resolve) => {
         if (Math.abs(v.currentTime - t) < 0.01 && v.readyState >= 2) { resolve(); return; }
@@ -111,28 +139,87 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
         if (loaded) disposers.push(() => { loaded.video.pause(); loaded.video.removeAttribute('src'); loaded.video.load(); URL.revokeObjectURL(loaded.url); });
         if (token.cancelled) throw new Cancelled();
         await document.fonts?.ready;
-        await loadImages(o.draft.doc);
+        await loadImages(o.draft.doc, o.profile);
 
         const clip = clipLength(o.draft, video);
-        const total = reelLength(o.draft, clip);
+        const total = reelLength(o.draft, clip, o.profile);
         const stream = canvas.captureStream(30);
         disposers.push(() => stream.getTracks().forEach((t) => t.stop()));
 
-        let withSound = false;
-        if (video && o.audio) {
+        // The end card's music and sounds, decoded before the recording starts; one that won't load is left out.
+        const audio = o.audio;
+        const cues: Cue[] = [];
+        if (audio && o.draft.doc.endCard) {
+            await Promise.all(cardAudio(cardDesign(o.draft.doc, o.profile)).map(async (c) => {
+                const buffer = await decoded(audio, c.src);
+                if (buffer) cues.push({ ...c, buffer });
+            }));
+            if (token.cancelled) throw new Cancelled();
+        }
+
+        // One sound track for both: the clip's own sound and the card's.
+        let clipSound = false;
+        let mix: MediaStreamAudioDestinationNode | null = null;
+        if (audio && (video || cues.length)) {
             try {
-                const node = o.audio.createMediaElementSource(video);
-                const dest = o.audio.createMediaStreamDestination();
-                node.connect(dest);
-                dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
-                disposers.push(() => node.disconnect());
-                await o.audio.resume();
-                withSound = true;
+                const dest = audio.createMediaStreamDestination();
+                if (video) {
+                    try {
+                        const node = audio.createMediaElementSource(video);
+                        node.connect(dest);
+                        disposers.push(() => node.disconnect());
+                        clipSound = true;
+                    } catch { /* the clip plays muted; the card's sound still goes in */ }
+                }
+                if (clipSound || cues.length) {
+                    dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+                    mix = dest;
+                    // Silence from the first frame on: a track nothing plays into records nothing, and the card's sound could then land at the start of the file.
+                    const hold = audio.createConstantSource();
+                    hold.offset.value = 0;
+                    hold.connect(dest);
+                    hold.start();
+                    disposers.push(() => { hold.stop(); hold.disconnect(); });
+                }
+                await audio.resume();
             } catch {
-                withSound = false;
+                clipSound = false;
+                mix = null;
             }
         }
-        if (video && !withSound) video.muted = true;
+        let withSound = clipSound || (!!mix && cues.length > 0);
+        if (video && !clipSound) video.muted = true;
+
+        const pending = mix ? [...cues] : [];
+        const playing: AudioBufferSourceNode[] = [];
+        disposers.push(() => playing.forEach((s) => { try { s.stop(); } catch { /* never started */ } s.disconnect(); }));
+        /** Schedules each card sound due within LEAD of reel second `t`, from wherever the reel is: one already under way starts part-way in. */
+        const cue = (t: number) => {
+            if (!audio || !mix) return;
+            const now = audio.currentTime;
+            for (let i = pending.length - 1; i >= 0; i--) {
+                const c = pending[i];
+                const from = clip + c.at, until = clip + c.until;
+                if (t < from - LEAD) continue;
+                pending.splice(i, 1);
+                const offset = Math.max(0, t - from);
+                if (t >= until || offset >= c.buffer.duration) continue;
+                const start = now + Math.max(0, from - t), stop = now + (until - t);
+                const gain = audio.createGain();
+                gain.gain.setValueAtTime(c.volume, start);
+                if (c.fadeOut) {
+                    // The music fades out over its last seconds, to silence at the card's end.
+                    gain.gain.setValueAtTime(c.volume, Math.max(start, stop - c.fadeOut));
+                    gain.gain.linearRampToValueAtTime(0, stop);
+                }
+                const node = audio.createBufferSource();
+                node.buffer = c.buffer;
+                node.connect(gain).connect(mix);
+                node.start(start, offset);
+                node.stop(stop);
+                playing.push(node);
+            }
+        };
 
         const frame = (t: number) => drawFrame(ctx, { draft: o.draft, profile: o.profile, t, video, scale: 1, duration: clip });
         if (video) await seek(video, 0);
@@ -163,8 +250,10 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
                     cancelAnimationFrame(raf);
                     video?.pause();
                     if (recorder.state === 'recording') recorder.pause();
+                    if (cues.length) void audio?.suspend();
                 } else {
                     if (recorder.state === 'paused') recorder.resume();
+                    if (cues.length) void audio?.resume();
                     start += performance.now() - hiddenAt;
                     if (phase === 'video') video?.play().catch(() => {});
                     raf = requestAnimationFrame(tick);
@@ -184,6 +273,7 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
                 } else {
                     t = base + (performance.now() - start) / 1000;
                 }
+                cue(t);
                 if (t >= total) {
                     frame(total - 0.001);
                     o.onProgress(1);
@@ -202,7 +292,7 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
                 video.play().then(() => { raf = requestAnimationFrame(tick); }).catch(async () => {
                     // Sound isn't allowed without a fresh click: record without it rather than not at all.
                     video.muted = true;
-                    withSound = false;
+                    withSound = !!mix && cues.length > 0;
                     try { await video.play(); raf = requestAnimationFrame(tick); } catch { stop(); reject(new Error('The clip wouldn’t play.')); }
                 });
             } else {

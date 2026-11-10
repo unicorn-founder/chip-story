@@ -106,7 +106,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     const mode: 'reading' | 'failed' | 'edit' = status === 'uploading' || status === 'reading' ? 'reading' : status === 'failed' && !read ? 'failed' : 'edit';
     const effStatus: ReelStatus = status === 'needs_check' && read && unsureCards.length === 0 ? 'ready' : status;
     const clip = clipLength({ clipDuration });
-    const total = reelLength({ doc }, clip);
+    const total = reelLength({ doc }, clip, profile);
     const renderDraft = useMemo(() => ({ doc, read, clipDuration: clip }), [doc, read, clip]);
 
     // ── Selection and tools ───────────────────────────────────────

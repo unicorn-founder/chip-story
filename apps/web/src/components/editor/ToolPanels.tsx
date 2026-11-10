@@ -10,9 +10,11 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { Switch } from '@/components/ui/client';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { clock, hookIdeas, layerId } from '@/lib/reel/hand';
+import { CARD_ELEMENTS, designFor } from '@/lib/reel/end-card';
 import type { ReadResult, ReelDoc, ReelLayer, SafeArea } from '@/lib/reel/types';
 import { PLATFORM_ZONES, hitText } from '@/lib/reel/platforms';
 import { issueText, layerName, type SafeIssue } from './safe';
@@ -193,39 +195,51 @@ export function StylePanel() {
 
 const LAYOUT_NAME: Record<string, string> = { spotlight: 'Spotlight', black: 'Black', brand: 'Brand', gradient: 'Gradient', card: 'Card', lower: 'Lower third', poster: 'Poster', split: 'Split', neon: 'Neon' };
 
+/**
+ * The reel's End card tool (Figma 277:5702, "From a reel"): on or off, the card
+ * it ends on, and Edit end card into the end card editor — for every reel (the
+ * brand's card) or just this one (a copy on the reel, ReelDoc.endCardDesign).
+ */
 export function EndCardPanel({ doc, profile, onDoc, onShow }: { doc: ReelDoc; profile: EditorProfile; onDoc: (fn: (d: ReelDoc) => ReelDoc) => void; onShow: () => void }) {
+    const { id } = useParams<{ id: string }>();
+    const own = !!doc.endCardDesign;
+    const [scope, setScope] = useState<'every' | 'reel'>(own ? 'reel' : 'every');
+    const hasDesign = own || !!profile.endCardDesign;
+    const design = designFor({ endCardDesign: profile.endCardDesign ?? null }, doc.endCardDesign);
+    const seconds = hasDesign ? design.duration : doc.endCardSeconds;
+    const moving = CARD_ELEMENTS.filter((k) => design.anims[k].in !== 'fade' || design.anims[k].loop !== 'none').length + design.extras.length;
     return (
         <div className={styles.panel}>
-            <Head overline="End card" title="How the reel ends" sub="After the clip, your card: avatar, handle and a call to action, from Brand kit." />
+            <Head overline="End card" title="How the reel ends" sub="After the clip, your card: avatar, handle and a call to action." />
             <div className={`card ${styles.toggles}`}>
                 <label className={styles.toggleRow}>
-                    <span className="grow stack"><b>End on your card</b><span>{doc.endCard ? `${doc.endCardSeconds} s after the clip` : 'The reel ends with the clip'}</span></span>
+                    <span className="grow stack"><b>End on your card</b><span>{doc.endCard ? `${seconds} s after the clip` : 'The reel ends with the clip'}</span></span>
                     <Switch checked={doc.endCard} onChange={(v) => onDoc((d) => ({ ...d, endCard: v }))} label="End card" />
                 </label>
             </div>
             {doc.endCard ? (
                 <>
                     <section className={styles.section}>
-                        <h3 className={styles.sectionTitle}>Length</h3>
-                        <div className="seg">
-                            {[2, 3, 4, 5].map((s) => <button key={s} type="button" aria-pressed={doc.endCardSeconds === s} onClick={() => onDoc((d) => ({ ...d, endCardSeconds: s }))}>{s} s</button>)}
-                        </div>
-                    </section>
-                    <section className={styles.section}>
-                        <h3 className={styles.sectionTitle}>Your card</h3>
+                        <h3 className={styles.sectionTitle}>Your card{own ? <span className="badge">Just this reel</span> : null}</h3>
                         <div className={styles.endCardSummary}>
                             <span className={styles.endAvatar} style={{ background: profile.primary }}>{(profile.handle || '♠').charAt(0).toUpperCase()}</span>
                             <div className="grow stack">
                                 <b>{profile.handle ? `@${profile.handle}` : 'No handle yet'}</b>
                                 <span className="body-s">{LAYOUT_NAME[profile.endCard] ?? profile.endCard} · “{profile.cta}”</span>
+                                {hasDesign ? <span className="body-s">{[design.music?.name, moving ? `${moving} animated` : null].filter(Boolean).join(' · ') || 'Fades in, silent'}</span> : null}
                             </div>
-                            <span className={styles.swatch} style={{ background: profile.primary }} />
-                            <span className={styles.swatch} style={{ background: profile.secondary }} />
                         </div>
                         {!profile.handle ? <p className={styles.warnLine}><Icon name="alert" />Add your handle in Brand kit so the card says who you are.</p> : null}
+                        <Link href={`/end-card?reel=${encodeURIComponent(id)}&scope=${scope}`} className="btn btn-primary btn-s"><Icon name="wand" />Edit end card</Link>
+                        <span className={styles.sectionTitle}>The change is for</span>
+                        <div className="seg">
+                            <button type="button" aria-pressed={scope === 'every'} onClick={() => setScope('every')}>Every reel</button>
+                            <button type="button" aria-pressed={scope === 'reel'} onClick={() => setScope('reel')}>Just this reel</button>
+                        </div>
+                        <span className="body-s">{scope === 'reel' ? 'Just this reel copies your card into this reel and changes it there. Brand kit stays as it is.' : 'Changes your brand’s card, so every reel ends on it.'}</span>
                         <div className="row gap-8">
                             <button type="button" className="btn btn-secondary btn-s" onClick={onShow}><Icon name="play" />Show it</button>
-                            <Link href="/brand" className="btn btn-ghost btn-s">Change it in Brand kit</Link>
+                            {own ? <button type="button" className="btn btn-ghost btn-s" onClick={() => onDoc((d) => ({ ...d, endCardDesign: undefined }))}>Use the brand’s card again</button> : null}
                         </div>
                     </section>
                 </>

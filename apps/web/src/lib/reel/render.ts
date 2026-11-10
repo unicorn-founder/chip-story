@@ -3,10 +3,12 @@
 // The one renderer for hand reels on the web. drawFrame() draws the reel as it
 // is at second `t` onto a 2D canvas of any size: the clip, the player plates,
 // the runout, the texts, stamps, actions and pictures, the creator's badge and
-// the watermark, and after the clip the end card. Every layer can be moved
+// the watermark, and after the clip the end card, drawn from the creator's
+// design (lib/reel/end-card.ts). Every layer can be moved
 // (ReelLayer x and y); unmoved, each kind keeps its default place. The editor's stage, its fullscreen Preview and the export
 // all call it with the same draft, so what you see is what you export; Brand
-// kit can call drawEndCard() for its preview.
+// kit calls drawEndCard() for its preview and the end card editor
+// drawCardFrame(), which also says where each of the card's parts is.
 //
 //   canvas.width = 1080 * s; canvas.height = 1920 * s;
 //   const boxes = drawFrame(canvas.getContext('2d')!, { draft, profile, t, video, scale: s });
@@ -17,23 +19,28 @@
 // at the top, the runout centred at the bottom, the hook in between — all
 // inside every platform's safe area (lib/reel/platforms.ts).
 //
-// Drawing only: no React. Pictures load from their URL the first time they're
-// drawn (a placeholder holds their place until then; onImageLoad says when to
-// draw again, and an export awaits loadImages()). It reads the page's font variables
+// Drawing only: no React. Pictures (image layers, the creator's avatar, the end
+// card's art) load from their URL the first time they're drawn (a placeholder
+// holds their place until then; onImageLoad says when to draw again, and an
+// export awaits loadImages()). Everything that moves is worked out from `t`
+// alone, the end card's effects too, so a scrub and the export agree. It reads the page's font variables
 // (--font-sans, --font-mono, set by next/font in app/layout.tsx) when there is
 // a document; an export should await document.fonts.ready before its first
 // frame. Without a video (demo mode, a clip not loaded yet) the clip is a dark
 // gradient.
 
-import type { CreatorProfile } from '@/lib/data/profile';
+import type { CreatorProfile, EndCardLayout } from '@/lib/data/profile';
 import type { ReadResult, ReelDoc, ReelDraft, ReelLayer, SafeArea, Street } from './types';
+import { BLURRED, PX, animState, bgMotion, designFor, normalizeDesign, overlayOf, type BgFx, type CardBg, type CardElement, type CardExtra, type CardPlace, type EndCardDesign } from './end-card';
 import { actionLabel, boardAt, equityAt, seats, streetAt } from './hand';
 import { FRAME_H, FRAME_W, coverage, safeFor, zonesOf, type Rect } from './platforms';
 
 export { FRAME_H, FRAME_W };
 
-/** What the renderer reads of the creator profile. */
-export type RenderProfile = Pick<CreatorProfile, 'handle' | 'platforms' | 'cta' | 'primary' | 'secondary' | 'endCard' | 'badgeOn'>;
+/** What the renderer reads of the creator profile. The end card's design, avatar and style kit are optional: a card without them draws as it always has. */
+export type RenderProfile = Pick<CreatorProfile, 'handle' | 'platforms' | 'cta' | 'primary' | 'secondary' | 'endCard' | 'badgeOn'>
+    & Partial<Pick<CreatorProfile, 'avatarUrl' | 'endCardDesign'>>
+    & { /** The style kit the end card is drawn in, when its design names one: piece name → public PNG URL ("endcard", "mascot", …). */ kit?: { id: string; pieces: Record<string, string> } | null };
 
 /** What the renderer reads of a draft. */
 export type RenderDraft = Pick<ReelDraft, 'read' | 'doc' | 'clipDuration'>;
@@ -83,9 +90,16 @@ export function clipLength(draft: Pick<ReelDraft, 'clipDuration'>, video?: HTMLV
     return 20;
 }
 
-/** The whole reel: the clip, then the end card when the doc has one. */
-export function reelLength(draft: Pick<ReelDraft, 'doc'>, clip: number): number {
-    return clip + (draft.doc.endCard ? Math.max(0, draft.doc.endCardSeconds) : 0);
+/**
+ * The whole reel: the clip, then the end card when the doc has one — as long
+ * as its design says once there is one (the reel's own or the brand's), else
+ * the doc's endCardSeconds, so reels from before the end card editor keep
+ * their length.
+ */
+export function reelLength(draft: Pick<ReelDraft, 'doc'>, clip: number, profile: Pick<RenderProfile, 'endCardDesign'> | null): number {
+    if (!draft.doc.endCard) return clip;
+    const design = draft.doc.endCardDesign ?? profile?.endCardDesign;
+    return clip + (design ? normalizeDesign(design).duration : Math.max(0, draft.doc.endCardSeconds));
 }
 
 // ── Fonts and colours ─────────────────────────────────────────────────
@@ -154,7 +168,7 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
     ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (o.t >= clip && o.draft.doc.endCard) {
-        paintEndCard(ctx, o.profile, o.t - clip, o.video ?? null, f);
+        paintEndCard(ctx, o.profile, cardDesign(o.draft.doc, o.profile), o.t - clip, o.video ?? null, f);
     } else {
         const t = Math.min(o.t, clip - 0.001);
         drawClip(ctx, o.video ?? null);
@@ -169,14 +183,14 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
 
 /**
  * The end card alone at `t` seconds into it, for a preview of the creator's
- * card (Brand kit). Over `video`'s current frame when given, else a dark
- * gradient.
+ * card (Brand kit), drawn from the profile's design. Over `video`'s current
+ * frame when given, else a dark gradient.
  */
 export function drawEndCard(ctx: Ctx, o: { profile: RenderProfile; t: number; scale: number; video?: HTMLVideoElement | null }): void {
     ctx.save();
     ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    paintEndCard(ctx, o.profile, o.t, o.video ?? null, fonts());
+    paintEndCard(ctx, o.profile, cardDesign({}, o.profile), o.t, o.video ?? null, fonts());
     ctx.restore();
 }
 
@@ -409,7 +423,7 @@ function drawRunout(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number): Rect {
 
 interface TextLayout { lines: string[]; size: number; padX: number; padY: number; lineH: number; w: number; h: number; cx: number; cy: number }
 
-function wrap(ctx: Ctx, text: string, maxW: number): string[] {
+function wrap(ctx: Ctx, text: string, maxW: number, max = 3): string[] {
     const words = text.split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let line = '';
@@ -423,9 +437,9 @@ function wrap(ctx: Ctx, text: string, maxW: number): string[] {
         }
     }
     if (line) lines.push(line);
-    if (lines.length > 3) {
-        const kept = lines.slice(0, 3);
-        kept[2] = `${kept[2].replace(/\s*\S+$/, '')}…`;
+    if (lines.length > max) {
+        const kept = lines.slice(0, max);
+        kept[max - 1] = `${kept[max - 1].replace(/\s*\S+$/, '')}…`;
         return kept;
     }
     return lines.length ? lines : [''];
@@ -606,9 +620,13 @@ function picture(src: string): HTMLImageElement | null {
     return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-/** Resolves once every picture on the reel has loaded or failed: an export waits for it before its first frame. */
-export function loadImages(doc: ReelDoc): Promise<void> {
-    const srcs = [...new Set(doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])))];
+/**
+ * Resolves once every picture on the reel — and, given the profile, on its end
+ * card — has loaded or failed: an export waits for it before its first frame.
+ */
+export function loadImages(doc: ReelDoc, profile?: RenderProfile): Promise<void> {
+    const card = profile && doc.endCard ? cardPictures(profile, cardDesign(doc, profile)) : [];
+    const srcs = [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...card])];
     return Promise.all(srcs.map((src) => {
         picture(src);
         const img = pictures.get(src);
@@ -714,135 +732,650 @@ function drawWatermark(ctx: Ctx, f: ReturnType<typeof fonts>) {
 
 // ── End card ──────────────────────────────────────────────────────────
 
+/** Where one of the end card's parts or extras is on the frame, as fractions of it: `id` is a CardElement or "extra:<id>". */
+export interface CardBox extends Rect { id: string }
+
+export interface CardFrameOptions {
+    profile: RenderProfile;
+    design: EndCardDesign;
+    /** Seconds into the end card; undefined draws every part at rest (the editor's paused stage). */
+    t: number | undefined;
+    /** The clip, at its last frame, for the layouts that show it behind the card. */
+    video?: HTMLVideoElement | null;
+    /** Canvas pixels per frame pixel: canvas.width / 1080. */
+    scale: number;
+    /** That platform's zones over the card (the end card editor's safe-area switch). */
+    safeArea?: SafeArea;
+}
+
 /**
- * The creator's end card at `et` seconds in, over the clip's last frame. Every
- * layout shows the same things — avatar, @handle, call to action, the line —
- * inside Instagram's safe area like the phone's (components/hand/end-card.tsx).
- * Spotlight, brand, gradient and neon have their own look; the phone's other
- * layouts fall back to spotlight here.
+ * The end card alone, as the end card editor draws it: the background, the
+ * layout's parts as the design animates and places them, its extras. Returns
+ * the box of every part and extra showing, at its place and at rest, top last,
+ * for picking and outlining; a deleted part has none.
  */
-function paintEndCard(ctx: Ctx, p: RenderProfile, et: number, video: HTMLVideoElement | null, f: ReturnType<typeof fonts>) {
-    const layout = p.endCard === 'brand' || p.endCard === 'gradient' || p.endCard === 'neon' || p.endCard === 'black' ? p.endCard : 'spotlight';
-    const fadeIn = easeOut(et / 0.35);
+export function drawCardFrame(ctx: Ctx, o: CardFrameOptions): CardBox[] {
+    const f = fonts();
+    ctx.save();
+    ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const boxes = paintEndCard(ctx, o.profile, o.design, o.t, o.video ?? null, f);
+    if (o.safeArea && o.safeArea !== 'off') drawSafeArea(ctx, o.safeArea, boxes, f);
+    ctx.restore();
+    return boxes;
+}
+
+/** The design a reel's end card is drawn from: the reel's own copy, else the brand's, else what every card did before the editor. */
+export function cardDesign(doc: Pick<ReelDoc, 'endCardDesign'>, profile: Pick<RenderProfile, 'endCardDesign'>): EndCardDesign {
+    return designFor({ endCardDesign: profile.endCardDesign ?? null }, doc.endCardDesign);
+}
+
+/** The drawn background behind the card: the design's own art, else its style kit's end card art when that kit is the profile's. */
+function artOf(p: RenderProfile, d: EndCardDesign): string | null {
+    if (d.art) return d.art;
+    return d.kitId && p.kit?.id === d.kitId ? p.kit.pieces.endcard ?? null : null;
+}
+
+/** An extra's picture: its style kit piece when that kit is the profile's, else its upload. */
+function extraSrc(p: RenderProfile, x: CardExtra): string | null {
+    const piece = x.kitPiece && p.kit?.id === x.kitPiece.kitId ? p.kit.pieces[x.kitPiece.piece] : undefined;
+    return piece ?? x.uri ?? null;
+}
+
+/** Every picture the card can show, for an export to load before its first frame. */
+function cardPictures(p: RenderProfile, d: EndCardDesign): string[] {
+    const srcs = [p.avatarUrl, artOf(p, d), ...d.extras.map((x) => (x.kind === 'image' ? extraSrc(p, x) : null))];
+    return srcs.filter((s): s is string => !!s);
+}
+
+/** What the card's painters share: the canvas, the creator, the fonts, and canvas pixels per frame pixel (shadows and blur don't scale with the transform). */
+interface Pen { ctx: Ctx; p: RenderProfile; f: ReturnType<typeof fonts>; k: number }
+
+/** One of the card's own parts where its layout puts it, at rest, in frame pixels; `paint` draws it there with `chars` of its text typed (null: all of it). */
+interface Part { id: CardElement; rect: Rect; length: number; paint: (chars: number | null) => void }
+
+/** A layout laid out: its parts, top last, and what it draws behind them that never moves (Card's card, Lower's bar, Split's panel, Poster's rule). */
+interface Laid { parts: Part[]; panel?: () => void }
+
+/** A text's shadow or glow, in frame pixels; neon draws its text twice for a stronger glow. */
+interface Glow { color: string; blur: number; dy?: number; twice?: boolean }
+
+/** The button: filled, or (neon) outlined, its text in `ink`. */
+interface Button { bg?: string; outline?: string; ink: string; radius: number; glow?: Glow }
+
+const NO_PLACE: CardPlace = { dx: 0, dy: 0, scale: 1 };
+const TAU = Math.PI * 2;
+/** Instagram's story ring, bottom left to top right: the avatar's ring where the layout gives none. */
+const STORY_RING = ['#F9CE34', '#EE2A7B', '#6228D7'];
+// The phone's text shadows (end-card.tsx s.shadow, glow(), s.extra).
+const SHADOW: Glow = { color: 'rgba(0, 0, 0, 0.45)', blur: 6 * PX, dy: PX };
+const EXTRA_SHADOW: Glow = { color: 'rgba(0, 0, 0, 0.5)', blur: 6 * PX, dy: PX };
+const glowOf = (color: string): Glow => ({ color, blur: 14 * PX, twice: true });
+
+/**
+ * The creator's end card `t` seconds in (undefined: at rest) over the clip's
+ * last frame, as the phone draws it (components/hand/end-card.tsx and
+ * end-card-bg.tsx) at 3×: the backdrop — the drawn art or the style kit's,
+ * else the frame, blurred where the layout wants it — under the design's
+ * camera move; the layout's own layer; its parts as they animate and are
+ * placed; the effects; the extras. Every layout keeps the avatar, @handle and
+ * button inside Instagram's safe area. Returns each part's and extra's box,
+ * top last.
+ */
+function paintEndCard(ctx: Ctx, p: RenderProfile, d: EndCardDesign, t: number | undefined, video: HTMLVideoElement | null, f: ReturnType<typeof fonts>): CardBox[] {
+    const layout: EndCardLayout = LAYOUTS[p.endCard] ? p.endCard : 'spotlight';
+    const m = ctx.getTransform();
+    const pen: Pen = { ctx, p, f, k: Math.hypot(m.a, m.b) || 1 };
+    const artSrc = artOf(p, d);
+    const art = artSrc ? picture(artSrc) : null;
+    // The card comes in over the clip's last frame; its parts then as the design has them.
+    const enter = t === undefined ? 1 : easeOut(t / 0.35);
+    const boxes: CardBox[] = [];
+    ctx.save();
     drawClip(ctx, video);
-    ctx.save();
-    ctx.globalAlpha = fadeIn;
-    if (layout === 'spotlight') {
-        drawClip(ctx, video, 'blur(28px)');
-        ctx.fillStyle = 'rgba(8, 9, 16, 0.5)';
-        ctx.fillRect(0, 0, W, H);
-    } else if (layout === 'black') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-    } else if (layout === 'brand') {
-        ctx.fillStyle = p.primary;
-        ctx.fillRect(0, 0, W, H);
-    } else if (layout === 'gradient') {
-        const g = ctx.createLinearGradient(0, 0, W, H);
-        g.addColorStop(0, p.primary);
-        g.addColorStop(1, p.secondary);
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, W, H);
-    } else {
-        ctx.fillStyle = '#05060A';
-        ctx.fillRect(0, 0, W, H);
-        const glow = ctx.createRadialGradient(W / 2, H * 0.36, 0, W / 2, H * 0.36, W * 0.7);
-        glow.addColorStop(0, alpha(p.primary, 0.28));
-        glow.addColorStop(1, alpha(p.primary, 0));
-        ctx.fillStyle = glow;
-        ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = enter;
+    drawBackdrop(pen, layout, d, t ?? 0, art, video);
+    drawLayer(pen, layout, overlayOf(layout, d) ?? 0, !!art);
+    const laid = LAYOUTS[layout](pen);
+    laid.panel?.();
+    ctx.globalAlpha = 1;
+
+    for (const part of laid.parts) {
+        // A deleted part keeps its room, so the rest stay put; it just isn't drawn.
+        if (d.hidden.includes(part.id)) continue;
+        const st = animState(d.anims[part.id], t, d.duration, part.length);
+        const pl = d.places[part.id] ?? NO_PLACE;
+        const r = part.rect, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        const s = st.scale * pl.scale;
+        if (st.opacity > 0 && s > 0) {
+            ctx.save();
+            ctx.globalAlpha = st.opacity;
+            ctx.translate(cx + (pl.dx + st.translateX) * PX, cy + (pl.dy + st.translateY) * PX);
+            ctx.scale(s, s);
+            ctx.rotate((st.rotate * Math.PI) / 180);
+            ctx.translate(-cx, -cy);
+            part.paint(st.chars);
+            ctx.restore();
+        }
+        const w = r.w * pl.scale, h = r.h * pl.scale;
+        boxes.push({ id: part.id, ...frac({ x: cx + pl.dx * PX - w / 2, y: cy + pl.dy * PX - h / 2, w, h }) });
     }
+
+    ctx.globalAlpha = enter;
+    drawAmbient(pen, d.bg, t ?? 0);
+    ctx.globalAlpha = 1;
+    for (const x of d.extras) boxes.push(paintExtra(pen, x, d, t));
     ctx.restore();
+    return boxes;
+}
 
-    const on = onColor(p.primary);
-    const look = {
-        spotlight: { avatarFill: p.primary, ring: '#FFFFFF', handle: '#FFFFFF', ctaBg: p.primary, ctaInk: onColor(p.primary), line: p.secondary, outline: false, glow: false },
-        black: { avatarFill: p.primary, ring: '#FFFFFF', handle: '#FFFFFF', ctaBg: p.primary, ctaInk: onColor(p.primary), line: p.secondary, outline: false, glow: false },
-        brand: { avatarFill: p.secondary, ring: on, handle: on, ctaBg: p.secondary, ctaInk: onColor(p.secondary), line: alpha(on, 0.85), outline: false, glow: false },
-        gradient: { avatarFill: '#FFFFFF', ring: '#FFFFFF', handle: '#FFFFFF', ctaBg: '#FFFFFF', ctaInk: p.primary, line: '#FFFFFF', outline: false, glow: false },
-        neon: { avatarFill: '#0E0F18', ring: p.primary, handle: p.primary, ctaBg: 'transparent', ctaInk: p.secondary, line: 'rgba(255, 255, 255, 0.75)', outline: true, glow: true },
-    }[layout];
+/** A picture cover-cropped into a box (contentFit "cover"). */
+function drawCover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const s = Math.max(w / iw, h / ih);
+    const sw = w / s, sh = h / s;
+    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+}
 
-    // Each element comes in after the one before it.
-    const step = (delay: number) => { const k = easeOut((et - delay) / 0.4); return { a: k, dy: (1 - k) * 40 }; };
-    const handle = p.handle ? `@${p.handle.replace(/^@/, '')}` : '';
-    let y = H * 0.27;
-    const d = 320;
+/** A picture fitted whole inside a box (contentFit "contain"). */
+function drawContain(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+    const s = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
 
-    const av = step(0.05);
+/** What's behind the card: the art, else the clip's last frame (blurred for the layouts that blur it), under the design's camera move. */
+function drawBackdrop(pen: Pen, layout: EndCardLayout, d: EndCardDesign, t: number, art: HTMLImageElement | null, video: HTMLVideoElement | null) {
+    const m = bgMotion(d.bg, t, d.duration);
+    const blur = !art && BLURRED.includes(layout);
+    // The sharp frame is already there.
+    if (!art && !blur && m.scale === 1 && !m.x && !m.y) return;
+    const { ctx } = pen;
+    // Grown enough that a pan or a shake never shows an edge.
+    const s = Math.max(m.scale, 1 + (2 * Math.abs(m.x) * PX) / W, 1 + (2 * Math.abs(m.y) * PX) / H);
     ctx.save();
-    ctx.globalAlpha = av.a;
-    if (look.glow) { ctx.shadowColor = p.primary; ctx.shadowBlur = 40; }
-    const s = 0.8 + 0.2 * easeBack((et - 0.05) / 0.45);
-    ctx.translate(W / 2, y + d / 2);
+    ctx.translate(W / 2 + m.x * PX, H / 2 + m.y * PX);
     ctx.scale(s, s);
-    avatar(ctx, 0, 0, d, p.handle, look.avatarFill, f, look.ring);
+    ctx.translate(-W / 2, -H / 2);
+    if (art) drawCover(ctx, art, 0, 0, W, H);
+    else drawClip(ctx, video, blur ? `blur(${Math.round(28 * pen.k)}px)` : undefined);
     ctx.restore();
-    y += d + 104;
+}
 
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    if (handle) {
-        const hs = step(0.18);
-        ctx.save();
-        ctx.globalAlpha = hs.a;
-        let size = 96;
-        ctx.font = font(800, size, f.sans);
-        while (size > 48 && ctx.measureText(handle).width > W * 0.8) { size -= 4; ctx.font = font(800, size, f.sans); }
-        ctx.fillStyle = look.handle;
-        if (look.glow) { ctx.shadowColor = p.primary; ctx.shadowBlur = 36; }
-        else if (layout === 'gradient') { ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'; ctx.shadowBlur = 16; }
-        ctx.fillText(handle, W / 2, y + hs.dy);
-        if (look.glow) ctx.fillText(handle, W / 2, y + hs.dy);
-        ctx.restore();
-        y += 110;
+/**
+ * The layout's own layer: the shade over the frame or the art, or a filled
+ * layout's colour — all of it over the frame, the overlay's share of it over
+ * art. Lower and Split cover nothing.
+ */
+function drawLayer(pen: Pen, layout: EndCardLayout, dim: number, art: boolean) {
+    const { ctx, p } = pen;
+    let fill: string | CanvasGradient;
+    let share = art ? dim : 1;
+    switch (layout) {
+        case 'spotlight': case 'card': case 'poster': fill = '#080910'; share = dim; break;
+        case 'black': fill = '#000000'; break;
+        case 'brand': fill = p.primary; break;
+        case 'gradient': {
+            const g = ctx.createLinearGradient(0, 0, W, H);
+            g.addColorStop(0, p.primary);
+            g.addColorStop(1, p.secondary);
+            fill = g;
+            break;
+        }
+        case 'neon': fill = '#05060A'; break;
+        default: return;
     }
+    if (share <= 0) return;
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * share;
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a;
+}
 
+// ── End card: text and parts ──
+
+/** A text set in lines: the full text, its font and letter spacing, the lines, their height, the widest line and the width it was set in. */
+interface Block { text: string; font: string; spacing: number; lines: string[]; sep: number; lineH: number; w: number; h: number; maxW: number }
+
+/** Letter spacing in frame pixels where the browser draws it; elsewhere the text simply sets a touch tighter or looser. */
+function track(ctx: Ctx, px: number) {
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
+}
+
+/** A word too long for one line (a handle) broken wherever the line is full. */
+function breakChars(ctx: Ctx, text: string, maxW: number): string[] {
+    if (ctx.measureText(text).width <= maxW) return [text];
+    const lines: string[] = [];
+    let line = '';
+    for (const ch of text) {
+        if (line && ctx.measureText(line + ch).width > maxW) { lines.push(line); line = ch; } else line += ch;
+    }
+    if (line) lines.push(line);
+    return lines;
+}
+
+/**
+ * `text` set at `size` frame pixels in at most `lines` lines of `maxW`, broken
+ * between words (or anywhere, `chars`: a handle). `fit` shrinks it until it
+ * fits, like the phone's adjustsFontSizeToFit; otherwise what doesn't fit is
+ * cut with an ellipsis. Its lines keep the height of the size asked for.
+ */
+function block(ctx: Ctx, f: ReturnType<typeof fonts>, text: string, o: { size: number; weight: number; spacing?: number; maxW: number; lines?: number; fit?: boolean; chars?: boolean; lineH?: number }): Block {
+    const max = o.lines ?? 1, spacing = o.spacing ?? 0;
+    track(ctx, spacing);
+    let size = o.size, lines: string[];
+    for (;;) {
+        ctx.font = font(o.weight, size, f.sans);
+        lines = o.chars ? breakChars(ctx, text, o.maxW) : wrap(ctx, text, o.maxW, Infinity);
+        const fits = lines.length <= max && lines.every((l) => ctx.measureText(l).width <= o.maxW);
+        if (fits || !o.fit || size <= o.size * 0.4) break;
+        size *= 0.94;
+    }
+    if (lines.length > max) {
+        lines = lines.slice(0, max);
+        const last = lines[max - 1];
+        lines[max - 1] = `${o.chars ? last.slice(0, -1) : last.replace(/\s*\S+$/, '') || last}…`;
+    }
+    const w = Math.min(o.maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)));
+    const lineH = o.size * (o.lineH ?? 1.2);
+    return { text, font: ctx.font, spacing, lines, sep: o.chars ? 0 : 1, lineH, w, h: lines.length * lineH, maxW: o.maxW };
+}
+
+/** Draws a block from `top`, centred on `x` or starting at it. A line still typing keeps its place, drawn from where its full width starts. */
+function paintBlock(pen: Pen, b: Block, x: number, top: number, align: 'center' | 'left', color: string, chars: number | null, glow?: Glow) {
+    const { ctx, k } = pen;
+    ctx.font = b.font;
+    track(ctx, b.spacing);
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'middle';
+    if (glow) {
+        ctx.shadowColor = glow.color;
+        ctx.shadowBlur = glow.blur * k;
+        ctx.shadowOffsetY = (glow.dy ?? 0) * k;
+    }
+    let left = chars ?? Infinity;
+    b.lines.forEach((line, i) => {
+        const shown = line.slice(0, Math.max(0, left));
+        left -= line.length + b.sep;
+        if (!shown) return;
+        const typing = shown.length < line.length;
+        ctx.textAlign = align === 'center' && !typing ? 'center' : 'left';
+        const lx = align === 'center' && typing ? x - Math.min(b.maxW, ctx.measureText(line).width) / 2 : x;
+        const y = top + b.lineH * (i + 0.5);
+        ctx.fillText(shown, lx, y, b.maxW);
+        if (glow?.twice) ctx.fillText(shown, lx, y, b.maxW);
+    });
+}
+
+function textPart(pen: Pen, id: CardElement, b: Block, x: number, top: number, align: 'center' | 'left', color: string, glow?: Glow): Part {
+    return {
+        id, length: b.text.length,
+        rect: { x: align === 'center' ? x - b.w / 2 : x, y: top, w: b.w, h: b.h },
+        paint: (chars) => paintBlock(pen, b, x, top, align, color, chars, glow),
+    };
+}
+
+function buttonPart(pen: Pen, b: Block, rect: Rect, look: Button): Part {
+    return {
+        id: 'cta', rect, length: b.text.length,
+        paint: (chars) => {
+            const { ctx } = pen;
+            ctx.beginPath();
+            if (look.outline) {
+                const lw = 2 * PX;
+                ctx.roundRect(rect.x + lw / 2, rect.y + lw / 2, rect.w - lw, rect.h - lw, look.radius);
+                ctx.lineWidth = lw;
+                ctx.strokeStyle = look.outline;
+                ctx.stroke();
+            } else {
+                ctx.roundRect(rect.x, rect.y, rect.w, rect.h, look.radius);
+                ctx.fillStyle = look.bg ?? '#FFFFFF';
+                ctx.fill();
+            }
+            paintBlock(pen, b, rect.x + rect.w / 2, rect.y + (rect.h - b.h) / 2, 'center', look.ink, chars, look.glow);
+        },
+    };
+}
+
+function facePart(pen: Pen, cx: number, cy: number, size: number, ring: string | null, fill: string): Part {
+    return { id: 'avatar', length: 0, rect: { x: cx - size / 2, y: cy - size / 2, w: size, h: size }, paint: () => drawFace(pen, cx, cy, size, ring, fill) };
+}
+
+/**
+ * The phone's Avatar (components/hand/reel-overlay.tsx): a ring in the
+ * layout's colour (else Instagram's story gradient), a dark gap, and the photo
+ * in it — or, without one or until it has loaded, the initial on `fill`.
+ */
+function drawFace(pen: Pen, cx: number, cy: number, size: number, ring: string | null, fill: string) {
+    const { ctx, p, f } = pen;
+    const width = Math.max(2.5 * PX, size * 0.055), gap = Math.max(2 * PX, size * 0.045);
+    const inner = size - 2 * (width + gap);
+    ctx.beginPath();
+    ctx.arc(cx, cy, size / 2, 0, TAU);
+    if (ring) {
+        ctx.fillStyle = ring;
+    } else {
+        const g = ctx.createLinearGradient(cx - size / 2, cy + size / 2, cx + size / 2, cy - size / 2);
+        STORY_RING.forEach((c, i) => g.addColorStop(i / (STORY_RING.length - 1), c));
+        ctx.fillStyle = g;
+    }
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, size / 2 - width, 0, TAU);
+    ctx.fillStyle = '#0A0A0A';
+    ctx.fill();
+    const img = p.avatarUrl ? picture(p.avatarUrl) : null;
+    if (!img) { avatar(ctx, cx, cy, inner, p.handle, fill, f); return; }
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, inner / 2, 0, TAU);
+    ctx.clip();
+    drawCover(ctx, img, cx - inner / 2, cy - inner / 2, inner, inner);
+    ctx.restore();
+}
+
+/** "@felix", or nothing without a handle (its room stays). */
+function handleOf(p: RenderProfile): string {
+    const h = p.handle.replace(/^@/, '').trim();
+    return h ? `@${h}` : '';
+}
+
+// ── End card: layouts ──
+// Each is the phone's (end-card.tsx), its 360×640 canvas pixels times PX.
+
+/** The column the centred layouts share (the phone's Centred): avatar, @handle, button, line, from `top` down. */
+function column(pen: Pen, o: { top: number; face: number; gap: number; handle: number; ring: string | null; fill: string; ink: string; button: Omit<Button, 'radius'>; line: string; shadow?: Glow; glow?: Glow }): Laid {
+    const { ctx, p, f } = pen;
+    const cx = W / 2, maxW = W - 60 * PX;
+    const parts: Part[] = [facePart(pen, cx, o.top + o.face / 2, o.face, o.ring, o.fill)];
+    let y = o.top + o.face + o.gap + 6 * PX;
+    const handle = handleOf(p);
+    const hb = block(ctx, f, handle || '@', { size: o.handle * PX, weight: 800, spacing: -0.6 * PX, maxW, fit: true });
+    if (handle) parts.push(textPart(pen, 'handle', hb, cx, y, 'center', o.ink, o.glow ?? o.shadow));
+    y += hb.h + o.gap;
     const cta = p.cta.trim().toUpperCase();
     if (cta) {
-        const cs = step(0.32);
-        ctx.save();
-        ctx.globalAlpha = cs.a;
-        ctx.font = font(700, 46, f.sans);
-        const tw = Math.min(W * 0.78, ctx.measureText(cta).width);
-        const bw = tw + 84, bh = 104;
-        const bx = W / 2 - bw / 2, by = y + cs.dy;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, 26);
-        if (look.outline) {
-            ctx.lineWidth = 6;
-            ctx.strokeStyle = p.secondary;
-            ctx.shadowColor = p.secondary;
-            ctx.shadowBlur = 30;
-            ctx.stroke();
-        } else {
-            ctx.fillStyle = look.ctaBg;
-            ctx.fill();
-        }
-        ctx.fillStyle = look.ctaInk;
-        if (look.glow) { ctx.shadowColor = p.secondary; ctx.shadowBlur = 24; }
-        else ctx.shadowColor = 'transparent';
-        ctx.fillText(cta, W / 2, by + bh / 2 + 2, W * 0.78);
-        ctx.restore();
-        y += bh + 56;
+        const b = block(ctx, f, cta, { size: 17 * PX, weight: 700, spacing: 0.3 * PX, maxW: maxW - 28 * PX, lines: 2 });
+        const w = b.w + 28 * PX, h = b.h + 14 * PX;
+        parts.push(buttonPart(pen, b, { x: cx - w / 2, y, w, h }, { ...o.button, radius: 8 * PX }));
+        y += h + o.gap;
     }
-
     const line = p.platforms.trim().toUpperCase();
     if (line) {
-        const ls = step(0.44);
+        const b = block(ctx, f, line, { size: 14 * PX, weight: 700, spacing: 0.4 * PX, maxW, lines: 2 });
+        parts.push(textPart(pen, 'line', b, cx, y + 4 * PX, 'center', o.line, o.shadow));
+    }
+    return { parts };
+}
+
+const COLUMN = { top: 0.27 * H, face: 124 * PX, gap: 14 * PX, handle: 32 };
+
+/** A white profile card over the blurred frame, the avatar over its top edge, the button full width like a follow button. */
+function cardLayout(pen: Pen): Laid {
+    const { ctx, p, f } = pen;
+    const x = 30 * PX, w = W - 60 * PX, top = 0.33 * H, pad = 22 * PX, inner = w - 2 * pad, cx = W / 2;
+    const parts: Part[] = [facePart(pen, cx, top, 116 * PX, null, p.primary)];
+    let y = top + 66 * PX;
+    const handle = handleOf(p);
+    const hb = block(ctx, f, handle || '@', { size: 27 * PX, weight: 800, spacing: -0.6 * PX, maxW: inner, fit: true });
+    if (handle) parts.push(textPart(pen, 'handle', hb, cx, y, 'center', '#11142A'));
+    y += hb.h;
+    const line = p.platforms.trim().toUpperCase();
+    if (line) {
+        const b = block(ctx, f, line, { size: 12 * PX, weight: 700, spacing: 0.4 * PX, maxW: inner, lines: 2 });
+        parts.push(textPart(pen, 'line', b, cx, y + 8 * PX, 'center', '#6B7088'));
+        y += 8 * PX + b.h;
+    }
+    const cta = p.cta.trim().toUpperCase();
+    if (cta) {
+        const b = block(ctx, f, cta, { size: 17 * PX, weight: 700, spacing: 0.3 * PX, maxW: inner - 28 * PX, lines: 2 });
+        const r = { x: x + pad, y: y + 18 * PX, w: inner, h: b.h + 22 * PX };
+        parts.push(buttonPart(pen, b, r, { bg: p.primary, ink: onColor(p.primary), radius: 14 * PX }));
+        y = r.y + r.h;
+    }
+    // The avatar sits over the card's top edge, drawn after it.
+    const h = y + pad - top;
+    return { parts, panel: () => { ctx.beginPath(); ctx.roundRect(x, top, w, h, 26 * PX); ctx.fillStyle = '#FFFFFF'; ctx.fill(); } };
+}
+
+/** The frame stays sharp; a bar low on it with the avatar, the handle and line beside it, the button under them. */
+function lowerLayout(pen: Pen): Laid {
+    const { ctx, p, f } = pen;
+    const x = 18 * PX, w = W - 36 * PX, top = 0.555 * H, pad = 14 * PX, inner = w - 2 * pad, face = 58 * PX;
+    const colX = x + pad + face + 12 * PX, colW = inner - face - 12 * PX;
+    const handle = handleOf(p);
+    const hb = block(ctx, f, handle || '@', { size: 23 * PX, weight: 800, spacing: -0.6 * PX, maxW: colW, fit: true });
+    const line = p.platforms.trim().toUpperCase();
+    const lb = line ? block(ctx, f, line, { size: 11 * PX, weight: 700, spacing: 0.4 * PX, maxW: colW, lines: 2 }) : null;
+    const colH = hb.h + (lb ? 2 * PX + lb.h : 0);
+    const rowTop = top + pad, rowH = Math.max(face, colH), colTop = rowTop + (rowH - colH) / 2;
+    const parts: Part[] = [facePart(pen, x + pad + face / 2, rowTop + rowH / 2, face, null, p.primary)];
+    if (handle) parts.push(textPart(pen, 'handle', hb, colX, colTop, 'left', '#FFFFFF'));
+    if (lb) parts.push(textPart(pen, 'line', lb, colX, colTop + hb.h + 2 * PX, 'left', p.secondary));
+    let y = rowTop + rowH;
+    const cta = p.cta.trim().toUpperCase();
+    if (cta) {
+        const b = block(ctx, f, cta, { size: 17 * PX, weight: 700, spacing: 0.3 * PX, maxW: inner - 28 * PX, lines: 2 });
+        const r = { x: x + pad, y: y + 12 * PX, w: inner, h: b.h + 14 * PX };
+        parts.push(buttonPart(pen, b, r, { bg: p.primary, ink: onColor(p.primary), radius: 10 * PX }));
+        y = r.y + r.h;
+    }
+    const h = y + pad - top;
+    return { parts, panel: () => { ctx.beginPath(); ctx.roundRect(x, top, w, h, 20 * PX); ctx.fillStyle = 'rgba(10, 10, 12, 0.82)'; ctx.fill(); } };
+}
+
+/** Type first, left-aligned: the line, the handle huge, a rule in the primary colour, the call to action, the avatar small. */
+function posterLayout(pen: Pen): Laid {
+    const { ctx, p, f } = pen;
+    const x = 28 * PX, w = W - 74 * PX, gap = 10 * PX;
+    const parts: Part[] = [];
+    let y = 0.2 * H;
+    const line = p.platforms.trim().toUpperCase();
+    if (line) {
+        const b = block(ctx, f, line, { size: 13 * PX, weight: 700, spacing: 0.4 * PX, maxW: w, lines: 2 });
+        parts.push(textPart(pen, 'line', b, x, y, 'left', p.secondary));
+        y += b.h + gap;
+    }
+    const handle = handleOf(p).toUpperCase();
+    const hb = block(ctx, f, handle || '@', { size: 48 * PX, weight: 800, spacing: -1.5 * PX, maxW: w, lines: 2, fit: true, chars: true, lineH: 52 / 48 });
+    if (handle) parts.push(textPart(pen, 'handle', hb, x, y, 'left', '#FFFFFF'));
+    y += hb.h + gap;
+    const rule = y + 4 * PX;
+    y = rule + 10 * PX + gap;
+    const cta = p.cta.trim().toUpperCase();
+    if (cta) {
+        const b = block(ctx, f, cta, { size: 25 * PX, weight: 800, spacing: -0.2 * PX, maxW: w, lines: 3, lineH: 29 / 25 });
+        parts.push(textPart(pen, 'cta', b, x, y, 'left', '#FFFFFF'));
+        y += b.h + gap;
+    }
+    const face = 64 * PX;
+    parts.push(facePart(pen, x + face / 2, y + 18 * PX + face / 2, face, null, p.primary));
+    return { parts, panel: () => { ctx.beginPath(); ctx.roundRect(x, rule, 64 * PX, 6 * PX, 3 * PX); ctx.fillStyle = p.primary; ctx.fill(); } };
+}
+
+const LAYOUTS: Record<EndCardLayout, (pen: Pen) => Laid> = {
+    // The last frame, blurred and dimmed; the avatar in the story ring, the handle, the button.
+    spotlight: (pen) => column(pen, { ...COLUMN, ring: null, fill: pen.p.primary, ink: '#FFFFFF', button: { bg: pen.p.primary, ink: onColor(pen.p.primary) }, line: pen.p.secondary }),
+    // The same on black, as creators cut it by hand.
+    black: (pen) => column(pen, { ...COLUMN, ring: null, fill: pen.p.primary, ink: '#FFFFFF', button: { bg: pen.p.primary, ink: onColor(pen.p.primary) }, line: pen.p.secondary }),
+    // The whole frame in the primary colour; the button in the secondary.
+    brand: (pen) => {
+        const { primary, secondary } = pen.p, on = onColor(primary);
+        return column(pen, { ...COLUMN, ring: on, fill: secondary, ink: on, button: { bg: secondary, ink: onColor(secondary) }, line: alpha(on, 0.85) });
+    },
+    // Primary into secondary, corner to corner; a white button.
+    gradient: (pen) => column(pen, { ...COLUMN, ring: '#FFFFFF', fill: pen.p.primary, ink: '#FFFFFF', button: { bg: '#FFFFFF', ink: onColor('#FFFFFF') }, line: '#FFFFFF', shadow: SHADOW }),
+    card: cardLayout,
+    lower: lowerLayout,
+    poster: posterLayout,
+    // The frame on top, sharp; the bottom half in the primary colour with the avatar on the seam.
+    split: (pen) => {
+        const { ctx } = pen, { primary, secondary } = pen.p, on = onColor(primary);
+        const laid = column(pen, { top: H / 2 - 58 * PX, face: 116 * PX, gap: 12 * PX, handle: 30, ring: on, fill: secondary, ink: on, button: { bg: secondary, ink: onColor(secondary) }, line: alpha(on, 0.85) });
+        return { ...laid, panel: () => { ctx.fillStyle = primary; ctx.fillRect(0, H / 2, W, H / 2); } };
+    },
+    // Near black, the handle glowing in the primary colour, an outlined button in the secondary.
+    neon: (pen) => {
+        const { primary, secondary } = pen.p;
+        return column(pen, { ...COLUMN, handle: 36, ring: primary, fill: '#14162A', ink: primary, glow: glowOf(primary), button: { outline: secondary, ink: secondary, glow: glowOf(secondary) }, line: 'rgba(255, 255, 255, 0.75)' });
+    },
+};
+
+// ── End card: extras and effects ──
+
+/** A text or picture on top of the card, centred on its point, as its own animation has it; its box is the phone's (extraSize). */
+function paintExtra(pen: Pen, x: CardExtra, d: EndCardDesign, t: number | undefined): CardBox {
+    const { ctx, p, f } = pen;
+    const text = (x.text ?? '').toUpperCase();
+    const st = animState(x.anim, t, d.duration, text.length);
+    const cx = x.x * W, cy = x.y * H;
+    const image = x.kind === 'image';
+    const w = (image ? 150 : 300) * x.scale * PX;
+    const h = image ? w / (x.aspect && x.aspect > 0 ? x.aspect : 1) : 80 * x.scale * PX;
+    const rect = { x: cx - w / 2, y: cy - h / 2, w, h };
+    if (st.opacity > 0 && st.scale > 0) {
         ctx.save();
-        ctx.globalAlpha = ls.a;
-        ctx.font = font(700, 40, f.sans);
-        ctx.fillStyle = look.line;
-        if (layout === 'gradient') { ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'; ctx.shadowBlur = 12; }
-        ctx.fillText(line, W / 2, y + ls.dy, W * 0.8);
+        ctx.globalAlpha = st.opacity;
+        ctx.translate(cx + st.translateX * PX, cy + st.translateY * PX);
+        ctx.scale(st.scale, st.scale);
+        ctx.rotate((st.rotate * Math.PI) / 180);
+        ctx.translate(-cx, -cy);
+        if (image) {
+            const src = extraSrc(p, x);
+            const img = src ? picture(src) : null;
+            if (img) drawContain(ctx, img, rect.x, rect.y, w, h);
+        } else if (text.trim()) {
+            const b = block(ctx, f, text, { size: 26 * x.scale * PX, weight: 800, spacing: 0.2 * PX, maxW: w, lines: 2, fit: true });
+            paintBlock(pen, b, cx, cy - b.h / 2, 'center', x.color ?? '#FFFFFF', st.chars, EXTRA_SHADOW);
+        }
         ctx.restore();
+    }
+    return { id: `extra:${x.id}`, ...frac(rect) };
+}
+
+/** A fixed pseudo-random number in [0, 1) for particle `i` and a salt: the same every frame, so preview and export match. */
+const rand = (i: number, salt: number) => {
+    const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+};
+const frac01 = (v: number) => v - Math.floor(v);
+
+/** How many of each particle at full strength. */
+const FX_COUNT: Record<Exclude<BgFx, 'glow'>, number> = { embers: 34, sparkles: 26, snow: 46, smoke: 9, rain: 40 };
+
+/**
+ * The effects over the art at moment `t` (the phone's Ambient,
+ * components/hand/end-card-bg.tsx): a glow rising from the bottom in the
+ * primary colour, and particles, every one placed and moved from `t` alone.
+ */
+function drawAmbient(pen: Pen, bg: CardBg, t: number) {
+    if (!bg.fx.length) return;
+    const { ctx, p } = pen;
+    const a = ctx.globalAlpha;
+    if (bg.fx.includes('glow')) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+        const g = ctx.createLinearGradient(0, 0.35 * H, 0, H);
+        g.addColorStop(0, alpha(p.primary, 0));
+        g.addColorStop(1, p.primary);
+        ctx.globalAlpha = a * (0.25 + 0.35 * pulse) * (0.5 + bg.strength / 2);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0.35 * H, W, 0.65 * H);
+    }
+    for (const fx of bg.fx) {
+        if (fx === 'glow') continue;
+        const n = Math.max(4, Math.round(FX_COUNT[fx] * (0.35 + bg.strength * 0.65)));
+        for (let i = 0; i < n; i++) particle(pen, fx, i, t, a);
+    }
+    ctx.globalAlpha = a;
+    ctx.shadowColor = 'transparent';
+}
+
+function particle(pen: Pen, fx: Exclude<BgFx, 'glow'>, i: number, t: number, a: number) {
+    const { ctx, k } = pen;
+    const dot = (cx: number, cy: number, d: number, color: string, opacity: number) => {
+        ctx.globalAlpha = a * clamp01(opacity);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, d / 2, 0, TAU);
+        ctx.fill();
+    };
+    switch (fx) {
+        // Rising and swaying, flickering orange to gold.
+        case 'embers': {
+            const y = 1 - frac01(rand(i, 2) + t * (0.06 + rand(i, 1) * 0.1));
+            const x = rand(i, 3) + Math.sin(t * (0.8 + rand(i, 4)) + i) * 0.03;
+            const d = (3 + rand(i, 5) * 6) * PX;
+            const flicker = 0.55 + 0.45 * Math.sin(t * (6 + rand(i, 6) * 6) + i);
+            const color = rand(i, 7) > 0.5 ? '#FFB13B' : '#FF6A1A';
+            ctx.shadowColor = alpha(color, 0.9);
+            ctx.shadowBlur = d * 1.5 * k;
+            dot(x * W + d / 2, y * H + d / 2, d, color, flicker * (y < 0.15 ? y / 0.15 : 1));
+            ctx.shadowColor = 'transparent';
+            return;
+        }
+        // Still points that twinkle in and out.
+        case 'sparkles': {
+            const tw = Math.max(0, Math.sin(t * (2 + rand(i, 1) * 3) + rand(i, 2) * 6.3));
+            if (tw <= 0) return;
+            const d = (4 + rand(i, 3) * 8) * PX;
+            ctx.save();
+            ctx.globalAlpha = a * tw;
+            ctx.translate(rand(i, 4) * W + d / 2, rand(i, 5) * H + d / 2);
+            ctx.rotate(Math.PI / 4);
+            ctx.scale(0.6 + tw * 0.6, 0.6 + tw * 0.6);
+            ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+            ctx.shadowBlur = 6 * PX * k;
+            ctx.beginPath();
+            ctx.roundRect(-d / 2, -d / 2, d, d, 2 * PX);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            ctx.restore();
+            return;
+        }
+        // Falling slowly, drifting side to side.
+        case 'snow': {
+            const y = frac01(rand(i, 1) + t * (0.05 + rand(i, 2) * 0.07));
+            const x = rand(i, 3) + Math.sin(t * (0.6 + rand(i, 4)) + i) * 0.025;
+            const d = (3 + rand(i, 5) * 5) * PX;
+            dot(x * W + d / 2, y * H + d / 2, d, '#FFFFFF', 0.55 + rand(i, 6) * 0.4);
+            return;
+        }
+        // Big soft puffs rising and fading (soft-edged here, where the phone's are plain discs).
+        case 'smoke': {
+            const life = frac01(rand(i, 1) + t * 0.05);
+            const d = (160 + rand(i, 2) * 160 + life * 120) * PX;
+            const x = (rand(i, 3) * 360 + Math.sin(t * 0.4 + i) * 20) * PX;
+            const y = H * (1.05 - life * 0.9);
+            const o = 0.1 * Math.sin(life * Math.PI);
+            if (o <= 0) return;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, d / 2);
+            g.addColorStop(0, alpha('#C9CCD6', Math.min(1, o * 1.6)));
+            g.addColorStop(1, alpha('#C9CCD6', 0));
+            ctx.globalAlpha = a;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, d / 2, 0, TAU);
+            ctx.fill();
+            return;
+        }
+        // Thin streaks falling fast, each a little further right the lower it is.
+        case 'rain': {
+            const y = frac01(rand(i, 1) + t * (0.9 + rand(i, 2) * 0.5));
+            const len = (26 + rand(i, 3) * 30) * PX;
+            ctx.globalAlpha = a * (0.25 + rand(i, 5) * 0.3);
+            ctx.fillStyle = '#DCE6FF';
+            ctx.beginPath();
+            ctx.roundRect(frac01(rand(i, 4) + y * 0.08) * W, y * H - len, 2 * PX, len, PX);
+            ctx.fill();
+            return;
+        }
     }
 }
 
 // ── Safe area (editor only) ───────────────────────────────────────────
 
-function drawSafeArea(ctx: Ctx, id: Exclude<SafeArea, 'off'>, boxes: LayerBox[], f: ReturnType<typeof fonts>) {
+function drawSafeArea(ctx: Ctx, id: Exclude<SafeArea, 'off'>, boxes: Rect[], f: ReturnType<typeof fonts>) {
     const p = zonesOf(id);
     const safe = safeFor([id]);
     ctx.save();

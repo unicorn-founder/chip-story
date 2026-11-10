@@ -16,7 +16,8 @@ import { useRouter } from 'next/navigation';
 import { Dialog, Switch, useCopy, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
 import { captionsFor, clock } from '@/lib/reel/hand';
-import { drawFrame, onImageLoad, reelLength, type RenderDraft } from '@/lib/reel/render';
+import { cardDesign, drawFrame, onImageLoad, reelLength, type RenderDraft } from '@/lib/reel/render';
+import { cardAudio } from '@/lib/reel/end-card';
 import { ALL_ZONE_PLATFORMS, hitText, platformList } from '@/lib/reel/platforms';
 import { markExported } from '@/app/(editor)/actions';
 import { Cancelled, probeSound, renderReel, sizeMb, uploadExport, type RenderJob } from './export';
@@ -61,7 +62,7 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
     const [sound, setSound] = useState<{ src: string; has: boolean | null } | null>(null);
     const job = useRef<RenderJob | null>(null);
     const progress = useRef({ percent: 0, stage: 'prepare' as Stage });
-    const total = reelLength(draft, draft.clipDuration ?? 20);
+    const total = reelLength(draft, draft.clipDuration ?? 20, profile);
 
     // Whether the clip has sound, once per clip, when the dialog first opens.
     useEffect(() => {
@@ -85,8 +86,8 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
 
     const start = async () => {
         if (!online) { toast({ kind: 'error', message: 'You’re offline. Export waits until you’re back.' }); return; }
-        // Sound can only start from a click, so the audio graph is made here, before anything async.
-        const audio = clipUrl && typeof AudioContext !== 'undefined' ? new AudioContext() : null;
+        // Sound can only start from a click, so the audio graph is made here, before anything async: the clip's sound and the end card's music both go through it.
+        const audio = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
         const snapshot = { draft, profile, title };
         setPhase('rendering');
         setFailure(null);
@@ -140,6 +141,8 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
 
     // The checks.
     const told = draft.read?.flags.includes('told');
+    // The end card's music and sounds go in after the clip, whatever the clip has.
+    const cardSound = draft.doc.endCard && cardAudio(cardDesign(draft.doc, profile)).length > 0;
     const bad = [...new Set(issues.flatMap((i) => i.platforms))];
     const fits = ALL_ZONE_PLATFORMS.filter((p) => !bad.includes(p));
     const first = issues[0];
@@ -185,11 +188,13 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
                                     <Check tone="ok" title="Fits TikTok, Reels and Shorts" detail="Text and the hand are clear of every app’s buttons" />
                                 )}
                                 {!clipUrl ? (
-                                    <Check tone="info" title="No clip sound" detail="There’s no clip on this reel, so it renders silent." />
+                                    cardSound
+                                        ? <Check tone="ok" title="End card music goes in" detail="There’s no clip sound; your end card’s music and sounds play at the end." />
+                                        : <Check tone="info" title="No clip sound" detail="There’s no clip on this reel, so it renders silent." />
                                 ) : sound?.src === clipUrl && sound.has === false ? (
-                                    <Check tone="amber" title="The clip has no sound" detail="The reel will be silent. Add a sound in the app when you post." />
+                                    <Check tone="amber" title="The clip has no sound" detail={cardSound ? 'Only your end card’s music and sounds are heard, at the end.' : 'The reel will be silent. Add a sound in the app when you post.'} />
                                 ) : (
-                                    <Check tone="ok" title={sound?.has ? 'The clip has sound' : 'Clip sound goes in'} detail="The clip’s own audio, as filmed" />
+                                    <Check tone="ok" title={sound?.has ? 'The clip has sound' : 'Clip sound goes in'} detail={cardSound ? 'The clip’s own audio, then your end card’s music' : 'The clip’s own audio, as filmed'} />
                                 )}
                             </div>
                         </div>
@@ -212,7 +217,7 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
                         <ol className={styles.steps}>
                             <Step state={stage === 'prepare' ? 'active' : 'done'} title="Clip loaded" />
                             <Step state={stage === 'prepare' ? 'todo' : stage === 'encode' ? 'active' : 'done'} title="Drawing overlays and encoding 1080p" />
-                            <Step state={stage === 'prepare' ? 'todo' : 'done'} title={clipUrl ? 'Clip sound mixed in' : 'No clip sound'} />
+                            <Step state={stage === 'prepare' ? 'todo' : 'done'} title={clipUrl ? (cardSound ? 'Clip sound and end card music mixed in' : 'Clip sound mixed in') : (cardSound ? 'End card music mixed in' : 'No clip sound')} />
                             {captions ? <Step state={stage === 'captions' ? 'active' : stage === 'save' ? 'done' : 'todo'} title="Writing captions for TikTok, Shorts and Reels" /> : null}
                             <Step state={stage === 'save' ? 'active' : 'todo'} title="Saving to your library" />
                         </ol>

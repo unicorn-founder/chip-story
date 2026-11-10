@@ -9,9 +9,11 @@
 // browser client until they're ready or failed; "Use it when it's ready" makes
 // one the default the moment it is.
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import type { CreatorProfile, Kit } from '@/lib/data/profile';
 import type { RenderProfile } from '@/lib/reel/render';
+import { CARD_ELEMENTS, normalizeDesign } from '@/lib/reel/end-card';
 import { createClient } from '@/lib/supabase/browser';
 import { Switch, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
@@ -30,8 +32,15 @@ type Brand = Omit<CreatorProfile, 'saved' | 'reelLang' | 'currency' | 'notify'>;
 
 const brandOf = (p: CreatorProfile): Brand => ({
     handle: p.handle, avatarUrl: p.avatarUrl, platforms: p.platforms, cta: p.cta, primary: p.primary, secondary: p.secondary,
-    endCard: p.endCard, endCardOn: p.endCardOn, badgeOn: p.badgeOn, kitId: p.kitId, density: p.density, sounds: p.sounds,
+    endCard: p.endCard, endCardOn: p.endCardOn, badgeOn: p.badgeOn, kitId: p.kitId, density: p.density, sounds: p.sounds, endCardDesign: p.endCardDesign,
 });
+
+/** "3 s · Neon Nights · 4 animations": what the end card editor has made of the card. */
+function cardMeta(b: Brand): string {
+    const d = normalizeDesign(b.endCardDesign);
+    const moving = CARD_ELEMENTS.filter((k) => d.anims[k].in !== 'fade' || d.anims[k].loop !== 'none').length + d.extras.length;
+    return [`${d.duration} s after the clip`, d.music?.name, moving ? `${moving} animated` : null].filter(Boolean).join(' · ');
+}
 
 const POLL_MS = 5000;
 const SOUND_PACK = ['Pop', 'Whoosh', 'Card reveal', 'Impact', 'Riser', 'Win', 'Lose'];
@@ -172,9 +181,12 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
     const styleName = selectedKit?.name ?? builtIn;
     const density = nearestStop(DENSITY_STOPS, brand.density);
     const sounds = nearestStop(SOUND_STOPS, brand.sounds);
+    // The end card is drawn in the style kit its design names, when that kit is one of these.
+    const cardKit = kits.find((k) => k.id === normalizeDesign(brand.endCardDesign).kitId) ?? null;
     const render: RenderProfile = useMemo(() => ({
         handle: brand.handle, platforms: brand.platforms, cta: brand.cta, primary: brand.primary, secondary: brand.secondary, endCard: brand.endCard, badgeOn: brand.badgeOn,
-    }), [brand.handle, brand.platforms, brand.cta, brand.primary, brand.secondary, brand.endCard, brand.badgeOn]);
+        avatarUrl: brand.avatarUrl, endCardDesign: brand.endCardDesign, kit: cardKit ? { id: cardKit.id, pieces: cardKit.pieces } : null,
+    }), [brand.handle, brand.platforms, brand.cta, brand.primary, brand.secondary, brand.endCard, brand.badgeOn, brand.avatarUrl, brand.endCardDesign, cardKit]);
     const dialogKit = dialog?.kind === 'style' && dialog.kitId ? kits.find((k) => k.id === dialog.kitId) ?? null : null;
 
     return (
@@ -303,9 +315,10 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
                             ))}
                         </div>
                         <div className="row gap-8">
+                            <Link href="/end-card" className="btn btn-primary btn-s"><Icon name="wand" /> Edit end card</Link>
                             <button type="button" className="btn btn-secondary btn-s" onClick={() => setDialog({ kind: 'chat' })}><Icon name="sparkles" /> Describe it</button>
                             <span className="grow" />
-                            <span className={s.meta}>{END_CARD_NAME[brand.endCard]} · 3 s after the clip</span>
+                            <span className={s.meta}>{cardMeta(brand)}</span>
                         </div>
                         <ToggleRow title="Every reel ends on it" sub="Added after the clip; you can still take it off one reel" checked={brand.endCardOn} onChange={(v) => update({ endCardOn: v })} />
                     </section>

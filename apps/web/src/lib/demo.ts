@@ -9,6 +9,7 @@
 
 import type { EventWithSnapshots } from './events';
 import type { ReadResult, ReelDraft } from './reel/types';
+import type { EndCardDesign } from './reel/end-card';
 import { firstDoc, captionsFor } from './reel/hand';
 
 export function isDemo(): boolean {
@@ -35,6 +36,31 @@ export const DEMO_READ: ReadResult = {
         ],
         winner: 'near', nearHand: 'Pair of kings', farHand: 'Pair of queens',
     },
+};
+
+/**
+ * The demo creator's end card (Brand kit → End card editor, every reel's last
+ * seconds): each part coming in its own way, a line of text on top, drifting
+ * with embers, Neon Nights fading out and a whoosh as it lands. Works over any
+ * layout.
+ */
+export const DEMO_END_CARD: EndCardDesign = {
+    duration: 4,
+    kitId: null,
+    anims: {
+        avatar: { in: 'pop', out: 'none', loop: 'none', at: 0, speed: 0.45 },
+        handle: { in: 'slide', out: 'none', loop: 'none', at: 0.2, speed: 0.4 },
+        cta: { in: 'bounce', out: 'none', loop: 'pulse', at: 0.5, speed: 0.6 },
+        line: { in: 'fade', out: 'none', loop: 'none', at: 0.7, speed: 0.4 },
+    },
+    extras: [{ id: 'demo-run-it-back', kind: 'text', text: 'Run it back?', x: 0.5, y: 0.19, scale: 1.2, color: '#FFFFFF', anim: { in: 'pop', out: 'none', loop: 'float', at: 0.9, speed: 0.4 } }],
+    music: { id: 'neon-nights', name: 'Neon Nights', volume: 0.8, fadeOut: true },
+    sounds: [{ id: 'demo-whoosh', fx: 'whoosh', name: 'Whoosh', at: 0, volume: 0.9 }],
+    overlay: null,
+    places: {},
+    hidden: [],
+    bg: { move: 'drift', fx: ['embers'], strength: 0.6, video: null },
+    art: null,
 };
 
 function reel(id: string, title: string, hours: number, extra: Partial<ReelDraft> = {}): ReelDraft {
