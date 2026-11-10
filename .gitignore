@@ -137,3 +137,16 @@ client_secret_*.json
 
 # Supabase CLI state written by `supabase link`: project ref, pooler URL, versions.
 /supabase/.temp/
+
+# Generated output kept on disk, never in git: the backend's experiment runs
+# (clips, photos, DB snapshots) and the reel recreation's rendered reels and
+# stills. The recreation's scripts are tracked.
+/apps/backend/data/
+/apps/backend/color-name-photo-cache.json
+/apps/backend/color-review.html
+/marketing/reel-recreation/**/*.mp4
+/marketing/reel-recreation/**/*.mov
+/marketing/reel-recreation/**/*.png
+/marketing/reel-recreation/**/*.jpg
+/marketing/reel-recreation/**/*.m4a
+/marketing/reel-recreation/**/*.mp3
