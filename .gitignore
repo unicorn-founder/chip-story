@@ -123,6 +123,9 @@ app.*.symbols
 /apps/mobile/.env
 /.idea/
 /client_secret_774922056849-0mknku52b4bf4rubmumnfl0kv663oseo.apps.googleusercontent.com.json
+# Apple and Google sign-in keys, wherever they're moved to (the root lines above are the originals).
+AuthKey_*.p8
+client_secret_*.json
 /tools/roboflow/node_modules/
 /tools/roboflow/stack-images/
 /tools/roboflow/framing-stacks/

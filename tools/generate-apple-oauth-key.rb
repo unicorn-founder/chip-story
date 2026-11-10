@@ -1,6 +1,6 @@
 require "jwt"
 
-key_file = "/Users/felixseip/Documents/projects/unicornfounder/repositories/chip-story/AuthKey_U2UZUNGBBV_OAuth_Key.p8"
+key_file = "/Users/felixseip/Developer/chip-story/tools/AuthKey_U2UZUNGBBV_OAuth_Key.p8"
 team_id = "8K4M9859XS"
 client_id = "com.chipstory.app.service"
 key_id = "U2UZUNGBBV"
