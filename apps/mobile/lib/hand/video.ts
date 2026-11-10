@@ -180,6 +180,16 @@ export interface CompositeExtras {
     };
 }
 
+/** The end card's frames as an ffconcat list: each shown for its stretch, the last listed twice, as the demuxer wants. */
+function endCardList(frames: { uri: string; from: number; to: number }[]): string {
+    const file = (uri: string) => `file '${toPath(uri).replace(/'/g, "'\\''")}'`;
+    const lines = ['ffconcat version 1.0'];
+    for (const f of frames) lines.push(file(f.uri), `duration ${Math.max(0.001, f.to - f.from).toFixed(4)}`);
+    const last = frames[frames.length - 1];
+    if (last) lines.push(file(last.uri));
+    return `${lines.join('\n')}\n`;
+}
+
 /** The clip's sound fades out over its last moment when an end card follows, rather than cutting off. */
 const SOUND_TAIL = 0.8;
 
@@ -203,6 +213,10 @@ export async function extractSound(videoUri: string, out: string): Promise<numbe
  */
 export async function composite(clipUri: string, layers: OverlayLayer[], out: string, extras: CompositeExtras): Promise<void> {
     const { gifs, sounds, soundVolume, duration, outro } = extras;
+    // The end card's frames as one timed image sequence (an ffconcat list), not an input each:
+    // a background that moves the whole time is ~150 frames, more inputs than ffmpeg takes.
+    const sequence = outro ? toUri(`${toPath(out)}.endcard.ffconcat`) : null;
+    if (outro && sequence) await FileSystem.writeAsStringAsync(sequence, endCardList(outro.frames));
     // With an end card, nothing on the clip runs into it.
     const stop = outro ? duration : Infinity;
     const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${Math.min(to, stop).toFixed(3)})'`;
@@ -212,7 +226,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         // GIFs loop for as long as they show.
         ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
-        ...(outro ? outro.frames.flatMap((f) => ['-i', toPath(f.uri)]) : []),
+        ...(sequence ? ['-f', 'concat', '-safe', '0', '-i', toPath(sequence)] : []),
         ...(outro?.clip ? ['-stream_loop', '-1', '-i', toPath(outro.clip)] : []),
     ];
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
@@ -240,20 +254,17 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     });
     if (outro?.clip) {
         // The animated background, from the clip's end for the hold, over the held last frame and under the card.
-        const input = 1 + layers.length + gifs.length + sounds.length + outro.frames.length;
+        const input = 1 + layers.length + gifs.length + sounds.length + 1;
         chain.push(`[${input}:v]trim=duration=${outro.hold.toFixed(3)},setpts=PTS-STARTPTS+${duration.toFixed(3)}/TB,scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1,fps=30[bgclip]`);
         chain.push(`[v${v}][bgclip]overlay=0:0:eof_action=pass:enable='gte(t,${duration.toFixed(3)})'[v${v + 1}]`);
         v++;
     }
     if (outro) {
-        // Each captured frame of the card for its stretch; its own fade in is in the captures.
-        const first = 1 + layers.length + gifs.length + sounds.length;
-        outro.frames.forEach((f, k) => {
-            const a = duration + f.from, b = k === outro.frames.length - 1 ? duration + outro.hold + 1 : duration + f.to;
-            chain.push(`[${first + k}:v]scale=${REEL_W}:${REEL_H},format=rgba[end${k}]`);
-            chain.push(`[v${v}][end${k}]overlay=0:0:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'[v${v + 1}]`);
-            v++;
-        });
+        // The card's captured frames from the clip's end, each for its stretch, the last held; its own fade in is in the captures.
+        const input = 1 + layers.length + gifs.length + sounds.length;
+        chain.push(`[${input}:v]setpts=PTS-STARTPTS+${duration.toFixed(3)}/TB,scale=${REEL_W}:${REEL_H},format=rgba[endseq]`);
+        chain.push(`[v${v}][endseq]overlay=0:0:eof_action=repeat:enable='gte(t,${duration.toFixed(3)})'[v${v + 1}]`);
+        v++;
     }
     chain.push(`[v${v}]format=yuv420p[out]`);
 
@@ -278,6 +289,8 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         await run([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
     } catch {
         await run([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
+    } finally {
+        if (sequence) await FileSystem.deleteAsync(sequence, { idempotent: true });
     }
 }
 
