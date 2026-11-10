@@ -160,7 +160,7 @@ export function chatStickerPrompt(description: string): string {
 
 /** An end card's background: the whole vertical frame, calm in the middle where the avatar, handle and button go. */
 export function endCardArtPrompt(description: string): string {
-    return `MAKE: a vertical 9:16 background for the end card of a short poker video: ${description}. Rich and atmospheric at the edges, darker and calmer in the middle third so a round profile photo, a name and a button read clearly on top of it. No people's faces.\n\n${ORIGINAL}\n\n${NO_TEXT}`;
+    return `MAKE: a vertical 9:16 background for the end card of a short poker video: ${description}. Rich and atmospheric at the edges; the middle third darker, calmer and empty of any subject, open space only. Draw no interface of any kind: no profile pictures, avatars, frames, buttons, labels or placeholder shapes. No people's faces.\n\n${ORIGINAL}\n\n${NO_TEXT}`;
 }
 
 /** A full picture for the hand chat, shown as an inset over the reel. */

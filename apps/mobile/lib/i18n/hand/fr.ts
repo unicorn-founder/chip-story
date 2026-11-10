@@ -523,6 +523,7 @@ export const fr: HandMessages = {
         overlayHint: 'L’opacité du voile sur le fond. Moins en montre davantage.',
         overlayReset: 'Comme la mise en page',
         deleted: 'Supprimés · touche pour les remettre',
+        scrub: 'Parcourir l’écran de fin',
         lift: {
             tab: 'Éléments',
             hint: 'Sors un élément du fond, comme la mascotte, en calque à part que tu peux animer, déplacer et redimensionner.',

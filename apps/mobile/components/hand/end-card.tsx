@@ -136,7 +136,7 @@ function styleOf(a: Anim, at: number | undefined, duration: number, length = 0):
 
 const cut = (text: string, chars: number | null) => (chars === null ? text : text.slice(0, chars));
 
-export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, picking = null, clip = true }: {
+export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, picking = null, clip = true, playing = false }: {
     creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle>;
     /** Seconds into the end card; leave out to draw it at rest. */
     t?: number;
@@ -144,6 +144,8 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, pick
     picking?: CardPicking | null;
     /** False in the export's captures: it lays an animated background's clip in under them itself. */
     clip?: boolean;
+    /** Whether the card is playing: an animated background runs only then. */
+    playing?: boolean;
 }) {
     const canvas = useRef<View>(null);
     const design = normalizeDesign(creator.endCard);
@@ -160,7 +162,7 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at, pick
             <Moment.Provider value={{ t: at, design }}>
             <Picking.Provider value={{ pick: picking, canvas }}>
                 <View ref={canvas} style={[s.canvas, style]} pointerEvents={picking ? 'box-none' : 'none'} collapsable={false}>
-                    <Backdrop source={background} bg={design.bg} t={at ?? 0} duration={design.duration} clip={clip} />
+                    <Backdrop source={background} bg={design.bg} t={at ?? 0} duration={design.duration} clip={clip} playing={playing} />
                     <Body {...props} />
                     <Ambient fx={design.bg.fx} strength={design.bg.strength} t={at ?? 0} glow={primary} />
                     {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} kit={kit} />)}

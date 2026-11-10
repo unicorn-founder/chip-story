@@ -23,7 +23,7 @@ export function animatePrompt(motion: string): string {
         + 'Keep the framing, composition and art style exactly as they are; the camera stays still. '
         + 'Lively but smooth motion that ends close to the first frame, so the clip loops. '
         + 'Only what is already in the picture moves: add nothing new, no objects, screens, cards, phones, interfaces, people or animals that are not there. '
-        + 'The empty middle of the picture stays empty and calm, with only light and particles passing through it: a profile photo, a name and a button go on top of it later. '
+        + 'The empty middle of the picture stays empty and calm, with only light and particles passing through it. If the picture has any interface in it (a profile picture, a name, a button), paint it out in the first moment and never show it again. '
         + `${ORIGINAL} No text, letters or logos anywhere.`;
 }
 

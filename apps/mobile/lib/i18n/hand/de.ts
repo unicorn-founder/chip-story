@@ -520,6 +520,7 @@ export const de: HandMessages = {
         overlayHint: 'Wie dunkel die Schicht über dem Bild ist. Weniger zeigt mehr davon.',
         overlayReset: 'Wie im Layout',
         deleted: 'Gelöscht · tippen zum Zurückholen',
+        scrub: 'Durch die Endcard spulen',
         lift: {
             tab: 'Elemente',
             hint: 'Hol etwas aus dem Hintergrund, z. B. das Maskottchen, als eigene Ebene, die du animieren, verschieben und skalieren kannst.',

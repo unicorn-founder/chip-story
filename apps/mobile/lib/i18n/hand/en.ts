@@ -548,6 +548,7 @@ export const en = {
         overlayHint: 'How dark the layer over the art is. Lower shows more of it.',
         overlayReset: 'Layout’s own',
         deleted: 'Deleted · tap to bring back',
+        scrub: 'Scrub through the end card',
         lift: {
             tab: 'Elements',
             hint: 'Lift something out of the background, like the mascot, as its own layer you can animate, move and size.',

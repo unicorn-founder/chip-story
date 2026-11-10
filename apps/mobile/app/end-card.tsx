@@ -324,7 +324,7 @@ function EndCardEditor() {
                     ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
                     : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
                 <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
-                    <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} picking={preview ? null : picking} />
+                    <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} picking={preview ? null : picking} playing={playing} />
                 </View>
             </Pressable>
             {lift && !preview ? (
@@ -466,8 +466,8 @@ function createClock(start: number): Clock {
 
 const useTime = (clock: Clock) => useSyncExternalStore(clock.subscribe, clock.get, clock.get);
 
-function LiveCard({ clock, creator, reelStyle, picking }: { clock: Clock; creator: CreatorProfile; reelStyle: ReturnType<typeof styleOf> | undefined; picking: CardPicking | null }) {
-    return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} picking={picking} />;
+function LiveCard({ clock, creator, reelStyle, picking, playing }: { clock: Clock; creator: CreatorProfile; reelStyle: ReturnType<typeof styleOf> | undefined; picking: CardPicking | null; playing: boolean }) {
+    return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} picking={picking} playing={playing} />;
 }
 
 /** The playback row's time, ticking with the clock; it sits in the row's own text style. */
@@ -481,16 +481,27 @@ function LiveTracks({ clock, ...props }: { clock: Clock } & Omit<React.Component
     return <ReelTracks {...props} t={useTime(clock)} />;
 }
 
-/** Seconds along the top of the tracks; tap to move the playhead there. */
+/** Seconds along the top of the tracks; tap or drag along it to scrub, as on the reel editor's strip. */
 function Ruler({ duration, width, onSeek }: { duration: number; width: number; onSeek: (t: number) => void }) {
     const e = useEditorColors();
     const px = width / duration;
+    const live = useRef({ px, duration, onSeek });
+    live.current = { px, duration, onSeek };
+    const x0 = useRef(0);
+    const at = (x: number) => Math.max(0, Math.min(live.current.duration, x / live.current.px));
+    const pan = useRef(PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (ev) => { x0.current = ev.nativeEvent.locationX; void Haptics.selectionAsync(); live.current.onSeek(at(x0.current)); },
+        onPanResponderMove: (_, g) => live.current.onSeek(at(x0.current + g.dx)),
+    })).current;
     return (
-        <Pressable onPress={(ev) => onSeek(Math.max(0, Math.min(duration, ev.nativeEvent.locationX / px)))} style={[s.ruler, { marginHorizontal: TRACK_INSET, width }]}>
+        <View {...pan.panHandlers} accessibilityRole="adjustable" accessibilityLabel={L().scrub} style={[s.ruler, { marginHorizontal: TRACK_INSET, width }]}>
             {Array.from({ length: Math.floor(duration) + 1 }, (_, i) => (
                 <Text key={i} style={[s.rulerText, { color: e.muted, left: Math.min(width - 16, i * px) }]}>{`${i}s`}</Text>
             ))}
-        </Pressable>
+        </View>
     );
 }
 
@@ -1153,8 +1164,8 @@ const s = StyleSheet.create({
     stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     lengthChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 26, borderRadius: radius.full },
     mono: { fontFamily: font.monoMedium, fontSize: 12 },
-    ruler: { height: 18, marginTop: 6 },
-    rulerText: { position: 'absolute', top: 0, fontFamily: font.monoMedium, fontSize: 10 },
+    ruler: { height: 28, marginTop: 2, justifyContent: 'center' },
+    rulerText: { position: 'absolute', top: 8, fontFamily: font.monoMedium, fontSize: 10 },
     chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full },
     chipText: { fontFamily: font.sansMedium, fontSize: 13 },
     liftBox: { position: 'absolute', borderWidth: 2, borderColor: '#7C5CFF', borderStyle: 'dashed', borderRadius: 6, backgroundColor: 'rgba(124,92,255,0.12)', alignItems: 'center', justifyContent: 'center' },

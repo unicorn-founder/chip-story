@@ -91,7 +91,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
                 }}
             >
                 {outro
-                    ? <EndCard creator={outro.creator} reelStyle={reelStyle} t={outro.t} />
+                    ? <EndCard creator={outro.creator} reelStyle={reelStyle} t={outro.t} playing={playing} />
                     : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>

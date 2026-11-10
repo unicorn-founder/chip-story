@@ -519,6 +519,7 @@ export const pt: HandMessages = {
         overlayHint: 'O quão escura é a camada sobre o fundo. Menos mostra mais dele.',
         overlayReset: 'Como no layout',
         deleted: 'Removidos · toque para trazer de volta',
+        scrub: 'Percorrer a tela final',
         lift: {
             tab: 'Elementos',
             hint: 'Tire algo do fundo, como o mascote, como camada própria para animar, mover e redimensionar.',

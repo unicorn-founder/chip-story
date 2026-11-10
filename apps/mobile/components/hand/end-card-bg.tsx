@@ -4,10 +4,12 @@
 // the art under a slow camera move, or the clip an image-to-video model made of
 // it, and effects over it — embers, sparkles, snow, smoke, rain, a glow. Every
 // movement is worked out from the moment drawn, `t`, so the preview, the
-// export's captured frames and a scrub all show the same thing; only the clip
-// plays on its own (the export lays the file itself under the card).
+// export's captured frames and a scrub all show the same thing. The clip is
+// held to the same moment: it plays only while the card does and follows a
+// scrub frame by frame (the export lays the file itself under the card).
 
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useEvent } from 'expo';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,12 +19,14 @@ import { bgMotion, type BgFx, type CardBg } from '@/lib/hand/end-card-design';
 import type { PieceSource } from '@/lib/hand/kits';
 
 /** The art, moving as the design says; the clip in its place when there is one and `clip` allows it. */
-export function Backdrop({ source, bg, t, duration, clip }: {
+export function Backdrop({ source, bg, t, duration, clip, playing }: {
     source: PieceSource | null; bg: CardBg; t: number; duration: number;
+    /** Whether the card is playing: the clip runs only then, and otherwise shows moment `t`. */
+    playing: boolean;
     /** False where the export lays the clip in itself: then nothing is drawn here. */
     clip: boolean;
 }) {
-    if (bg.video) return clip ? <Clip uri={bg.video.uri} /> : null;
+    if (bg.video) return clip ? <Clip uri={bg.video.uri} t={t} playing={playing} /> : null;
     if (!source) return null;
     const m = bgMotion(bg, t, duration);
     return (
@@ -33,9 +37,19 @@ export function Backdrop({ source, bg, t, duration, clip }: {
     );
 }
 
-/** The animated background, looping silently. */
-function Clip({ uri }: { uri: string }) {
-    const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.play(); });
+/** The animated background, silent, at the card's moment: looped under a card longer than it. */
+function Clip({ uri, t, playing }: { uri: string; t: number; playing: boolean }) {
+    const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; });
+    const { status } = useEvent(player, 'statusChange', { status: player.status });
+    useEffect(() => { if (playing) player.play(); else player.pause(); }, [playing, player]);
+    useEffect(() => {
+        if (status !== 'readyToPlay') return;
+        const d = player.duration;
+        const want = d > 0 ? t % d : t;
+        const drift = Math.abs(player.currentTime - want);
+        // Paused, every scrub step seeks; playing, only a real drift does (not the loop's wrap).
+        if (playing ? drift > 0.25 && drift < d - 0.25 : drift > 1 / 48) player.currentTime = want;
+    }, [t, playing, status, player]);
     return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} pointerEvents="none" />;
 }
 

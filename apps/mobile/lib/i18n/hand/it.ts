@@ -519,6 +519,7 @@ export const it: HandMessages = {
         overlayHint: 'Quanto è scuro lo strato sopra lo sfondo. Meno ne mostra di più.',
         overlayReset: 'Come il layout',
         deleted: 'Eliminati · tocca per ripristinare',
+        scrub: 'Scorri la schermata finale',
         lift: {
             tab: 'Elementi',
             hint: 'Estrai qualcosa dallo sfondo, come la mascotte, come livello a sé da animare, spostare e ridimensionare.',

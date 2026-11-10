@@ -519,6 +519,7 @@ export const es: HandMessages = {
         overlayHint: 'Lo oscura que es la capa sobre el fondo. Menos deja ver más.',
         overlayReset: 'Como el diseño',
         deleted: 'Eliminado · toca para recuperar',
+        scrub: 'Recorrer la tarjeta final',
         lift: {
             tab: 'Elementos',
             hint: 'Saca algo del fondo, como la mascota, como capa propia que puedes animar, mover y escalar.',
