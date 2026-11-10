@@ -1,0 +1,323 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/ra/max2.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max2.jpg",
+  "fps": 6,
+  "frameCount": 96,
+  "duration": 16.033333,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Qd",
+      "Qc"
+    ],
+    "far": [
+      "Kd",
+      "Kc"
+    ],
+    "board": [
+      "4h",
+      "8d",
+      "8h",
+      "2s",
+      "2d"
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        true,
+        true
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 49,
+        "t": 8.17
+      },
+      "turn": {
+        "frame": 68,
+        "t": 11.33
+      },
+      "river": {
+        "frame": 84,
+        "t": 14
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 5,
+        "t": 0.83
+      },
+      "far": {
+        "frame": 5,
+        "t": 0.83
+      }
+    },
+    "others": [],
+    "cardBoxes": [
+      {
+        "frame": 8,
+        "t": 1.33,
+        "hands": [
+          [
+            0.52,
+            0.62,
+            0.95,
+            0.85
+          ],
+          [
+            0.08,
+            0.2,
+            0.48,
+            0.3
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 12,
+        "t": 2,
+        "hands": [
+          [
+            0.56,
+            0.6,
+            0.95,
+            0.8
+          ],
+          [
+            0.02,
+            0.21,
+            0.36,
+            0.3
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 20,
+        "t": 3.33,
+        "hands": [
+          [
+            0.72,
+            0.68,
+            1,
+            0.88
+          ],
+          [
+            0.24,
+            0.27,
+            0.55,
+            0.36
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 50,
+        "t": 8.33,
+        "hands": [
+          [
+            0.55,
+            0.36,
+            0.88,
+            0.47
+          ]
+        ],
+        "board": [
+          0.14,
+          0.4,
+          0.55,
+          0.55
+        ]
+      },
+      {
+        "frame": 53,
+        "t": 8.83,
+        "hands": [],
+        "board": [
+          0.19,
+          0.41,
+          0.56,
+          0.57
+        ]
+      },
+      {
+        "frame": 68,
+        "t": 11.33,
+        "hands": [
+          [
+            0.55,
+            0.37,
+            0.85,
+            0.48
+          ]
+        ],
+        "board": [
+          0.08,
+          0.42,
+          0.65,
+          0.6
+        ]
+      },
+      {
+        "frame": 71,
+        "t": 11.83,
+        "hands": [],
+        "board": [
+          0.06,
+          0.42,
+          0.61,
+          0.6
+        ]
+      },
+      {
+        "frame": 84,
+        "t": 14,
+        "hands": [
+          [
+            0.48,
+            0.36,
+            0.78,
+            0.47
+          ]
+        ],
+        "board": [
+          0.03,
+          0.42,
+          0.65,
+          0.62
+        ]
+      },
+      {
+        "frame": 90,
+        "t": 15,
+        "hands": [],
+        "board": [
+          0.04,
+          0.39,
+          0.69,
+          0.61
+        ]
+      },
+      {
+        "frame": 94,
+        "t": 15.67,
+        "hands": [
+          [
+            0.5,
+            0.32,
+            0.8,
+            0.43
+          ]
+        ],
+        "board": [
+          0.03,
+          0.37,
+          0.7,
+          0.58
+        ]
+      },
+      {
+        "frame": 95,
+        "t": 15.83,
+        "hands": [],
+        "board": [
+          0.1,
+          0.38,
+          0.69,
+          0.58
+        ]
+      }
+    ],
+    "flags": [],
+    "notes": [
+      "Near player shows two queens, read from frames 12-16. Far hand lies face up at the top of the table but is too small to read. Board cards are too small to read reliably, so all five are null. The camera pans and moves throughout the clip. The near cards leave the frame after about frame 22 and the far cards are not in view in the first frames.",
+      "Near and far hands are already face up in frame 5, the first frame supplied, so their shown frames may be earlier in the video. Flop is 4h 8d 8h left to right. The turn 2s appears at frame 68 and the river 2d at frame 84. No other face-up hands are visible.",
+      "Flop 4h 8d 8h, turn 2s, river 2d, all clearly legible in frame 90. Frame 95 is motion-blurred and was not used for the read. The board matches the earlier read, and no board card conflicts with the hole cards (Qd Qc, Kd Kc)."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 68544,
+      "outputTokens": 3487,
+      "calls": 3,
+      "costUsd": 0.189582,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 61222,
+          "outputTokens": 3189
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 7322,
+          "outputTokens": 298
+        }
+      }
+    },
+    "equity": {
+      "streets": [
+        {
+          "street": "preflop",
+          "near": 17,
+          "far": 83,
+          "others": [],
+          "exact": {
+            "near": 17.375068912996756,
+            "far": 82.62493108700323,
+            "others": []
+          }
+        },
+        {
+          "street": "flop",
+          "near": 8,
+          "far": 92,
+          "others": [],
+          "exact": {
+            "near": 8.383838383838384,
+            "far": 91.61616161616162,
+            "others": []
+          }
+        },
+        {
+          "street": "turn",
+          "near": 5,
+          "far": 95,
+          "others": [],
+          "exact": {
+            "near": 4.545454545454546,
+            "far": 95.45454545454545,
+            "others": []
+          }
+        },
+        {
+          "street": "river",
+          "near": 0,
+          "far": 100,
+          "others": [],
+          "exact": {
+            "near": 0,
+            "far": 100,
+            "others": []
+          }
+        }
+      ],
+      "winner": "far",
+      "winners": [
+        1
+      ],
+      "nearHand": "Two pair",
+      "farHand": "Two pair",
+      "otherHands": []
+    }
+  }
+}

@@ -1,0 +1,252 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/ra/max0.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max0.jpg",
+  "fps": 6,
+  "frameCount": 176,
+  "duration": 29.4,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Ah",
+      "Kd"
+    ],
+    "far": [
+      null,
+      null
+    ],
+    "board": [
+      "Jc",
+      "Qs",
+      "Ac",
+      "Kh",
+      "2c"
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 87,
+        "t": 14.5
+      },
+      "turn": {
+        "frame": 120,
+        "t": 20
+      },
+      "river": {
+        "frame": 144,
+        "t": 24
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 27,
+        "t": 4.5
+      },
+      "far": null
+    },
+    "others": [
+      {
+        "cards": [
+          null,
+          "8c"
+        ],
+        "sure": [
+          false,
+          false
+        ],
+        "shown": {
+          "frame": 165,
+          "t": 27.5
+        }
+      }
+    ],
+    "cardBoxes": [
+      {
+        "frame": 27,
+        "t": 4.5,
+        "hands": [
+          [
+            0,
+            0.58,
+            0.29,
+            0.76
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 36,
+        "t": 6,
+        "hands": [
+          [
+            0.78,
+            0.63,
+            1,
+            0.78
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 87,
+        "t": 14.5,
+        "hands": [
+          [
+            0,
+            0.57,
+            0.2,
+            0.72
+          ]
+        ],
+        "board": [
+          0.22,
+          0.24,
+          0.6,
+          0.33
+        ]
+      },
+      {
+        "frame": 91,
+        "t": 15.17,
+        "hands": [],
+        "board": [
+          0.24,
+          0.24,
+          0.61,
+          0.34
+        ]
+      },
+      {
+        "frame": 120,
+        "t": 20,
+        "hands": [
+          [
+            0,
+            0.55,
+            0.25,
+            0.7
+          ]
+        ],
+        "board": [
+          0.14,
+          0.22,
+          0.65,
+          0.35
+        ]
+      },
+      {
+        "frame": 144,
+        "t": 24,
+        "hands": [
+          [
+            0.01,
+            0.54,
+            0.29,
+            0.69
+          ]
+        ],
+        "board": [
+          0.07,
+          0.22,
+          0.71,
+          0.36
+        ]
+      },
+      {
+        "frame": 150,
+        "t": 25,
+        "hands": [
+          [
+            0.06,
+            0.54,
+            0.33,
+            0.69
+          ]
+        ],
+        "board": [
+          0.12,
+          0.21,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "frame": 153,
+        "t": 25.5,
+        "hands": [],
+        "board": [
+          0.12,
+          0.21,
+          0.74,
+          0.35
+        ]
+      },
+      {
+        "frame": 156,
+        "t": 26,
+        "hands": [
+          [
+            0.05,
+            0.54,
+            0.31,
+            0.69
+          ]
+        ],
+        "board": [
+          0.1,
+          0.22,
+          0.75,
+          0.35
+        ]
+      }
+    ],
+    "flags": [
+      "Far hand card 1 could not be read.",
+      "Far hand card 2 could not be read.",
+      "Player 3 hand card 1 could not be read.",
+      "Player 3 hand card 2 (8c) is uncertain.",
+      "The far hand is never shown — mark it as mucked, or pick the cards if you know them."
+    ],
+    "notes": [
+      "Near player's hole cards are an ace of hearts and a king, but the king's suit is unreadable here (possibly diamonds), so it is null. Far player's cards stay face down or held by the dealer and are never shown. Board: flop looks like J, Q, A (suits unreadable), turn looks like a K, and the river is a yellow-centred card at the far left of the row that is not readable. The camera pans around frames 30-48, 162-171 and 54-60. The board is dealt after the camera returns to the original view.",
+      "Near player Ah Kd read clearly. Far player's cards stay face down. A third hand, two clubs, is face up at the right edge by the Kings logo from frame 165 (blurred earlier); its top card is not clearly a 6 or 9 and its bottom card looks like an 8 of clubs. Flop is Jc Qs Ac, left to right. Turn Kh and river 2c were each placed at the left end of the row.",
+      "The flop lies left to right as Jc Qs Ac. The turn Kh and the river 2c were each placed to the left of the earlier cards. All five cards are clearly legible in the later crops. None of them conflicts with the known hole cards (Ah, Kd, 8c)."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 85167,
+      "outputTokens": 4702,
+      "calls": 3,
+      "costUsd": 0.23225800000000002,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 79295,
+          "outputTokens": 4386
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 5872,
+          "outputTokens": 316
+        }
+      }
+    },
+    "equity": null
+  }
+}

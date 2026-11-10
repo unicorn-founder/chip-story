@@ -1,0 +1,272 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/rb/max4.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max4.jpg",
+  "fps": 6,
+  "frameCount": 91,
+  "duration": 15.233333,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Ad",
+      "Qs"
+    ],
+    "far": [
+      null,
+      null
+    ],
+    "board": [
+      "5s",
+      "7s",
+      "3s",
+      null,
+      null
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        false
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 32,
+        "t": 5.33
+      },
+      "turn": {
+        "frame": 48,
+        "t": 8
+      },
+      "river": {
+        "frame": 62,
+        "t": 10.33
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": {
+        "frame": 0,
+        "t": 0
+      }
+    },
+    "others": [],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0.52,
+            0.34,
+            0.95,
+            0.55
+          ],
+          [
+            0.04,
+            0.12,
+            0.3,
+            0.21
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 8,
+        "t": 1.33,
+        "hands": [
+          [
+            0.55,
+            0.55,
+            0.85,
+            0.7
+          ],
+          [
+            0.17,
+            0.42,
+            0.38,
+            0.53
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 32,
+        "t": 5.33,
+        "hands": [
+          [
+            0.2,
+            0.6,
+            0.5,
+            0.82
+          ]
+        ],
+        "board": [
+          0.35,
+          0.2,
+          0.58,
+          0.37
+        ]
+      },
+      {
+        "frame": 36,
+        "t": 6,
+        "hands": [
+          [
+            0.22,
+            0.6,
+            0.52,
+            0.84
+          ]
+        ],
+        "board": [
+          0.4,
+          0.23,
+          0.57,
+          0.33
+        ]
+      },
+      {
+        "frame": 48,
+        "t": 8,
+        "hands": [
+          [
+            0.22,
+            0.6,
+            0.52,
+            0.82
+          ]
+        ],
+        "board": [
+          0.42,
+          0.17,
+          0.65,
+          0.35
+        ]
+      },
+      {
+        "frame": 50,
+        "t": 8.33,
+        "hands": [],
+        "board": [
+          0.42,
+          0.18,
+          0.6,
+          0.31
+        ]
+      },
+      {
+        "frame": 62,
+        "t": 10.33,
+        "hands": [
+          [
+            0.22,
+            0.6,
+            0.52,
+            0.82
+          ]
+        ],
+        "board": [
+          0.43,
+          0.15,
+          0.62,
+          0.3
+        ]
+      },
+      {
+        "frame": 63,
+        "t": 10.5,
+        "hands": [],
+        "board": [
+          0.48,
+          0.15,
+          0.63,
+          0.3
+        ]
+      },
+      {
+        "frame": 70,
+        "t": 11.67,
+        "hands": [
+          [
+            0.38,
+            0.6,
+            0.7,
+            0.82
+          ],
+          [
+            0,
+            0.48,
+            0.2,
+            0.6
+          ]
+        ],
+        "board": [
+          0.6,
+          0.18,
+          0.85,
+          0.37
+        ]
+      },
+      {
+        "frame": 90,
+        "t": 15,
+        "hands": [],
+        "board": [
+          0.5,
+          0.35,
+          0.75,
+          0.56
+        ]
+      }
+    ],
+    "flags": [
+      "Near hand card 2 (Qs) is uncertain.",
+      "Far hand card 1 could not be read.",
+      "Far hand card 2 could not be read.",
+      "Board card 1 (5s) is uncertain.",
+      "Board card 2 (7s) is uncertain.",
+      "Board card 3 (3s) is uncertain.",
+      "Board card 4 could not be read.",
+      "Board card 5 could not be read."
+    ],
+    "notes": [
+      "Both hands are face up from the start. The near player's hand is an ace with a yellow face, probably the ace of diamonds, plus a queen whose suit I could not read. The far player's two cards, top left, are too small to read. Board cards are yellow-faced and too small to read; the flop, turn and river frames are estimates from when the dealer lays cards. The camera moves a lot, panning and zooming, and a dealer's arm covers the table in frames 78-90.",
+      "Near player shows Ad and a queen that looks like a spade, low confidence. Far player's cards sit at the left edge by the ALL IN button, rank and suit not legible. Board ranks look like 5, 7, 3 on the flop, an ace on the turn and a face card on the river, but I could not read any suits, so all board cards are null. No third hand is visible.",
+      "Cards are stacked vertically; the flop (top to bottom in frame 36) reads 5s, 7s, 3s. The top flop card is partly under the dealer's hand in frame 36, but it is clearly the 5s in frame 50. The turn card (placed above the flop) is partly covered in frame 50. In frames 62 and 63 its corner looks like a 4 or an A of clubs, which I can't settle, so it is left null. The river (the top card) is mostly covered by the dealer's finger in frames 62 and 63 and could be a K, so it is left null; please check both."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 68634,
+      "outputTokens": 4562,
+      "calls": 3,
+      "costUsd": 0.20928400000000003,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 60411,
+          "outputTokens": 3567
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 8223,
+          "outputTokens": 995
+        }
+      }
+    },
+    "equity": null
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/rb/max6.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max6.jpg",
+  "fps": 6,
+  "frameCount": 44,
+  "duration": 7.4,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "7h",
+      "Ah"
+    ],
+    "far": [
+      null,
+      null
+    ],
+    "board": [
+      "4c",
+      "7c",
+      "2h",
+      "4s",
+      "Ac"
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 0,
+        "t": 0
+      },
+      "turn": {
+        "frame": 8,
+        "t": 1.33
+      },
+      "river": {
+        "frame": 24,
+        "t": 4
+      }
+    },
+    "startStreet": "flop",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": null
+    },
+    "others": [
+      {
+        "cards": [
+          "Qc",
+          "Tc"
+        ],
+        "sure": [
+          false,
+          false
+        ],
+        "shown": {
+          "frame": 33,
+          "t": 5.5
+        }
+      }
+    ],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0.87,
+            0.48,
+            1,
+            0.6
+          ],
+          [
+            0.38,
+            0.5,
+            0.66,
+            0.66
+          ]
+        ],
+        "board": [
+          0.27,
+          0.2,
+          0.8,
+          0.38
+        ]
+      },
+      {
+        "frame": 1,
+        "t": 0.17,
+        "hands": [],
+        "board": [
+          0.28,
+          0.24,
+          0.65,
+          0.36
+        ]
+      },
+      {
+        "frame": 9,
+        "t": 1.5,
+        "hands": [
+          [
+            0.72,
+            0.54,
+            1,
+            0.72
+          ],
+          [
+            0.25,
+            0.57,
+            0.5,
+            0.74
+          ]
+        ],
+        "board": [
+          0.13,
+          0.29,
+          0.6,
+          0.43
+        ]
+      },
+      {
+        "frame": 11,
+        "t": 1.83,
+        "hands": [],
+        "board": [
+          0.13,
+          0.31,
+          0.59,
+          0.43
+        ]
+      },
+      {
+        "frame": 24,
+        "t": 4,
+        "hands": [
+          [
+            0.6,
+            0.53,
+            1,
+            0.73
+          ],
+          [
+            0.12,
+            0.6,
+            0.4,
+            0.78
+          ]
+        ],
+        "board": [
+          0,
+          0.28,
+          0.57,
+          0.43
+        ]
+      },
+      {
+        "frame": 27,
+        "t": 4.5,
+        "hands": [],
+        "board": [
+          0,
+          0.3,
+          0.57,
+          0.45
+        ]
+      },
+      {
+        "frame": 42,
+        "t": 7,
+        "hands": [
+          [
+            0.64,
+            0.6,
+            1,
+            0.78
+          ],
+          [
+            0.23,
+            0.65,
+            0.45,
+            0.8
+          ]
+        ],
+        "board": [
+          0.02,
+          0.38,
+          0.6,
+          0.54
+        ]
+      },
+      {
+        "frame": 43,
+        "t": 7.17,
+        "hands": [
+          [
+            0.68,
+            0.6,
+            1,
+            0.78
+          ],
+          [
+            0.22,
+            0.64,
+            0.5,
+            0.8
+          ]
+        ],
+        "board": [
+          0.08,
+          0.38,
+          0.65,
+          0.53
+        ]
+      }
+    ],
+    "flags": [
+      "Far hand card 1 could not be read.",
+      "Far hand card 2 could not be read.",
+      "Player 3 hand card 1 (Qc) is uncertain.",
+      "Player 3 hand card 2 (Tc) is uncertain.",
+      "The turn timing is uncertain (frame 0 vs 8).",
+      "The river timing is uncertain (frame 9 vs 24).",
+      "The far hand is never shown — mark it as mucked, or pick the cards if you know them."
+    ],
+    "notes": [
+      "Ranks and suits are too small and the card colours too ambiguous to read with certainty, so every card is null. The face-up hand at lower right looks like a 7 and an ace, with heart-like corner marks, so it is probably the near player's. The face-down hand near the ALL IN button looks like the far player's and is never turned over. The board already has cards on it in frame 0, so the flop and turn are set to 0. The dealer reaches over the right end of the board around frames 7 to 9, and I took that as the river, though it could be earlier. Most of the board is face up from frame 9 onward. The camera shifts a little throughout, and from frame 33 to 41 it pans sharply right and up. It settles back by frame 42.",
+      "Board read from frames 12-27 and 42-43. The flop is already face up in frame 0, though blurred, and clear in frame 1. The turn 4s is being laid in frame 8 and is clear in frame 9. The river Ac is placed in frame 24. The near player's 7h Ah are face up from frame 0 and clear in frame 37. The far player's hole cards stay face down, with only the chips visible. The yellow-sweater seat shows a Q and a T of clubs in frame 37, read upside down; shown frame 33 is blurred and is an estimate.",
+      "Flop 4c 7c 2h (blurry in frame 1, clear in later crops), turn 4s, river Ac. No conflict with known hole cards (7h Ah, Qc Tc)."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 49658,
+      "outputTokens": 4723,
+      "calls": 3,
+      "costUsd": 0.164132,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 42380,
+          "outputTokens": 4420
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 7278,
+          "outputTokens": 303
+        }
+      }
+    },
+    "equity": null
+  }
+}

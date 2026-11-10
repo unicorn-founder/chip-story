@@ -1,0 +1,338 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/ra/max1.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max1.jpg",
+  "fps": 6,
+  "frameCount": 91,
+  "duration": 15.2,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Qd",
+      "Qc"
+    ],
+    "far": [
+      "Kd",
+      "Ac"
+    ],
+    "board": [
+      "8d",
+      "Kh",
+      "5c",
+      "2h",
+      "Qh"
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        true,
+        true
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 52,
+        "t": 8.67
+      },
+      "turn": {
+        "frame": 68,
+        "t": 11.33
+      },
+      "river": {
+        "frame": 78,
+        "t": 13
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": {
+        "frame": 0,
+        "t": 0
+      }
+    },
+    "others": [],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0,
+            0.63,
+            0.55,
+            0.98
+          ],
+          [
+            0.13,
+            0.24,
+            0.43,
+            0.31
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 4,
+        "t": 0.67,
+        "hands": [
+          [
+            0.05,
+            0.55,
+            0.63,
+            0.85
+          ],
+          [
+            0.13,
+            0.24,
+            0.43,
+            0.3
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 36,
+        "t": 6,
+        "hands": [
+          [
+            0.63,
+            0.8,
+            0.98,
+            1
+          ],
+          [
+            0.37,
+            0.42,
+            0.67,
+            0.53
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 52,
+        "t": 8.67,
+        "hands": [
+          [
+            0.72,
+            0.5,
+            0.99,
+            0.62
+          ]
+        ],
+        "board": [
+          0.18,
+          0.42,
+          0.5,
+          0.56
+        ]
+      },
+      {
+        "frame": 54,
+        "t": 9,
+        "hands": [],
+        "board": [
+          0.18,
+          0.43,
+          0.52,
+          0.58
+        ]
+      },
+      {
+        "frame": 68,
+        "t": 11.33,
+        "hands": [
+          [
+            0.92,
+            0.62,
+            1,
+            0.75
+          ],
+          [
+            0.55,
+            0.4,
+            0.8,
+            0.47
+          ]
+        ],
+        "board": [
+          0.03,
+          0.4,
+          0.45,
+          0.52
+        ]
+      },
+      {
+        "frame": 72,
+        "t": 12,
+        "hands": [],
+        "board": [
+          0,
+          0.39,
+          0.42,
+          0.52
+        ]
+      },
+      {
+        "frame": 78,
+        "t": 13,
+        "hands": [
+          [
+            0.68,
+            0.36,
+            0.95,
+            0.44
+          ]
+        ],
+        "board": [
+          0.15,
+          0.4,
+          0.7,
+          0.54
+        ]
+      },
+      {
+        "frame": 81,
+        "t": 13.5,
+        "hands": [],
+        "board": [
+          0.18,
+          0.41,
+          0.72,
+          0.55
+        ]
+      },
+      {
+        "frame": 84,
+        "t": 14,
+        "hands": [
+          [
+            0.74,
+            0.4,
+            0.99,
+            0.48
+          ]
+        ],
+        "board": [
+          0.24,
+          0.43,
+          0.77,
+          0.54
+        ]
+      },
+      {
+        "frame": 90,
+        "t": 15,
+        "hands": [
+          [
+            0.73,
+            0.4,
+            0.99,
+            0.48
+          ]
+        ],
+        "board": [
+          0.2,
+          0.43,
+          0.76,
+          0.58
+        ]
+      }
+    ],
+    "flags": [
+      "Board card 4 (2h) is uncertain."
+    ],
+    "notes": [
+      "Camera pans a lot. The near player holds Qd and Qc face up at the start, then lays them on the table. The far player's two cards lie face up at the top left from frame 0, but they are too small and blurry to read with certainty, so they are null. The board is dealt late, to the left of centre in the later frames, and its cards are too small to read. The flop is spread by frame 52, a fourth card is down by frame 68, and a fifth by frame 78. A third player (right) never shows cards.",
+      "Near Qd Qc and far Ac are clear; the far K shows a red suit, read as diamond. Board suits are less certain: the 2 is a red card whose suit I could not read, so it is null. No third hand is face up.",
+      "The flop is 8d Kh 5c, all face up in frame 54 with the dealer's hand over them. The turn is a red 2. Its corner suit looks like a heart, but the centre pips are blurry and look dark, so the suit is marked low confidence; please confirm it is hearts and not diamonds. The river is Qh, which does not conflict with the near player's Qd Qc."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 62491,
+      "outputTokens": 4105,
+      "calls": 3,
+      "costUsd": 0.18597999999999998,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 55642,
+          "outputTokens": 3480
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 6849,
+          "outputTokens": 625
+        }
+      }
+    },
+    "equity": {
+      "streets": [
+        {
+          "street": "preflop",
+          "near": 56,
+          "far": 44,
+          "others": [],
+          "exact": {
+            "near": 56.35047865332324,
+            "far": 43.64952134667676,
+            "others": []
+          }
+        },
+        {
+          "street": "flop",
+          "near": 9,
+          "far": 91,
+          "others": [],
+          "exact": {
+            "near": 8.787878787878787,
+            "far": 91.21212121212122,
+            "others": []
+          }
+        },
+        {
+          "street": "turn",
+          "near": 5,
+          "far": 95,
+          "others": [],
+          "exact": {
+            "near": 4.545454545454546,
+            "far": 95.45454545454545,
+            "others": []
+          }
+        },
+        {
+          "street": "river",
+          "near": 100,
+          "far": 0,
+          "others": [],
+          "exact": {
+            "near": 100,
+            "far": 0,
+            "others": []
+          }
+        }
+      ],
+      "winner": "near",
+      "winners": [
+        0
+      ],
+      "nearHand": "Three of a kind",
+      "farHand": "One pair",
+      "otherHands": []
+    }
+  }
+}

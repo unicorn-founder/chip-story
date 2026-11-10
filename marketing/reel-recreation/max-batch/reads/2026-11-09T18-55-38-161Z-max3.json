@@ -1,0 +1,223 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/ra/max3.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max3.jpg",
+  "fps": 6,
+  "frameCount": 123,
+  "duration": 20.52,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Tc",
+      "Ad"
+    ],
+    "far": [
+      null,
+      null
+    ],
+    "board": [
+      "Qs",
+      "2c",
+      "Qc",
+      "Kd",
+      null
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 69,
+        "t": 11.5
+      },
+      "turn": {
+        "frame": 90,
+        "t": 15
+      },
+      "river": {
+        "frame": 114,
+        "t": 19
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": null
+    },
+    "others": [
+      {
+        "cards": [
+          null,
+          "6h"
+        ],
+        "sure": [
+          false,
+          false
+        ],
+        "shown": {
+          "frame": 61,
+          "t": 10.17
+        }
+      }
+    ],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0.05,
+            0.55,
+            0.46,
+            0.8
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 33,
+        "t": 5.5,
+        "hands": [
+          [
+            0.48,
+            0.79,
+            0.78,
+            0.92
+          ]
+        ],
+        "board": [
+          0.3,
+          0.46,
+          0.5,
+          0.54
+        ]
+      },
+      {
+        "frame": 69,
+        "t": 11.5,
+        "hands": [
+          [
+            0.42,
+            0.57,
+            0.62,
+            0.72
+          ]
+        ],
+        "board": [
+          0.45,
+          0.39,
+          0.72,
+          0.53
+        ]
+      },
+      {
+        "frame": 90,
+        "t": 15,
+        "hands": [
+          [
+            0.36,
+            0.45,
+            0.58,
+            0.56
+          ]
+        ],
+        "board": [
+          0.36,
+          0.27,
+          0.64,
+          0.42
+        ]
+      },
+      {
+        "frame": 94,
+        "t": 15.67,
+        "hands": [],
+        "board": [
+          0.37,
+          0.26,
+          0.66,
+          0.42
+        ]
+      },
+      {
+        "frame": 117,
+        "t": 19.5,
+        "hands": [],
+        "board": [
+          0.22,
+          0.2,
+          0.58,
+          0.38
+        ]
+      },
+      {
+        "frame": 120,
+        "t": 20,
+        "hands": [
+          [
+            0.35,
+            0.4,
+            0.6,
+            0.52
+          ]
+        ],
+        "board": [
+          0.22,
+          0.19,
+          0.6,
+          0.35
+        ]
+      }
+    ],
+    "flags": [
+      "Far hand card 1 could not be read.",
+      "Far hand card 2 could not be read.",
+      "Player 3 hand card 1 could not be read.",
+      "Player 3 hand card 2 (6h) is uncertain.",
+      "Board card 4 (Kd) is uncertain.",
+      "Board card 5 could not be read.",
+      "The far hand is never shown — mark it as mucked, or pick the cards if you know them."
+    ],
+    "notes": [
+      "The near hand is a ten of clubs and an ace of diamonds, held face up from the start. The far hand is never shown. The board cards are too small to read here, so all five are null. The camera moves a lot, and the near hand is repositioned on the table around frame 15-27. The flop, turn and river frames are my best estimates of when each card lies face up. The river is the least certain, between frames 114 and 117.",
+      "Far player's cards stay face down. A face-up pair at the upper left (a 9 and a 6 with a red heart) belongs to another seat; its shown frame is the first sampled frame it appears. Turn is probably a K and river a 9 but their suits are unclear. The flop top card looks like a spade queen. Frame 94 shows five cards only partly, so the box is approximate.",
+      "Flop Qs 2c Qc (the top queen's suit is unclear in frame 69 but reads as a spade in later crops). Turn Kd appears by frame 90. The river (frame 117) is a black 6 or 9: the rank orientation and the club/spade suit are too blurry to confirm, so it is left null. Please check it in the video."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 65720,
+      "outputTokens": 4700,
+      "calls": 3,
+      "costUsd": 0.20519800000000002,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 56151,
+          "outputTokens": 3938
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 9569,
+          "outputTokens": 762
+        }
+      }
+    },
+    "equity": null
+  }
+}

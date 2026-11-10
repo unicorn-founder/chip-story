@@ -1,0 +1,16 @@
+[
+ {"shot": "25-camera.png", "out": "01-count.png", "overline": "AI chip count",
+  "lines": [[["Count your stack", false]], [["in ", false], ["one photo.", true]]]},
+ {"shot": "28-stack-details.png", "out": "02-confirm.png", "overline": "Every chip, checked",
+  "lines": [[["We count the chips.", false]], [["You just ", false], ["confirm.", true]]]},
+ {"shot": "22-event-detail.png", "out": "03-track.png", "overline": "Stack tracking",
+  "lines": [[["Watch your stack", false]], [["rise and fall.", true]]]},
+ {"shot": "29-story.png", "out": "04-story.png", "overline": "Made for stories",
+  "lines": [[["Your stack, ready", false]], [["for your ", false], ["story.", true]]]},
+ {"shot": "31-chart-poster.png", "out": "05-poster.png", "overline": "Share the run",
+  "lines": [[["Post the run", false]], [["you’re ", false], ["proud of.", true]]]},
+ {"shot": "20-events.png", "out": "06-events.png", "overline": "All your events",
+  "lines": [[["Every tournament,", false]], [["in ", false], ["one place.", true]]]},
+ {"shot": "33-add-event-chips.png", "out": "07-chips.png", "overline": "Any chip set",
+  "lines": [[["Home game chips?", false]], [["Set up in ", false], ["seconds.", true]]]}
+]

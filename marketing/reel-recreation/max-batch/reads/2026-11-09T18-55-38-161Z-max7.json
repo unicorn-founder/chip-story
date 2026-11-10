@@ -1,0 +1,243 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/rb/max7.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max7.jpg",
+  "fps": 6,
+  "frameCount": 37,
+  "duration": 6.166667,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "As",
+      "Ac"
+    ],
+    "far": [
+      "Qd",
+      null
+    ],
+    "board": [
+      "8s",
+      "5s",
+      "Kh",
+      "7h",
+      "7d"
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 0,
+        "t": 0
+      },
+      "turn": {
+        "frame": 0,
+        "t": 0
+      },
+      "river": {
+        "frame": 17,
+        "t": 2.83
+      }
+    },
+    "startStreet": "turn",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": {
+        "frame": 6,
+        "t": 1
+      }
+    },
+    "others": [],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0.61,
+            0.56,
+            0.95,
+            0.78
+          ]
+        ],
+        "board": [
+          0.17,
+          0.36,
+          0.72,
+          0.44
+        ]
+      },
+      {
+        "frame": 17,
+        "t": 2.83,
+        "hands": [
+          [
+            0.9,
+            0.65,
+            1,
+            0.8
+          ]
+        ],
+        "board": [
+          0,
+          0.48,
+          0.85,
+          0.58
+        ]
+      },
+      {
+        "frame": 21,
+        "t": 3.5,
+        "hands": [
+          [
+            0.85,
+            0.65,
+            1,
+            0.8
+          ]
+        ],
+        "board": [
+          0.08,
+          0.47,
+          0.82,
+          0.58
+        ]
+      },
+      {
+        "frame": 23,
+        "t": 3.83,
+        "hands": [],
+        "board": [
+          0.03,
+          0.46,
+          0.76,
+          0.6
+        ]
+      },
+      {
+        "frame": 27,
+        "t": 4.5,
+        "hands": [
+          [
+            0.42,
+            0.64,
+            0.8,
+            0.82
+          ],
+          [
+            0.8,
+            0.33,
+            1,
+            0.4
+          ]
+        ],
+        "board": [
+          0,
+          0.46,
+          0.45,
+          0.58
+        ]
+      },
+      {
+        "frame": 30,
+        "t": 5,
+        "hands": [
+          [
+            0.38,
+            0.61,
+            0.77,
+            0.8
+          ],
+          [
+            0.75,
+            0.31,
+            1,
+            0.38
+          ]
+        ],
+        "board": [
+          0,
+          0.45,
+          0.4,
+          0.56
+        ]
+      },
+      {
+        "frame": 35,
+        "t": 5.83,
+        "hands": [],
+        "board": [
+          0,
+          0.38,
+          0.73,
+          0.51
+        ]
+      },
+      {
+        "frame": 36,
+        "t": 6,
+        "hands": [
+          [
+            0.78,
+            0.56,
+            1,
+            0.78
+          ]
+        ],
+        "board": [
+          0.03,
+          0.39,
+          0.77,
+          0.51
+        ]
+      }
+    ],
+    "flags": [
+      "Far hand card 1 (Qd) is uncertain.",
+      "Far hand card 2 could not be read.",
+      "Turn appears before the flop.",
+      "Board card 4 (7h): the turn was not timed, so its place in the deal is unchecked."
+    ],
+    "notes": [
+      "Clip starts after the turn: four board cards (8, 5, K, 7) are already face up in frame 0. The fifth card, a 7, is placed at the left end of the row around frames 16-17. Board suits are not readable at this size, so only the 8 of spades is given. The near player's hand is As Ac, read from the corner indices. The far hand lies at the right edge, partly out of frame and with some of it cut off, so it is not read. The camera pans right during frames 3-9 and settles back around frames 10-14. It pans again around frames 24-32 and returns by frame 35.",
+      "Board is 8s 5s Kh with 7h as the turn; 7d is placed at the left end as the river around frame 16-17. Far player's hand (right edge of the frame) looks like Q and K, but the suits are too small to read, so the Q is a low-confidence Qd and the K is null.",
+      "Frame 0 already shows four cards (8s 5s Kh 7h), so the clip starts after the turn. The flop-versus-turn split is taken from the left-to-right order: 8s 5s Kh as the flop and 7h as the turn. The river 7d appears by frame 23, placed at the left end of the row. It is clearly a diamond in frames 35 and 36. None of the board cards conflict with the hole cards As Ac or Qd."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 47958,
+      "outputTokens": 4461,
+      "calls": 3,
+      "costUsd": 0.156272,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 42875,
+          "outputTokens": 3903
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 5083,
+          "outputTokens": 558
+        }
+      }
+    },
+    "equity": null
+  }
+}

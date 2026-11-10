@@ -1,0 +1,250 @@
+[
+ {
+  "id": "max0",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max0.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab0.mp4",
+  "out": "max-reel-0.mp4",
+  "board": "Jc Qs Ac Kh 2c",
+  "hands": [
+   [
+    "Spieler 1",
+    "6c 8c"
+   ],
+   [
+    "Spieler 2",
+    "Ah Kd"
+   ]
+  ],
+  "hook": [
+   "Ass-König im Main Event…",
+   "bis der River kommt"
+  ],
+  "stamp": "BAD BEAT",
+  "handle": "@max.kruse10",
+  "start": 10.0,
+  "flop": 14.5,
+  "turn": 20.0,
+  "river": 24.0,
+  "end": 29.0,
+  "stamp_at": 18.0,
+  "soccer_stamp": "TOOOR!",
+  "stamp_sub": "Flush am River"
+ },
+ {
+  "id": "max1",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max1.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab1.mp4",
+  "out": "max-reel-1.mp4",
+  "board": "8d Kh 5c 2h Qh",
+  "hands": [
+   [
+    "Spieler 1",
+    "Kd Ac"
+   ],
+   [
+    "Max Kruse",
+    "Qd Qc"
+   ]
+  ],
+  "hook": [
+   "9% auf dem Flop…",
+   "und dann der River"
+  ],
+  "stamp": "RIVER-DAME!",
+  "handle": "@max.kruse10",
+  "start": 5.0,
+  "flop": 8.67,
+  "turn": 11.33,
+  "river": 13.0,
+  "end": 15.2,
+  "soccer_stamp": "TOOOR!",
+  "stamp_sub": "River-Dame!"
+ },
+ {
+  "id": "max2",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max2.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab2.mp4",
+  "out": "max-reel-2.mp4",
+  "handle": "@max.kruse10",
+  "board": "4h 8d 8h 2s 2d",
+  "hands": [
+   [
+    "Spieler 1",
+    "Kd Kc"
+   ],
+   [
+    "Spieler 2",
+    "Qd Qc"
+   ]
+  ],
+  "hook": [
+   "Damen gegen Könige",
+   "im Main Event"
+  ],
+  "stamp": "COOLER",
+  "start": 4.5,
+  "flop": 8.17,
+  "turn": 11.33,
+  "river": 14.0,
+  "end": 20.4,
+  "soccer_stamp": "ZU NULL!",
+  "stamp_sub": "Könige halten"
+ },
+ {
+  "id": "max3",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max3.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab3.mp4",
+  "out": "max-reel-3.mp4",
+  "handle": "@max.kruse10",
+  "board": "Qs 2c Qc Kd 9c",
+  "hands": [
+   [
+    "Spieler 1",
+    "9h 9s"
+   ],
+   [
+    "Spieler 2",
+    "Tc Ad"
+   ]
+  ],
+  "hook": [
+   "Alles rein…",
+   "wer hält bis zum River?"
+  ],
+  "stamp": "FULL HOUSE",
+  "start": 7.0,
+  "flop": 11.5,
+  "turn": 15.0,
+  "river": 19.0,
+  "end": 20.4,
+  "soccer_stamp": "TOOOR!",
+  "stamp_sub": "Full House"
+ },
+ {
+  "id": "max4",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max4.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab4.mp4",
+  "out": "max-reel-4.mp4",
+  "handle": "@max.kruse10",
+  "board": "5d 7h 3s Ac Jd",
+  "hands": [
+   [
+    "Spieler 1",
+    "9h 9c"
+   ],
+   [
+    "Spieler 2",
+    "Ad Qs"
+   ]
+  ],
+  "hook": [
+   "Ass-Dame",
+   "gegen die Neunen"
+  ],
+  "stamp": "ASS AUF DEM TURN",
+  "start": 2.5,
+  "flop": 6.0,
+  "turn": 8.0,
+  "river": 10.33,
+  "end": 14.2,
+  "soccer_stamp": "TOOOR!",
+  "stamp_sub": "Ass auf dem Turn",
+  "stamp_at": 5.87
+ },
+ {
+  "id": "max5",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max5.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab5.mp4",
+  "out": "max-reel-5.mp4",
+  "handle": "@max.kruse10",
+  "board": "9c Ah 5d 5s 7s",
+  "hands": [
+   [
+    "Spieler 1",
+    "Kd Kh"
+   ],
+   [
+    "Spieler 2",
+    "Ad Ac"
+   ]
+  ],
+  "hook": [
+   "Asse gegen Könige",
+   "im Main Event"
+  ],
+  "stamp": "FULL HOUSE",
+  "start": 4.5,
+  "flop": 8.17,
+  "turn": 10.0,
+  "river": 11.0,
+  "end": 14.2,
+  "soccer_stamp": "ZU NULL!",
+  "stamp_sub": "Full House"
+ },
+ {
+  "id": "max6",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max6.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab6.mp4",
+  "out": "max-reel-6.mp4",
+  "handle": "@max.kruse10",
+  "board": "4c 7c 2h 4s Ac",
+  "hands": [
+   [
+    "Spieler 1",
+    "Qc Tc"
+   ],
+   [
+    "Spieler 2",
+    "7h Ah"
+   ]
+  ],
+  "hook": [
+   "66% auf dem Turn…",
+   "und dann der River"
+  ],
+  "stamp": "RIVER-FLUSH",
+  "hook_y": 980,
+  "hook_end": 2.6,
+  "strip_at": 0.4,
+  "flop": 0.7,
+  "turn": 1.5,
+  "river": 4.0,
+  "end": 7.3,
+  "stamp_at": 4.8,
+  "soccer_stamp": "TOOOR!",
+  "stamp_sub": "River-Flush"
+ },
+ {
+  "id": "max7",
+  "src": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/clips/max7.mp4",
+  "stab": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/work/stab7.mp4",
+  "out": "max-reel-7.mp4",
+  "handle": "@max.kruse10",
+  "board": "8s 5s Kh 7h 7d",
+  "hands": [
+   [
+    "Spieler 1",
+    "Qd Qs"
+   ],
+   [
+    "Spieler 2",
+    "As Ac"
+   ]
+  ],
+  "hook": [
+   "Asse all in",
+   "halten sie?"
+  ],
+  "stamp": "ASSE HALTEN",
+  "hook_y": 980,
+  "hook_end": 2.4,
+  "strip_at": 0.4,
+  "flop": 0.6,
+  "turn": 1.0,
+  "river": 2.83,
+  "end": 6.1,
+  "stamp_at": 3.6,
+  "soccer_stamp": "ZU NULL!",
+  "stamp_sub": "Asse halten"
+ }
+]

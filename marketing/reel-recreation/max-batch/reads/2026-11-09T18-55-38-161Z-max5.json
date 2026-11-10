@@ -1,0 +1,303 @@
+{
+  "video": "/private/tmp/claude-501/-Users-felixseip--claude-spares-spare-Nritbg/1cc2694b-4b69-4a47-820f-f6f9b76803af/scratchpad/rb/max5.mp4",
+  "mosaicUrl": "https://tjadjjtogvjmjmaltyqd.supabase.co/storage/v1/object/public/chip-photos/dev/runouts/2026-11-09T18-55-38-161Z/max5.jpg",
+  "fps": 6,
+  "frameCount": 86,
+  "duration": 14.3,
+  "tile": "576x1024",
+  "result": {
+    "phase": "result",
+    "near": [
+      "Ac",
+      "Ad"
+    ],
+    "far": [
+      "Kh",
+      "Kd"
+    ],
+    "board": [
+      null,
+      "Ah",
+      "5d",
+      null,
+      null
+    ],
+    "hero": true,
+    "sure": {
+      "near": [
+        true,
+        true
+      ],
+      "far": [
+        false,
+        false
+      ],
+      "board": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "reveals": {
+      "flop": {
+        "frame": 50,
+        "t": 8.33
+      },
+      "turn": {
+        "frame": 58,
+        "t": 9.67
+      },
+      "river": {
+        "frame": 62,
+        "t": 10.33
+      }
+    },
+    "startStreet": "preflop",
+    "shown": {
+      "near": {
+        "frame": 0,
+        "t": 0
+      },
+      "far": {
+        "frame": 0,
+        "t": 0
+      }
+    },
+    "others": [],
+    "cardBoxes": [
+      {
+        "frame": 0,
+        "t": 0,
+        "hands": [
+          [
+            0.28,
+            0.28,
+            0.58,
+            0.4
+          ],
+          [
+            0.77,
+            0.08,
+            0.93,
+            0.15
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 4,
+        "t": 0.67,
+        "hands": [
+          [
+            0.17,
+            0.42,
+            0.48,
+            0.55
+          ],
+          [
+            0.66,
+            0.19,
+            0.84,
+            0.27
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 12,
+        "t": 2,
+        "hands": [
+          [
+            0,
+            0.59,
+            0.2,
+            0.72
+          ],
+          [
+            0.43,
+            0.31,
+            0.6,
+            0.39
+          ]
+        ],
+        "board": null
+      },
+      {
+        "frame": 50,
+        "t": 8.33,
+        "hands": [
+          [
+            0.14,
+            0.5,
+            0.5,
+            0.64
+          ],
+          [
+            0.62,
+            0.24,
+            0.78,
+            0.31
+          ]
+        ],
+        "board": [
+          0.29,
+          0.26,
+          0.53,
+          0.36
+        ]
+      },
+      {
+        "frame": 58,
+        "t": 9.67,
+        "hands": [
+          [
+            0.17,
+            0.5,
+            0.52,
+            0.63
+          ],
+          [
+            0.58,
+            0.26,
+            0.75,
+            0.33
+          ]
+        ],
+        "board": [
+          0.33,
+          0.28,
+          0.55,
+          0.38
+        ]
+      },
+      {
+        "frame": 60,
+        "t": 10,
+        "hands": [],
+        "board": [
+          0.37,
+          0.28,
+          0.56,
+          0.38
+        ]
+      },
+      {
+        "frame": 62,
+        "t": 10.33,
+        "hands": [
+          [
+            0.28,
+            0.5,
+            0.55,
+            0.63
+          ],
+          [
+            0.68,
+            0.26,
+            0.85,
+            0.34
+          ]
+        ],
+        "board": [
+          0.38,
+          0.28,
+          0.62,
+          0.37
+        ]
+      },
+      {
+        "frame": 72,
+        "t": 12,
+        "hands": [
+          [
+            0.32,
+            0.38,
+            0.62,
+            0.5
+          ],
+          [
+            0.9,
+            0.12,
+            1,
+            0.22
+          ]
+        ],
+        "board": [
+          0.48,
+          0.13,
+          0.85,
+          0.27
+        ]
+      },
+      {
+        "frame": 83,
+        "t": 13.83,
+        "hands": [],
+        "board": [
+          0.36,
+          0.28,
+          0.64,
+          0.41
+        ]
+      },
+      {
+        "frame": 85,
+        "t": 14.17,
+        "hands": [
+          [
+            0.29,
+            0.48,
+            0.54,
+            0.6
+          ],
+          [
+            0.75,
+            0.29,
+            0.92,
+            0.36
+          ]
+        ],
+        "board": [
+          0.37,
+          0.3,
+          0.67,
+          0.44
+        ]
+      }
+    ],
+    "flags": [
+      "Far hand card 1 (Kh) is uncertain.",
+      "Far hand card 2 (Kd) is uncertain.",
+      "Board card 1 could not be read.",
+      "Board card 2 (Ah) is uncertain.",
+      "Board card 3 (5d) is uncertain.",
+      "Board card 4 could not be read.",
+      "Board card 5 could not be read."
+    ],
+    "notes": [
+      "Near hand looks like two aces on yellow-faced cards (likely a four-colour deck), but the suits are not readable at this size. Far hand (two cards at the far right of the table) looks like a K and a J but is too small to read. The board is dealt in a column by the dealer from about frame 42 onward. The flop first lies face up around frame 50, the turn about frame 58 and the river about frame 62, and the street frames are approximate. The camera pans and moves several times between frames 0 and 10 and again from about frame 62. No other hands are shown.",
+      "Near player holds ace of clubs and ace of diamonds, clearly legible. Far player's pair looks like kings, hearts and diamonds, but the suits are small, so low confidence. Board cards are too small, overlapping and at too steep an angle to read with certainty. I could make out a jack, an ace and a five among them, but no suits, so all five are null. No third hand is face up.",
+      "Flop, read top to bottom: a black Jack (suit unclear; it may be clubs), a red Ace, and the 5 of diamonds. The Ace is red and its suit is not clearly legible. Because the near player holds Ad, a red Ace on the board can only be Ah, so I've given it as Ah with low confidence; please confirm it. Frame 83 adds two black cards: a 3 (likely the turn) and a 7 (likely the river). Both appear to be spades, but neither suit is clearly legible, so I've left them null. The frame 60 crop shows only the three flop cards, so it does not confirm the turn. Please check the Jack's suit, the turn (black 3) and the river (black 7)."
+    ],
+    "model": "anthropic/claude-sonnet-5.5 + anthropic/claude-opus-5.5",
+    "usage": {
+      "inputTokens": 63884,
+      "outputTokens": 4400,
+      "calls": 3,
+      "costUsd": 0.198604,
+      "byModel": {
+        "anthropic/claude-sonnet-5.5": {
+          "inputTokens": 55101,
+          "outputTokens": 3473
+        },
+        "anthropic/claude-opus-5.5": {
+          "inputTokens": 8783,
+          "outputTokens": 927
+        }
+      }
+    },
+    "equity": null
+  }
+}
