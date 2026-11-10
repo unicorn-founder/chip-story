@@ -23,7 +23,9 @@
 // card's art) load from their URL the first time they're drawn (a placeholder
 // holds their place until then; onImageLoad says when to draw again, and an
 // export awaits loadImages()). Everything that moves is worked out from `t`
-// alone, the end card's effects too, so a scrub and the export agree. It reads the page's font variables
+// alone, the end card's effects too, so a scrub and the export agree; an
+// animated end card background is a looping clip kept in step with `t`
+// (bgClip). It reads the page's font variables
 // (--font-sans, --font-mono, set by next/font in app/layout.tsx) when there is
 // a document; an export should await document.fonts.ready before its first
 // frame. Without a video (demo mode, a clip not loaded yet) the clip is a dark
@@ -171,6 +173,11 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
         paintEndCard(ctx, o.profile, cardDesign(o.draft.doc, o.profile), o.t - clip, o.video ?? null, f);
     } else {
         const t = Math.min(o.t, clip - 0.001);
+        // An animated card background starts loading a little early, so the card opens on it.
+        if (o.draft.doc.endCard && clip - o.t < 3) {
+            const v = cardDesign(o.draft.doc, o.profile).bg.video;
+            if (v) clipOn(ctx, v.uri);
+        }
         drawClip(ctx, o.video ?? null);
         boxes = drawLayers(ctx, o.draft, o.profile, t, f, !!o.still);
         if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(o.draft), f);
@@ -620,6 +627,66 @@ function picture(src: string): HTMLImageElement | null {
     return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
+// ── The end card's background, brought to life ──
+
+interface BgClip { v: HTMLVideoElement; t: number | undefined; movedAt: number; idle?: ReturnType<typeof setTimeout> }
+/** Each canvas plays its own copy, so the stage, a preview and an export never fight over one player. */
+const bgClips = new WeakMap<object, Map<string, BgClip>>();
+
+/** The canvas's player for a clip in our storage, made (and loading) the first time it's asked for. */
+function clipOn(ctx: Ctx, uri: string): BgClip | null {
+    if (typeof document === 'undefined' || !uri.startsWith('https://')) return null;
+    let mine = bgClips.get(ctx.canvas);
+    if (!mine) bgClips.set(ctx.canvas, (mine = new Map()));
+    let c = mine.get(uri);
+    if (!c) {
+        const v = document.createElement('video');
+        // As for pictures: without it the clip taints the canvas and the export can't record it.
+        v.crossOrigin = 'anonymous';
+        v.muted = true;
+        v.loop = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        const wake = () => pictureWaiters.forEach((fn) => fn());
+        v.addEventListener('loadeddata', wake);
+        v.addEventListener('seeked', wake);
+        v.src = uri;
+        mine.set(uri, (c = { v, t: undefined, movedAt: -Infinity }));
+    }
+    return c;
+}
+
+/**
+ * The card's animated background (`bg.video`, made from its art by the
+ * backend's /api/hand/animate) at `t` seconds into the card, looping. It plays
+ * while `t` moves (playing, exporting) and holds on `t`'s frame while it
+ * doesn't (paused, scrubbing), and stops by itself once nothing draws it. Null
+ * until its first frame is in, and without a time (a layout thumbnail): the
+ * still art shows instead, which is where the clip starts.
+ */
+function bgClip(ctx: Ctx, uri: string, t: number | undefined): HTMLVideoElement | null {
+    if (t === undefined) return null;
+    const c = clipOn(ctx, uri);
+    if (!c) return null;
+    const { v } = c;
+    const now = performance.now();
+    if (t !== c.t) { c.movedAt = c.t === undefined ? -Infinity : now; c.t = t; }
+    clearTimeout(c.idle);
+    c.idle = setTimeout(() => v.pause(), 250);
+    if (v.readyState < 2 || !(v.duration > 0)) return null;
+    const want = ((t % v.duration) + v.duration) % v.duration;
+    const off = Math.abs(v.currentTime - want);
+    const drift = Math.min(off, v.duration - off);
+    if (now - c.movedAt < 150) {
+        if (v.paused) void v.play().catch(() => {});
+        if (drift > 0.3 && !v.seeking) v.currentTime = want;
+    } else {
+        if (!v.paused) v.pause();
+        if (drift > 0.04 && !v.seeking) v.currentTime = want;
+    }
+    return v;
+}
+
 /**
  * Resolves once every picture on the reel — and, given the profile, on its end
  * card — has loaded or failed: an export waits for it before its first frame.
@@ -828,13 +895,15 @@ function paintEndCard(ctx: Ctx, p: RenderProfile, d: EndCardDesign, t: number | 
     const pen: Pen = { ctx, p, f, k: Math.hypot(m.a, m.b) || 1 };
     const artSrc = artOf(p, d);
     const art = artSrc ? picture(artSrc) : null;
+    // Brought to life: the clip made from this art plays in its place once it's in.
+    const live = art && d.bg.video && (!d.bg.video.from || d.bg.video.from === artSrc) ? bgClip(ctx, d.bg.video.uri, t) : null;
     // The card comes in over the clip's last frame; its parts then as the design has them.
     const enter = t === undefined ? 1 : easeOut(t / 0.35);
     const boxes: CardBox[] = [];
     ctx.save();
     drawClip(ctx, video);
     ctx.globalAlpha = enter;
-    drawBackdrop(pen, layout, d, t ?? 0, art, video);
+    drawBackdrop(pen, layout, d, t ?? 0, live ?? art, video);
     drawLayer(pen, layout, overlayOf(layout, d) ?? 0, !!art);
     const laid = LAYOUTS[layout](pen);
     laid.panel?.();
@@ -869,9 +938,9 @@ function paintEndCard(ctx: Ctx, p: RenderProfile, d: EndCardDesign, t: number | 
     return boxes;
 }
 
-/** A picture cover-cropped into a box (contentFit "cover"). */
-function drawCover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
-    const iw = img.naturalWidth, ih = img.naturalHeight;
+/** A picture, or a clip's current frame, cover-cropped into a box (contentFit "cover"). */
+function drawCover(ctx: Ctx, img: HTMLImageElement | HTMLVideoElement, x: number, y: number, w: number, h: number) {
+    const [iw, ih] = 'videoWidth' in img ? [img.videoWidth, img.videoHeight] : [img.naturalWidth, img.naturalHeight];
     const s = Math.max(w / iw, h / ih);
     const sw = w / s, sh = h / s;
     ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
@@ -885,7 +954,7 @@ function drawContain(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: n
 }
 
 /** What's behind the card: the art, else the clip's last frame (blurred for the layouts that blur it), under the design's camera move. */
-function drawBackdrop(pen: Pen, layout: EndCardLayout, d: EndCardDesign, t: number, art: HTMLImageElement | null, video: HTMLVideoElement | null) {
+function drawBackdrop(pen: Pen, layout: EndCardLayout, d: EndCardDesign, t: number, art: HTMLImageElement | HTMLVideoElement | null, video: HTMLVideoElement | null) {
     const m = bgMotion(d.bg, t, d.duration);
     const blur = !art && BLURRED.includes(layout);
     // The sharp frame is already there.

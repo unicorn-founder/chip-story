@@ -93,8 +93,12 @@ export interface CardBg {
     fx: BgFx[];
     /** 0–1: how far it moves, how many particles. */
     strength: number;
-    /** The phone's animated art clip; the web doesn't make these yet and keeps whatever is there. */
-    video: { uri: string; motion: string } | null;
+    /**
+     * The art brought to life: a short looping clip in our storage made by the
+     * backend's /api/hand/animate, how it moves, and the art it was made from
+     * (`from`), so it only plays over that art.
+     */
+    video: { uri: string; motion: string; from?: string } | null;
 }
 
 /** One of the card's own parts moved or resized: canvas pixels off where the layout puts it, and a size. */

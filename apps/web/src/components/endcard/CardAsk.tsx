@@ -7,8 +7,9 @@
 // animations, the length. Each message goes to the backend's /api/brand/chat
 // with the card as it is (chat.ts); the change that comes back is applied to
 // the card as it is when it lands, listed as rows each with its own Undo, plus
-// "Undo all". A background to draw is drawn after (about fifteen seconds) and
-// joins the rows when it's in. Owned by the editor, so the top bar's Ask bar
+// "Undo all". A background to draw is drawn after (about fifteen seconds), and
+// one to bring to life is animated after that (a minute or two); each joins
+// the rows when it's in. Owned by the editor, so the top bar's Ask bar
 // and the chat's own input send into one thread. Built like the reel editor's
 // AskPanel (components/editor/AskPanel.tsx), and looks the same.
 
@@ -16,7 +17,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { BackendCallError } from '@/lib/backend';
 import { Icon } from '@/components/ui/Icon';
 import type { Kit } from '@/lib/data/profile';
-import { applyChange, countWord, drawArt, sendCardChat, type ChangeRow, type ChatTurn } from './chat';
+import { animateArt, applyChange, artSource, countWord, drawArt, sendCardChat, type ChangeRow, type ChatTurn } from './chat';
 import type { CardState } from './model';
 import editor from '@/components/editor/editor.module.css';
 import styles from './endcard.module.css';
@@ -25,7 +26,7 @@ type Row = ChangeRow & { undone: boolean };
 
 export type ThreadItem =
     | { kind: 'user'; text: string }
-    | { kind: 'reply'; text: string; rows: Row[]; notes: string[]; suggestions: string[]; drawing: boolean }
+    | { kind: 'reply'; text: string; rows: Row[]; notes: string[]; suggestions: string[]; drawing: boolean; animating: boolean }
     | { kind: 'error'; text: string };
 
 const MAX_TURNS = 30;
@@ -70,20 +71,49 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
             const { next, rows, skipped } = applyChange(now.state, res.change, now.kits, now.aspects, now.handle);
             if (rows.length) now.onApply(next);
             const art = !res.change.noArt && res.change.art?.trim() ? res.change.art.trim() : null;
+            const motion = res.change.bgAnimate?.trim();
+            const animate = motion && motion !== 'none' ? motion : null;
             setThread((xs) => [...xs, {
                 kind: 'reply', text: res.reply, rows: rows.map((r) => ({ ...r, undone: false })), notes: skipped,
-                suggestions: res.suggestions, drawing: !!art,
+                suggestions: res.suggestions, drawing: !!art, animating: !!animate,
             }]);
+            let drawn = true;
             if (art) {
                 try {
                     const url = await drawArt(art);
                     const before = latest.current.state;
-                    latest.current.onApply({ ...before, design: { ...before.design, art: url } });
-                    const row: Row = { title: 'Background', detail: art, undone: false, undo: (x) => ({ ...x, design: { ...x.design, art: before.design.art ?? null } }) };
+                    // A clip made from the old art goes with it.
+                    latest.current.onApply({ ...before, design: { ...before.design, art: url, bg: { ...before.design.bg, video: null } } });
+                    const row: Row = {
+                        title: 'Background', detail: art, undone: false,
+                        undo: (x) => ({ ...x, design: { ...x.design, art: before.design.art ?? null, bg: { ...x.design.bg, video: x.design.bg.video ?? before.design.bg.video } } }),
+                    };
                     patchReply(replyAt, (it) => ({ ...it, drawing: false, rows: [row, ...it.rows] }));
                 } catch (e) {
+                    drawn = false;
                     const why = e instanceof BackendCallError || e instanceof Error ? e.message : 'Drawing the background failed.';
                     patchReply(replyAt, (it) => ({ ...it, drawing: false, notes: [...it.notes, `The background wasn’t drawn: ${why}`] }));
+                }
+            }
+            if (animate) {
+                const src = artSource(latest.current.state, latest.current.kits);
+                const skip = !drawn ? 'The new background wasn’t drawn, so there was nothing new to bring to life.'
+                    : !src ? 'There’s no background to bring to life yet. Ask for one first, then ask for it to move.' : null;
+                if (skip) patchReply(replyAt, (it) => ({ ...it, animating: false, notes: [...it.notes, skip] }));
+                else {
+                    try {
+                        const url = await animateArt(src!, animate);
+                        const before = latest.current.state;
+                        latest.current.onApply({ ...before, design: { ...before.design, bg: { ...before.design.bg, video: { uri: url, motion: animate, from: src! } } } });
+                        const row: Row = {
+                            title: 'Background comes alive', detail: animate, undone: false,
+                            undo: (x) => ({ ...x, design: { ...x.design, bg: { ...x.design.bg, video: before.design.bg.video } } }),
+                        };
+                        patchReply(replyAt, (it) => ({ ...it, animating: false, rows: [...it.rows, row] }));
+                    } catch (e) {
+                        const why = e instanceof BackendCallError || e instanceof Error ? e.message : 'Bringing the background to life failed.';
+                        patchReply(replyAt, (it) => ({ ...it, animating: false, notes: [...it.notes, `The background didn’t come alive: ${why}`] }));
+                    }
                 }
             }
         } catch (e) {
@@ -193,6 +223,7 @@ export function CardAskPanel({ ask, disabled, onClose }: { ask: CardAskState; di
                                 </div>
                             ))}
                             {it.drawing ? <div className={`${editor.typing} ${styles.drawing}`}><span className="spinner" />Drawing the background… about fifteen seconds</div> : null}
+                            {it.animating && !it.drawing ? <div className={`${editor.typing} ${styles.drawing}`}><span className="spinner" />Bringing the background to life… a minute or two</div> : null}
                             {open > 1 ? <button type="button" className={`link ${styles.undoAll}`} onClick={() => undoChange(i, 'all')}>Undo all {countWord(open)}</button> : null}
                             {it.notes.map((n) => <div key={n} className={editor.msgNote}><Icon name="info" />{n}</div>)}
                         </div>

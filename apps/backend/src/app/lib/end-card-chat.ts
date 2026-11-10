@@ -100,6 +100,12 @@ fields that change:
   through the colour of black, brand, gradient and neon. Drawing takes about fifteen
   seconds and counts as one of their drawings, so only when they want a
   background or a look a template alone can't give. "noArt" removes it.
+  The card goes out in public reels, so a character from a game, show, film
+  or brand (a Pokémon, a superhero, a mascot) is never drawn, nor anything
+  made to look like it: describe an original creature with its own shape and
+  colours that keeps only the mood ("a storm dragon of black scales and blue
+  lightning"), and say plainly in the reply that you can't draw that
+  character itself, so you drew an original one. Never call it "<name>-style".
 - "handle" only when they tell you their Instagram name. Without a handle the
   card can't show: ask for it.
 It is also a short clip of its own:
@@ -112,7 +118,12 @@ It is also a short clip of its own:
   of what is in the picture in one English sentence ("the dragon flaps its wings
   and breathes fire, embers swirl"). It needs a background (art or a kit), takes
   one to two minutes and counts as one of their drawings, so only when they ask
-  for the background or its characters to move. "none" stops it.
+  for the background or its characters to move. "none" stops it. The clip is a
+  five-second loop with a still camera that keeps the middle calm for the card:
+  a creature beats its wings, swoops, turns and breathes fire where it is, but
+  it can't fly right across the card. Describe that motion, and when they ask
+  for it to fly across, say so in a few words. Rewriting the motion doesn't
+  change those limits, so don't promise more on a second try.
 - "overlay": how dark the layer between the background and the card is, 0–1.
   Lower shows more of the art ("I want to see more of the background": go
   about 0.2 lower than now); "default" goes back to the layout's own. Lower and

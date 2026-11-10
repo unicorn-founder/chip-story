@@ -38,6 +38,11 @@ export function checkDesign(input: unknown): { ok: true; design: EndCardDesign }
     if (d.music) d.music = { ...d.music, name: cut(d.music.name, 60) ?? '', volume: num(d.music.volume, 0, 1, 0.8) };
     if (d.music && !d.music.uri && !MUSIC_BEDS.some((m) => m.id === d.music!.id)) d.music = null;
     d.sounds = d.sounds.filter((s) => s.uri || SOUND_EFFECTS.some((fx) => fx.id === s.fx));
+    // A clip from anywhere but our storage (the phone keeps its own on the phone) can't play here: it isn't kept.
+    const v = d.bg.video;
+    d.bg.video = v && typeof v.uri === 'string' && v.uri.startsWith('https://') && fileOk(v.uri) && fileOk(v.from)
+        ? { uri: v.uri, motion: cut(v.motion, 300) ?? '', ...(v.from ? { from: v.from } : {}) }
+        : null;
     const files = [d.art ?? undefined, d.music?.uri, ...d.sounds.map((s) => s.uri), ...d.extras.map((x) => x.uri)];
     if (!files.every(fileOk)) return { ok: false, error: 'A picture or sound on the card isn’t one of ours. Add it again from the editor.' };
     if (JSON.stringify(d).length > MAX_BYTES) return { ok: false, error: 'The end card has too much on it to save. Remove a few texts or sounds.' };

@@ -7,8 +7,9 @@
 // the phone's applyDesign() plus the brand's layout, button, line and
 // colours — and returns a row per thing it did, each with its own undo, the
 // way the phone's endCardRows() lists them. A drawn background (`art`) is
-// drawn by /api/hand/image (drawArt) and lands as a row of its own when it's
-// done. What the web can't do yet comes back as `skipped`, to say so.
+// drawn by /api/hand/image (drawArt) and brought to life by /api/hand/animate
+// (animateArt); each lands as a row of its own when it's done. What the web
+// can't do yet comes back as `skipped`, to say so.
 
 import type { EndCardLayout, Kit } from '@/lib/data/profile';
 import { callBackend } from '@/lib/backend';
@@ -131,8 +132,8 @@ export function applyChange(s0: CardState, ch: EndCardChange, kits: Kit[], aspec
     }
     if (ch.noArt && s.design.art) {
         const before = s;
-        design((d) => ({ ...d, art: null }));
-        rows.push({ title: 'Background', detail: 'Drawn background off', undo: backDesign(before, 'art') });
+        design((d) => ({ ...d, art: null, bg: { ...d.bg, video: null } }));
+        rows.push({ title: 'Background', detail: 'Drawn background off', undo: (x) => ({ ...x, design: { ...x.design, art: before.design.art, bg: { ...x.design.bg, video: x.design.bg.video ?? before.design.bg.video } } }) });
     }
     if (typeof ch.duration === 'number') {
         const v = clamp(Math.round(ch.duration * 2) / 2, MIN_LENGTH, MAX_LENGTH);
@@ -159,12 +160,11 @@ export function applyChange(s0: CardState, ch: EndCardChange, kits: Kit[], aspec
         if (typeof ch.bgStrength === 'number') { design((d) => ({ ...d, bg: { ...d.bg, strength: clamp(ch.bgStrength!, 0.1, 1) } })); parts.push(`${Math.round(clamp(ch.bgStrength, 0.1, 1) * 100)}% strong`); }
         if (parts.length) rows.push({ title: 'Background motion', detail: parts.join(' · '), undo: backDesign(before, 'bg') });
     }
+    // Bringing it to life takes a minute or two: the ask panel does that after (animateArt).
     if (ch.bgAnimate === 'none' && s.design.bg.video) {
         const before = s;
         design((d) => ({ ...d, bg: { ...d.bg, video: null } }));
         rows.push({ title: 'Background', detail: 'No longer animated', undo: backDesign(before, 'bg') });
-    } else if (ch.bgAnimate && ch.bgAnimate !== 'none') {
-        skipped.push('Bringing the background itself to life is on the phone for now, so I left that out.');
     }
     for (const a of ch.anims ?? []) {
         const keys = a.element === 'all' ? CARD_ELEMENTS : CARD_ELEMENTS.includes(a.element) ? [a.element] : [];
@@ -260,6 +260,40 @@ export async function drawArt(description: string): Promise<string> {
     const res = await callBackend<{ url?: string }>('hand/image', { description: description.slice(0, 300), look: 'background' });
     if (!res.url) throw new Error('Drawing the background failed. Try once more.');
     if (!isOurs(res.url)) throw new Error('That background came back from somewhere we can’t use, so it isn’t on the card.');
+    return res.url;
+}
+
+/** The still behind the card: its drawn art, else its style kit's end card art. */
+export function artSource(s: CardState, kits: Kit[]): string | null {
+    if (s.design.art) return s.design.art;
+    return s.design.kitId ? kits.find((k) => k.id === s.design.kitId)?.pieces.endcard ?? null : null;
+}
+
+/** The art as a JPEG 720 wide, the size the phone sends (the clip comes back at it), base64. */
+async function artJpeg(src: string): Promise<string> {
+    const img = new Image();
+    // Our storage answers with CORS headers; without this the canvas can't be read back.
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    await img.decode().catch(() => { throw new Error('The background couldn’t be loaded. Try once more.'); });
+    const w = Math.min(720, img.naturalWidth), h = Math.round((img.naturalHeight * w) / img.naturalWidth);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d')!.drawImage(img, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+}
+
+/**
+ * Brings the background to life, as the phone's animateEndCardArt does: the
+ * art and how it should move go to /api/hand/animate, an image-to-video model
+ * (one to two minutes, one of the month's drawings). The backend stores the
+ * five-second loop in chip-photos and answers with its public URL.
+ */
+export async function animateArt(src: string, motion: string): Promise<string> {
+    const res = await callBackend<{ url?: string }>('hand/animate', { image: await artJpeg(src), motion: motion.slice(0, 300) });
+    if (!res.url) throw new Error('Bringing the background to life failed. Try once more.');
+    if (!isOurs(res.url)) throw new Error('That clip came back from somewhere we can’t use, so it isn’t on the card.');
     return res.url;
 }
 
