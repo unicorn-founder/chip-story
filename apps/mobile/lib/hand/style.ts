@@ -190,6 +190,11 @@ export function deleteMyStyle(id: string) {
 const snapshot = () => mine;
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
+/** The creator's own styles, for code outside React (the hand chat). */
+export function myStyles(): ReelStyle[] {
+    return mine;
+}
+
 export function useMyStyles(): ReelStyle[] {
     return useSyncExternalStore(subscribe, snapshot, snapshot);
 }

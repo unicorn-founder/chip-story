@@ -180,6 +180,8 @@ type Media = Span & Fades & {
     uri: string; /** Width ÷ height. */ aspect: number; place: Placement;
     /** A style kit's sticker by name, drawn from the reel's kit instead of `uri`. */
     sticker?: string;
+    /** What a drawing the hand chat made shows, so the chat can refer to it later. */
+    label?: string;
 };
 export type ImageLayer = Media & { kind: 'image' };
 export type GifLayer = Media & { kind: 'gif' };

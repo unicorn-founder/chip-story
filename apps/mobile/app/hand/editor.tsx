@@ -1396,7 +1396,12 @@ function HandEditor() {
             <HandChatSheet
                 visible={chatOpen}
                 draftId={draft.id}
-                onApply={(ops) => edit((x) => applyOps(x, ops).next)}
+                reel
+                onApply={(ops) => edit((x) => {
+                    // A kit change or "start the edit over" lays the reel out again, as the Style panel's kit picker does.
+                    const { next, relayout } = applyOps(x, ops);
+                    return relayout ? withAutoEdit(next, buildStates(next), { style: styleOf(next), creator: getCreator(), kit: kitById(next.kitId) }) : next;
+                })}
                 onRestore={(before) => edit(() => before)}
                 onClose={() => setChatOpen(false)}
             />

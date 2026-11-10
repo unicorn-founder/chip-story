@@ -2,7 +2,9 @@
 //
 // The hand chat: turns what a player types or dictates about a hand ("blinds
 // 25k/50k, I had 2.1M, the BB shoved and I called") into edits on the app's
-// hand draft. The app sends a summary of the draft and the conversation; this
+// hand draft — and, in the editor, about the reel itself ("add a hook", "make
+// it calmer", "a crying chip sticker on the river"): texts, images drawn with
+// Nano Banana (app/api/hand/image), the style, kit, stamp and sounds. The app sends a summary of the draft and the conversation; this
 // returns edit operations, never a whole draft. The app replays them through
 // its own betting engine (lib/hand/hand.ts) before applying anything, so a
 // wrong parse is caught, never trusted, and the player can undo what went in.
@@ -27,7 +29,11 @@ const card = z.enum(ALL_CARDS as [CardCode, ...CardCode[]]);
 const chips = z.number().nonnegative().optional();
 
 const opSchema = z.object({
-    op: z.enum(['blinds', 'add-player', 'player', 'remove-player', 'action', 'clear-actions', 'board', 'flop-start']),
+    op: z.enum([
+        'blinds', 'add-player', 'player', 'remove-player', 'action', 'clear-actions', 'board', 'flop-start',
+        // The reel, in the editor only.
+        'text', 'edit-text', 'remove-layer', 'image', 'look', 'auto-edit',
+    ]),
     seat: z.number().int().min(0).optional().describe('player, remove-player, action: the seat.'),
     name: z.string().optional().describe('add-player, player: how the player calls this seat ("Tom", "BB").'),
     stack: chips.describe('add-player, player: chips at the start of the hand (behind on the flop for a clip that starts there).'),
@@ -46,6 +52,21 @@ const opSchema = z.object({
     card: card.optional().describe('board: the card.'),
     value: z.boolean().optional().describe('flop-start: whether the clip starts on the flop.'),
     flopPot: chips.describe('flop-start: the pot when the clip starts on the flop.'),
+    layer: z.string().optional().describe('edit-text, remove-layer: the id of a text or image listed under The reel.'),
+    text: z.string().optional().describe('text, edit-text: the words on screen.'),
+    from: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it appears.'),
+    until: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it goes.'),
+    position: z.enum(['top', 'middle', 'bottom']).optional().describe('text, image: where on screen.'),
+    prompt: z.string().optional().describe('image: what to draw, in English, a few concrete words.'),
+    imageLook: z.enum(['sticker', 'picture']).optional().describe('image: a cut-out sticker (default) or a full picture.'),
+    styleId: z.string().optional().describe('look: one of the styles listed under The reel.'),
+    kitId: z.string().optional().describe('look: one of the kits listed under The reel, or "none".'),
+    density: z.number().min(0).max(1).optional().describe('look: how busy the reel is, 0 calm to 1 busy.'),
+    soundLevel: z.number().min(0).max(1).optional().describe('look: how many sound effects play, 0 none to 1 all.'),
+    stamp: z.enum(['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler']).optional().describe('look: the result stamp.'),
+    outro: z.boolean().optional().describe('look: whether the reel ends on the creator\'s end card.'),
+    watermark: z.boolean().optional().describe('look: the small Poker Creator mark.'),
+    clipVolume: z.number().min(0).max(1).optional().describe('look: the clip\'s own sound, 0 muted to 1 full.'),
 });
 export type HandChatOp = z.infer<typeof opSchema>;
 
@@ -55,7 +76,7 @@ const replySchema = z.object({
     question: z.boolean().describe('True when the reply asks the player something.'),
     headline: z.string().optional().describe('With a question only: what does not add up, in two to five words ("Tom only had 120k").'),
     choices: z.array(z.string()).max(3).describe('With a question: two or three short answers the player can tap ("Yes, all-in", "It was a call"). Empty otherwise.'),
-    suggestions: z.array(z.string()).max(3).describe('Up to three short things the player could tell next to fill in what the hand still lacks, written as they would say them ("The big blind is Tom", "On the flop I bet 300k"). Empty when nothing is missing or with a question.'),
+    suggestions: z.array(z.string()).max(3).describe('Up to three short things the player could say next, written as they would say them: what the hand still lacks ("The big blind is Tom", "On the flop I bet 300k"), or in the editor once the hand is in, an edit worth making ("Add a hook", "A shocked crowd sticker on the river", "Make it calmer"). Empty with a question.'),
 });
 export type HandChatReply = z.infer<typeof replySchema>;
 
@@ -69,6 +90,23 @@ export interface HandChatDraft {
     reveals: { flop: number | null; turn: number | null; river: number | null };
     duration: number;
     actions: { street: string; seat: number; type: string; to?: number; t?: number }[];
+    /** The reel, when the chat is opened in the editor: only then may it edit it. */
+    reel?: HandChatReel;
+}
+
+export interface HandChatReel {
+    texts: { id: string; text: string; from: number; to: number; hook: boolean }[];
+    images: { id: string; label: string; from: number; to: number }[];
+    styles: { id: string; name: string }[];
+    styleId: string | null;
+    kits: { id: string; name: string }[];
+    kitId: string | null;
+    density: number;
+    soundLevel: number;
+    stamp: string;
+    outro: boolean;
+    watermark: boolean;
+    clipVolume: number;
 }
 
 export interface HandChatTurn { role: 'user' | 'assistant'; text: string }
@@ -108,6 +146,34 @@ it and ask, with a headline and the likely answers as choices.
 - "flop-start" when they say the video starts on the flop, with the pot then.
 `.trim();
 
+const REEL_RULES = `
+You are also the player's editor: they are lazy and would rather say what they
+want than tap through tools. Edit the reel listed under The reel the same way,
+with operations, and say in a sentence what you did.
+
+- "text" puts words on screen: short and punchy (at most eight words), in the
+  language the player writes in, with "from"/"until" in seconds (leave them out
+  to show it for three seconds from the start) and a "position".
+- "edit-text" changes the words, or the times, of a text by its id; the hook is
+  the opening text. "remove-layer" removes a text or image by id.
+- "image" draws a picture with an image model and places it: "prompt" says what
+  to draw in English, a few concrete words (subject, mood, style), never text or
+  letters in it; "imageLook" sticker (cut out, the default) or picture (a full
+  frame). Each one takes about fifteen seconds and counts against the player's
+  drawings this month: draw only when they ask for an image, sticker, picture or
+  meme, at most two per message.
+- "look" sets the reel's look, only the fields that change: "styleId" and
+  "kitId" from the lists under The reel ("none" for no kit), "density" (0 calm,
+  1 busy), "soundLevel" (0 no effects, 1 all), "stamp", "outro" (the end card),
+  "watermark", "clipVolume" (0 muted). "Calmer" or "busier" moves density by
+  about 0.25.
+- "auto-edit" lays the whole reel out again from the hand: the hook, overlays
+  and badge come back fresh, their own photos and sounds stay. Use it when they
+  ask to start the edit over, or to redo it after the hand changed a lot.
+- A request that is neither the hand nor the reel (exporting, posting): say in
+  a sentence that you can't do that from the chat and change nothing.
+`.trim();
+
 const chipsText = (n: number | null) => (n === null ? 'unknown' : String(n));
 
 function describe(d: HandChatDraft): string {
@@ -125,7 +191,22 @@ function describe(d: HandChatDraft): string {
         d.clipStartsOnFlop ? `  the clip starts on the flop, pot then ${chipsText(d.flopPot)}` : '  the clip starts preflop',
         'Betting entered:',
         ...acts,
+        ...(d.reel ? describeReel(d.reel) : []),
     ].join('\n');
+}
+
+function describeReel(r: HandChatReel): string[] {
+    const span = (x: { from: number; to: number }) => `${x.from.toFixed(1)}-${Math.min(x.to, 999).toFixed(1)}s`;
+    const pct = (x: number) => `${Math.round(x * 100)}%`;
+    return [
+        'The reel:',
+        ...(r.texts.length ? r.texts.map((x) => `  text ${x.id}${x.hook ? ' (the hook)' : ''}: "${x.text}" ${span(x)}`) : ['  no texts']),
+        ...r.images.map((x) => `  image ${x.id}: ${x.label} ${span(x)}`),
+        `  style ${r.styleId ?? 'none'}; styles: ${r.styles.map((x) => `${x.id} (${x.name})`).join(', ')}`,
+        `  kit ${r.kitId ?? 'none'}; kits: ${r.kits.length ? r.kits.map((x) => `${x.id} (${x.name})`).join(', ') : 'none made yet'}`,
+        `  how busy ${pct(r.density)}, sound effects ${pct(r.soundLevel)}, clip sound ${pct(r.clipVolume)}`,
+        `  stamp ${r.stamp}; end card ${r.outro ? 'on' : 'off'}; watermark ${r.watermark ? 'on' : 'off'}`,
+    ];
 }
 
 /**
@@ -143,7 +224,7 @@ export async function handChat(draft: HandChatDraft, turns: HandChatTurn[], lang
     const res = await generateText({
         abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         model: HAND_CHAT_MODEL,
-        system: `${RULES}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describe(draft)}`,
+        system: `${RULES}${draft.reel ? `\n\n${REEL_RULES}` : ''}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describe(draft)}`,
         messages,
         output: Output.object({ schema: replySchema }),
     });

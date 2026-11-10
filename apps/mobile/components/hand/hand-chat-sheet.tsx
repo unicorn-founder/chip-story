@@ -1,9 +1,10 @@
 // components/hand/hand-chat-sheet.tsx
 //
 // The hand chat as a sheet ("Bring the reel to life", Figma HC 3–5): the player
-// types or dictates the blinds, stacks and betting, and what replays cleanly
+// types or dictates the blinds, stacks and betting — and in the editor, the
+// edit itself: texts, stickers, the style — and what replays cleanly
 // (lib/hand/chat.ts) goes into the draft at once, listed as change rows with
-// one Undo. When it doesn't add up the answer asks, with the likely answers to
+// one Undo. Images are drawn first, which takes a while. When it doesn't add up the answer asks, with the likely answers to
 // tap, and nothing changes until the player says. Opened from the editor's
 // button on the stage and from the reading screen while the cards are read.
 
@@ -17,7 +18,7 @@ import { IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
-import { changesOf, sendChat, type ChatAnswer, type ChatChange, type ChatOp, type ChatTurn } from '@/lib/hand/chat';
+import { changesOf, drawImages, sendChat, type ChatAnswer, type ChatChange, type ChatOp, type ChatTurn } from '@/lib/hand/chat';
 import { rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
 import { getDraft, useDraft, type HandDraft } from '@/lib/hand/store';
 import { t as tr } from '@/lib/i18n';
@@ -36,11 +37,15 @@ interface Message {
     before?: HandDraft;
     after?: HandDraft;
     undone?: boolean;
+    /** Images that couldn't be drawn, and why; the rest of the message's edits went in. */
+    failed?: string[];
 }
 
-export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }: {
+export function HandChatSheet({ visible, draftId, reel = false, onApply, onRestore, onClose }: {
     visible: boolean;
     draftId: string;
+    /** Opened in the editor: the chat edits the reel too (texts, images, the look). */
+    reel?: boolean;
     /** Applies the edits to the draft as it is now (the editor through its undo history). */
     onApply: (ops: ChatOp[]) => void;
     /** Puts back the draft from before a message's edits: its Undo. */
@@ -56,6 +61,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
+    const [drawing, setDrawing] = useState(false);
     const scroll = useRef<ScrollView>(null);
     const input = useRef<TextInput>(null);
     const w = tr.hand.chat;
@@ -71,9 +77,17 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
         setBusy(true);
         let answer: ChatAnswer;
         try {
-            answer = await sendChat(d, turns);
+            answer = await sendChat(d, turns, reel);
         } catch (e) {
             answer = { reply: e instanceof Error ? e.message : w.failed, question: false, choices: [], suggestions: [], ops: null, problems: [] };
+        }
+        let failed: string[] = [];
+        if (answer.ops?.some((o) => o.op === 'image')) {
+            setDrawing(true);
+            const drawn = await drawImages(getDraft(draftId) ?? d, answer.ops);
+            setDrawing(false);
+            answer = { ...answer, ops: drawn.ops };
+            failed = drawn.failed;
         }
         setBusy(false);
         // Clean edits go in straight away, against the draft as it is now: a card read may have landed meanwhile.
@@ -89,7 +103,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
         }
         setMessages((m) => [...m, {
             role: 'assistant', text: answer.reply, question: answer.question, headline: answer.headline,
-            choices: answer.choices, problems: answer.ops ? [] : answer.problems, ...applied,
+            choices: answer.choices, problems: answer.ops ? [] : answer.problems, failed, ...applied,
         }]);
         setSuggestions(answer.suggestions);
     }
@@ -112,7 +126,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
     const last = messages.length - 1;
     // Undo only while the draft is still the one that message left: nothing changed it since.
     const undoable = (m: Message) => !!m.after && !m.undone && live === m.after;
-    const chips = messages.length === 0 ? w.starters.map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
+    const chips = messages.length === 0 ? (reel ? w.reelStarters : w.starters).map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
 
     return (
         <SheetModal visible={visible} onClose={onClose} onShown={() => input.current?.focus()} avoidKeyboard style={{ paddingTop: insets.top + 8 }}>
@@ -130,7 +144,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
                     onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
                     keyboardShouldPersistTaps="handled"
                 >
-                    {messages.length === 0 && live ? <Intro draft={live} /> : null}
+                    {messages.length === 0 && live ? <Intro draft={live} reel={reel} /> : null}
                     {messages.map((m, k) => (m.role === 'user' ? (
                         <View key={k} style={[s.bubble, s.mine]}><Text style={[t.bodyM, { color: c.onAccent }]}>{m.text}</Text></View>
                     ) : (
@@ -170,6 +184,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
                                     </View>
                                 </View>
                             ))}
+                            {m.failed?.map((f, i) => <Text key={`f${i}`} style={[t.bodyS, { color: c.negative }]}>{f}</Text>)}
                             {m.undone ? <Text style={[s.undoText, { color: c.textTertiary }]}>{w.undone}</Text>
                                 : undoable(m) ? (
                                     <Pressable onPress={() => undo(k)} hitSlop={8} accessibilityRole="button" style={s.undo}>
@@ -182,7 +197,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
                     {busy ? (
                         <View style={[s.bubble, s.theirs, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
                             <ActivityIndicator size="small" color={c.accentInk} />
-                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{w.thinking}</Text>
+                            <Text style={[t.bodyM, { color: c.textSecondary }]}>{drawing ? w.drawing : w.thinking}</Text>
                         </View>
                     ) : null}
                 </ScrollView>
@@ -220,7 +235,7 @@ export function HandChatSheet({ visible, draftId, onApply, onRestore, onClose }:
 const cardText = (x: CardCode | null) => (x ? `${rankLabel(x)}${suitSymbol(x)}\uFE0E` : '?');
 
 /** The empty chat: how to tell it, an example, and what the video already gave. */
-function Intro({ draft }: { draft: HandDraft }) {
+function Intro({ draft, reel }: { draft: HandDraft; reel: boolean }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const w = tr.hand.chat;
@@ -232,11 +247,11 @@ function Intro({ draft }: { draft: HandDraft }) {
         <View style={{ gap: 12 }}>
             <View style={{ gap: 6 }}>
                 <Text style={t.titleM}>{w.introTitle}</Text>
-                <Text style={[t.bodyS, { color: c.textSecondary }]}>{w.introBody}</Text>
+                <Text style={[t.bodyS, { color: c.textSecondary }]}>{reel ? w.introBodyReel : w.introBody}</Text>
             </View>
             <View style={s.example}>
                 <Text style={[t.overline, { color: c.textTertiary }]}>{w.example}</Text>
-                <Text style={[t.labelM, { color: c.text }]}>{w.exampleText}</Text>
+                <Text style={[t.labelM, { color: c.text }]}>{reel ? w.exampleReel : w.exampleText}</Text>
             </View>
             {tags.length ? (
                 <View style={{ gap: 6 }}>

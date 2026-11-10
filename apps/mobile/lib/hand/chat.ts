@@ -2,13 +2,16 @@
 //
 // The hand chat: the player types or dictates what happened ("blinds 25k/50k,
 // I had 2.1M, the BB shoved and I called") and /api/hand/chat answers with
-// edit operations on the draft — players, stacks, blinds, cards, betting.
+// edit operations on the draft — players, stacks, blinds, cards, betting — and,
+// in the editor, on the reel: texts, images, style, kit, stamp and sounds. An
+// image is drawn by /api/hand/image before its operation is applied.
 //
 // Nothing the server sends is applied blind. The operations are applied to a
 // copy and its betting replayed with hand.ts; when the replay refuses them the
 // server is asked once to correct itself, and only a clean result goes into
 // the draft, listed as change rows the player can undo in one tap.
 
+import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
@@ -19,13 +22,20 @@ import { poker } from '@/lib/i18n/poker';
 import { insertAction } from '@/lib/hand/betting';
 import { STREETS, effectiveActions, setupOf } from '@/lib/hand/timeline';
 import type { CardCode } from '@/lib/hand/equity';
-import type { HandDraft, HandPlayer } from '@/lib/hand/store';
+import { BOX, MEDIA_W, centredInSafe, fitSafe, layersOf, newLayerId, workDir, type HandDraft, type HandPlayer, type ReelLayer, type StampKind } from '@/lib/hand/store';
+import { SAFE } from '@/lib/hand/platforms';
+import { TEXT_FADES } from '@/lib/hand/autoedit';
+import { densityOf } from '@/lib/hand/density';
+import { soundsOf } from '@/lib/hand/autosound';
+import { allKits, kitById } from '@/lib/hand/kits';
+import { PRESETS, myStyles, preferredStyle } from '@/lib/hand/style';
 
 const CHAT_PATH = '/api/hand/chat';
 
 /** One edit, as app/lib/hand-chat.ts on the server sends it: only the fields its `op` uses are set. */
 export interface ChatOp {
-    op: 'blinds' | 'add-player' | 'player' | 'remove-player' | 'action' | 'clear-actions' | 'board' | 'flop-start';
+    op: 'blinds' | 'add-player' | 'player' | 'remove-player' | 'action' | 'clear-actions' | 'board' | 'flop-start'
+        | 'text' | 'edit-text' | 'remove-layer' | 'image' | 'look' | 'auto-edit';
     seat?: number;
     name?: string;
     stack?: number;
@@ -44,6 +54,24 @@ export interface ChatOp {
     card?: CardCode;
     value?: boolean;
     flopPot?: number;
+    layer?: string;
+    text?: string;
+    from?: number;
+    until?: number;
+    position?: 'top' | 'middle' | 'bottom';
+    prompt?: string;
+    imageLook?: 'sticker' | 'picture';
+    styleId?: string;
+    kitId?: string;
+    density?: number;
+    soundLevel?: number;
+    stamp?: StampKind;
+    outro?: boolean;
+    watermark?: boolean;
+    clipVolume?: number;
+    /** image: the drawing, saved on the phone, and its width ÷ height; set by drawImages, not the server. */
+    uri?: string;
+    aspect?: number;
 }
 
 export interface ChatTurn { role: 'user' | 'assistant'; text: string }
@@ -65,8 +93,33 @@ export interface ChatAnswer {
     problems: string[];
 }
 
+/** The styles the chat may pick from: the built-in ones and the creator's own. */
+const stylesForChat = () => [...PRESETS, ...myStyles()];
+
+/** The reel as the chat sees it in the editor: its texts and images, and the look's settings. */
+function reelSummary(d: HandDraft) {
+    const dur = d.clip.duration || 1;
+    const layers = layersOf(d);
+    const span = (l: { from: number; to: number }) => ({ from: l.from, to: Math.min(l.to, dur) });
+    return {
+        texts: layers.flatMap((l) => (l.kind === 'text' ? [{ id: l.id, text: l.text, ...span(l), hook: !!d.hook && l.text === d.hook }] : [])),
+        images: layers.flatMap((l) => (l.kind === 'image' || l.kind === 'gif'
+            ? [{ id: l.id, label: l.label ?? (l.sticker ? `the style's ${l.sticker} sticker` : l.kind === 'gif' ? 'a GIF' : 'a photo'), ...span(l) }] : [])),
+        styles: stylesForChat().map((x) => ({ id: x.id, name: x.name })),
+        styleId: (d.style ?? preferredStyle()).id,
+        kits: allKits().filter((k) => k.status === 'ready').map((k) => ({ id: k.id, name: k.name })),
+        kitId: d.kitId ?? null,
+        density: densityOf(d),
+        soundLevel: soundsOf(d),
+        stamp: d.stamp,
+        outro: d.outro ?? true,
+        watermark: d.watermark,
+        clipVolume: d.soundVolume ?? 1,
+    };
+}
+
 /** What the server is told about the draft: the parts the chat may read or change. */
-function summary(d: HandDraft) {
+function summary(d: HandDraft, reel: boolean) {
     return {
         players: d.players.map((p) => ({ name: p.name, stack: p.stack, cards: p.cards, me: p.me, unknown: p.unknown })),
         blinds: { smallBlind: d.blinds.smallBlind, bigBlind: d.blinds.bigBlind, ante: d.blinds.ante, level: d.blinds.level },
@@ -76,6 +129,7 @@ function summary(d: HandDraft) {
         reveals: d.reveals,
         duration: d.clip.duration,
         actions: d.actions,
+        ...(reel ? { reel: reelSummary(d) } : {}),
     };
 }
 
@@ -101,9 +155,20 @@ function placeAt(d: HandDraft, street: Street): number {
 
 const newPlayer = (name: string): HandPlayer => ({ name, stack: null, cards: [null, null], sure: [false, false], unknown: false, me: false });
 
-/** The draft with every operation applied in order, and what was wrong with any of them. */
-export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; problems: string[] } {
+/** Where "top", "middle" and "bottom" put a text's or an image's top edge, as a fraction of the canvas. */
+const TEXT_Y = { top: SAFE.top + 0.08, middle: 0.42, bottom: SAFE.bottom - 0.24 } as const;
+const IMAGE_Y = { top: SAFE.top + 0.04, middle: 0.3, bottom: SAFE.bottom - 0.42 } as const;
+/** How long a text or image the chat adds stays up when the player gives no time. */
+const SHOW_FOR = 3;
+
+/**
+ * The draft with every operation applied in order, and what was wrong with any
+ * of them. `relayout`: a kit change or "auto-edit" asks for the reel to be laid
+ * out again (lib/hand/autoedit withAutoEdit), which the editor does.
+ */
+export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; problems: string[]; relayout: boolean } {
     const problems: string[] = [];
+    let relayout = false;
     let x: HandDraft = d;
     const seatOk = (seat: number | undefined, what: string): seat is number => {
         if (seat !== undefined && seat >= 0 && seat < x.players.length) return true;
@@ -187,6 +252,70 @@ export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; proble
             case 'flop-start':
                 x = { ...x, clipStartsOnFlop: o.value ?? true, ...(o.flopPot !== undefined ? { flopPot: o.flopPot || null } : {}) };
                 break;
+            case 'text': {
+                const text = o.text?.trim();
+                if (!text) { problems.push('A text needs words.'); break; }
+                const at = timing(x, o);
+                if (!at) { problems.push(`A text's "until" has to come after its "from".`); break; }
+                const layer: ReelLayer = { id: newLayerId(), kind: 'text', text, place: centredInSafe(BOX.hook, TEXT_Y[o.position ?? 'top'], fitSafe(BOX.hook)), ...at, ...TEXT_FADES };
+                x = { ...x, layers: [...layersOf(x), layer] };
+                break;
+            }
+            case 'edit-text': {
+                const old = layersOf(x).find((l) => l.id === o.layer);
+                if (!old || old.kind !== 'text') { problems.push(`There is no text ${o.layer}.`); break; }
+                const at = o.from !== undefined || o.until !== undefined ? timing(x, { from: o.from ?? old.from, until: o.until ?? old.to }) : { from: old.from, to: old.to };
+                if (!at) { problems.push(`A text's "until" has to come after its "from".`); break; }
+                const text = o.text?.trim() || old.text;
+                x = {
+                    ...x,
+                    layers: layersOf(x).map((l) => (l.id === old.id ? { ...old, text, ...at } : l)),
+                    // The hook is the text that matches it: keep them matched.
+                    ...(x.hook && old.text === x.hook ? { hook: text } : {}),
+                };
+                break;
+            }
+            case 'remove-layer':
+                if (!layersOf(x).some((l) => l.id === o.layer && l.kind !== 'audio')) { problems.push(`There is no text or image ${o.layer}.`); break; }
+                x = { ...x, layers: layersOf(x).filter((l) => l.id !== o.layer) };
+                break;
+            case 'image': {
+                if (!o.prompt?.trim()) { problems.push('An image needs a prompt.'); break; }
+                const at = timing(x, o);
+                if (!at) { problems.push(`An image's "until" has to come after its "from".`); break; }
+                // Checked before it is drawn; placed once drawImages has it on the phone.
+                if (!o.uri) break;
+                const w = MEDIA_W / 360;
+                const layer: ReelLayer = {
+                    id: newLayerId(), kind: 'image', uri: o.uri, aspect: o.aspect && o.aspect > 0 ? o.aspect : 1, label: o.prompt,
+                    place: { x: (1 - w) / 2, y: IMAGE_Y[o.position ?? 'middle'], scale: 1 }, ...at,
+                };
+                x = { ...x, layers: [...layersOf(x), layer] };
+                break;
+            }
+            case 'look': {
+                if (o.styleId !== undefined) {
+                    const style = stylesForChat().find((st) => st.id === o.styleId);
+                    if (style) x = { ...x, style };
+                    else problems.push(`There is no style ${o.styleId}.`);
+                }
+                if (o.kitId !== undefined) {
+                    const kitId = o.kitId === 'none' ? null : o.kitId;
+                    if (kitId && !kitById(kitId)) problems.push(`There is no kit ${o.kitId}.`);
+                    else if (kitId !== (x.kitId ?? null)) { x = { ...x, kitId }; relayout = true; }
+                }
+                const unit = (v: number) => Math.max(0, Math.min(1, v));
+                if (o.density !== undefined) x = { ...x, density: unit(o.density) };
+                if (o.soundLevel !== undefined) x = { ...x, sounds: unit(o.soundLevel) };
+                if (o.stamp !== undefined) x = { ...x, stamp: o.stamp };
+                if (o.outro !== undefined) x = { ...x, outro: o.outro };
+                if (o.watermark !== undefined) x = { ...x, watermark: o.watermark };
+                if (o.clipVolume !== undefined) x = { ...x, soundVolume: unit(o.clipVolume) };
+                break;
+            }
+            case 'auto-edit':
+                relayout = true;
+                break;
         }
     }
     // The same card twice means one of them is wrong.
@@ -195,17 +324,25 @@ export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; proble
     if (twice.length) problems.push(`The same card twice: ${[...new Set(twice)].join(', ')}.`);
     // Replay the betting exactly as the reel will.
     if (x.actions.length) problems.push(...playHand(setupOf(x), effectiveActions(x)).errors);
-    return { next: x, problems };
+    return { next: x, problems, relayout };
+}
+
+/** A text's or image's span from the chat's from/until, inside the clip; null when it would end before it starts. */
+function timing(d: HandDraft, o: { from?: number; until?: number }): { from: number; to: number } | null {
+    const dur = d.clip.duration || SHOW_FOR;
+    const from = Math.max(0, Math.min(o.from ?? 0, dur - 0.3));
+    const to = Math.min(dur, o.until ?? from + SHOW_FOR);
+    return to - from >= 0.3 ? { from: Math.round(from * 100) / 100, to: Math.round(to * 100) / 100 } : null;
 }
 
 type Reply = { ops: ChatOp[]; reply: string; question: boolean; headline?: string; choices?: string[]; suggestions?: string[] };
 
-async function ask(d: HandDraft, turns: ChatTurn[], problems: string[]): Promise<Reply> {
+async function ask(d: HandDraft, turns: ChatTurn[], problems: string[], reel: boolean): Promise<Reply> {
     const { data: { session } } = await supabase.auth.getSession();
     const res = await fetch(`${API_BASE_URL}${CHAT_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) },
-        body: JSON.stringify({ draft: summary(d), turns, lang, problems }),
+        body: JSON.stringify({ draft: summary(d, reel), turns, lang, problems }),
     });
     if (res.status === 401) throw new Error(t.reel.read.signInAgain);
     const body = await res.json().catch(() => null);
@@ -213,12 +350,16 @@ async function ask(d: HandDraft, turns: ChatTurn[], problems: string[]): Promise
     return body;
 }
 
-/** One message: the server's answer, applied to a copy and checked, with one correction if the replay refuses it. */
-export async function sendChat(d: HandDraft, turns: ChatTurn[]): Promise<ChatAnswer> {
-    let answer = await ask(d, turns, []);
+/**
+ * One message: the server's answer, applied to a copy and checked, with one
+ * correction if the replay refuses it. `reel`: opened in the editor, where the
+ * chat may edit the reel too.
+ */
+export async function sendChat(d: HandDraft, turns: ChatTurn[], reel = false): Promise<ChatAnswer> {
+    let answer = await ask(d, turns, [], reel);
     let tried = answer.ops.length ? applyOps(d, answer.ops) : null;
     if (tried?.problems.length) {
-        answer = await ask(d, turns, tried.problems);
+        answer = await ask(d, turns, tried.problems, reel);
         tried = answer.ops.length ? applyOps(d, answer.ops) : null;
     }
     const clean = !!tried && tried.problems.length === 0;
@@ -231,6 +372,39 @@ export async function sendChat(d: HandDraft, turns: ChatTurn[]): Promise<ChatAns
         ops: clean ? answer.ops : null,
         problems: tried?.problems ?? [],
     };
+}
+
+const IMAGE_PATH = '/api/hand/image';
+
+/**
+ * Draws every image the answer asked for (Nano Banana, about fifteen seconds
+ * each) and saves it with the draft, so its operation can be applied. An image
+ * that can't be drawn is left out, and its reason given.
+ */
+export async function drawImages(d: HandDraft, ops: ChatOp[]): Promise<{ ops: ChatOp[]; failed: string[] }> {
+    const failed: string[] = [];
+    const out: ChatOp[] = [];
+    const { data: { session } } = await supabase.auth.getSession();
+    for (const o of ops) {
+        if (o.op !== 'image' || o.uri) { out.push(o); continue; }
+        try {
+            const res = await fetch(`${API_BASE_URL}${IMAGE_PATH}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) },
+                body: JSON.stringify({ description: o.prompt, look: o.imageLook ?? 'sticker', kitId: d.kitId ?? undefined }),
+            });
+            const body = await res.json().catch(() => null);
+            if (!res.ok || !body?.url) throw new Error(body?.error ?? t.hand.chat.drawFailed);
+            const dir = `${workDir(d.id)}images/`;
+            await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+            const uri = `${dir}${newLayerId()}.png`;
+            await FileSystem.downloadAsync(body.url, uri);
+            out.push({ ...o, uri, aspect: body.w && body.h ? body.w / body.h : 1 });
+        } catch (e) {
+            failed.push(e instanceof Error ? e.message : t.hand.chat.drawFailed);
+        }
+    }
+    return { ops: out, failed };
 }
 
 /** One line of what a message changed: "Stacks" · "You 2.1M · Tom 1.4M". */
@@ -331,5 +505,36 @@ export function changesOf(before: HandDraft, after: HandDraft, ops: ChatOp[]): C
         else if (cleared.has(street)) rows.push({ title: poker[street], detail: w.cleared });
     }
     if (cleared.has('all') && !streets.size) rows.push({ title: w.betting, detail: w.cleared });
+    // The reel.
+    const quote = (text: string) => `“${text}”`;
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const onOff = (v: boolean) => (v ? w.on : w.off);
+    for (const o of ops) {
+        switch (o.op) {
+            case 'text': if (o.text) rows.push({ title: w.text, detail: quote(o.text) }); break;
+            case 'edit-text': {
+                const was = layersOf(before).find((l) => l.id === o.layer);
+                rows.push({ title: was?.kind === 'text' && before.hook && was.text === before.hook ? w.hook : w.text, detail: quote(o.text ?? (was?.kind === 'text' ? was.text : '')) });
+                break;
+            }
+            case 'remove-layer': {
+                const was = layersOf(before).find((l) => l.id === o.layer);
+                rows.push({ title: w.removedLayer, detail: was?.kind === 'text' ? quote(was.text) : was && 'label' in was && was.label ? was.label : '' });
+                break;
+            }
+            case 'image': if (o.uri) rows.push({ title: o.imageLook === 'picture' ? w.picture : w.sticker, detail: o.prompt ?? '' }); break;
+            case 'look':
+                if (o.styleId !== undefined) rows.push({ title: w.style, detail: after.style?.name ?? o.styleId });
+                if (o.kitId !== undefined) rows.push({ title: w.kit, detail: o.kitId === 'none' ? w.noKit : kitById(o.kitId)?.name ?? o.kitId });
+                if (o.density !== undefined) rows.push({ title: w.density, detail: pct(after.density ?? o.density) });
+                if (o.soundLevel !== undefined) rows.push({ title: w.soundEffects, detail: pct(after.sounds ?? o.soundLevel) });
+                if (o.stamp !== undefined) rows.push({ title: w.stamp, detail: poker.stamps[o.stamp] });
+                if (o.outro !== undefined) rows.push({ title: w.endCard, detail: onOff(o.outro) });
+                if (o.watermark !== undefined) rows.push({ title: w.watermark, detail: onOff(o.watermark) });
+                if (o.clipVolume !== undefined) rows.push({ title: w.clipSound, detail: pct(after.soundVolume ?? o.clipVolume) });
+                break;
+            case 'auto-edit': rows.push({ title: w.autoEdit, detail: '' }); break;
+        }
+    }
     return rows;
 }

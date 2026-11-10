@@ -145,6 +145,19 @@ export function stickerPrompt(brief: Pick<Brief, 'style'>, description: string):
     return `STYLE: ${brief.style}\n\nMAKE: a single sticker of ${description}, with a thick outline and a white sticker rim. Isolated, centred.\n\n${NO_TEXT}\n\n${BACKGROUND}`;
 }
 
+/** The look of a sticker the hand chat draws without a kit: bold enough to read over a poker video. */
+const CHAT_STICKER_STYLE = 'Bold, playful modern sticker illustration: flat vivid colours, clean vector shapes, soft cel shading, the energy of a streamer\'s emote.';
+
+/** A sticker for the hand chat, cut out on the magenta key like a kit's. */
+export function chatStickerPrompt(description: string): string {
+    return stickerPrompt({ style: CHAT_STICKER_STYLE }, description);
+}
+
+/** A full picture for the hand chat, shown as an inset over the reel. */
+export function picturePrompt(description: string): string {
+    return `MAKE: a striking, high-contrast image for a short vertical poker video, filling the whole frame: ${description}. Cinematic light, one clear subject, readable at phone size.\n\n${NO_TEXT}`;
+}
+
 /** A kit's sound for one moment of a hand (the app's auto sounds, apps/mobile/lib/hand/autosound.ts). */
 export interface SoundSpec {
     id: SoundSlot;

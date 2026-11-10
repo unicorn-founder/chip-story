@@ -19,7 +19,7 @@ import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { decode, keyOut, splitStickers, toPng, trim, type Rgba } from '@/app/lib/kits/cutout';
 import { KitRefused, drawImage } from '@/app/lib/kits/draw';
 import { MeasureFailed, measureBoard, measureBubble, measureCutaway, measureNameplate } from '@/app/lib/kits/measure';
-import { PIECES, piecePrompt, stickerPrompt, writeBrief, type Brief, type PieceSpec } from '@/app/lib/kits/prompts';
+import { PIECES, chatStickerPrompt, piecePrompt, picturePrompt, stickerPrompt, writeBrief, type Brief, type PieceSpec } from '@/app/lib/kits/prompts';
 import { drawSoundPack } from '@/app/lib/kits/sounds';
 import type { KitPiece, KitPieces, KitSound, KitSticker, SoundSlot } from '@/app/lib/kits/types';
 
@@ -167,4 +167,20 @@ export async function drawSticker(job: Job, brief: Brief, pieces: KitPieces, des
     const { png, cost } = await drawImage(stickerPrompt(brief, description), '1:1', mascot);
     const img = trim(keyOut(await decode(png)));
     return { sticker: await piece(job, 'sticker-drawn', img), cost };
+}
+
+/**
+ * A sticker or picture for the hand chat ("add a crying chip sticker"), in no
+ * kit's style — with a kit, drawSticker matches it instead. A sticker is cut
+ * out like a kit's; a picture keeps its frame. Stored with the user's kit
+ * pieces, under chat/.
+ */
+export async function drawChatImage(userId: string, description: string, look: 'sticker' | 'picture'): Promise<{ image: KitPiece; cost: number }> {
+    const job = { kitId: 'chat', userId };
+    if (look === 'sticker') {
+        const { png, cost } = await drawImage(chatStickerPrompt(description), '1:1');
+        return { image: await piece(job, 'sticker', trim(keyOut(await decode(png)))), cost };
+    }
+    const { png, cost } = await drawImage(picturePrompt(description), '4:5');
+    return { image: await piece(job, 'picture', await decode(png)), cost };
 }
