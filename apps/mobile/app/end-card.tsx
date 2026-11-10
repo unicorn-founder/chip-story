@@ -7,10 +7,12 @@
 // animation, and lanes for the music and each sound. Tools: Layout (the
 // templates as starting points, the background, the length), Animate (how each
 // element comes in, goes and loops), Music & sounds, Text, and Chat, which does
-// any of it from a sentence. Every change is one undo step; Save keeps it on
+// any of it from a sentence. Layout's Style tab draws the card in one of the
+// creator's style kits (its end card art and colours) and adds the kit's mascot
+// and stickers as layers. Every change is one undo step; Save keeps it on
 // the profile (lib/hand/creator) and every reel ends on it.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,12 +40,13 @@ import { SOUND_EFFECTS } from '@/lib/hand/sfx';
 import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { extractSound } from '@/lib/hand/video';
 import { allDrafts, newLayerId, styleOf } from '@/lib/hand/store';
+import { useKits, type Kit } from '@/lib/hand/kits';
 import { SWATCHES } from '@/lib/hand/style';
 import { formatNumber, t as tr } from '@/lib/i18n';
 
 const L = () => tr.hand.endCard;
 type PanelKey = 'layout' | 'animate' | 'music' | 'text' | 'own-music';
-type LayoutTab = 'layouts' | 'background' | 'length';
+type LayoutTab = 'layouts' | 'style' | 'background' | 'length';
 type Target = { kind: 'element'; el: CardElement } | { kind: 'extra'; id: string };
 const secs = (v: number) => `${formatNumber(Math.round(v * 10) / 10)} s`;
 
@@ -87,30 +90,29 @@ function EndCardEditor() {
         setDirty(true);
     };
 
-    // Playback: the card's own clock, with its music and sounds.
-    const [time, setTime] = useState(design.duration);
+    // Playback: the card's own clock, ticked on every screen refresh. It lives outside
+    // this component's state, so only the card, the time and the playhead redraw as it runs.
+    const [clock] = useState(() => createClock(design.duration));
     const [playing, setPlaying] = useState(false);
     useEffect(() => {
         if (!playing) return;
-        let last = Date.now();
-        const timer = setInterval(() => {
-            const now = Date.now();
-            setTime((x) => {
-                const next = x + (now - last) / 1000;
-                if (next >= design.duration) { setPlaying(false); return design.duration; }
-                return next;
-            });
+        let last = performance.now();
+        let frame = requestAnimationFrame(function tick(now) {
+            const next = clock.get() + (now - last) / 1000;
             last = now;
-        }, 1000 / 30);
-        return () => clearInterval(timer);
-    }, [playing, design.duration]);
+            if (next >= design.duration) { clock.set(design.duration); setPlaying(false); return; }
+            clock.set(next);
+            frame = requestAnimationFrame(tick);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [playing, design.duration, clock]);
     const play = () => {
         void Haptics.selectionAsync();
         if (playing) { setPlaying(false); return; }
-        if (time >= design.duration - 0.05) setTime(0);
+        if (clock.get() >= design.duration - 0.05) clock.set(0);
         setPlaying(true);
     };
-    useLayerSounds(useEndCardSounds(design, 0), time, playing, false);
+    const soundLayers = useEndCardSounds(design, 0);
 
     const [panel, setPanel] = useState<PanelKey | null>(null);
     const [layoutTab, setLayoutTab] = useState<LayoutTab>('layouts');
@@ -166,7 +168,7 @@ function EndCardEditor() {
                             ? <Image source={{ uri: background }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={blur ? 16 : 0} transition={0} />
                             : <LinearGradient colors={['#1F5C45', '#0B241B']} style={StyleSheet.absoluteFill} />}
                         <View style={{ width: CANVAS_W, height: CANVAS_H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
-                            <EndCard creator={shown} reelStyle={reelStyle} t={time} />
+                            <LiveCard clock={clock} creator={shown} reelStyle={reelStyle} />
                         </View>
                     </Pressable>
                 ) : null}
@@ -177,7 +179,7 @@ function EndCardEditor() {
             </View>
 
             <View style={s.playback}>
-                <Text style={[s.mono, { color: e.fg, width: 110 }]}>{`${secs(Math.min(time, design.duration))} / ${secs(design.duration)}`}</Text>
+                <TimeLabel clock={clock} duration={design.duration} color={e.fg} />
                 <Pressable onPress={play} hitSlop={10} accessibilityRole="button" accessibilityLabel={playing ? tr.editor.chrome.pause : tr.editor.chrome.play}>
                     <Icon name={playing ? 'pause' : 'play'} size={24} color={e.fg} />
                 </Pressable>
@@ -191,17 +193,17 @@ function EndCardEditor() {
                 {panel === 'animate' ? (
                     <AnimatePanel design={design} target={target} elements={elements} onTarget={setTarget} onEdit={edit} profile={profile} onDone={() => setPanel(null)} />
                 ) : panel === 'music' ? (
-                    <MusicPanel design={design} time={time} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
+                    <MusicPanel design={design} time={clock.get()} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
                 ) : panel === 'own-music' ? (
                     <LibraryPanel kind="video" title={L().ownSound} hint={L().ownSoundHint} onPick={(a) => addOwnMusic(a, edit).then(() => setPanel('music'))} onDone={() => setPanel('music')} />
                 ) : panel === 'layout' ? (
-                    <LayoutPanel tab={layoutTab} onTab={setLayoutTab} profile={profile} shown={shown} design={design} background={background} reelStyle={reelStyle} onProfile={commit} onEdit={edit} onDone={() => setPanel(null)} />
+                    <LayoutPanel tab={layoutTab} onTab={setLayoutTab} profile={profile} shown={shown} design={design} background={background} reelStyle={reelStyle} onProfile={commit} onEdit={edit} time={clock.get()} onDone={() => setPanel(null)} />
                 ) : panel === 'text' ? (
-                    <TextPanel design={design} time={time} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
+                    <TextPanel design={design} time={clock.get()} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
                 ) : (
                     <>
-                        <Timeline design={design} profile={profile} elements={elements} time={time} width={SW - 32}
-                            onSeek={(x) => { setPlaying(false); setTime(x); }}
+                        <Timeline design={design} profile={profile} elements={elements} clock={clock} width={SW - 32}
+                            onSeek={(x) => { setPlaying(false); clock.set(x); }}
                             onElement={(el) => openAnimate({ kind: 'element', el })} onExtra={(id) => openAnimate({ kind: 'extra', id })} onAudio={() => setPanel('music')} />
                         <Toolbar items={tools} onPress={(key) => setPanel(key as PanelKey)} more
                             pinned={{ label: tr.hand.chat.tool, icon: 'sparkles', onPress: () => { setPlaying(false); setChatOpen(true); } }} />
@@ -209,9 +211,46 @@ function EndCardEditor() {
                 )}
             </View>
 
+            <CardSounds clock={clock} layers={soundLayers} playing={playing} />
             <BrandChatSheet visible={chatOpen} value={profile} onChange={commit} background={background} reelStyle={reelStyle} onClose={() => setChatOpen(false)} editor />
         </View>
     );
+}
+
+/** The playhead, outside React state: set every frame while playing, read by the few parts that show it. */
+interface Clock { get: () => number; set: (t: number) => void; subscribe: (l: () => void) => () => void }
+
+function createClock(start: number): Clock {
+    let t = start;
+    const listeners = new Set<() => void>();
+    return {
+        get: () => t,
+        set: (v) => { t = v; listeners.forEach((l) => l()); },
+        subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    };
+}
+
+const useTime = (clock: Clock) => useSyncExternalStore(clock.subscribe, clock.get, clock.get);
+
+function LiveCard({ clock, creator, reelStyle }: { clock: Clock; creator: CreatorProfile; reelStyle: ReturnType<typeof styleOf> | undefined }) {
+    return <EndCard creator={creator} reelStyle={reelStyle} t={useTime(clock)} />;
+}
+
+function TimeLabel({ clock, duration, color }: { clock: Clock; duration: number; color: string }) {
+    const t = useTime(clock);
+    return <Text style={[s.mono, { color, width: 110 }]}>{`${secs(Math.min(t, duration))} / ${secs(duration)}`}</Text>;
+}
+
+function Playhead({ clock, duration, px }: { clock: Clock; duration: number; px: number }) {
+    const { c } = useTheme();
+    const t = useTime(clock);
+    return <View pointerEvents="none" style={[s.playhead, { left: 16 + Math.min(t, duration) * px, backgroundColor: c.text }]} />;
+}
+
+/** The music and sounds, in step with the clock. */
+function CardSounds({ clock, layers, playing }: { clock: Clock; layers: ReturnType<typeof useEndCardSounds>; playing: boolean }) {
+    useLayerSounds(layers, useTime(clock), playing, false);
+    return null;
 }
 
 async function addOwnMusic(a: PickedAsset, edit: (fn: (d: EndCardDesign) => EndCardDesign) => void) {
@@ -231,12 +270,11 @@ async function addOwnMusic(a: PickedAsset, edit: (fn: (d: EndCardDesign) => EndC
 const LANE_COLORS: Record<CardElement, string> = { avatar: '#D1497B', handle: '#7C5CFF', cta: '#5D3BE7', line: '#2A7BD5' };
 const ELEMENT_ICON: Record<CardElement, IconName> = { avatar: 'user', handle: 'type', cta: 'layers', line: 'align-left' };
 
-function Timeline({ design, profile, elements, time, width, onSeek, onElement, onExtra, onAudio }: {
-    design: EndCardDesign; profile: CreatorProfile; elements: CardElement[]; time: number; width: number;
+function Timeline({ design, profile, elements, clock, width, onSeek, onElement, onExtra, onAudio }: {
+    design: EndCardDesign; profile: CreatorProfile; elements: CardElement[]; clock: Clock; width: number;
     onSeek: (t: number) => void; onElement: (el: CardElement) => void; onExtra: (id: string) => void; onAudio: () => void;
 }) {
     const e = useEditorColors();
-    const { c } = useTheme();
     const px = width / design.duration;
     const elLabel = (el: CardElement) => (el === 'handle' ? `@${cleanHandle(profile.handle) || tr.hand.creator.sampleHandle}` : L().elements[el]);
     const bar = (key: string, from: number, to: number, color: string, icon: IconName, label: string, badge: string | null, onPress: () => void) => (
@@ -260,7 +298,7 @@ function Timeline({ design, profile, elements, time, width, onSeek, onElement, o
             {design.extras.map((x) => bar(x.id, x.anim.at, design.duration, '#F26B1D', x.kind === 'image' ? 'image' : 'type', x.text ?? x.label ?? '', animName(x.anim), () => onExtra(x.id)))}
             {design.music ? bar('music', 0, design.duration, '#16A34A', 'music', design.music.name, design.music.fadeOut ? L().fadeOut : null, onAudio) : null}
             {design.sounds.map((sd) => bar(sd.id, sd.at, Math.min(design.duration, sd.at + 0.8), '#2F80ED', 'zap', sd.name, null, onAudio))}
-            <View pointerEvents="none" style={[s.playhead, { left: 16 + Math.min(time, design.duration) * px, backgroundColor: c.text }]} />
+            <Playhead clock={clock} duration={design.duration} px={px} />
         </ScrollView>
     );
 }
@@ -419,16 +457,16 @@ function Row({ on, icon, title, sub, onPress, dashed = false }: { on: boolean; i
 
 // ── Layout, background, length ────────────────────────────────────────
 
-function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle, onProfile, onEdit, onDone }: {
+function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle, onProfile, onEdit, time, onDone }: {
     tab: LayoutTab; onTab: (t: LayoutTab) => void; profile: CreatorProfile; shown: CreatorProfile; design: EndCardDesign;
     background: string | null; reelStyle: ReturnType<typeof styleOf> | undefined;
-    onProfile: (p: CreatorProfile) => void; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onDone: () => void;
+    onProfile: (p: CreatorProfile) => void; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; time: number; onDone: () => void;
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
     const current = tab;
     return (
-        <Panel tabs={[{ key: 'layouts', label: L().tabs.layouts }, { key: 'background', label: L().tabs.background }, { key: 'length', label: L().tabs.length }]}
+        <Panel tabs={[{ key: 'layouts', label: L().tabs.layouts }, { key: 'style', label: L().tabs.style }, { key: 'background', label: L().tabs.background }, { key: 'length', label: L().tabs.length }]}
             tab={current} onTab={onTab} onDone={onDone}>
             {current === 'layouts' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 10 }}>
@@ -447,6 +485,8 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
                         })}
                     </ScrollView>
                 </ScrollView>
+            ) : current === 'style' ? (
+                <KitTab design={design} hasArt={!!profile.art} time={time} onEdit={onEdit} />
             ) : current === 'background' ? (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }}>
                     <Swatches label={L().primary} value={profile.primary} onPick={(v) => onProfile({ ...profile, primary: v })} />
@@ -469,6 +509,74 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
                 </ScrollView>
             )}
         </Panel>
+    );
+}
+
+/** The creator's style kits: one draws the card in its end card art and colours; its mascot and stickers add as layers. */
+function KitTab({ design, hasArt, time, onEdit }: { design: EndCardDesign; hasArt: boolean; time: number; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void }) {
+    const { c } = useTheme();
+    const e = useEditorColors();
+    const kits = useKits().filter((k) => k.status === 'ready');
+    const kit = kits.find((k) => k.id === design.kitId) ?? null;
+    const pick = (k: Kit | null) => {
+        void Haptics.selectionAsync();
+        // A kit's stickers go with it.
+        onEdit((d) => ({ ...d, kitId: k?.id ?? null, extras: d.extras.filter((x) => !x.kitPiece || x.kitPiece.kitId === k?.id) }));
+    };
+    const add = (piece: { piece: 'mascot' } | { sticker: string }, aspect: number, label: string) => {
+        if (!kit) return;
+        void Haptics.selectionAsync();
+        const at = time >= design.duration - 0.05 ? 0.3 : Math.round(time * 100) / 100;
+        const n = design.extras.filter((x) => x.kitPiece).length;
+        const x: CardExtra = {
+            id: newLayerId(), kind: 'image', kitPiece: { kitId: kit.id, ...piece } as CardExtra['kitPiece'], aspect, label,
+            // Low on the card and off to the sides, clear of the avatar and handle; left first, as kit art puts its mascot bottom right.
+            x: n % 2 ? 0.73 : 0.27, y: 0.78, scale: 0.7, anim: { in: 'pop', out: 'none', loop: 'none', at, speed: 0.4 },
+        };
+        onEdit((d) => ({ ...d, extras: [...d.extras, x] }));
+    };
+    return (
+        <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }}>
+            <Text style={[s.hint, { color: e.muted }]}>{hasArt ? L().kitArtNote : L().kitHint}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                <Pressable onPress={() => pick(null)} style={{ width: 76, gap: 5 }} accessibilityRole="button" accessibilityState={{ selected: !kit }}>
+                    <View style={[s.kitTile, { borderColor: !kit ? c.accentInk : e.line, borderWidth: !kit ? 2 : 1 }]}><Icon name="close" size={20} color={e.fg} /></View>
+                    <Text style={[s.tileText, { color: !kit ? c.accentInk : e.muted, textAlign: 'center' }]}>{L().noKit}</Text>
+                </Pressable>
+                {kits.map((k) => {
+                    const on = k.id === kit?.id;
+                    return (
+                        <Pressable key={k.id} onPress={() => pick(k)} style={{ width: 76, gap: 5 }} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                            <View style={[s.kitTile, { borderColor: on ? c.accentInk : e.line, borderWidth: on ? 2 : 1 }]}>
+                                <Image source={k.source('endcard')} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} />
+                            </View>
+                            <Text style={[s.tileText, { color: on ? c.accentInk : e.muted, textAlign: 'center' }]} numberOfLines={1}>{k.name}</Text>
+                        </Pressable>
+                    );
+                })}
+            </ScrollView>
+            {kit ? (
+                <>
+                    <Text style={[s.label, { color: e.muted }]}>{L().kitPieces}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                        {[{ key: 'mascot', label: L().mascot, source: kit.source('mascot'), aspect: kit.pieces.mascot.w / kit.pieces.mascot.h, piece: { piece: 'mascot' as const } },
+                            ...kit.pieces.stickers.flatMap((st) => {
+                                const src = kit.stickerSource(st.name);
+                                return src ? [{ key: st.name, label: st.name, source: src, aspect: st.w / st.h, piece: { sticker: st.name } }] : [];
+                            })].map((p) => (
+                            <Pressable key={p.key} onPress={() => add(p.piece, p.aspect, p.label)} style={{ width: 66, gap: 4 }} accessibilityRole="button" accessibilityLabel={L().addPiece(p.label)}>
+                                <View style={[s.pieceTile, { backgroundColor: e.chip }]}>
+                                    <Image source={p.source} style={{ width: 52, height: 52 }} contentFit="contain" transition={0} />
+                                    <View style={s.pieceAdd}><Icon name="plus" size={11} color="#FFFFFF" /></View>
+                                </View>
+                                <Text style={[s.tileText, { color: e.muted, textAlign: 'center' }]} numberOfLines={1}>{p.label}</Text>
+                            </Pressable>
+                        ))}
+                    </ScrollView>
+                </>
+            ) : null}
+            {!kits.length ? <Text style={[s.hint, { color: e.muted }]}>{L().noKits}</Text> : null}
+        </ScrollView>
     );
 }
 
@@ -585,6 +693,9 @@ const s = StyleSheet.create({
     addedText: { flex: 1, fontFamily: font.sansMedium, fontSize: 13 },
     wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     swatch: { width: 32, height: 32, borderRadius: 16 },
+    kitTile: { width: 76, height: 112, borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+    pieceTile: { height: 62, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    pieceAdd: { position: 'absolute', right: 4, bottom: 4, width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
     field: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6, paddingLeft: 14, borderRadius: 23 },
     input: { flex: 1, fontFamily: font.sans, fontSize: 15, paddingVertical: 6 },
     addBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },

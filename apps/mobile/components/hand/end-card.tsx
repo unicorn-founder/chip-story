@@ -14,6 +14,11 @@
 // and each extra layer is drawn as its animation has it then (lib/hand/
 // end-card-design); without `t` everything is simply there. The export captures
 // it frame by frame where something moves.
+//
+// With a style kit on the design, the kit's end card art is the background (it
+// leaves its middle calm for the avatar and handle), the kit's colours stand in
+// for brand colours the creator hasn't set, and its mascot and stickers can be
+// layers on top.
 
 import React, { createContext, useContext } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
@@ -27,6 +32,7 @@ import { brandOf, type CreatorProfile, type OutroTemplate } from '@/lib/hand/cre
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { t } from '@/lib/i18n';
 import { animState, normalizeDesign, type Anim, type CardElement, type CardExtra, type EndCardDesign } from '@/lib/hand/end-card-design';
+import { useKit, type Kit, type PieceSource } from '@/lib/hand/kits';
 
 export interface EndCardTemplate {
     id: OutroTemplate;
@@ -88,17 +94,22 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
     /** Seconds into the end card; leave out to draw it at rest. */
     t?: number;
 }) {
-    const { primary, secondary } = brandOf(creator, reelStyle);
-    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!creator.art };
-    const Body = BODIES[endCardOf(creator.outro).id];
     const design = normalizeDesign(creator.endCard);
+    const kit = useKit(design.kitId);
+    // The kit's colours where the creator has set none.
+    const brand = brandOf(creator, reelStyle);
+    const primary = creator.primary ?? kit?.palette[0] ?? brand.primary;
+    const secondary = creator.secondary ?? kit?.palette[1] ?? brand.secondary;
+    const background: PieceSource | null = creator.art ? { uri: creator.art } : kit ? kit.source('endcard') : null;
+    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!background };
+    const Body = BODIES[endCardOf(creator.outro).id];
     return (
         <DarkTheme>
             <Moment.Provider value={{ t: at, design }}>
                 <View style={[s.canvas, style]} pointerEvents="none" collapsable={false}>
-                    {creator.art ? <Image source={{ uri: creator.art }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
+                    {background ? <Image source={background} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
                     <Body {...props} />
-                    {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} />)}
+                    {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} kit={kit} />)}
                 </View>
             </Moment.Provider>
         </DarkTheme>
@@ -106,15 +117,21 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
 }
 
 /** A text or image added on top of the card, centred on its point. */
-function Extra({ x, family, t: at, duration }: { x: CardExtra; family: Props['family']; t: number | undefined; duration: number }) {
+/** A kit piece's image, when the extra is one and its kit is the card's. */
+function pieceOf(x: CardExtra, kit: Kit | null): PieceSource | null {
+    if (!x.kitPiece || !kit || kit.id !== x.kitPiece.kitId) return null;
+    return 'sticker' in x.kitPiece ? kit.stickerSource(x.kitPiece.sticker) : kit.source('mascot');
+}
+
+function Extra({ x, family, t: at, duration, kit }: { x: CardExtra; family: Props['family']; t: number | undefined; duration: number; kit: Kit | null }) {
     const text = x.text ?? '';
     const { style, chars } = styleOf(x.anim, at, duration, text.length);
     const w = x.kind === 'image' ? 150 * x.scale : 300;
     const h = x.kind === 'image' ? w / (x.aspect && x.aspect > 0 ? x.aspect : 1) : 80;
     return (
         <View style={[{ position: 'absolute', left: x.x * CANVAS_W - w / 2, top: x.y * CANVAS_H - h / 2, width: w, height: h, alignItems: 'center', justifyContent: 'center' }, style]}>
-            {x.kind === 'image' && x.uri
-                ? <Image source={{ uri: x.uri }} style={{ width: w, height: h }} contentFit="contain" transition={0} />
+            {x.kind === 'image' && (x.uri || pieceOf(x, kit))
+                ? <Image source={pieceOf(x, kit) ?? { uri: x.uri! }} style={{ width: w, height: h }} contentFit="contain" transition={0} />
                 : <Text style={[s.extra, family, { fontSize: 26 * x.scale, color: x.color ?? '#FFFFFF' }]} numberOfLines={2} adjustsFontSizeToFit>{cut(text, chars).toUpperCase()}</Text>}
         </View>
     );

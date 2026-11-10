@@ -845,7 +845,7 @@ function HandEditor() {
                     setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro, endCardT: frames[i].t });
                     await nextPaint();
                     // Photos decode asynchronously: the first frame waits for them.
-                    if (i === 0 && (outro.avatar || outro.art || outroDesign.extras.some((x) => x.kind === 'image'))) await wait(300);
+                    if (i === 0 && (outro.avatar || outro.art || outroDesign.kitId || outroDesign.extras.some((x) => x.kind === 'image'))) await wait(300);
                     const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
                     outroFrames.push({ uri, from: frames[i].from, to: frames[i].to });
                 }

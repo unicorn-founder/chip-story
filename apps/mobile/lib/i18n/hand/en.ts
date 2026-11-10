@@ -492,6 +492,7 @@ export const en = {
             text: 'Text',
         },
         tabs: {
+            style: 'Style',
             in: 'In',
             out: 'Out',
             loop: 'Loop',
@@ -550,6 +551,14 @@ export const en = {
             bottom: 'Bottom',
         },
         everything: 'Everything',
+        /** Layout → Style: the card in one of the creator's style kits. */
+        kitHint: 'Draw the card in one of your style kits: its own end card art and colours.',
+        kitArtNote: 'Your drawn background is on top: remove it under Background to see the kit’s art.',
+        noKit: 'None',
+        kitPieces: 'The kit’s mascot and stickers · tap to add',
+        mascot: 'Mascot',
+        addPiece: (label: string) => `Add ${label}`,
+        noKits: 'No style kits yet: make one in a reel’s Style → Kit → New.',
         /** Your brand (app/creator.tsx). */
         edit: 'Edit end card',
         describe: 'Or just describe it',

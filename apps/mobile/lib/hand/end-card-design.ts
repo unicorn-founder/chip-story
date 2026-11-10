@@ -6,7 +6,9 @@
 // avatar, the @handle, the button, the line under the handle), extra texts and
 // images on top, a music bed and sound effects. The layout, colours, call to
 // action and drawn background stay on the profile itself; this is what moves
-// and what's heard.
+// and what's heard. With a style kit (lib/hand/kits) the card is drawn on the
+// kit's own end card art, in its colours, and its mascot and stickers can go on
+// it as layers.
 //
 // Times are seconds from the start of the end card. animState says how an
 // element looks at a moment; components/hand/end-card draws with it, the editor
@@ -34,6 +36,8 @@ export interface CardExtra {
     id: string;
     kind: 'text' | 'image';
     text?: string;
+    /** image: a style kit's piece instead of a file — its mascot, or a sticker by name. */
+    kitPiece?: { kitId: string; piece: 'mascot' } | { kitId: string; sticker: string };
     /** image: a file on the phone, its width ÷ height, and what it shows (for the chat). */
     uri?: string;
     aspect?: number;
@@ -53,6 +57,8 @@ export interface CardSound { id: string; fx?: string; uri?: string; name: string
 
 export interface EndCardDesign {
     duration: number;
+    /** The style kit the card is drawn in: its end card art and colours; null draws the layout on its own. */
+    kitId: string | null;
     anims: Record<CardElement, Anim>;
     extras: CardExtra[];
     music: CardMusic | null;
@@ -66,7 +72,7 @@ const fade = (at = 0): Anim => ({ in: 'fade', out: 'none', loop: 'none', at, spe
 
 /** What every end card did before the editor: the whole card fading in over 0.35 s, for 3 s, silent. */
 export function defaultDesign(): EndCardDesign {
-    return { duration: 3, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [] };
+    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [] };
 }
 
 /** A saved design with anything an older version left out filled in. */
@@ -75,6 +81,7 @@ export function normalizeDesign(d: Partial<EndCardDesign> | null | undefined): E
     if (!d) return base;
     return {
         duration: clamp(d.duration ?? base.duration, MIN_LENGTH, MAX_LENGTH),
+        kitId: d.kitId ?? null,
         anims: { ...base.anims, ...(d.anims ?? {}) },
         extras: d.extras ?? [],
         music: d.music ?? null,

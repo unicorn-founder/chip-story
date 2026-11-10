@@ -19,6 +19,7 @@ import { CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign, type AnimIn, ty
 import { MUSIC_BEDS, moodOf, musicBed } from '@/lib/hand/end-card-music';
 import { SOUND_EFFECTS, soundEffect } from '@/lib/hand/sfx';
 import { newLayerId } from '@/lib/hand/store';
+import { allKits, kitById } from '@/lib/hand/kits';
 
 /** One change to the end card, as the server sends it: only the fields that change. */
 export interface EndCardChange {
@@ -41,6 +42,8 @@ export interface EndCardChange {
     clearSounds?: boolean;
     texts?: { text: string; position: 'top' | 'middle' | 'bottom'; anim?: AnimIn; at?: number }[];
     clearTexts?: boolean;
+    kit?: string;
+    kitPieces?: string[];
 }
 
 /** The card as the server is told about it. */
@@ -56,10 +59,12 @@ export function endCardNow(p: CreatorProfile | null, on?: boolean) {
             music: d.music?.name ?? null,
             sounds: d.sounds.map((x) => ({ name: x.name, at: x.at })),
             texts: d.extras.flatMap((x) => (x.text ? [x.text] : [])),
+            kit: d.kitId ? kitById(d.kitId)?.name ?? null : null,
         },
         catalog: {
             music: MUSIC_BEDS.map((m) => ({ id: m.id, name: m.name, mood: moodOf(m.id) })),
             sounds: SOUND_EFFECTS.filter((fx) => !fx.variant).map((fx) => ({ id: fx.id, name: fx.name })),
+            kits: allKits().filter((k) => k.status === 'ready').map((k) => ({ id: k.id, name: k.name, stickers: k.pieces.stickers.map((st) => st.name) })),
         },
     };
 }
@@ -86,6 +91,19 @@ function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
         const fx = soundEffect(sd.fx);
         if (fx) x = { ...x, sounds: [...x.sounds, { id: newLayerId(), fx: fx.id, name: fx.name, at: Math.min(sd.at, x.duration - 0.1), volume: 1 }] };
     }
+    if (ch.kit === 'none') x = { ...x, kitId: null, extras: x.extras.filter((e) => !e.kitPiece) };
+    else if (ch.kit && kitById(ch.kit)) x = { ...x, kitId: ch.kit, extras: x.extras.filter((e) => !e.kitPiece || e.kitPiece.kitId === ch.kit) };
+    const kit = kitById(x.kitId);
+    for (const [i, name] of (ch.kitPieces ?? []).entries()) {
+        if (!kit) break;
+        const st = kit.pieces.stickers.find((y) => y.name === name);
+        if (name !== 'mascot' && !st) continue;
+        const aspect = st ? st.w / st.h : kit.pieces.mascot.w / kit.pieces.mascot.h;
+        x = { ...x, extras: [...x.extras, {
+            id: newLayerId(), kind: 'image', kitPiece: st ? { kitId: kit.id, sticker: st.name } : { kitId: kit.id, piece: 'mascot' }, aspect, label: name,
+            x: i % 2 ? 0.73 : 0.27, y: 0.78, scale: 0.7, anim: { in: 'pop', out: 'none', loop: 'none', at: 0.4 + i * 0.15, speed: 0.4 },
+        }] };
+    }
     if (ch.clearTexts) x = { ...x, extras: x.extras.filter((e) => e.kind !== 'text') };
     for (const tx of ch.texts ?? []) {
         x = { ...x, extras: [...x.extras, { id: newLayerId(), kind: 'text', text: tx.text, x: 0.5, y: POSITION_Y[tx.position], scale: 1, anim: { in: tx.anim ?? 'pop', out: 'none', loop: 'none', at: tx.at ?? 0.3, speed: 0.4 } }] };
@@ -93,7 +111,7 @@ function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
     return x;
 }
 
-const movesOrSounds = (ch: EndCardChange) => !!(ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
+const movesOrSounds = (ch: EndCardChange) => !!(ch.kit || ch.kitPieces?.length || ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
 
 /** The profile with the change in; a profile is started when there was none and the change gives a handle. */
 export function applyEndCard(p: CreatorProfile | null, ch: EndCardChange): CreatorProfile | null {
@@ -166,5 +184,7 @@ export function endCardRows(ch: EndCardChange): { title: string; detail: string 
     if (ch.music) rows.push({ title: L.tabs.music, detail: ch.music === 'none' ? w.off : musicBed(ch.music)?.name ?? ch.music });
     for (const sd of ch.sounds ?? []) rows.push({ title: w.sound, detail: `${soundEffect(sd.fx)?.name ?? sd.fx} · ${sd.at} s` });
     for (const tx of ch.texts ?? []) rows.push({ title: w.text, detail: `“${tx.text}”` });
+    if (ch.kit) rows.push({ title: w.kit, detail: ch.kit === 'none' ? w.noKit : kitById(ch.kit)?.name ?? ch.kit });
+    for (const p of ch.kitPieces ?? []) rows.push({ title: w.sticker, detail: p === 'mascot' ? L.mascot : p });
     return rows;
 }

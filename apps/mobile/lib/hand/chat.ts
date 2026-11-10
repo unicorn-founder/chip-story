@@ -88,6 +88,8 @@ export interface ChatOp {
     clearSounds?: boolean;
     texts?: EndCardChange['texts'];
     clearTexts?: boolean;
+    kit?: string;
+    kitPieces?: string[];
     /** image: the drawing, saved on the phone, and its width ÷ height; set by drawImages, not the server. */
     uri?: string;
     aspect?: number;

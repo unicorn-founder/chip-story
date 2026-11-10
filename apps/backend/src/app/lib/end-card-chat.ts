@@ -45,6 +45,8 @@ export const endCardFields = {
     clearSounds: z.boolean().optional().describe('end-card: true to remove the sounds already on it (before adding any).'),
     texts: z.array(z.object({ text: z.string().max(40), position: z.enum(['top', 'middle', 'bottom']), anim: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(), at: z.number().min(0).max(6).optional() })).max(3).optional().describe('end-card: extra texts to add on top.'),
     clearTexts: z.boolean().optional().describe('end-card: true to remove the extra texts already on it.'),
+    kit: z.string().optional().describe('end-card: a style kit id from the kit list to draw the card in, or "none".'),
+    kitPieces: z.array(z.string()).max(3).optional().describe('end-card: pieces of that kit to add as layers: "mascot" or a sticker name from the kit list.'),
 };
 
 /** The card as the app sends it. */
@@ -65,9 +67,10 @@ export interface EndCardNow {
         music: string | null;
         sounds: { name: string; at: number }[];
         texts: string[];
+        kit?: string | null;
     };
     /** What the app has: music beds and sound effects, by id. */
-    catalog?: { music: { id: string; name: string; mood: string }[]; sounds: { id: string; name: string }[] };
+    catalog?: { music: { id: string; name: string; mood: string }[]; sounds: { id: string; name: string }[]; kits?: { id: string; name: string; stickers: string[] }[] };
 }
 
 export const END_CARD_RULES = `
@@ -103,6 +106,10 @@ It is also a short clip of its own:
   replace what's there.
 - "texts": up to three short extra lines on top ("GG", "Day 47 of the grind")
   at a position, with an animation; "clearTexts" to replace them.
+- "kit": draw the card in one of the player's style kits (its own end card art
+  and colours) by id from the kit list, "none" to go back; "kitPieces" adds
+  that kit's "mascot" or stickers by name on top. When they mention a kit or
+  want the card to match their style, use it.
 Say in a sentence what you changed.
 `.trim();
 
@@ -113,12 +120,13 @@ export function describeEndCard(c: EndCardNow): string {
         `  call to action "${c.cta}"; line "${c.line}"; colours ${c.primary ?? 'from the reel style'} / ${c.secondary ?? 'orange'}`,
         ...(c.on === undefined ? [] : [`  this reel ${c.on ? 'ends on it' : 'has it turned off'}`]),
         ...(c.design ? [
-            `  length ${c.design.duration}s; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
+            `  style kit ${c.design.kit ?? 'none'}; length ${c.design.duration}s; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
             ...Object.entries(c.design.anims).map(([k, a]) => `  ${k}: in ${a.in} at ${a.at}s over ${a.speed}s, out ${a.out}, loop ${a.loop}`),
         ] : []),
         ...(c.catalog ? [
             `Music list: ${c.catalog.music.map((m) => `${m.id} (${m.name}, ${m.mood})`).join('; ')}`,
             `Sound list: ${c.catalog.sounds.map((x) => `${x.id} (${x.name})`).join('; ')}`,
+            `Kit list: ${c.catalog.kits?.length ? c.catalog.kits.map((k) => `${k.id} (${k.name}; stickers ${k.stickers.join(', ') || 'none'})`).join('; ') : 'none yet'}`,
         ] : []),
     ].join('\n');
 }

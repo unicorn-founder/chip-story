@@ -463,6 +463,7 @@ export const pt: HandMessages = {
             text: 'Texto',
         },
         tabs: {
+            style: 'Estilo',
             in: 'Entrada',
             out: 'Saída',
             loop: 'Loop',
@@ -521,6 +522,14 @@ export const pt: HandMessages = {
             bottom: 'Embaixo',
         },
         everything: 'Tudo',
+        /** Layout → Style: the card in one of the creator's style kits. */
+        kitHint: 'Desenhe o card num dos seus kits de estilo: com a arte de encerramento e as cores dele.',
+        kitArtNote: 'Seu fundo desenhado está por cima: remova em Fundo para ver a arte do kit.',
+        noKit: 'Nenhum',
+        kitPieces: 'O mascote e os stickers do kit · toque para adicionar',
+        mascot: 'Mascote',
+        addPiece: (label: string) => `Adicionar ${label}`,
+        noKits: 'Ainda sem kits de estilo: crie um num reel em Estilo → Kit → Novo.',
         /** Your brand (app/creator.tsx). */
         edit: 'Editar encerramento',
         describe: 'Ou só descreva',

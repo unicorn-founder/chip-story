@@ -467,6 +467,7 @@ export const fr: HandMessages = {
             text: 'Texte',
         },
         tabs: {
+            style: 'Style',
             in: 'Entrée',
             out: 'Sortie',
             loop: 'Boucle',
@@ -525,6 +526,14 @@ export const fr: HandMessages = {
             bottom: 'Bas',
         },
         everything: 'Tout',
+        /** Layout → Style: the card in one of the creator's style kits. */
+        kitHint: 'Dessine la carte dans un de tes kits de style : avec son propre visuel de fin et ses couleurs.',
+        kitArtNote: 'Ton fond dessiné est par-dessus : retire-le dans Fond pour voir le visuel du kit.',
+        noKit: 'Aucun',
+        kitPieces: 'La mascotte et les stickers du kit · touche pour ajouter',
+        mascot: 'Mascotte',
+        addPiece: (label: string) => `Ajouter ${label}`,
+        noKits: 'Pas encore de kit de style : crée-en un dans un reel, Style → Kit → Nouveau.',
         /** Your brand (app/creator.tsx). */
         edit: 'Modifier la carte de fin',
         describe: 'Ou décris-la simplement',

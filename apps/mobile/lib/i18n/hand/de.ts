@@ -464,6 +464,7 @@ export const de: HandMessages = {
             text: 'Text',
         },
         tabs: {
+            style: 'Stil',
             in: 'Rein',
             out: 'Raus',
             loop: 'Schleife',
@@ -522,6 +523,14 @@ export const de: HandMessages = {
             bottom: 'Unten',
         },
         everything: 'Alles',
+        /** Layout → Style: the card in one of the creator's style kits. */
+        kitHint: 'Zeichne die Karte in einem deiner Stil-Kits: mit seinem eigenen Abspann-Bild und seinen Farben.',
+        kitArtNote: 'Dein gezeichneter Hintergrund liegt darüber: Entferne ihn unter Hintergrund, um das Bild des Kits zu sehen.',
+        noKit: 'Keins',
+        kitPieces: 'Maskottchen und Sticker des Kits · tippen zum Einfügen',
+        mascot: 'Maskottchen',
+        addPiece: (label: string) => `${label} einfügen`,
+        noKits: 'Noch keine Stil-Kits: Erstelle eins in einem Reel unter Stil → Kit → Neu.',
         /** Your brand (app/creator.tsx). */
         edit: 'Abspann bearbeiten',
         describe: 'Oder einfach beschreiben',
