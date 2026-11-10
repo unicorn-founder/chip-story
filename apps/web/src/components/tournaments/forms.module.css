@@ -1,0 +1,67 @@
+/* src/components/tournaments/forms.module.css
+ *
+ * The Tournaments forms: New tournament, Log a stack, Finish, and the chip
+ * rows they share with the Edit chips dialog. No web designs of their own, so
+ * they reuse the Studio's card, field and pill vocabulary.
+ */
+
+.back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); width: fit-content; }
+.back:hover { color: var(--text); }
+.lede { font-size: 15px; line-height: 19px; color: var(--text-2); }
+
+/* ---- Two columns: the form, and a sticky side card ---- */
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; max-width: 1112px; }
+.section { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px 24px; }
+.side { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 18px; padding: 22px 24px 24px; }
+.info { font-size: 13px; color: var(--text-2); }
+
+/* ---- Choice cards (game type, how it ended) ---- */
+
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.choice {
+    display: flex; flex-direction: column; gap: 10px; padding: 14px; text-align: left;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    transition: border-color 120ms, background 120ms, box-shadow 120ms;
+}
+.choice:hover { border-color: var(--text-3); }
+.choice[aria-checked='true'] { border-color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ink); background: #FBFAFF; }
+.choiceTitle { flex: 1; font-size: 15px; font-weight: 600; }
+.choiceSub { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.radio { width: 18px; height: 18px; border-radius: 999px; border: 1.5px solid var(--border-strong); flex: none; }
+.choice[aria-checked='true'] .radio { border: 5px solid var(--accent); }
+.choiceCenter { align-items: center; text-align: center; padding: 18px 14px; }
+.choiceCenter svg { width: 24px; height: 24px; color: var(--text-2); }
+.choice[aria-checked='true'].choiceCenter svg { color: var(--accent-ink); }
+
+/* ---- Review card ---- */
+
+.miniTiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.miniTiles > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); min-width: 0; }
+.miniTiles :global(.num) { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.miniTiles span:last-child { font-size: 11px; color: var(--text-3); }
+.discs { display: inline-flex; }
+.discs > svg + svg { margin-left: -6px; }
+.toggleRow { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--r-md); background: var(--raised); }
+.toggleTitle { font-size: 14px; font-weight: 600; }
+
+/* ---- Chip rows ---- */
+
+.chipHead, .chipRow { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1.3fr) 32px; gap: 10px; align-items: center; }
+.chipHead { margin-bottom: -4px; }
+
+/* ---- Log a stack / Finish: one column ---- */
+
+.single { display: grid; grid-template-columns: minmax(0, 640px) 300px; gap: 24px; align-items: start; }
+.bigInput { height: 68px; font-size: 34px; font-weight: 500; letter-spacing: -0.02em; padding: 0 18px; }
+.readout { display: flex; flex-wrap: wrap; gap: 8px; min-height: 22px; }
+.outOf { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.outOf > span { color: var(--text-3); font-size: 14px; }
+.actions { display: flex; align-items: center; gap: 10px; }
+.facts { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
+.fact { display: flex; flex-direction: column; gap: 2px; }
+.fact :global(.num) { font-size: 18px; font-weight: 500; }
+.fact span:last-child { font-size: 12px; color: var(--text-3); }
+.summary { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: var(--r-md); background: var(--raised); }
+.summaryNums { display: flex; justify-content: space-between; align-items: flex-end; }
+.summaryNums :global(.num) { font-size: 26px; line-height: 31px; font-weight: 500; }

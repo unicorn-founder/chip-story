@@ -1,0 +1,55 @@
+/* Settings (Figma "Web · Settings"): a 216-wide section nav beside 864-wide cards
+ * of rows — icon tile, title and detail, an action on the right. */
+
+.body { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 32px; align-items: start; }
+.content { display: flex; flex-direction: column; gap: 20px; min-width: 0; max-width: 864px; }
+
+.nav { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; }
+.nav :global(.nav-item)[aria-current='location'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+
+.section { display: flex; flex-direction: column; padding: 21px 24px 8px; scroll-margin-top: 24px; }
+.head { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 14px; }
+.head h2 { font-size: 18px; line-height: 24px; font-weight: 700; }
+.head p { margin-top: 3px; }
+
+.row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 14px 0; border-top: 1px solid var(--border); }
+.rowIcon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); }
+.rowIcon svg { width: 17px; height: 17px; }
+.rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rowTitle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+.rowSub { font-size: 13px; line-height: 17px; color: var(--text-3); }
+.inUse { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--positive); }
+.rowError { font-size: 12px; line-height: 16px; color: var(--negative); margin-top: 4px; }
+.rowNote { font-size: 12px; line-height: 16px; color: var(--positive); margin-top: 4px; }
+.inline { display: flex; align-items: center; gap: 8px; margin-top: 6px; max-width: 460px; }
+.inline :global(.input) { height: 36px; font-size: 14px; }
+
+/* Plan */
+.planRow { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; }
+.planMark { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
+.planMark svg { width: 22px; height: 22px; }
+.planName { display: flex; align-items: center; gap: 8px; font-size: 20px; line-height: 25px; font-weight: 700; }
+.hint { font-size: 12px; color: var(--text-3); }
+.footRow { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); }
+.footRow p { flex: 1; font-size: 13px; color: var(--text-3); }
+
+/* Notifications grid */
+.colHead { display: flex; justify-content: flex-end; gap: 14px; padding-bottom: 8px; }
+.colHead span, .cell { width: 64px; display: flex; justify-content: center; }
+.colHead span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+.cells { display: flex; gap: 14px; flex: none; }
+
+.select { width: auto; height: 32px; font-size: 13px; font-weight: 500; padding-left: 12px; border-radius: 999px; }
+
+/* Danger zone */
+.danger { border-color: rgba(229, 72, 77, 0.35); }
+.danger .head h2 { color: var(--negative); }
+.dangerButton { background: var(--negative); color: #fff; }
+.dangerButton:hover { background: #D63E43; }
+
+.dialogBody { display: flex; flex-direction: column; gap: 14px; padding: 4px 24px 20px; }
+
+@media (max-width: 1100px) {
+    .body { grid-template-columns: minmax(0, 1fr); }
+    .nav { position: static; flex-direction: row; flex-wrap: wrap; }
+}

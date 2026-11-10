@@ -1,0 +1,39 @@
+/* An end card layout tile; sizes are fractions of the tile's width (cqw). */
+
+.tile { position: relative; width: 100%; aspect-ratio: 68 / 120; overflow: hidden; container-type: inline-size; --face: 30cqw; --ring: 2cqw; }
+.centre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 7cqw; padding-top: 44cqw; }
+.face { display: block; flex: none; width: var(--face); height: var(--face); border-radius: 999px; }
+.bar { display: block; flex: none; border-radius: 99cqw; }
+.handle { width: 54cqw; height: 7cqw; margin-top: 3cqw; }
+.cta { width: 44cqw; height: 10cqw; border-radius: 3cqw; }
+.line { width: 28cqw; height: 4.5cqw; opacity: 0.75; }
+
+.felt {
+    background:
+        radial-gradient(40% 16% at 72% 28%, rgba(255, 255, 255, 0.08), transparent 70%),
+        radial-gradient(120% 70% at 40% 40%, #2d7aa0 0%, #175070 45%, #0b2b40 100%);
+}
+.felt::before, .felt::after { content: ''; position: absolute; width: 16cqw; height: 22cqw; border-radius: 2cqw; background: #E8A07A; }
+.felt::before { left: 18cqw; top: 26cqw; transform: rotate(-24deg); }
+.felt::after { left: 60cqw; top: 12cqw; transform: rotate(18deg); background: #F0B08F; }
+
+.card {
+    position: absolute; left: 13cqw; right: 13cqw; top: 26cqw; bottom: 26cqw;
+    display: flex; flex-direction: column; align-items: center; gap: 8cqw; padding-top: 14cqw;
+    border-radius: 7cqw; background: #fff; --face: 26cqw;
+}
+.card .handle { width: 52cqw; margin-top: 2cqw; }
+
+.lower { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6cqw; padding: 6cqw 7cqw; background: rgba(10, 10, 20, 0.85); z-index: 1; }
+.lowerText { flex: 1; display: flex; flex-direction: column; gap: 5cqw; }
+.lowerText .handle { width: 100%; margin: 0; }
+.lowerText .line { width: 60%; }
+
+.poster { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6cqw; padding: 20cqw 12cqw 14cqw; }
+.big { width: 76cqw; height: 9cqw; }
+.mid { width: 64cqw; height: 9cqw; }
+.grow { flex: 1; }
+.rule { width: 70cqw; height: 6cqw; align-self: center; }
+
+.splitPanel { position: absolute; left: 0; right: 0; bottom: 0; top: 50%; }
+.split { padding-top: calc(88cqw - var(--face) / 2); z-index: 1; }

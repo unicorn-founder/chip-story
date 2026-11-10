@@ -1,0 +1,55 @@
+/* src/components/editor/ready.module.css
+ *
+ * Ready to post (Figma 233:512): a top bar, then the export on the left and
+ * posting on the right, centred at 1440 wide.
+ */
+
+.page { min-height: 100dvh; background: var(--canvas); }
+.top {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.top > a:first-child { width: 36px; height: 36px; }
+.crumb { color: var(--text-3); font-size: 15px; }
+.crumb:hover { color: var(--text); }
+.crumbSep { color: var(--text-3); }
+.title { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); margin-right: 8px; }
+.library svg { width: 14px; height: 14px; }
+
+.main { display: grid; grid-template-columns: 332px minmax(0, 642px); gap: 56px; justify-content: center; padding: 24px 32px 56px; }
+.left { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 80px; align-self: start; }
+.player { width: 332px; aspect-ratio: 9 / 16; border-radius: var(--r-lg); overflow: hidden; background: #0B0F1E; box-shadow: var(--shadow-2); }
+.player video { width: 100%; height: 100%; object-fit: cover; background: #000; }
+.noPlayer { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: rgba(255, 255, 255, 0.7); text-align: center; font-size: 13px; }
+.noPlayer svg { width: 28px; height: 28px; }
+.facts { font-size: 12px; color: var(--text-3); }
+.switches { display: flex; flex-direction: column; border-radius: var(--r-md); margin-top: 8px; }
+.switchRow { display: flex; align-items: center; gap: 14px; padding: 14px 14px; cursor: pointer; }
+.switchRow + .switchRow { border-top: 1px solid var(--border); }
+.switchRow b { font-size: 14px; }
+.switchRow span span { font-size: 12.5px; line-height: 17px; color: var(--text-3); }
+
+.right { display: flex; flex-direction: column; gap: 22px; padding-top: 8px; }
+.readyOverline { display: inline-flex; align-items: center; gap: 6px; color: var(--positive); }
+.readyOverline svg { width: 16px; height: 16px; padding: 2px; border-radius: 999px; background: var(--positive); color: #fff; }
+
+.platform { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: var(--r-lg); }
+.platformHead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.platformHead > .who { flex: 1; min-width: 110px; display: flex; flex-direction: column; }
+.platformName { font-size: 16px; white-space: nowrap; }
+.caption { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--r-md); background: var(--raised); }
+.caption:focus-within { box-shadow: 0 0 0 2px rgba(93, 59, 231, 0.3); }
+.caption textarea { border: 0; outline: none; resize: vertical; background: transparent; font-size: 14.5px; line-height: 21px; min-height: 44px; }
+.caption span { align-self: flex-end; font-size: 11px; color: var(--text-3); }
+.over { color: var(--negative) !important; }
+.streak { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+.streak svg { width: 16px; height: 16px; color: var(--amber); }
+
+/* Narrower than the design's 1440: one column, the player first. */
+@media (max-width: 1080px) {
+    .main { grid-template-columns: minmax(0, 642px); gap: 32px; }
+    .left { position: static; align-items: center; }
+    .switches { align-self: stretch; }
+    .library { display: none; }
+}

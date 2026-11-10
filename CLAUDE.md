@@ -11,7 +11,7 @@ measured and, more usefully, what has already been ruled out.
 
 ## Layout
 
-Four independent apps under `apps/`, plus shared docs, migrations, tools and
+Five independent apps under `apps/`, plus shared docs, migrations, tools and
 marketing at the root. No shared package, no monorepo tooling — each app has its
 own `package.json` and deploys separately.
 
@@ -21,13 +21,14 @@ own `package.json` and deploys separately.
 | `apps/portal/` | Developer dashboard: API keys, usage, docs, playground | `portal.chipsstory.com` |
 | `apps/landing/` | Marketing, privacy, terms, support | `chipsstory.com` |
 | `apps/mobile/` | Expo/React Native mobile app | App Store / Play |
+| `apps/web/` | The creator studio in a browser: hand reels, editor, export, tournaments, brand kit | `app.pokercreator.ai` (not deployed yet) |
 | `docs/` | Pipeline, eval, value-error and API docs; `STATUS.md` | — |
 | `supabase/app/`, `supabase/portal/` | Migrations, one folder per Supabase project (below) | applied by hand |
 | `tools/` | `roboflow/` training-set upload scripts, the Apple OAuth key generator | not deployed |
 | `marketing/` | App Store screenshots and the on-device onboarding shots | — |
 
 `apps/backend/` is the only one with heavy dependencies (sharp, Roboflow, the AI
-SDK). `apps/landing/` and `apps/portal/` carry nothing beyond Next and Supabase —
+SDK). `apps/landing/`, `apps/portal/` and `apps/web/` carry nothing beyond Next and Supabase —
 keep it that way; the split exists so the marketing site does not drag an image
 stack behind it.
 

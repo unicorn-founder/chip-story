@@ -1,0 +1,15 @@
+/* src/app/(studio)/loading.module.css — the Studio skeleton (Figma 245:1479). */
+
+.page { display: flex; flex-direction: column; gap: 28px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 20px 20px; }
+.hero { display: flex; flex-direction: column; gap: 14px; padding: 24px; min-height: 270px; }
+.hero > :nth-child(2) { margin-top: 10px; }
+.side { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.list { overflow: hidden; }
+.row { display: flex; align-items: center; gap: 14px; height: 85px; padding: 0 20px; }
+.row + .row { border-top: 1px solid var(--border); }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+
+@media (max-width: 1180px) {
+    .grid { grid-template-columns: 1fr; }
+}

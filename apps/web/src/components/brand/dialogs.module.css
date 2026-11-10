@@ -1,0 +1,28 @@
+/* Create a style and Describe your brand: chat on the left (380), the result on
+ * the right (Figma "Web · Brand kit — Create a style", 940 × 640). */
+
+.split { display: grid; grid-template-columns: 380px minmax(0, 1fr); height: min(640px, calc(100dvh - 48px)); }
+.chat { display: flex; flex-direction: column; gap: 12px; padding: 20px; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; border-left: 1px solid var(--border); min-height: 0; overflow-y: auto; }
+.side > footer { margin-top: auto; padding-top: 4px; }
+
+.status { font-size: 13px; font-weight: 500; color: var(--accent-ink); }
+
+.pieces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.piece { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.piece figcaption { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; }
+.pieceArt {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    aspect-ratio: 160 / 112; border-radius: var(--r-sm);
+    background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.pieceDone { background-color: #17132A; background-origin: content-box; padding: 10px; }
+.pieceDrawing { background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 500; }
+.pieceEmpty { background: var(--raised); border: 1.5px dashed var(--border-strong); opacity: 0.7; }
+
+.changes { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-strong); font-size: 12px; color: var(--text-2); }
+.changes b { font-weight: 600; color: var(--text); margin-right: 4px; }
+.skipped { display: block; margin-top: 6px; font-size: 12px; color: var(--text-3); }
+
+.stage { flex: 1; display: grid; place-items: center; border-radius: var(--r-md); background: var(--sunken); padding: 20px; min-height: 0; }
+.stageCard { width: 240px; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-2); }

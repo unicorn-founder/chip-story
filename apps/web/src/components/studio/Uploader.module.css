@@ -1,0 +1,89 @@
+/* Uploads: the full-window drop target, the floating panel, one row per clip,
+ * and the Studio home's drop zone card (Figma 224:26, 244:1581, 245:1746). */
+
+/* ---- Dragging a clip ---------------------------------------------------------- */
+
+.overlay {
+    position: fixed; inset: 0; z-index: 90; pointer-events: none;
+    background: rgba(245, 246, 250, 0.82); backdrop-filter: blur(2px);
+    display: grid; place-items: center; padding: 12px;
+    animation: fade 120ms;
+}
+.overlay::before {
+    content: ''; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: var(--r-lg);
+}
+.overlayInner { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.dropTile {
+    display: grid; place-items: center; width: 80px; height: 80px; border-radius: 22px; margin-bottom: 12px;
+    background: var(--accent); color: #fff; box-shadow: 0 16px 40px rgba(93, 59, 231, 0.35);
+}
+.dropTile svg { width: 32px; height: 32px; }
+.dropTitle { font-size: 30px; line-height: 36px; font-weight: 800; letter-spacing: -0.02em; }
+.dropCount { font-family: var(--mono); font-size: 13px; color: var(--accent-ink); }
+.dropHint { font-size: 14px; color: var(--text-2); }
+
+@keyframes fade { from { opacity: 0; } }
+
+/* ---- Floating panel ------------------------------------------------------------ */
+
+.panel {
+    position: fixed; right: 24px; bottom: 24px; z-index: 60; width: 400px; max-height: calc(100dvh - 48px);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3);
+    animation: rise 160ms ease-out;
+}
+.panelHead { display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 18px; border-bottom: 1px solid var(--border); }
+.panelBody { padding: 12px; overflow: auto; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* ---- A clip ------------------------------------------------------------------- */
+
+.job {
+    display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 10px; border-radius: var(--r-md);
+    background: var(--raised);
+}
+.clip {
+    display: grid; place-items: center; flex: none; width: 32px; height: 40px; border-radius: 8px;
+    background: var(--ink-dark); color: #fff;
+}
+.clip svg { width: 12px; height: 12px; }
+.jobName { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobDetail { font-size: 12px; line-height: 16px; color: var(--text-2); }
+.track { display: block; height: 4px; border-radius: 2px; background: rgba(17, 20, 42, 0.08); overflow: hidden; margin-top: 4px; }
+.bar { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 300ms; }
+.pct { font-size: 12px; color: var(--text-3); flex: none; }
+.good { color: var(--positive); font-weight: 600; }
+.warn { color: var(--amber); font-weight: 600; }
+.bad { color: var(--negative); }
+
+/* ---- Drop zone (Studio home) ---------------------------------------------------- */
+
+.zone {
+    display: flex; flex-direction: column; gap: 16px; justify-content: center; min-height: 100%;
+    padding: 32px; border-radius: var(--r-lg); border: 1.5px dashed var(--border-strong); background: var(--surface);
+}
+/* Landing from /?upload=1: the zone flashes once, in case the browser kept the picker shut. */
+.zone[data-flash] { animation: flash 1.8s ease-out; }
+@keyframes flash {
+    0%, 35% { border-color: var(--accent); box-shadow: 0 0 0 6px rgba(93, 59, 231, 0.16); background: #FBFAFF; }
+    100% { border-color: var(--border-strong); box-shadow: 0 0 0 0 rgba(93, 59, 231, 0); background: var(--surface); }
+}
+.zoneBody { display: flex; gap: 20px; align-items: flex-start; }
+.zoneTile {
+    display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: var(--r-md);
+    background: var(--accent-soft); color: var(--accent-ink);
+}
+.zoneTile svg { width: 22px; height: 22px; }
+.zoneTitle { font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.01em; }
+.zoneText { font-size: 14px; line-height: 21px; color: var(--text-2); max-width: 520px; }
+.steps { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.step {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 999px;
+    border: 1px solid var(--border); font-size: 12px; color: var(--text-2);
+}
+.step b {
+    display: grid; place-items: center; width: 18px; height: 18px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent-ink); font-family: var(--mono); font-size: 10px; font-weight: 500;
+}
+.formats { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-left: 8px; }

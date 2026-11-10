@@ -12,6 +12,7 @@ Last updated 2026-11-03. **Read this first in a new session**, then the root
 | Portal | `apps/portal` — API keys, usage, docs, playground. Deploys to `portal.chipsstory.com`. |
 | Landing page | `apps/landing` — marketing, privacy, terms, support. Deploys to `chipsstory.com`. |
 | Mobile app | `apps/mobile` — Expo / React Native, Expo Router (`app/`). |
+| Web app | `apps/web` — the creator studio in a browser (Studio, reels and the editor with in-browser rendering, tournaments, brand kit, settings, sign-up and checkout), designed first on the Figma page "Web app — Studio (draft)". Same Supabase project and accounts as the phone, gated on the RevenueCat entitlement. Needs `supabase/app/migrations/20261110120000_web_studio.sql` applied. Feature flags in `src/lib/flags.ts` (templates, direct posting, send to phone, tournament recaps: all off). Will deploy to `app.pokercreator.ai`; setup in `apps/web/README.md`. |
 | Supabase | **Chip Story App** `tjadjjtogvjmjmaltyqd` (migrations `supabase/app/migrations`) and **Chip Story API Portal** `bapjasproxdorykaqxjq` (migrations `supabase/portal/migrations`). |
 | Docs | `docs/pipeline.md`, `docs/value-errors.md`, `docs/eval.md`, `docs/api-portal.md` (code paths in them are relative to `apps/backend/`). |
 | Tools | `tools/roboflow` (training-set uploads), `tools/generate-apple-oauth-key.rb`. |
@@ -20,7 +21,8 @@ Last updated 2026-11-03. **Read this first in a new session**, then the root
 ## How to run
 
 - `npm run dev --prefix apps/backend` (3001), `--prefix apps/portal` (3002),
-  `--prefix apps/landing` (3000); the same three are in `.claude/launch.json`.
+  `--prefix apps/landing` (3000), `--prefix apps/web` (3003); the same four are
+  in `.claude/launch.json`.
 - Mobile: from `apps/mobile`, `npx expo run:ios`.
 
 ## Layout change, 2026-11-03
@@ -47,3 +49,17 @@ The landing page (`apps/landing`) was redesigned on 2026-11-03 for the rebrand t
 - **Name:** "Chips Story" → "Poker Creator" in the app, the store listing, and
   the overlay of generated hand reels (the sample reel on the site still shows
   "Chips Story").
+
+## Open: one subscription across web and app
+
+Web checkout (RevenueCat Web Billing) is built and half set up: the Poker Creator
+Stripe account is linked, and the web products (`poker_creator_pro_yearly` $79.99
+with a one-month trial, `poker_creator_pro_monthly` $9.99) sit in `chips_story_pro`
+and the `default` offering. Still open: the purchase link, which needs a public
+success URL, so it waits for `app.pokercreator.ai` to be deployed. Before it ships,
+the mobile app needs three small changes so web subscribers can use it: manage the
+subscription through `customerInfo.managementURL`, name the right store in the
+cancel copy, and a plain "Already subscribed on the web? Sign in" on the paywall.
+Setup that must hold (same RevenueCat project and entitlement, signed-in checkout
+only, Apple Services ID grouped with the app's App ID) and the reasoning are in
+`apps/web/README.md` → "One subscription on the web and in the app".

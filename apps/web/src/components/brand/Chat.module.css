@@ -1,0 +1,35 @@
+.thread {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: flex; flex-direction: column; justify-content: flex-start; gap: 10px;
+    padding: 4px 0 8px;
+}
+.thread > :first-child { margin-top: auto; }
+
+.msg { display: flex; align-items: flex-start; gap: 10px; }
+.user { justify-content: flex-end; }
+.spark {
+    display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 4px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent-ink);
+}
+.spark svg { width: 12px; height: 12px; }
+.bubble {
+    max-width: 86%; padding: 10px 12px; border-radius: 14px; background: var(--raised);
+    font-size: 14px; line-height: 20px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.user .bubble { max-width: 60%; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
+.error { background: var(--negative-soft); color: var(--negative); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 32px; }
+.chips :global(.pill) { background: var(--surface); }
+.chips :global(.pill):hover:not(:disabled) { border-color: var(--accent-ink); color: var(--accent-ink); }
+.chips :global(.pill):disabled { opacity: 0.5; cursor: default; }
+
+.composer {
+    display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 5px 0 14px; border-radius: 999px;
+    border: 1.5px solid var(--accent-ink); background: var(--surface);
+}
+.composer:has(input:disabled) { border-color: var(--border-strong); background: var(--raised); }
+.field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 14px; }
+.field::placeholder { color: var(--text-3); }
+.composer :global(.icon-btn) { width: 32px; height: 32px; }
+.composer :global(.icon-btn):disabled { opacity: 0.4; cursor: default; }

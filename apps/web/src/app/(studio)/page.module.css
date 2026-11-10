@@ -1,0 +1,52 @@
+/* Studio home layout (Figma 224:26): two rows of a wide column and a 370px
+ * one at 1440, then the latest reels five across. */
+
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 20px; }
+
+.sectionHead { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.count {
+    display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+    background: var(--raised); color: var(--text-2); font-family: var(--mono); font-size: 11px;
+}
+
+.empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
+    padding: 32px 24px; min-height: 144px;
+}
+
+/* ---- Live tournament ------------------------------------------------------------ */
+
+.live { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; min-width: 0; }
+.noLive { align-items: center; justify-content: center; text-align: center; gap: 8px; }
+.figure { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.big { font-size: 34px; line-height: 40px; font-weight: 500; }
+
+.chart { height: 64px; margin: 0 -4px; }
+.chart :global(.chart) { position: relative; height: 100%; }
+.chart :global(.chart svg) { width: 100%; height: 100%; }
+.chart :global(.chart-dot) {
+    position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 999px;
+    background: var(--accent-ink); box-shadow: 0 0 0 4px rgba(93, 59, 231, 0.18);
+}
+.chart :global(.chart-base) { display: none; }
+
+.entry { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.entryMeta { font-family: var(--mono); font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.entryValue { font-size: 13px; color: var(--text-2); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Recent reels --------------------------------------------------------------- */
+
+.reels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; }
+
+.firstReels {
+    display: flex; align-items: center; gap: 32px; padding: 32px; border-radius: var(--r-lg);
+    border: 1.5px dashed var(--border-strong); background: var(--surface);
+}
+.ghosts { position: relative; flex: none; width: 168px; height: 140px; }
+.ghosts span {
+    position: absolute; top: 10px; width: 52px; height: 120px; border-radius: 8px; background: var(--raised);
+    border: 1px solid var(--border);
+}
+.ghosts span:nth-child(1) { left: 0; transform: rotate(-4deg); }
+.ghosts span:nth-child(2) { left: 50px; top: 0; width: 70px; z-index: 1; }
+.ghosts span:nth-child(3) { left: 104px; transform: rotate(5deg); width: 62px; }

@@ -1,0 +1,39 @@
+/* src/app/(studio)/tournaments/[id]/page.module.css — a tournament (Figma 254:4646). */
+
+.back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); width: fit-content; }
+.back:hover { color: var(--text); }
+.lede { font-size: 15px; line-height: 19px; color: var(--text-2); }
+
+.result { display: flex; align-items: center; gap: 14px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.resultText { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.resultNet { font-size: 15px; font-weight: 500; }
+
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 24px; align-items: start; }
+.side { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px 22px; }
+
+/* ---- Make from this tournament ---- */
+
+.make { display: flex; align-items: center; gap: 14px; }
+.makeThumb { flex: none; width: 44px; height: 58px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; }
+.thumbStory { background: linear-gradient(160deg, #2A1A63, #0C0C16); padding: 18px 4px 10px; }
+.thumbStory svg path:first-child { fill: rgba(124, 92, 255, 0.35); }
+.thumbStory svg path:last-child { stroke: #A08CFF; }
+.thumbLine { width: 100%; height: 100%; }
+.thumbFilm { background: linear-gradient(160deg, #2A2350, #0C0C16); color: rgba(255, 255, 255, 0.8); }
+.thumbFilm svg { width: 18px; height: 18px; }
+.thumbEmpty { background: var(--raised); border: 1px dashed var(--border-strong); }
+.makeTitle { font-size: 14px; font-weight: 600; }
+.makeSub { font-size: 12px; color: var(--text-3); }
+
+/* ---- Numbers ---- */
+
+.numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin: 0; }
+.numbers > div { display: flex; flex-direction: column-reverse; gap: 2px; min-width: 0; }
+.numbers dd { margin: 0; font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.numbers dt { font-size: 12px; color: var(--text-3); }
+
+/* ---- Chips in play ---- */
+
+.chips { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.chip { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 40px; }
+.chip :global(.num) { font-size: 12px; font-weight: 500; }

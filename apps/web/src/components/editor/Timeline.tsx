@@ -1,0 +1,292 @@
+'use client';
+
+// src/components/editor/Timeline.tsx
+//
+// The timeline (Figma 231:360): split, duplicate, delete, undo and redo; the
+// transport (previous street, play, next street, the time); zoom. Under it a
+// ruler, the street markers from the read's reveals, a filmstrip drawn from
+// the clip, the end card, and one track per layer — texts packed onto as few
+// rows as they fit, the plates, runout and stamp on their own — with drag to
+// move, the ends to trim, and the playhead to scrub. Times snap to a tenth of
+// a second.
+//
+// The playhead moves by itself every frame without re-rendering the timeline:
+// it subscribes to the player and sets its own position.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '@/components/ui/Icon';
+import { actionLabel, clockTenths, seats } from '@/lib/reel/hand';
+import type { ReadResult, ReelDoc, ReelLayer } from '@/lib/reel/types';
+import { drawCover, drawPlaceholder, grabStills, type Still } from './frames';
+import { usePlaying, useTime, type Player } from './player';
+import styles from './editor.module.css';
+
+const LABEL_W = 108;
+const END_PAD = 40;
+const ROW = { ruler: 22, streets: 20, clip: 44, track: 26 };
+const snap = (v: number) => Math.round(v * 10) / 10;
+const NO_LAYERS: ReelLayer[] = [];
+
+/** Layers packed onto rows, first-fit by start time, so ones that don't overlap share a row. */
+function pack(layers: ReelLayer[]): ReelLayer[][] {
+    const rows: { end: number; items: ReelLayer[] }[] = [];
+    for (const l of [...layers].sort((a, b) => a.from - b.from)) {
+        const row = rows.find((r) => r.end <= l.from + 0.001);
+        if (row) { row.items.push(l); row.end = l.until; } else rows.push({ end: l.until, items: [l] });
+    }
+    return rows.map((r) => r.items);
+}
+
+const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · strip', stamp: 'Stamp', action: 'Action', image: 'Picture' };
+
+export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, onSelect, onTiming, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
+    player: Player;
+    doc: ReelDoc;
+    read: ReadResult | null;
+    clip: number;
+    total: number;
+    clipUrl: string | null;
+    mode: 'reading' | 'failed' | 'edit';
+    selected: string | null;
+    onSelect: (id: string | null) => void;
+    onTiming: (id: string, from: number, until: number) => void;
+    onBegin: () => void;
+    onEnd: () => void;
+    onSplit: () => void;
+    onDuplicate: () => void;
+    onDelete: () => void;
+    onUndo: () => void;
+    onRedo: () => void;
+    canUndo: boolean;
+    canRedo: boolean;
+}) {
+    const scroll = useRef<HTMLDivElement>(null);
+    const playhead = useRef<HTMLDivElement>(null);
+    const [width, setWidth] = useState(1000);
+    const [zoom, setZoom] = useState(1);
+    const editable = mode === 'edit';
+
+    useEffect(() => {
+        const el = scroll.current;
+        if (!el) return;
+        const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    const pps = Math.max(8, ((width - LABEL_W - END_PAD) / Math.max(1, total)) * zoom);
+    const x = useCallback((t: number) => LABEL_W + t * pps, [pps]);
+
+    // The playhead follows the player, and the view follows the playhead while it plays.
+    useEffect(() => {
+        const place = () => {
+            const el = playhead.current, sc = scroll.current;
+            if (!el || !sc) return;
+            const px = x(player.t);
+            el.style.transform = `translateX(${px}px)`;
+            if (player.playing && (px > sc.scrollLeft + sc.clientWidth - 40 || px < sc.scrollLeft + LABEL_W)) sc.scrollLeft = px - LABEL_W - 20;
+        };
+        place();
+        return player.subscribe(place);
+    }, [player, x]);
+
+    const live = editable ? doc.layers : NO_LAYERS;
+    const textRows = useMemo(() => pack(live.filter((l) => l.kind === 'text')), [live]);
+    const overlayRows = useMemo(() => (['players', 'runout', 'stamp', 'action', 'image'] as const).flatMap((k) => pack(live.filter((l) => l.kind === k))), [live]);
+    const names = useMemo(() => (read ? seats(read, doc.players).map((s) => s.label) : []), [read, doc.players]);
+    const barText = (l: ReelLayer) => (l.kind === 'action' ? actionLabel(l, names) : l.kind === 'text' || l.kind === 'stamp' ? l.text || BAR_LABEL[l.kind] : BAR_LABEL[l.kind]);
+
+    const markers = useMemo(() => {
+        const out: { t: number; label: string }[] = [];
+        if (read) {
+            if (read.startStreet === 'preflop') out.push({ t: 0, label: 'Preflop' });
+            for (const st of ['flop', 'turn', 'river'] as const) { const r = read.reveals[st]; if (r) out.push({ t: r.t, label: st }); }
+        }
+        if (doc.endCard) out.push({ t: clip, label: 'End card' });
+        return out;
+    }, [read, doc.endCard, clip]);
+
+    const stops = useMemo(() => [...new Set([0, ...markers.map((m) => m.t)])].sort((a, b) => a - b), [markers]);
+    const prevStop = () => player.seek([...stops].reverse().find((s) => s < player.t - 0.15) ?? 0);
+    const nextStop = () => { const s = stops.find((v) => v > player.t + 0.05); if (s != null) player.seek(s + 0.01); };
+
+    // Scrub: press anywhere that isn't a bar and drag.
+    const scrub = (e: React.PointerEvent<HTMLDivElement>) => {
+        if ((e.target as HTMLElement).closest('[data-bar]') || e.button !== 0) return;
+        const sc = scroll.current!;
+        const seekAt = (clientX: number) => {
+            const r = sc.getBoundingClientRect();
+            player.seek(snap((clientX - r.left + sc.scrollLeft - LABEL_W) / pps));
+        };
+        if (e.clientX - sc.getBoundingClientRect().left < LABEL_W) return;
+        seekAt(e.clientX);
+        // Scrubbing on the ruler keeps the selection; a click on an empty track clears it.
+        if (!(e.target as HTMLElement).closest('[data-ruler]')) onSelect(null);
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => seekAt(ev.clientX);
+        const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+    };
+
+    // Move or trim a bar.
+    const drag = (e: React.PointerEvent<HTMLElement>, l: ReelLayer, edge: 'move' | 'start' | 'end') => {
+        e.stopPropagation();
+        onSelect(l.id);
+        if (!editable) return;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const x0 = e.clientX, from0 = l.from, until0 = l.until, len = until0 - from0;
+        let began = false;
+        const move = (ev: PointerEvent) => {
+            const dt = (ev.clientX - x0) / pps;
+            if (!began) { if (Math.abs(ev.clientX - x0) < 3) return; began = true; onBegin(); }
+            if (edge === 'move') { const from = snap(Math.max(0, Math.min(clip - len, from0 + dt))); onTiming(l.id, from, snap(from + len)); }
+            else if (edge === 'start') onTiming(l.id, snap(Math.max(0, Math.min(until0 - 0.3, from0 + dt))), until0);
+            else onTiming(l.id, from0, snap(Math.min(clip, Math.max(from0 + 0.3, until0 + dt))));
+        };
+        const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+            if (began) onEnd();
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+    };
+
+    const step = [0.5, 1, 2, 5, 10, 15, 30].find((s) => s * pps >= 56) ?? 60;
+    const ticks = Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => i * step);
+    const contentW = x(total) + END_PAD;
+
+    const bar = (l: ReelLayer) => {
+        const tone = l.kind === 'text' ? styles.barText : styles.barOverlay;
+        return (
+            <div
+                key={l.id} data-bar className={`${styles.bar} ${tone}`} aria-pressed={selected === l.id} role="button" tabIndex={0}
+                style={{ left: x(l.from), width: Math.max(10, (l.until - l.from) * pps) }}
+                onPointerDown={(e) => drag(e, l, 'move')}
+                onKeyDown={(e) => { if (e.key === 'Enter') onSelect(l.id); }}
+                title={`${barText(l)} · ${clockTenths(l.from)}–${clockTenths(l.until)}`}
+            >
+                <span className={styles.handle} data-edge="start" onPointerDown={(e) => drag(e, l, 'start')} />
+                <span className={styles.barLabel}>{barText(l)}</span>
+                <span className={styles.handle} data-edge="end" onPointerDown={(e) => drag(e, l, 'end')} />
+            </div>
+        );
+    };
+
+    return (
+        <section className={styles.timeline} aria-label="Timeline">
+            <div className={styles.tlBar}>
+                <div className="row gap-4">
+                    <button type="button" className="icon-btn" aria-label="Split at the playhead" title="Split at the playhead" onClick={onSplit} disabled={!editable || !selected}><Icon name="scissors" /></button>
+                    <button type="button" className="icon-btn" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate} disabled={!editable || !selected}><Icon name="copy" /></button>
+                    <button type="button" className="icon-btn" aria-label="Delete" title="Delete" onClick={onDelete} disabled={!editable || !selected}><Icon name="trash" /></button>
+                    <span className={styles.tlSep} />
+                    <button type="button" className="icon-btn" aria-label="Undo" title="Undo (⌘Z)" onClick={onUndo} disabled={!canUndo}><Icon name="undo" /></button>
+                    <button type="button" className="icon-btn" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}><Icon name="redo" /></button>
+                </div>
+                <Transport player={player} total={total} onPrev={prevStop} onNext={nextStop} />
+                <div className="row gap-6">
+                    <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Icon name="zoom-out" /></button>
+                    <input type="range" min={1} max={8} step={0.1} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className={styles.zoom} aria-label="Zoom" />
+                    <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(8, z * 1.5))}><Icon name="zoom-in" /></button>
+                </div>
+            </div>
+            <div ref={scroll} className={styles.tlScroll} onPointerDown={scrub}>
+                <div className={styles.tlContent} style={{ width: contentW }}>
+                    <div className={styles.tlRow} style={{ height: ROW.ruler }} data-ruler>
+                        <span className={styles.tlLabel} />
+                        {ticks.map((t) => <span key={t} className={`num ${styles.tick}`} style={{ left: x(t) }}>{clockTenths(t).replace(/\.\d$/, '')}</span>)}
+                    </div>
+                    <div className={styles.tlRow} style={{ height: ROW.streets }} data-ruler>
+                        <span className={styles.tlLabel}>Streets</span>
+                        {markers.map((m) => <span key={`${m.label}-${m.t}`} className={`num ${styles.marker}`} data-end={m.label === 'End card' || undefined} style={{ left: x(m.t) }}>{m.label.toUpperCase()}</span>)}
+                    </div>
+                    <div className={styles.tlRow} style={{ height: ROW.clip + 6 }}>
+                        <span className={styles.tlLabel}>Clip</span>
+                        <Filmstrip src={clipUrl} clip={clip} pps={pps} left={x(0)} />
+                        {doc.endCard ? (
+                            <button type="button" data-bar className={styles.endBlock} style={{ left: x(clip) + 2, width: Math.max(20, (total - clip) * pps - 2) }} onClick={() => player.seek(clip + 0.5)}>
+                                <Icon name="user" />End card
+                            </button>
+                        ) : null}
+                    </div>
+                    {(textRows.length ? textRows : [[]]).map((row, i) => (
+                        <div key={`t${i}`} className={styles.tlRow} style={{ height: ROW.track + 4 }}>
+                            <span className={styles.tlLabel}>{i === 0 ? 'Text' : ''}</span>
+                            {row.map(bar)}
+                            {!editable && i === 0 ? <span className={styles.tlHint} style={{ left: x(0) + 8 }}>Text, overlays and sound fill in when the {mode === 'failed' ? 'hand is in' : 'read is done'}</span> : null}
+                        </div>
+                    ))}
+                    {(overlayRows.length ? overlayRows : [[]]).map((row, i) => (
+                        <div key={`o${i}`} className={styles.tlRow} style={{ height: ROW.track + 4 }}>
+                            <span className={styles.tlLabel}>{i === 0 ? 'Overlay' : ''}</span>
+                            {row.map(bar)}
+                        </div>
+                    ))}
+                    <div className={styles.tlRow} style={{ height: ROW.track + 4 }}>
+                        <span className={styles.tlLabel}>Audio</span>
+                        {editable && clipUrl ? <div className={`${styles.bar} ${styles.barAudio}`} style={{ left: x(0), width: clip * pps }}><span className={styles.barLabel}>Clip sound · as filmed</span></div> : null}
+                    </div>
+                    <div ref={playhead} className={styles.playhead} aria-hidden><i /></div>
+                </div>
+            </div>
+        </section>
+    );
+}
+
+function Transport({ player, total, onPrev, onNext }: { player: Player; total: number; onPrev: () => void; onNext: () => void }) {
+    const t = useTime(player);
+    const playing = usePlaying(player);
+    return (
+        <div className="row gap-8">
+            <button type="button" className="icon-btn" aria-label="Previous street" title="Previous street" onClick={onPrev}><Icon name="skip-back" /></button>
+            <button type="button" className={`icon-btn filled round ${styles.playBtn}`} aria-label={playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}><Icon name={playing ? 'pause' : 'play'} /></button>
+            <button type="button" className="icon-btn" aria-label="Next street" title="Next street" onClick={onNext}><Icon name="skip-forward" /></button>
+            <span className={`num ${styles.timeRead}`}><b>{clockTenths(t)}</b> / {clockTenths(total)}</span>
+        </div>
+    );
+}
+
+/** The clip as a strip of stills, one every tile's width at this zoom. */
+function Filmstrip({ src, clip, pps, left }: { src: string | null; clip: number; pps: number; left: number }) {
+    const canvas = useRef<HTMLCanvasElement>(null);
+    const [stills, setStills] = useState<Still[]>([]);
+    const width = Math.max(1, Math.round(clip * pps));
+
+    useEffect(() => {
+        if (!src) return;
+        let cancelled = false;
+        const n = Math.max(12, Math.min(48, Math.ceil(clip)));
+        const times = Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * clip);
+        const got: Still[] = [];
+        grabStills(src, times, 64, 88, (s) => { got.push(s); setStills([...got]); }, () => cancelled).catch(() => { /* the strip stays a gradient */ });
+        return () => { cancelled = true; };
+    }, [src, clip]);
+
+    useEffect(() => {
+        const c = canvas.current;
+        const ctx = c?.getContext('2d');
+        if (!c || !ctx) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const h = ROW.clip;
+        c.width = Math.min(30000, Math.round(width * dpr));
+        c.height = Math.round(h * dpr);
+        ctx.setTransform(c.width / width, 0, 0, dpr, 0, 0);
+        const tile = 32;
+        for (let i = 0; i * tile < width; i++) {
+            const t = ((i + 0.5) * tile) / pps;
+            const near = stills.length ? stills.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)) : null;
+            if (near) drawCover(ctx, near.canvas, near.canvas.width, near.canvas.height, i * tile, 0, tile, h);
+            else drawPlaceholder(ctx, i * tile, 0, tile, h, (i % 3) / 3);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+            ctx.fillRect(i * tile + tile - 1, 0, 1, h);
+        }
+    }, [stills, width, pps]);
+
+    return <canvas ref={canvas} className={styles.filmstrip} style={{ left, width, height: ROW.clip }} aria-hidden />;
+}

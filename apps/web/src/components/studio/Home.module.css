@@ -1,0 +1,28 @@
+/* Studio home pieces that are components of their own: the Ready to check row
+ * (Figma Web/Queue row, 222:104) and the posting rhythm card. */
+
+/* ---- Ready to check row --------------------------------------------------------- */
+
+.qrow { display: flex; align-items: center; gap: 16px; padding: 14px 20px; min-height: 84px; }
+.qclip {
+    display: grid; place-items: center; flex: none; width: 44px; height: 56px; border-radius: 8px;
+    background: var(--ink-dark); color: #fff;
+}
+.qclip svg { width: 16px; height: 16px; }
+.qclip:hover { background: #262a45; }
+.qtitle { font-size: 15px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qtitle:hover { color: var(--accent-ink); }
+.qmeta { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hands { display: flex; align-items: center; gap: 4px; flex: none; }
+.vs { font-size: 12px; color: var(--text-3); margin: 0 4px; }
+
+/* ---- Posting rhythm -------------------------------------------------------------- */
+
+.rhythm { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; height: 100%; }
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 6px; }
+.barCol { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.barSlot { position: relative; width: 100%; height: 64px; display: flex; align-items: flex-end; }
+.barFill { display: block; width: 100%; min-height: 8px; border-radius: 6px; background: var(--accent); }
+.barFill[data-empty] { height: 8px; background: var(--raised); }
+.barDay { font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+.barDay[data-today] { color: var(--text); font-weight: 600; }

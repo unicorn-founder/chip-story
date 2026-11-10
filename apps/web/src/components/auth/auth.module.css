@@ -1,0 +1,109 @@
+/* src/components/auth/auth.module.css
+ *
+ * The signed-out split screen (AuthSplit.tsx) and the form pieces the sign-up,
+ * sign-in, check-your-email and new-password pages share. Measurements are the
+ * Figma frame "Web · Sign up" (237:806) at 1440 × 900.
+ */
+
+.split { display: grid; grid-template-columns: 1fr 1fr; min-height: 100dvh; background: var(--surface); }
+
+/* ---- Product panel ---------------------------------------------------------- */
+
+.panel {
+    position: relative; display: flex; flex-direction: column; gap: 24px; padding: 44px 56px 48px; overflow: hidden;
+    background: linear-gradient(121deg, #2B1C6B 7%, #120F24 50%, #0D0D17 79%); color: #fff;
+}
+.panel :global(.brand) { color: #fff; }
+.panel :global(.brand .ai) { color: #A08CFF; }
+
+.showcase { position: relative; flex: 1; min-height: 470px; width: 608px; max-width: 100%; }
+
+.reel {
+    position: absolute; left: 188px; top: 24px; width: 232px; height: 412px; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+}
+.felt {
+    position: absolute; inset: 0;
+    background:
+        radial-gradient(120% 80% at 70% 45%, #3B7F86 0%, #24596A 38%, #163947 70%, #0E2430 100%);
+}
+/* A rail of light across the felt, the way a phone sees the table edge. */
+.felt::before {
+    content: ''; position: absolute; left: -40px; top: 120px; width: 360px; height: 2px; transform: rotate(-38deg);
+    background: rgba(255, 255, 255, 0.35); box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+}
+.chipA, .chipB {
+    position: absolute; width: 46px; height: 46px; border-radius: 999px;
+    background: radial-gradient(circle, #6B4A3A 0 38%, transparent 39%), repeating-conic-gradient(#B9473C 0 20deg, #E9D7C0 20deg 40deg);
+    box-shadow: 0 4px 0 #5B2620, 0 8px 0 #7A2F27, 0 12px 0 #5B2620, 0 16px 10px rgba(0, 0, 0, 0.5);
+}
+.chipA { left: -10px; top: 214px; }
+.chipB { left: 34px; top: 330px; width: 40px; height: 40px; filter: hue-rotate(160deg) saturate(0.7); }
+.cardBack {
+    position: absolute; left: 96px; top: 196px; width: 52px; height: 72px; border-radius: 6px; transform: rotate(24deg);
+    background: repeating-linear-gradient(45deg, #E58A57 0 4px, #D9764A 4px 8px); border: 3px solid #F1C29E;
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
+}
+.shade { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.05) 45%, rgba(0, 0, 0, 0.55)); }
+
+.plates { position: absolute; left: 28px; top: 36px; display: flex; flex-direction: column; gap: 5px; }
+.plate {
+    display: flex; align-items: center; gap: 6px; width: 176px; height: 38px; padding: 0 9px 0 5px; border-radius: 9px;
+    background: rgba(12, 12, 22, 0.8);
+}
+.plateCards { display: flex; gap: 2px; }
+.plate :global(.pcard) { width: 21px; height: 29px; font-size: 11px; border-radius: 5px; }
+.plate :global(.pcard .suit) { font-size: 9.5px; }
+.plateName { flex: 1; font-size: 11px; font-weight: 600; }
+.plateEq { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.85); }
+.hook {
+    position: absolute; left: 28px; top: 164px; padding: 6px 10px; border-radius: 8px;
+    background: var(--accent); font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.runout { position: absolute; left: 37px; top: 286px; display: flex; gap: 4px; padding: 6px; border-radius: 10px; background: rgba(12, 12, 22, 0.8); }
+.runout :global(.pcard) { width: 23px; height: 32px; font-size: 12.5px; border-radius: 5px; }
+.runout :global(.pcard .suit) { font-size: 11px; }
+
+.float {
+    position: absolute; display: flex; flex-direction: column; gap: 8px; width: max-content; padding: 12px 14px; border-radius: 14px;
+    background: var(--surface); color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+.floatTitle { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.readCard { left: 8px; top: 248px; transform: rotate(-3deg); }
+.okDot { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; background: var(--positive); color: #fff; }
+.okDot svg { width: 11px; height: 11px; stroke-width: 3; }
+.vs { font-size: 11px; color: var(--text-3); padding: 0 2px; }
+.ideasCard { left: 420px; top: 40px; width: 212px; transform: rotate(4deg); }
+.idea { padding: 7px 10px; border-radius: 8px; background: var(--raised); font-size: 12px; line-height: 16px; }
+.readyCard { left: 362px; top: 392px; flex-direction: row; align-items: center; padding: 10px 14px 10px 12px; transform: rotate(-2deg); }
+.readyCard :global(.logo svg) { width: 18px; height: 18px; }
+
+.pitch { display: flex; flex-direction: column; gap: 14px; max-width: 608px; }
+.pitch h2 { font-size: 40px; line-height: 46px; font-weight: 800; letter-spacing: -0.02em; }
+.pitch p { font-size: 16px; line-height: 24px; color: rgba(255, 255, 255, 0.7); }
+
+/* ---- Form side --------------------------------------------------------------- */
+
+.side { display: grid; place-items: center; padding: 48px 24px; }
+.form { width: 400px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; }
+.head { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
+.cta { height: 46px; }
+.divider { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--text-3); }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.fields { display: flex; flex-direction: column; gap: 14px; }
+.fieldFoot { display: flex; align-items: flex-start; gap: 12px; }
+.fieldFoot > :first-child { flex: 1; }
+.fine { font-size: 12px; line-height: 17px; color: var(--text-3); text-align: center; }
+.fine a { color: var(--accent-ink); }
+.fine a:hover { text-decoration: underline; }
+.switchLine { padding-top: 10px; font-size: 14px; color: var(--text-2); text-align: center; }
+.switchLine a { color: var(--accent-ink); font-weight: 600; }
+.switchLine a:hover { text-decoration: underline; }
+.iconTile { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-ink); margin-bottom: 10px; }
+.iconTile svg { width: 26px; height: 26px; }
+.muted { font-size: 13px; color: var(--text-3); }
+
+@media (max-width: 1023px) {
+    .split { grid-template-columns: 1fr; }
+    .panel { display: none; }
+}

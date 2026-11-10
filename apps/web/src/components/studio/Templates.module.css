@@ -1,0 +1,37 @@
+/* Templates (Figma 255:4756, Web/Template card 255:4746): five across at
+ * 1440, a 9:12 preview with the template's line on it, then name and detail. */
+
+.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; }
+
+.card {
+    display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 0; border: 0; background: none;
+    font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+
+.preview {
+    position: relative; display: grid; place-items: center; aspect-ratio: 3 / 4; border-radius: var(--r-md); overflow: hidden;
+    background: radial-gradient(120% 90% at 25% 15%, #2E5B6C 0%, #1A3644 45%, #0E1D26 100%);
+    color: #fff; padding: 16px;
+}
+.preview[data-look='night'] { background: linear-gradient(180deg, #2A2152 0%, #17132E 50%, #0C0C16 100%); }
+.preview[data-look='green'] { background: linear-gradient(180deg, #123A28 0%, #0D2219 55%, #08120D 100%); }
+
+.hook {
+    max-width: 100%; padding: 7px 10px; border-radius: 8px; background: var(--accent);
+    font-size: 13px; line-height: 16px; font-weight: 700; text-align: center;
+}
+.figure {
+    padding: 8px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.12);
+    font-family: var(--mono); font-size: 18px; letter-spacing: -0.01em;
+}
+
+.use {
+    position: absolute; left: 50%; bottom: 16px; transform: translate(-50%, 6px); opacity: 0;
+    display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px;
+    background: #fff; color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap;
+    transition: opacity 120ms, transform 120ms;
+}
+.card:hover .use, .card:focus-visible .use { opacity: 1; transform: translate(-50%, 0); }
+
+.name { font-size: 15px; font-weight: 600; }
+.detail { font-size: 13px; color: var(--text-3); }

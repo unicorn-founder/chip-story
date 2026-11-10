@@ -1,0 +1,49 @@
+/* src/components/tournaments/dialogs.module.css — Count a stack photo and Edit chips. */
+
+.body { display: flex; flex-direction: column; gap: 16px; padding: 4px 24px 24px; }
+
+/* ---- Edit chips ---- */
+
+.chipList { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); }
+.chipList li { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; font-size: 14px; }
+.chipList li + li { border-top: 1px solid var(--border); }
+.chipList li > :global(.num) { min-width: 72px; font-weight: 500; }
+.gone > svg, .gone > span { opacity: 0.35; text-decoration: line-through; }
+.gone :global(.link) { padding: 0 8px; }
+
+/* ---- Count: pick ---- */
+
+.drop {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 240px;
+    border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--canvas); cursor: pointer;
+    text-align: center; transition: border-color 120ms, background 120ms;
+}
+.drop:hover, .over { border-color: var(--accent-ink); background: var(--accent-soft); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tips { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.tips li { display: inline-flex; align-items: center; gap: 6px; }
+.tips svg { color: var(--positive); }
+
+/* ---- Count: working and confirm ---- */
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 4px 24px 24px; align-items: start; }
+.photo { position: relative; border-radius: var(--r-md); overflow: hidden; background: var(--dark); aspect-ratio: 4 / 5; }
+.photo img { width: 100%; height: 100%; object-fit: cover; }
+.scan { position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); box-shadow: 0 0 12px var(--accent); opacity: 0.8; animation: sweep 3.2s ease-in-out infinite; }
+@keyframes sweep { 0%, 100% { top: 22%; } 50% { top: 72%; } }
+
+.steps { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.steps li { display: flex; align-items: center; gap: 10px; color: var(--text-3); }
+.steps li[data-status='active'] { color: var(--text); font-weight: 600; }
+.steps li[data-status='done'] { color: var(--text-2); }
+.stepMark { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; border: 1.5px solid var(--border-strong); color: var(--accent-ink); flex: none; }
+.steps li[data-status='done'] .stepMark { background: var(--positive); border-color: var(--positive); color: #fff; }
+.steps li[data-status='active'] .stepMark { border-color: transparent; }
+
+.total { height: 56px; font-size: 28px; font-weight: 500; }
+.breakdown { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); max-height: 260px; overflow: auto; }
+.denom { display: grid; grid-template-columns: 24px 64px 10px 76px minmax(0, 1fr) 52px; gap: 10px; align-items: center; padding: 6px 12px; font-size: 14px; }
+.denom + .denom { border-top: 1px solid var(--border); }
+.countInput { height: 32px; padding: 0 10px; font-size: 14px; }
+.subtotal { text-align: right; color: var(--text-2); }
+.carry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
