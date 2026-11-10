@@ -153,6 +153,11 @@ export function chatStickerPrompt(description: string): string {
     return stickerPrompt({ style: CHAT_STICKER_STYLE }, description);
 }
 
+/** An end card's background: the whole vertical frame, calm in the middle where the avatar, handle and button go. */
+export function endCardArtPrompt(description: string): string {
+    return `MAKE: a vertical 9:16 background for the end card of a short poker video: ${description}. Rich and atmospheric at the edges, darker and calmer in the middle third so a round profile photo, a name and a button read clearly on top of it. No people's faces.\n\n${NO_TEXT}`;
+}
+
 /** A full picture for the hand chat, shown as an inset over the reel. */
 export function picturePrompt(description: string): string {
     return `MAKE: a striking, high-contrast image for a short vertical poker video, filling the whole frame: ${description}. Cinematic light, one clear subject, readable at phone size.\n\n${NO_TEXT}`;

@@ -40,6 +40,7 @@ import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
+import { CreateKitSheet } from '@/components/hand/create-kit-sheet';
 import { applyOps } from '@/lib/hand/chat';
 import { ReadySheet } from '@/components/hand/ready-sheet';
 import { featureDefault, recordFeature } from '@/lib/hand/clip-upload';
@@ -69,8 +70,8 @@ import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, 
 import { HAND_ROUTES, PLAYERS_THEN_BETTING } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
-import { BADGE_PLACE, TEXT_FADES, badgeLayer, withAutoEdit, withAutoSounds } from '@/lib/hand/autoedit';
-import { ensureKitSounds, kitById, useKit, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
+import { BADGE_PLACE, TEXT_FADES, badgeLayer, kitPieceLayer, withAutoEdit, withAutoSounds, type KitPieceChoice } from '@/lib/hand/autoedit';
+import { ensureKitSounds, kitById, useKit, useKits, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
 import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
@@ -225,6 +226,10 @@ function HandEditor() {
     /** The creator profile sheet: asked before the first export, or opened from End card. */
     const [creatorOpen, setCreatorOpen] = useState(false);
     const [chatOpen, setChatOpen] = useState(false);
+    const [createKitOpen, setCreateKitOpen] = useState(false);
+    /** A kit started from this reel (Style's New, or the chat): picked for it once it's drawn. */
+    const [pendingKit, setPendingKit] = useState<string | null>(null);
+    const kitsNow = useKits();
     const [creatorMode, setCreatorMode] = useState<'export' | 'edit'>('edit');
     const openCreator = (mode: 'export' | 'edit') => { setCreatorMode(mode); setCreatorOpen(true); };
     const creator = useCreator();
@@ -404,6 +409,21 @@ function HandEditor() {
         if (id && ready && !featureSet) void featureDefault().then((ok) => recordFeature(id, ok));
     }, [id, ready, featureSet]);
 
+    // A kit this reel started is picked once it's drawn, as one undo step; a failed one says so.
+    const pendingStatus = pendingKit ? kitsNow.find((k) => k.id === pendingKit)?.status ?? null : null;
+    useEffect(() => {
+        if (!pendingKit || !pendingStatus || pendingStatus === 'drawing') return;
+        setPendingKit(null);
+        if (pendingStatus === 'failed') { Alert.alert(tr.hand.style.kitFailed); return; }
+        const cur = getHandDraft();
+        if (!cur || cur.kitId === pendingKit) return;
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        past.current = [...past.current.slice(-(HISTORY - 1)), cur];
+        future.current = [];
+        setTick((n) => n + 1);
+        updateHandDraft((x) => withAutoEdit({ ...x, kitId: pendingKit }, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(pendingKit) }), cur.id);
+    }, [pendingKit, pendingStatus]);
+
     if (!d) {
         return (
             <View style={[styles.screen, { backgroundColor: e.stage, justifyContent: 'center' }]}>
@@ -497,6 +517,15 @@ function HandEditor() {
         setSelected(l.id);
         if (!shownAt(l, time)) seek(l.from);
     }
+    /** One of the reel's kit pieces at the playhead; the Style drawer stays open to add the next. */
+    function addKitPiece(piece: KitPieceChoice) {
+        const k = kitById(draft.kitId);
+        if (!k) return;
+        const l = kitPieceLayer(draft, k, piece, newSpan().from, getCreator(), styleOf(draft));
+        setLayers((ls) => [...ls, l]);
+        if (!shownAt(l, time)) seek(l.from);
+    }
+
     /** New layers start at the playhead and run to the end; near the end, over the whole clip. */
     const newSpan = () => ({ from: time > end - 1 ? 0 : Math.round(time * 100) / 100, to: end });
 
@@ -808,7 +837,7 @@ function HandEditor() {
             if (outro) {
                 setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro });
                 await nextPaint();
-                if (outro.avatar) await wait(300);
+                if (outro.avatar || outro.art) await wait(300);
                 outroUri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
             }
             setJob(null);
@@ -1270,6 +1299,8 @@ function HandEditor() {
                                 density={density}
                                 onDensity={(v) => updateHandDraft((x) => ({ ...x, density: v }), draft.id)}
                                 pieces={{ total: layers.filter((l) => l.priority !== undefined).length, shown: presentLayers(layers.filter((l) => l.priority !== undefined), density).length }}
+                                onCreateKit={() => setCreateKitOpen(true)}
+                                onAddPiece={addKitPiece}
                             />
                         ) : panel === 'safe' ? (
                             <SafePanel
@@ -1393,6 +1424,8 @@ function HandEditor() {
                 </>
             )}
 
+            <CreateKitSheet visible={createKitOpen} onClose={() => setCreateKitOpen(false)} onStarted={setPendingKit} />
+
             <HandChatSheet
                 visible={chatOpen}
                 draftId={draft.id}
@@ -1403,6 +1436,7 @@ function HandEditor() {
                     return relayout ? withAutoEdit(next, buildStates(next), { style: styleOf(next), creator: getCreator(), kit: kitById(next.kitId) }) : next;
                 })}
                 onRestore={(before) => edit(() => before)}
+                onKitStarted={setPendingKit}
                 onClose={() => setChatOpen(false)}
             />
 

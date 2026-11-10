@@ -258,6 +258,44 @@ export function kitLayout(d: HandDraft, states: OverlayState[], kit: Kit, { styl
     return { layers, stamp: d.stamp === 'none' && won ? 'win' : d.stamp, hook };
 }
 
+/** One piece of a kit the user adds by hand from the Style drawer. */
+export type KitPieceChoice = { kind: 'board' } | { kind: 'plates' } | { kind: 'bubble'; bubble: BubbleKind } | { kind: 'sticker'; name: string };
+
+/**
+ * A kit piece as its own layer, where the kit's layout would put it: plates at
+ * the top, the board on the safe area's lower edge, a callout or sticker in the
+ * middle. Board and plates run from `at` to the end, a callout or sticker for
+ * three seconds. Added by the user, so auto edit keeps it out of How busy. No
+ * fade in: it starts at the playhead, where a fade would leave it invisible.
+ */
+export function kitPieceLayer(d: HandDraft, kit: Kit, piece: KitPieceChoice, at: number, creator: CreatorProfile | null, style: ReelStyle): ReelLayer {
+    const dur = d.clip.duration > 0 ? d.clip.duration : 1;
+    const from = Math.max(0, Math.min(at, dur - 0.5));
+    const left = SAFE.left * CW, right = SAFE.right * CW, top = SAFE.top * CANVAS_H, bottom = SAFE.bottom * CANVAS_H;
+    const mid = (left + right) / 2;
+    const place = (x: number, y: number, scale = 1) => ({ x: x / CW, y: y / CANVAS_H, scale });
+    const brief = { from, to: Math.min(dur, from + 3), fadeOut: 0.25 };
+    switch (piece.kind) {
+        case 'plates':
+            return { id: newLayerId(), kind: 'players', place: place(mid - KIT_W.plate / 2, top + (creator?.handle ? BADGE_ROOM : 0)), from, to: dur };
+        case 'board': {
+            const bh = boardHeight(kit);
+            return { id: newLayerId(), kind: 'runout', variant: 'board', place: place(mid - KIT_W.board / 2, bottom - bh - (d.watermark ? BRAND_H : 0)), from, to: dur };
+        }
+        case 'bubble': {
+            const text = piece.bubble === 'allin' ? poker.allIn : piece.bubble === 'bet' ? poker.bet : poker.check;
+            const y = CANVAS_H * 0.42 - bubbleHeight(kit, piece.bubble) / 2;
+            return { id: newLayerId(), kind: 'text', text, bubble: piece.bubble, look: { ...style.hook, caps: true }, place: place(mid - KIT_W.bubble / 2, y), ...brief };
+        }
+        case 'sticker': {
+            const st = kit.pieces.stickers.find((x) => x.name === piece.name);
+            const aspect = st ? st.w / st.h : 1;
+            const w = STICKER_W * 1.6;
+            return { id: newLayerId(), kind: 'image', uri: '', sticker: piece.name, aspect, place: { ...place(mid - w / 2, CANVAS_H * 0.36, w / MEDIA_W), rotation: -6 }, ...brief };
+        }
+    }
+}
+
 /** Where the badge goes: top left, just inside the safe area. */
 export const BADGE_PLACE = { x: SAFE.left, y: SAFE.top, scale: 1 } as const;
 

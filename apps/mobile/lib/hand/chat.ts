@@ -29,13 +29,15 @@ import { densityOf } from '@/lib/hand/density';
 import { soundsOf } from '@/lib/hand/autosound';
 import { allKits, kitById } from '@/lib/hand/kits';
 import { PRESETS, myStyles, preferredStyle } from '@/lib/hand/style';
+import { getCreator } from '@/lib/hand/creator';
+import { endCardNow, type EndCardChange } from '@/lib/hand/end-card-chat';
 
 const CHAT_PATH = '/api/hand/chat';
 
 /** One edit, as app/lib/hand-chat.ts on the server sends it: only the fields its `op` uses are set. */
 export interface ChatOp {
     op: 'blinds' | 'add-player' | 'player' | 'remove-player' | 'action' | 'clear-actions' | 'board' | 'flop-start'
-        | 'text' | 'edit-text' | 'remove-layer' | 'image' | 'look' | 'auto-edit';
+        | 'text' | 'edit-text' | 'remove-layer' | 'image' | 'look' | 'auto-edit' | 'create-kit' | 'end-card';
     seat?: number;
     name?: string;
     stack?: number;
@@ -69,6 +71,15 @@ export interface ChatOp {
     outro?: boolean;
     watermark?: boolean;
     clipVolume?: number;
+    /** end-card: the change to the creator's end card (lib/hand/end-card-chat), applied to the profile by the sheet. */
+    template?: EndCardChange['template'];
+    cta?: string;
+    line?: string;
+    primary?: string;
+    secondary?: string;
+    art?: string;
+    noArt?: boolean;
+    handle?: string;
     /** image: the drawing, saved on the phone, and its width ÷ height; set by drawImages, not the server. */
     uri?: string;
     aspect?: number;
@@ -115,6 +126,7 @@ function reelSummary(d: HandDraft) {
         outro: d.outro ?? true,
         watermark: d.watermark,
         clipVolume: d.soundVolume ?? 1,
+        endCard: endCardNow(getCreator(), d.outro ?? true),
     };
 }
 
@@ -315,6 +327,14 @@ export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; proble
             }
             case 'auto-edit':
                 relayout = true;
+                break;
+            case 'end-card':
+                // The card itself is the creator's profile, changed by the sheet; designing it turns it on here.
+                x = { ...x, outro: true };
+                break;
+            case 'create-kit':
+                // Started by the sheet (lib/hand/kits createKit); the kit goes on the reel once drawn.
+                if (!o.prompt?.trim()) problems.push('A new style needs a description.');
                 break;
         }
     }

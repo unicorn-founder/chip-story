@@ -4,6 +4,7 @@
 // still (blurred by the export where the template wants it), the creator's end
 // card. Every template shows the same things — avatar, @handle, call to action,
 // the line under the handle — in the creator's brand colours (lib/hand/creator),
+// over the creator's drawn background when there is one,
 // laid out inside Instagram's safe area: nothing important above 13% (its
 // header) or below 87% (its caption), nothing in the right 11% (its buttons).
 // Drawn on the same 360×640 canvas as the rest of the reel, so the export
@@ -12,6 +13,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { font } from '@/constants/design';
 import { DarkTheme } from '@/hooks/use-theme';
 import { TEXT_FAMILY } from '@/components/editor/stickers';
@@ -52,15 +54,21 @@ interface Props {
     secondary: string;
     /** The reel's hook font, so the card reads as the same reel. */
     family: StyleProp<TextStyle>;
+    /** A drawn background is under the card: the templates that fill the frame let it show through. */
+    art: boolean;
 }
+
+/** How much of a filled template's own background stays over a drawn one. */
+const OVER_ART = 0.55;
 
 export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style }: { creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle> }) {
     const { primary, secondary } = brandOf(creator, reelStyle);
-    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font] };
+    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!creator.art };
     const Body = BODIES[endCardOf(creator.outro).id];
     return (
         <DarkTheme>
             <View style={[s.canvas, style]} pointerEvents="none" collapsable={false}>
+                {creator.art ? <Image source={{ uri: creator.art }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
                 <Body {...props} />
             </View>
         </DarkTheme>
@@ -99,7 +107,7 @@ function Spotlight(p: Props) {
 function Black(p: Props) {
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000000' }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000000', opacity: p.art ? OVER_ART : 1 }]} />
             <Centred p={p} handleColor="#FFFFFF" />
         </>
     );
@@ -110,7 +118,7 @@ function Brand(p: Props) {
     const on = onColor(p.primary);
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: p.primary }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: p.primary, opacity: p.art ? OVER_ART : 1 }]} />
             <Centred p={p} handleColor={on} ring={on} ctaBg={p.secondary} lineColor={withAlpha(on, 0.85)} />
         </>
     );
@@ -120,7 +128,7 @@ function Brand(p: Props) {
 function Gradient(p: Props) {
     return (
         <>
-            <LinearGradient colors={[p.primary, p.secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+            <LinearGradient colors={[p.primary, p.secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { opacity: p.art ? OVER_ART : 1 }]} />
             <Centred p={p} handleColor="#FFFFFF" ring="#FFFFFF" ctaBg="#FFFFFF" lineColor="#FFFFFF" shadow />
         </>
     );
@@ -207,7 +215,7 @@ function Split(p: Props) {
 function Neon(p: Props) {
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05060A' }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05060A', opacity: p.art ? OVER_ART : 1 }]} />
             <View style={s.centre}>
                 <Avatar uri={p.c.avatar} handle={p.c.handle} size={124} ring={p.primary} />
                 <Handle c={p.c} family={p.family} size={36} color={p.primary} style={[{ marginTop: 6 }, glow(p.primary)]} />

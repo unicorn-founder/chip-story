@@ -23,6 +23,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Asset } from 'expo-asset';
 import { supabase } from '@/services/supabase';
+import { API_BASE_URL } from '@/services/config';
+import { t } from '@/lib/i18n';
 import { rebaseFiles } from '@/lib/hand/store';
 
 /** A box inside a piece, as fractions of its width and height. */
@@ -236,10 +238,39 @@ export function kitById(id: string | null | undefined): Kit | null {
     return allKits().find((k) => k.id === id && k.status === 'ready') ?? null;
 }
 
+/** How often the list is fetched again while a kit is being drawn (about a minute in all). */
+const DRAWING_POLL_MS = 5000;
+
 export function useKits(): Kit[] {
     const list = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => mine, () => mine);
     useEffect(() => { void refreshKits(); }, []);
+    // Follows a kit being drawn until it is ready or failed.
+    const drawing = list.some((k) => k.status === 'drawing');
+    useEffect(() => {
+        if (!drawing) return;
+        const timer = setInterval(() => { void refreshKits(); }, DRAWING_POLL_MS);
+        return () => clearInterval(timer);
+    }, [drawing]);
     return [...list, ...BUILT_IN_KITS];
+}
+
+/**
+ * Starts drawing a style kit from the user's description (/api/kits): answers
+ * with its id at once, and the kit is listed as drawing until it's ready, about
+ * a minute later (the user also gets a push). Counts as one of the month's new
+ * styles; a refusal says why.
+ */
+export async function createKit(prompt: string): Promise<string> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch(`${API_BASE_URL}/api/kits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) },
+        body: JSON.stringify({ prompt }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.kitId) throw new Error(body?.error ?? t.hand.style.createFailed);
+    await refreshKits();
+    return body.kitId as string;
 }
 
 export function useKit(id: string | null | undefined): Kit | null {

@@ -18,6 +18,7 @@ import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { ALL_CARDS, CardCode } from '@/app/lib/runout/equity';
 import { gatewayCost } from '@/app/lib/gateway-cost';
+import { END_CARD_RULES, describeEndCard, endCardFields, type EndCardNow } from '@/app/lib/end-card-chat';
 
 /** Gateway model string. Overridable without a deploy. */
 export const HAND_CHAT_MODEL = process.env.HAND_CHAT_MODEL ?? 'anthropic/claude-sonnet-5.5';
@@ -32,7 +33,7 @@ const opSchema = z.object({
     op: z.enum([
         'blinds', 'add-player', 'player', 'remove-player', 'action', 'clear-actions', 'board', 'flop-start',
         // The reel, in the editor only.
-        'text', 'edit-text', 'remove-layer', 'image', 'look', 'auto-edit',
+        'text', 'edit-text', 'remove-layer', 'image', 'look', 'auto-edit', 'create-kit', 'end-card',
     ]),
     seat: z.number().int().min(0).optional().describe('player, remove-player, action: the seat.'),
     name: z.string().optional().describe('add-player, player: how the player calls this seat ("Tom", "BB").'),
@@ -57,7 +58,7 @@ const opSchema = z.object({
     from: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it appears.'),
     until: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it goes.'),
     position: z.enum(['top', 'middle', 'bottom']).optional().describe('text, image: where on screen.'),
-    prompt: z.string().optional().describe('image: what to draw, in English, a few concrete words.'),
+    prompt: z.string().optional().describe('image: what to draw, in English, a few concrete words. create-kit: the look of the new style, in English, one or two sentences.'),
     imageLook: z.enum(['sticker', 'picture']).optional().describe('image: a cut-out sticker (default) or a full picture.'),
     styleId: z.string().optional().describe('look: one of the styles listed under The reel.'),
     kitId: z.string().optional().describe('look: one of the kits listed under The reel, or "none".'),
@@ -67,6 +68,7 @@ const opSchema = z.object({
     outro: z.boolean().optional().describe('look: whether the reel ends on the creator\'s end card.'),
     watermark: z.boolean().optional().describe('look: the small Poker Creator mark.'),
     clipVolume: z.number().min(0).max(1).optional().describe('look: the clip\'s own sound, 0 muted to 1 full.'),
+    ...endCardFields,
 });
 export type HandChatOp = z.infer<typeof opSchema>;
 
@@ -107,6 +109,7 @@ export interface HandChatReel {
     outro: boolean;
     watermark: boolean;
     clipVolume: number;
+    endCard: EndCardNow;
 }
 
 export interface HandChatTurn { role: 'user' | 'assistant'; text: string }
@@ -170,6 +173,14 @@ with operations, and say in a sentence what you did.
 - "auto-edit" lays the whole reel out again from the hand: the hook, overlays
   and badge come back fresh, their own photos and sounds stay. Use it when they
   ask to start the edit over, or to redo it after the hand changed a lot.
+- "create-kit" designs a whole new style kit from a description: the board,
+  player plates, callouts, card back and stickers drawn in one art style, ready
+  in about a minute and then put on this reel. "prompt" is the look in English,
+  one or two vivid sentences (theme, colours, materials, mood), in the player's
+  idea, never a brand or a real person. Only when they ask for a new style, kit
+  or theme of their own; it counts against their few new styles a month, so at
+  most one per message. To use a kit that already exists, use "look" instead.
+- "end-card" designs the end card, below. It also turns it on for this reel.
 - A request that is neither the hand nor the reel (exporting, posting): say in
   a sentence that you can't do that from the chat and change nothing.
 `.trim();
@@ -206,6 +217,7 @@ function describeReel(r: HandChatReel): string[] {
         `  kit ${r.kitId ?? 'none'}; kits: ${r.kits.length ? r.kits.map((x) => `${x.id} (${x.name})`).join(', ') : 'none made yet'}`,
         `  how busy ${pct(r.density)}, sound effects ${pct(r.soundLevel)}, clip sound ${pct(r.clipVolume)}`,
         `  stamp ${r.stamp}; end card ${r.outro ? 'on' : 'off'}; watermark ${r.watermark ? 'on' : 'off'}`,
+        describeEndCard(r.endCard),
     ];
 }
 
@@ -224,7 +236,7 @@ export async function handChat(draft: HandChatDraft, turns: HandChatTurn[], lang
     const res = await generateText({
         abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         model: HAND_CHAT_MODEL,
-        system: `${RULES}${draft.reel ? `\n\n${REEL_RULES}` : ''}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describe(draft)}`,
+        system: `${RULES}${draft.reel ? `\n\n${REEL_RULES}\n\n${END_CARD_RULES}` : ''}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describe(draft)}`,
         messages,
         output: Output.object({ schema: replySchema }),
     });

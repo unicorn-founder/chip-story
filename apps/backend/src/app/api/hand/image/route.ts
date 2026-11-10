@@ -4,7 +4,9 @@
 // sticker or a picture the chat placed on the reel ("add a crying chip
 // sticker on the river").
 //
-//   POST { description, look: 'sticker' | 'picture', kitId? }  →  { url, w, h }
+//   POST { description, look: 'sticker' | 'picture' | 'background', kitId? }  →  { url, w, h }
+//
+// 'background' is an end card's, 9:16 (app/lib/end-card-chat).
 //
 // With the user's own style kit a sticker is drawn in its style (as
 // /api/stickers); otherwise in the chat's own sticker look, cut out, or as a
@@ -31,7 +33,7 @@ export async function POST(req: NextRequest) {
     if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     const body = await req.json().catch(() => ({}));
     const description = typeof body.description === 'string' ? body.description.trim().slice(0, 300) : '';
-    const look = body.look === 'picture' ? 'picture' : 'sticker';
+    const look = body.look === 'picture' || body.look === 'background' ? body.look : 'sticker';
     if (description.length < 2) return Response.json({ error: 'Say what the image should be.' }, { status: 400 });
 
     // A built-in kit ("builtin:…") has no brief to draw from: the chat's own look then.

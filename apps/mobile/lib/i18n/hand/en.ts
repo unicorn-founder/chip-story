@@ -444,7 +444,26 @@ export const en = {
         busyLoud: 'Everything the style has: every callout, card backs and both stickers.',
         newKit: 'New · Pro+',
         createTitle: 'Create a style',
-        createBody: 'Describing your own style is coming in the next update.',
+        createBody: 'Describe the look in your own words and we draw the whole kit in it: the board, player plates, callouts, card back and stickers. Takes about a minute.',
+        createPlaceholder: 'A theme, colours, a mood… “Neon synthwave casino, pink and cyan, chrome edges”',
+        /** Chips under the field: each puts its words in it. */
+        createExamples: ['Neon synthwave casino', 'Old western saloon, wood and brass', 'Comic book, bold ink and halftone', 'Luxury black and gold'],
+        createGo: 'Create the style',
+        createNote: 'Counts as one of your new styles this month. We let you know when it’s ready.',
+        createFailed: 'The style couldn’t be started. Try once more.',
+        kitFailed: 'Your new style couldn’t be drawn. Try describing it differently.',
+        drawingTitle: (name: string) => `${name} is still being drawn`,
+        drawingBody: 'It takes about a minute. It goes on this reel by itself when it’s ready.',
+        drawingTile: (done: number, total: number) => `Drawing ${done}/${total}`,
+        /** A picked kit's pieces, added one by one. */
+        pieces: 'Pieces · tap to add at the playhead',
+        pieceBoard: 'Board',
+        piecePlates: 'Player plates',
+        addPiece: (label: string) => `Add ${label}`,
+        /** How busy the other way round, as the Kit tab shows it. */
+        howClean: 'How clean',
+        busier: 'Busy',
+        cleaner: 'Clean',
         howBusy: 'How busy',
         piecesOf: (shown: number, total: number) => `${shown} of ${total} pieces`,
         kitHint: 'A style kit draws the board, player plates, callouts and stickers in its own art. Picking one lays the reel out again; Undo brings yours back.',
@@ -459,6 +478,16 @@ export const en = {
         fit: 'Show the whole clip',
     },
     // ── The hand chat (lib/hand/chat.ts) ───────────────────────────────
+    // ── Your brand's end card chat (components/hand/brand-chat-sheet) ──
+    brandChat: {
+        entry: 'Design it with chat',
+        entryHint: 'Say the look you want; we design the end card and draw its background.',
+        title: 'Design your end card',
+        intro: 'Tell it the vibe: “high roller Vegas night, gold and black”, “clean and minimal”. It changes the card on the left.',
+        placeholder: 'The look you want…',
+        saveNote: 'Save on the screen to keep it.',
+        starters: [{ label: 'Vegas night', text: 'High roller Vegas night, gold and black' }, { label: 'Neon', text: 'Make it neon' }, { label: 'Minimal', text: 'Clean and minimal' }, { label: 'New button text', text: 'Change the button to ' }],
+    },
     chat: {
         entry: 'Bring the reel to life',
         /** The pinned first tool in the editor's toolbar. */
@@ -503,6 +532,13 @@ export const en = {
             posts: (a: string) => `posts ${a}`,
             cleared: 'betting cleared',
             betting: 'Betting',
+            kitDrawing: 'New style · drawing, about a minute',
+            handle: 'Instagram',
+            endCardLayout: 'End card',
+            cta: 'Button',
+            line: 'Under the handle',
+            colours: 'Colours',
+            background: 'Background',
             text: 'Text',
             hook: 'Hook',
             removedLayer: 'Removed',

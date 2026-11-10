@@ -3,7 +3,7 @@
 // The creator behind the reels, set once — in Profile → Your brand, or when the
 // first export asks: the Instagram @handle, an avatar, the line under the
 // handle ("Twitch · YouTube"), two brand colours, the end card template and its
-// call to action. Auto edit puts a handle badge on every reel and the end card
+// call to action, and a background for it drawn by the end card chat. Auto edit puts a handle badge on every reel and the end card
 // after it from this, in the brand colours; with no profile a reel has neither.
 // The first export asks only once — "Not now" is remembered too.
 //
@@ -35,6 +35,8 @@ export interface CreatorProfile {
     /** The event and key-moment boxes, the line under the handle; null is orange. */
     secondary: string | null;
     outro: OutroTemplate;
+    /** file:// URI of the end card's drawn background (lib/hand/end-card-chat), or unset for none. */
+    art?: string | null;
     /** The style kit new reels start in (lib/hand/kits.ts); null starts in the reel style. */
     kitId?: string | null;
     /** How busy new reels start, 0..1 (lib/hand/density.ts); unset is Balanced. */
@@ -125,6 +127,14 @@ export async function keepAvatar(uri: string, width: number, height: number): Pr
     const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
     const dest = `${AVATAR_DIR}avatar-${Date.now().toString(36)}.jpg`;
     await FileSystem.moveAsync({ from: saved.uri, to: dest });
+    return dest;
+}
+
+/** A drawn end card background, downloaded into the app's own storage. */
+export async function keepArt(url: string): Promise<string> {
+    await FileSystem.makeDirectoryAsync(AVATAR_DIR, { intermediates: true });
+    const dest = `${AVATAR_DIR}end-card-${Date.now().toString(36)}.png`;
+    await FileSystem.downloadAsync(url, dest);
     return dest;
 }
 

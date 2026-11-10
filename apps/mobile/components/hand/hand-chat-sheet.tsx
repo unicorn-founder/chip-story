@@ -21,6 +21,9 @@ import { SheetModal } from '@/components/cs/sheet-modal';
 import { changesOf, drawImages, sendChat, type ChatAnswer, type ChatChange, type ChatOp, type ChatTurn } from '@/lib/hand/chat';
 import { rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
 import { getDraft, useDraft, type HandDraft } from '@/lib/hand/store';
+import { createKit } from '@/lib/hand/kits';
+import { getCreator, setCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
+import { applyEndCard, changesAnything, drawEndCardArt, endCardRows, type EndCardChange } from '@/lib/hand/end-card-chat';
 import { t as tr } from '@/lib/i18n';
 import { playerName } from '@/lib/i18n/hand/names';
 import { poker } from '@/lib/i18n/poker';
@@ -39,9 +42,12 @@ interface Message {
     undone?: boolean;
     /** Images that couldn't be drawn, and why; the rest of the message's edits went in. */
     failed?: string[];
+    /** The creator profile before this message changed the end card, for Undo; undefined when it didn't. */
+    creatorBefore?: CreatorProfile | null;
+    creatorAfter?: CreatorProfile | null;
 }
 
-export function HandChatSheet({ visible, draftId, reel = false, onApply, onRestore, onClose }: {
+export function HandChatSheet({ visible, draftId, reel = false, onApply, onRestore, onKitStarted, onClose }: {
     visible: boolean;
     draftId: string;
     /** Opened in the editor: the chat edits the reel too (texts, images, the look). */
@@ -50,6 +56,8 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
     onApply: (ops: ChatOp[]) => void;
     /** Puts back the draft from before a message's edits: its Undo. */
     onRestore: (before: HandDraft) => void;
+    /** A style kit the chat started drawing: the editor puts it on the reel once it's ready. */
+    onKitStarted?: (kitId: string) => void;
     onClose: () => void;
 }) {
     const { c, t } = useTheme();
@@ -89,6 +97,34 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
             answer = { ...answer, ops: drawn.ops };
             failed = drawn.failed;
         }
+        // The end card is the creator's profile, not the draft: changed here, its background drawn first.
+        const cardRows: ChatChange[] = [];
+        let cardUndo: Pick<Message, 'creatorBefore' | 'creatorAfter'> = {};
+        for (const o of answer.ops?.filter((x) => x.op === 'end-card') ?? []) {
+            let ch: EndCardChange = { template: o.template, cta: o.cta, line: o.line, primary: o.primary, secondary: o.secondary, art: o.art, noArt: o.noArt, handle: o.handle };
+            if (ch.art) {
+                setDrawing(true);
+                try { ch = await drawEndCardArt(ch); } catch (e) { failed.push(e instanceof Error ? e.message : w.drawFailed); }
+                setDrawing(false);
+            }
+            const prev = getCreator();
+            const next = changesAnything(ch) ? applyEndCard(prev, ch) : null;
+            if (!next) continue;
+            if (!('creatorBefore' in cardUndo)) cardUndo = { creatorBefore: prev };
+            setCreator(next);
+            cardUndo = { ...cardUndo, creatorAfter: getCreator() };
+            cardRows.push(...endCardRows(ch));
+        }
+        // A new style kit starts drawing now and goes on the reel when it's ready, about a minute later.
+        const kitRows: ChatChange[] = [];
+        for (const o of answer.ops?.filter((x) => x.op === 'create-kit' && x.prompt) ?? []) {
+            try {
+                onKitStarted?.(await createKit(o.prompt!));
+                kitRows.push({ title: w.changes.kitDrawing, detail: o.prompt! });
+            } catch (e) {
+                failed.push(e instanceof Error ? e.message : tr.hand.style.createFailed);
+            }
+        }
         setBusy(false);
         // Clean edits go in straight away, against the draft as it is now: a card read may have landed meanwhile.
         let applied: Pick<Message, 'changes' | 'before' | 'after'> = {};
@@ -104,15 +140,19 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
         setMessages((m) => [...m, {
             role: 'assistant', text: answer.reply, question: answer.question, headline: answer.headline,
             choices: answer.choices, problems: answer.ops ? [] : answer.problems, failed, ...applied,
+            ...cardUndo,
+            ...(kitRows.length || cardRows.length ? { changes: [...(applied.changes ?? []), ...cardRows, ...kitRows] } : {}),
         }]);
+        if (cardRows.length && !applied.changes) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setSuggestions(answer.suggestions);
     }
 
     function undo(k: number) {
         const m = messages[k];
-        if (!m?.before) return;
+        if (!m || (!m.before && !('creatorBefore' in m))) return;
         void Haptics.selectionAsync();
-        onRestore(m.before);
+        if (m.before) onRestore(m.before);
+        if ('creatorBefore' in m) setCreator(m.creatorBefore ?? null);
         setMessages((all) => all.map((x, i) => (i === k ? { ...x, undone: true } : x)));
     }
 
@@ -124,8 +164,10 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
     }
 
     const last = messages.length - 1;
-    // Undo only while the draft is still the one that message left: nothing changed it since.
-    const undoable = (m: Message) => !!m.after && !m.undone && live === m.after;
+    // Undo only while the draft (and the profile) are still what that message left: nothing changed them since.
+    const creatorNow = useCreator();
+    const undoable = (m: Message) => !m.undone && (!!m.after || 'creatorAfter' in m)
+        && (!m.after || live === m.after) && (!('creatorAfter' in m) || creatorNow === m.creatorAfter);
     const chips = messages.length === 0 ? (reel ? w.reelStarters : w.starters).map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
 
     return (
