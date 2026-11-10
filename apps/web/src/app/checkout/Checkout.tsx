@@ -59,7 +59,10 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
 
     const p = PLANS[plan];
     const href = links[plan];
-    const week = trialDays === 7;
+    // Only Yearly comes with the free trial, on the web as in the App Store (the
+    // RevenueCat product poker_creator_pro_monthly has none): Monthly is paid today.
+    const trial = plan === 'yearly' ? trialDays : null;
+    const week = trial === 7;
     const sub: Record<PlanId, string> = {
         yearly: trialDays ? `$6.67 a month · first ${days(trialDays)} free` : '$6.67 a month, billed once a year',
         monthly: 'Billed every month · cancel any time',
@@ -70,11 +73,11 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
             <section className={s.left}>
                 <div className="stack gap-8">
                     <span className="overline">PokerCreator.ai Pro</span>
-                    <h1 className="h-1">{trialDays ? `Try Pro free for ${days(trialDays)}` : 'Get Pro'}</h1>
+                    <h1 className="h-1">{trial ? `Try Pro free for ${days(trial)}` : 'Get Pro'}</h1>
                     <p className="body-l">
                         {trialUsed
                             ? `Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
-                            : trialDays
+                            : trial
                                 ? 'The whole studio, on the web and on your iPhone. Cancel any time.'
                                 : 'The whole studio, on the web and on your iPhone. Pro starts today — cancel any time.'}
                     </p>
@@ -109,7 +112,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     </ul>
                 </div>
 
-                {trialDays ? (
+                {trial ? (
                     <ol className={`card ${s.timeline}`}>
                         <li>
                             <span className={s.tlDot} data-on />
@@ -143,7 +146,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     <span className="tile solid"><Icon name="spade" /></span>
                     <span className="grow stack">
                         <span style={{ fontSize: 15, fontWeight: 600 }}>Pro · {p.label}</span>
-                        <span className="body-s">{trialDays ? `${days(trialDays)} free, then ${p.price} a ${p.unit}` : `${p.price} a ${p.unit}`}</span>
+                        <span className="body-s">{trial ? `${days(trial)} free, then ${p.price} a ${p.unit}` : `${p.price} a ${p.unit}`}</span>
                     </span>
                     <span className="num" style={{ fontSize: 15 }}>{p.price}</span>
                 </div>
@@ -156,10 +159,10 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                 <div className={s.due}>
                     <div className="row">
                         <span className="grow" style={{ fontSize: 15, fontWeight: 600 }}>Due today</span>
-                        <span className={`num ${s.dueAmount}`}>{trialDays ? '$0.00' : p.price}</span>
+                        <span className={`num ${s.dueAmount}`}>{trial ? '$0.00' : p.price}</span>
                     </div>
                     <div className="row body-s">
-                        <span className="grow">{trialDays ? `From ${dates.trialEnd}` : `Renews ${dates.renew[plan]}`}</span>
+                        <span className="grow">{trial ? `From ${dates.trialEnd}` : `Renews ${dates.renew[plan]}`}</span>
                         <span className="num">{p.price} / {p.unit}</span>
                     </div>
                 </div>
@@ -181,8 +184,8 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     }}
                 >
                     {pending ? <span className="spinner" /> : null}
-                    {trialDays
-                        ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trialDays}-day free trial`)
+                    {trial
+                        ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trial}-day free trial`)
                         : pending ? 'Opening checkout…' : `Pay ${p.price} and start`}
                 </a>
 
@@ -190,8 +193,8 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     <p className={s.pendingNote} role="status"><span className="spinner" /> Opening secure checkout — don’t close this tab</p>
                 ) : (
                     <p className={s.fine}>
-                        {trialDays
-                            ? `Free for ${days(trialDays)}, then ${p.price} a ${p.unit} until you cancel. `
+                        {trial
+                            ? `Free for ${days(trial)}, then ${p.price} a ${p.unit} until you cancel. `
                             : `${p.price} a ${p.unit} until you cancel. `}
                         Cancel any time in Settings. Payments by Stripe, through RevenueCat.
                     </p>
