@@ -8,7 +8,9 @@
 // reel as it is when the answer lands, each change listed with its own Undo.
 // Questions come back with choices to tap; suggestions sit under the input.
 // What the web can't do yet is said in the thread, never pretended. Running
-// out of asks (429) shows the allowance message from BackendCallError.
+// out of asks (429) shows the allowance message from BackendCallError; any
+// other failure offers Try again, which sends the same message once more.
+// Always open in the editor's right-hand column (Editor.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackendCallError } from '@/lib/backend';
@@ -19,9 +21,14 @@ import styles from './editor.module.css';
 export type ThreadItem =
     | { kind: 'user'; text: string }
     | { kind: 'reply'; text: string; headline?: string; choices: string[]; suggestions: string[]; changes: (Change & { undone: boolean })[]; skipped: string[]; problems: string[] }
-    | { kind: 'error'; text: string };
+    | { kind: 'error'; text: string; retry: boolean };
 
 export type Thread = ThreadItem[];
+
+/** Whether sending the same message again could work: not when out of asks, signed out or refused as malformed. */
+export function canRetry(e: unknown): boolean {
+    return !(e instanceof BackendCallError) || ![400, 401, 403, 429].includes(e.status);
+}
 
 function turnsOf(thread: Thread): ChatTurn[] {
     return thread.flatMap((it): ChatTurn[] => (it.kind === 'user' ? [{ role: 'user', text: it.text }] : it.kind === 'reply' ? [{ role: 'assistant', text: it.text }] : [])).slice(-29);
@@ -43,12 +50,12 @@ export function useAsk({ state, duration, profile, onApply, onUndo }: {
     const latest = useRef({ state, duration, profile, thread, onApply });
     useEffect(() => { latest.current = { state, duration, profile, thread, onApply }; });
 
-    const send = useCallback(async (text: string) => {
-        const t = text.trim();
-        if (!t) return;
-        const { state: s0, duration: dur, profile: p, thread: th } = latest.current;
-        const turns = [...turnsOf(th), { role: 'user' as const, text: t }];
-        setThread((xs) => [...xs, { kind: 'user', text: t }]);
+    /** Asks with `t`; `again` resends the last message after a failure, in place of the failure. */
+    const run = useCallback(async (t: string, again: boolean) => {
+        const { state: s0, duration: dur, profile: p } = latest.current;
+        const th = again ? latest.current.thread.slice(0, -1) : latest.current.thread;
+        const turns = again ? turnsOf(th) : [...turnsOf(th), { role: 'user' as const, text: t }];
+        setThread((xs) => (again ? xs.slice(0, -1) : [...xs, { kind: 'user', text: t }]));
         setPending(true);
         try {
             const res = await askReel(s0, turns, dur, p);
@@ -68,11 +75,23 @@ export function useAsk({ state, duration, profile, onApply, onUndo }: {
                 problems: applied && !good ? applied.problems : res.problems,
             }]);
         } catch (e) {
-            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Try again in a moment.' }]);
+            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Check your connection.', retry: canRetry(e) }]);
         } finally {
             setPending(false);
         }
     }, []);
+
+    const send = useCallback(async (text: string) => {
+        const t = text.trim();
+        if (t) await run(t, false);
+    }, [run]);
+
+    /** The last message sent once more, after it failed. */
+    const retry = useCallback(() => {
+        const th = latest.current.thread;
+        const last = [...th].reverse().find((x) => x.kind === 'user');
+        if (th[th.length - 1]?.kind === 'error' && last?.kind === 'user') void run(last.text, true);
+    }, [run]);
 
     const undoChange = useCallback((item: number, change: number | 'all') => {
         const it = latest.current.thread[item];
@@ -83,15 +102,15 @@ export function useAsk({ state, duration, profile, onApply, onUndo }: {
         setThread((xs) => xs.map((x, k) => (k === item && x.kind === 'reply' ? { ...x, changes: x.changes.map((c, i) => (which.some((w) => w.i === i) ? { ...c, undone: true } : c)) } : x)));
     }, [onUndo]);
 
-    return { thread, pending, send, undoChange };
+    return { thread, pending, send, retry, undoChange };
 }
 
 export type Ask = ReturnType<typeof useAsk>;
 
-export function AskPanel({ ask, disabled, onClose }: { ask: Ask; disabled: boolean; onClose: () => void }) {
+export function AskPanel({ ask, disabled }: { ask: Ask; disabled: boolean }) {
     const [input, setInput] = useState('');
     const end = useRef<HTMLDivElement>(null);
-    const { thread, pending, send, undoChange } = ask;
+    const { thread, pending, send, retry, undoChange } = ask;
     useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [thread, pending]);
     const last = [...thread].reverse().find((x) => x.kind === 'reply');
     const suggestions = last?.kind === 'reply' && !last.choices.length ? last.suggestions : [];
@@ -104,13 +123,12 @@ export function AskPanel({ ask, disabled, onClose }: { ask: Ask; disabled: boole
                     <b style={{ fontSize: 16 }}>Ask</b>
                     <span className="body-s">Edits this reel · undo any of it</span>
                 </div>
-                <button type="button" className="icon-btn" aria-label="Close Ask" onClick={onClose}><Icon name="x" /></button>
             </div>
             <div className={styles.thread}>
                 {!thread.length ? <p className="body-s">Try “make the hook shorter”, “the river was the K♣” or “add a WIN stamp on the river”.</p> : null}
                 {thread.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={styles.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <div key={i} className={styles.msgError}><Icon name="alert-circle" />{it.text}</div>;
+                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || disabled} />;
                     const open = it.changes.filter((c) => !c.undone).length;
                     return (
                         <div key={i} className="stack gap-8">
@@ -151,6 +169,17 @@ export function AskPanel({ ask, disabled, onClose }: { ask: Ask; disabled: boole
                     {suggestions.map((s) => <button key={s} type="button" onClick={() => setInput(s)}>{s}</button>)}
                 </div>
             ) : null}
+        </div>
+    );
+}
+
+/** A message that failed, with Try again while it's the last thing in the thread. */
+export function ErrorRow({ text, onRetry, busy }: { text: string; onRetry: (() => void) | null; busy: boolean }) {
+    return (
+        <div className={styles.msgError} role="alert">
+            <Icon name="alert-circle" />
+            <span className="grow">{text}</span>
+            {onRetry ? <button type="button" className={styles.msgRetry} onClick={onRetry} disabled={busy}><Icon name="refresh" />Try again</button> : null}
         </div>
     );
 }

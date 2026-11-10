@@ -9,12 +9,14 @@
 // the card as it is when it lands, listed as rows each with its own Undo, plus
 // "Undo all". A background to draw is drawn after (about fifteen seconds), and
 // one to bring to life is animated after that (a minute or two); each joins
-// the rows when it's in. Owned by the editor, so the top bar's Ask bar
+// the rows when it's in. A message that fails offers Try again (the reel
+// editor's ErrorRow). Owned by the editor, so the top bar's Ask bar
 // and the chat's own input send into one thread. Built like the reel editor's
 // AskPanel (components/editor/AskPanel.tsx), and looks the same.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackendCallError } from '@/lib/backend';
+import { ErrorRow, canRetry } from '@/components/editor/AskPanel';
 import { Icon } from '@/components/ui/Icon';
 import type { Kit } from '@/lib/data/profile';
 import { animateArt, applyChange, artSource, countWord, drawArt, sendCardChat, type ChangeRow, type ChatTurn } from './chat';
@@ -27,7 +29,7 @@ type Row = ChangeRow & { undone: boolean };
 export type ThreadItem =
     | { kind: 'user'; text: string }
     | { kind: 'reply'; text: string; rows: Row[]; notes: string[]; suggestions: string[]; drawing: boolean; animating: boolean }
-    | { kind: 'error'; text: string };
+    | { kind: 'error'; text: string; retry: boolean };
 
 const MAX_TURNS = 30;
 const STARTERS = ['Shorter card', 'More hype', 'Calmer music'];
@@ -56,13 +58,13 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
     const patchReply = (index: number, fn: (it: Extract<ThreadItem, { kind: 'reply' }>) => ThreadItem) =>
         setThread((xs) => xs.map((x, i) => (i === index && x.kind === 'reply' ? fn(x) : x)));
 
-    const send = useCallback(async (text: string) => {
-        const t = text.trim();
-        if (!t) return;
-        const { state: s0, handle: h, kits: ks, thread: th } = latest.current;
-        const turns = [...turnsOf(th), { role: 'user' as const, text: t }];
-        const replyAt = th.length + 1;
-        setThread((xs) => [...xs, { kind: 'user', text: t }]);
+    /** Asks with `t`; `again` resends the last message after a failure, in place of the failure. */
+    const run = useCallback(async (t: string, again: boolean) => {
+        const { state: s0, handle: h, kits: ks } = latest.current;
+        const th = again ? latest.current.thread.slice(0, -1) : latest.current.thread;
+        const turns = again ? turnsOf(th) : [...turnsOf(th), { role: 'user' as const, text: t }];
+        const replyAt = again ? th.length : th.length + 1;
+        setThread((xs) => (again ? xs.slice(0, -1) : [...xs, { kind: 'user', text: t }]));
         setPending(true);
         try {
             const res = await sendCardChat(s0, h || null, ks, turns);
@@ -117,11 +119,23 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
                 }
             }
         } catch (e) {
-            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Try again in a moment.' }]);
+            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Check your connection.', retry: canRetry(e) }]);
         } finally {
             setPending(false);
         }
     }, []);
+
+    const send = useCallback(async (text: string) => {
+        const t = text.trim();
+        if (t) await run(t, false);
+    }, [run]);
+
+    /** The last message sent once more, after it failed. */
+    const retry = useCallback(() => {
+        const th = latest.current.thread;
+        const last = [...th].reverse().find((x) => x.kind === 'user');
+        if (th[th.length - 1]?.kind === 'error' && last?.kind === 'user') void run(last.text, true);
+    }, [run]);
 
     const undoChange = useCallback((item: number, change: number | 'all') => {
         const it = latest.current.thread[item];
@@ -132,7 +146,7 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
         setThread((xs) => xs.map((x, k) => (k === item && x.kind === 'reply' ? { ...x, rows: x.rows.map((r, i) => (which.some((w) => w.i === i) ? { ...r, undone: true } : r)) } : x)));
     }, [onUndo]);
 
-    return { thread, pending, send, undoChange };
+    return { thread, pending, send, retry, undoChange };
 }
 
 export type CardAskState = ReturnType<typeof useCardAsk>;
@@ -180,10 +194,10 @@ export function useDictation(onText: (text: string) => void) {
 
 // ── The panel ─────────────────────────────────────────────────────────
 
-export function CardAskPanel({ ask, disabled, onClose }: { ask: CardAskState; disabled: string | null; onClose: () => void }) {
+export function CardAskPanel({ ask, disabled }: { ask: CardAskState; disabled: string | null }) {
     const [input, setInput] = useState('');
     const end = useRef<HTMLDivElement>(null);
-    const { thread, pending, send, undoChange } = ask;
+    const { thread, pending, send, retry, undoChange } = ask;
     const dictation = useDictation(useCallback((t: string) => setInput((v) => (v ? `${v} ${t}` : t)), []));
     useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [thread, pending]);
     const last = [...thread].reverse().find((x) => x.kind === 'reply');
@@ -198,13 +212,12 @@ export function CardAskPanel({ ask, disabled, onClose }: { ask: CardAskState; di
                     <b style={{ fontSize: 16 }}>Ask</b>
                     <span className="body-s">Edits the end card · undo any of it</span>
                 </div>
-                <button type="button" className="icon-btn" aria-label="Close Ask" onClick={onClose}><Icon name="x" /></button>
             </div>
             <div className={editor.thread}>
                 {!thread.length ? <p className="body-s">Try “make it a Vegas night”, “a whoosh when the handle comes in” or “calmer music, and make it shorter”.</p> : null}
                 {thread.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={editor.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <div key={i} className={editor.msgError}><Icon name="alert-circle" />{it.text}</div>;
+                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
                     const open = it.rows.filter((r) => !r.undone).length;
                     return (
                         <div key={i} className="stack gap-8">

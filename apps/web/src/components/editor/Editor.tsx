@@ -120,7 +120,6 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     const setSelected = useCallback((v: SetStateAction<string | null>) => { setSelectedOnly(v); setGroup([]); }, []);
     const selectGroup = useCallback((ids: string[]) => { setSelectedOnly(null); setGroup(ids); }, []);
     const selectedLayer = doc.layers.find((l) => l.id === selected) ?? null;
-    const [askOpen, setAskOpen] = useState(false);
     const [picker, setPicker] = useState<CardTarget | null>(null);
     const [exportOpen, setExportOpen] = useState(false);
     const [rendering, setRendering] = useState<number | null>(null);
@@ -129,7 +128,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     // ── Panel sizes ───────────────────────────────────────────────
     const bodyRef = useRef<HTMLDivElement>(null);
     const sizes = usePanelSizes();
-    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
+    const bodyStyle = { [SIZE_VAR.left]: `${sizes.left}px`, [SIZE_VAR.right]: `${sizes.right}px`, [SIZE_VAR.chat]: `${sizes.chat}px`, [SIZE_VAR.timeline]: `${sizes.timeline}px` } as CSSProperties;
 
     // ── Playback ──────────────────────────────────────────────────
     const [player] = useState(() => new Player());
@@ -370,10 +369,8 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         onUndo: (fn) => { setReel(fn); setReadEdited(true); },
     });
     const { send: sendAsk } = ask;
-    const openAsk = useCallback((text: string) => {
-        setAskOpen(true);
-        if (text.trim()) void sendAsk(text);
-    }, [sendAsk]);
+    // Ask is always open on the right: the top bar's Ask bar sends into the same thread.
+    const openAsk = useCallback((text: string) => { if (text.trim()) void sendAsk(text); }, [sendAsk]);
 
     // ── Keyboard ──────────────────────────────────────────────────
     useEffect(() => {
@@ -436,7 +433,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     }
 
     let right;
-    if (group.length > 1 && !askOpen) {
+    if (group.length > 1) {
         right = (
             <div className={styles.panel}>
                 <div className={styles.panelHead}>
@@ -454,10 +451,6 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                     <button type="button" className="btn btn-ghost btn-s" onClick={() => setSelected(null)}>Clear</button>
                 </div>
             </div>
-        );
-    } else if (askOpen) {
-        right = (
-            <AskPanel ask={ask} disabled={!editable || !online} onClose={() => setAskOpen(false)} />
         );
     } else {
         right = (
@@ -499,6 +492,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                     )}
                 />
                 <aside className={styles.right}>{right}</aside>
+                <aside className={styles.chat} aria-label="Ask"><AskPanel ask={ask} disabled={!editable || !online} /></aside>
                 <Timeline
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}
                     selected={selected} group={group} onSelect={setSelected}
@@ -511,6 +505,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 />
                 <Splitter edge="left" sizes={sizes} body={bodyRef} />
                 <Splitter edge="right" sizes={sizes} body={bodyRef} />
+                <Splitter edge="chat" sizes={sizes} body={bodyRef} />
                 <Splitter edge="timeline" sizes={sizes} body={bodyRef} />
             </div>
             <CardPicker target={picker} read={read} clipUrl={clipUrl} onClose={() => setPicker(null)} onUse={(card) => { if (picker) setCard(picker, card); setPicker(null); }} />
