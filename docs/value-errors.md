@@ -102,7 +102,14 @@ OCR's mistakes are an order of magnitude cheaper in money terms (597,800 against
 2.9M and 2.7M): a misread lands on a *nearby* denomination because it is
 confusing digits, while a colour mistake can land anywhere in the registry.
 
-## The fix is a plausibility check, not a better tier
+## The fix is a plausibility check, not a better tier — built, then reverted, 2026-08-21
+
+**The two candidate signals below (100x neighbours, 80% of photo total) did
+NOT hold up when measured. A narrower rule found by testing DID work as a
+precision signal (50-51.5%) — but it turned out to be a no-op in the current
+pipeline for a structural reason, not a measurement one. See "What actually
+got measured" after the methodology section before re-attempting any of
+this.**
 
 Every stack is currently valued **in isolation**. The tiers look at one crop,
 one colour, one registry lookup. But the pipeline holds information that no
@@ -156,6 +163,83 @@ the same shape for the rule before implementing it in the pipeline.
 investigation produced confident, entirely fictional results, and both were
 caught only because a real measured value existed to disagree with them. See the
 harness notes in `pipeline.md`.
+
+### What actually got measured
+
+Tested directly against `eval_results.score->'stacks'` for stored run
+`36152381` (fullImage, 241 labelled images, 878 stacks in multi-stack photos,
+84 of them wrong) — no inference, exactly the offline-replay pattern above.
+
+**Both signals this section originally proposed were wrong, or too weak to
+use alone:**
+
+- **"One stack accounting for 80%+ of the photo total"** — real chip photos
+  routinely have one dominant high-value stack and it is usually correct.
+  `share >= 0.90` caught wrong stacks at only 12.5% precision (2 of 16); `>=
+  0.95` was 16.7% (1 of 6). Not usable.
+- **"Value has a registered 10x/0.1x sibling"** as a standalone signal — 9.7%
+  precision (51 of 528). Most stacks whose value happens to have a confusable
+  sibling registered are read correctly, so the sibling alone says almost
+  nothing. Combining it with the other signals did not help either — see the
+  comment at `PLAUSIBILITY_MIN_RATIO` in `count-pipeline.ts` for the full
+  cross-tabulation.
+- **"100x its neighbours"** — closer, but the real lever turned out to be
+  *which tier* the stack came from, not the ratio alone.
+
+**What worked: ratio to the smallest OTHER stack in the same photo, restricted
+to `colorName`/`colorMatch`-sourced stacks — never `ocr`.**
+
+```
+                 ratio >= 15   ratio >= 50   ratio >= 100
+precision           32.4%         51.5%         65.0%
+recall (of non-ocr
+  wrong stacks)      51.1%         37.8%         28.9%
+n flagged             71            33            20
+```
+
+On `ocr`-sourced stacks the identical ratio test is actively harmful: at
+`ratio >= 100` it is wrong 0 of 20. A confidently OCR-read stack being an
+extreme value outlier next to a small stack is normal — real registries span
+100 to 100,000+ — so ratio alone only becomes informative on the two
+lower-confidence fallback tiers, where an extreme outlier compounds with an
+already-uncertain read.
+
+**Built at `ratio >= 50`, then reverted the same day.** Implemented as
+`value_outlier_in_photo` in `reviewReasons`, flag-only. Confirmed live on a
+fresh run (`bf669d8c`, same 241 images): 50.0% precision (15 of 30 flagged),
+essentially matching the 51.5% predicted from the offline replay — the signal
+itself is real and reproduces.
+
+**Why it was reverted: it is a structural no-op, not a bad signal.** This rule
+only ever fires on `colorName`/`colorMatch`-sourced stacks — and those two
+tiers are **already unconditionally flagged** by the existing
+`if (source !== 'ocr') reviewReasons.push(...)` rule, regardless of this
+check. `needsReview` was already `true` for 100% of the stacks this rule could
+possibly touch, before this rule ever ran. Adding a second `reviewReasons`
+entry to an already-flagged stack cannot move `needsReview`'s own precision or
+recall — which is the only thing the eval harness measures — no matter how
+good the underlying signal is. The run confirmed this: aggregate flag
+precision/recall moved only by run-to-run OCR noise, not by this change.
+
+**What the signal is actually good for, and is not yet built:** ranking
+*within* the already-flagged population, which the binary flag cannot express.
+Flagged colorName stacks are wrong 41.2% of the time against an 11.1% base
+rate for colorName overall; flagged colorMatch stacks are wrong 61.5% against
+a 35.6% base rate. That is a real, sharp risk signal — it just needs a
+consumer that isn't `needsReview`. The concrete shape, still open: use it as
+the trigger for **a targeted `referenceMatch` re-read** (the "cheapest
+credible route to shrinking this tail" paragraph above) — spend the extra
+reference-photo label-read call only on the stacks this flags, rather than
+surfacing a reason nothing acts on. Nothing currently consumes it either way;
+the rule itself is reverted out of `count-pipeline.ts` as of this entry.
+
+**If this is revisited:** either (a) build the targeted re-read as the actual
+consumer, since that is where the measured precision has somewhere to go, or
+(b) find a version of the ratio rule that also says something about
+`ocr`-sourced stacks — those are NOT already-flagged, so a working signal
+there would move `needsReview` for real. Ratio-alone was measured actively
+harmful on `ocr` (0 of 20 wrong at the same threshold); a different rule would
+be needed, untested.
 
 ## What this does not cover
 

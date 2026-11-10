@@ -48,6 +48,19 @@ labelled eval set as of 2026-08-12: 258 images, 8,703 chips, 967 stacks.
 > model to READ harder — though `referenceMatch` recovers them by not asking it
 > to read at all.
 >
+> **Cross-stack plausibility check — measured, built, reverted, 2026-08-21.**
+> A `colorName`/`colorMatch`-sourced stack whose subtotal is >= 50x the
+> smallest OTHER stack's subtotal in the same photo is wrong 50-51.5% of the
+> time (real numbers on two separate runs) — a genuinely good signal. But
+> those two tiers are ALREADY unconditionally flagged by the existing
+> `denomination_from_*` rule, so adding it as a second `reviewReasons` entry on
+> an already-100%-flagged population changed nothing measurable. Reverted
+> rather than left in as dead code. Full account, including what else was
+> ruled out (80% value share, confusable 10x registry sibling), in
+> [value-errors.md](./value-errors.md#what-actually-got-measured). The signal
+> is real; it needs a consumer that isn't the binary `needsReview` flag — see
+> the open item there.
+>
 > **The single most valuable thing left is still a dozen close-up photos with
 > real HAND COUNTS**, and the biggest measured defect is **~32 images whose
 > total is wrong by more than 50%** ([`value-errors.md`](./value-errors.md)) —
@@ -556,6 +569,55 @@ precision fix to the flag that already exists. They compose — a future
 plausibility rule would add reasons, not replace these.
 
 ## Ruled out — do not re-investigate
+
+**"A lower confidence threshold just inside tall boxes would recover the
+11-20/21+ undercount without the global threshold's overcounting cost."**
+Measured offline against the `hybrid-probe-sweep.mjs` cache (227 images, no
+inference): every height cutoff (160-220px) crossed with every tall-band
+confidence (0.55-0.4) tried, all scored worse than uniform 0.6, and 21+ was
+hit hardest — from 64.3% stacks-exact down to as low as 46.4%. Recall climbed
+monotonically as the tall-band threshold dropped (98.1% -> 98.4%) while
+accuracy fell, confirming the extra accepted detections in already-dense tall
+stacks are disproportionately spurious over-segmentation, not recovered
+chips — the same over-segmentation mechanism as the close-up upper-bound
+problem above, just triggered by threshold instead of apparent size. The tall
+bands are precision-starved, not recall-starved; this lever cannot help them.
+`scripts/height-band-threshold-sweep.mjs` (`npm run eval:probe:heightband`)
+is kept for testing other conditioning variables, but re-sweeping confidence
+alone is not worth repeating.
+
+**"Multi-scale ensembling — segment the same photo at two different `maxDim`
+values and reconcile" would give two independent opinions to combine.**
+It would not: probed the same image at maxDim 1600 vs. 2400 and vs. 3200,
+identical per-stack counts every time (`/api/eval/count-probe`, two calls, no
+eval run needed). Confirms the existing "resizing the whole image changes
+nothing" finding above applies here too — Roboflow normalises to its own
+input size regardless of what is sent, so two passes at different `maxDim`
+are the same inference paid for twice, not two independent votes. The two
+things that DO change what the model sees — padding (works only in the
+close-up over-counting direction) and re-cropping (already ruled out below,
+harmful every time it was tried) — do not have an untested variant left for
+the undercounting direction either.
+
+**"Chips sit at near-constant pitch, so a tall stack's count can be
+cross-checked or corrected from `box height / pitch`, calibrated from other
+stacks in the same photo."** Sound reasoning, measured badly wrong. Pitch
+calibrated from moderately-sized stacks (segmentation count 5-10) has a real
+but usable 13-15% coefficient of variation across stacks in the same photo —
+short-stack calibration is much noisier (~30% CV) from box-height
+quantisation, so this part holds. But applying it: on 186 stacks the
+segmentation itself already called 11+ (labelled run `36152381`), a simple
+ratio estimate (`round(height / mean_donor_pitch)`) scored 3.2% exact against
+segmentation's own 73.1%, MAE 4.19 against 0.51 — segmentation was closer on
+176 of 186 stacks, the geometric estimate on 7. A bias-corrected version
+(`regr_slope`/`regr_intercept` fit across donors, to remove a suspected fixed
+framing-box margin) did better in isolation — 18.2% exact — but still nowhere
+close, and got noisier on MAE (6.66) because most photos have only 1-3 donor
+stacks, too few to fit a 2-parameter line without the fit itself becoming the
+dominant source of error. **The segmentation model's own count is already far
+better evidence than anything recoverable from box geometry alone at this
+photo count.** Do not revisit without a source of much lower-variance pitch
+(e.g. a fixed physical calibration per chip type, not per-photo).
 
 **"Reducing OCR abstentions is a real opportunity."** It is not, and this was
 the second attempt. Probed 145 abstained stacks by re-asking the model for a
