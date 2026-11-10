@@ -31,6 +31,7 @@ export const endCardFields = {
     noArt: z.boolean().optional().describe('end-card: true to remove the drawn background.'),
     handle: z.string().max(40).optional().describe('end-card: the Instagram @handle, only when the player gives it.'),
     duration: z.number().min(2).max(6).optional().describe('end-card: how long it runs, seconds.'),
+    overlay: z.union([z.number().min(0).max(1), z.literal('default')]).optional().describe('end-card: how dark the layer between the background and the card is, 0–1 (lower shows more of the art), or "default" for the layout\'s own.'),
     anims: z.array(z.object({
         element: z.enum(['avatar', 'handle', 'cta', 'line', 'all']),
         in: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(),
@@ -68,6 +69,8 @@ export interface EndCardNow {
         sounds: { name: string; at: number }[];
         texts: string[];
         kit?: string | null;
+        /** The layer over the background now, 0–1; null for a layout without one. */
+        overlay?: number | null;
     };
     /** What the app has: music beds and sound effects, by id. */
     catalog?: { music: { id: string; name: string; mood: string }[]; sounds: { id: string; name: string }[]; kits?: { id: string; name: string; stickers: string[] }[] };
@@ -95,6 +98,10 @@ fields that change:
   card can't show: ask for it.
 It is also a short clip of its own:
 - "duration" 2–6 seconds.
+- "overlay": how dark the layer between the background and the card is, 0–1.
+  Lower shows more of the art ("I want to see more of the background": go
+  about 0.2 lower than now); "default" goes back to the layout's own. Lower and
+  split have none.
 - "anims": per element (avatar, handle, cta = the button, line, or all) how it
   comes in ("in": fade, pop, slide up, bounce, type = typewriter for text, none),
   goes ("out": fade at the end) and loops ("loop": pulse); "at" when it starts in
@@ -120,7 +127,7 @@ export function describeEndCard(c: EndCardNow): string {
         `  call to action "${c.cta}"; line "${c.line}"; colours ${c.primary ?? 'from the reel style'} / ${c.secondary ?? 'orange'}`,
         ...(c.on === undefined ? [] : [`  this reel ${c.on ? 'ends on it' : 'has it turned off'}`]),
         ...(c.design ? [
-            `  style kit ${c.design.kit ?? 'none'}; length ${c.design.duration}s; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
+            `  style kit ${c.design.kit ?? 'none'}; length ${c.design.duration}s; overlay ${c.design.overlay ?? 'none'}; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
             ...Object.entries(c.design.anims).map(([k, a]) => `  ${k}: in ${a.in} at ${a.at}s over ${a.speed}s, out ${a.out}, loop ${a.loop}`),
         ] : []),
         ...(c.catalog ? [

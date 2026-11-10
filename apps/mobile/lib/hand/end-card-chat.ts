@@ -14,7 +14,7 @@ import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
 import { cleanHandle, keepArt, newCreator, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import { isHex } from '@/lib/hand/style';
-import { endCardOf } from '@/components/hand/end-card';
+import { endCardOf, overlayOf } from '@/components/hand/end-card';
 import { CARD_ELEMENTS, MAX_LENGTH, MIN_LENGTH, normalizeDesign, type AnimIn, type AnimLoop, type AnimOut, type CardElement, type EndCardDesign } from '@/lib/hand/end-card-design';
 import { MUSIC_BEDS, moodOf, musicBed } from '@/lib/hand/end-card-music';
 import { SOUND_EFFECTS, soundEffect } from '@/lib/hand/sfx';
@@ -44,6 +44,8 @@ export interface EndCardChange {
     clearTexts?: boolean;
     kit?: string;
     kitPieces?: string[];
+    /** How dark the layer over the art is, 0–1; "default" goes back to the layout's own. */
+    overlay?: number | 'default';
 }
 
 /** The card as the server is told about it. */
@@ -60,6 +62,7 @@ export function endCardNow(p: CreatorProfile | null, on?: boolean) {
             sounds: d.sounds.map((x) => ({ name: x.name, at: x.at })),
             texts: d.extras.flatMap((x) => (x.text ? [x.text] : [])),
             kit: d.kitId ? kitById(d.kitId)?.name ?? null : null,
+            overlay: overlayOf(c.outro, d),
         },
         catalog: {
             music: MUSIC_BEDS.map((m) => ({ id: m.id, name: m.name, mood: moodOf(m.id) })),
@@ -75,6 +78,7 @@ const POSITION_Y = { top: 0.17, middle: 0.5, bottom: 0.8 } as const;
 function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
     let x = d;
     if (ch.duration !== undefined) x = { ...x, duration: Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, ch.duration)) };
+    if (ch.overlay !== undefined) x = { ...x, overlay: ch.overlay === 'default' ? null : Math.max(0, Math.min(1, ch.overlay)) };
     for (const a of ch.anims ?? []) {
         const keys = a.element === 'all' ? CARD_ELEMENTS : [a.element];
         const patch = Object.fromEntries(Object.entries({ in: a.in, out: a.out, loop: a.loop, at: a.at, speed: a.speed }).filter(([, v]) => v !== undefined));
@@ -111,7 +115,7 @@ function applyDesign(d: EndCardDesign, ch: EndCardChange): EndCardDesign {
     return x;
 }
 
-const movesOrSounds = (ch: EndCardChange) => !!(ch.kit || ch.kitPieces?.length || ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
+const movesOrSounds = (ch: EndCardChange) => !!(ch.overlay !== undefined || ch.kit || ch.kitPieces?.length || ch.duration !== undefined || ch.anims?.length || ch.music || ch.musicVolume !== undefined || ch.sounds?.length || ch.clearSounds || ch.texts?.length || ch.clearTexts);
 
 /** The profile with the change in; a profile is started when there was none and the change gives a handle. */
 export function applyEndCard(p: CreatorProfile | null, ch: EndCardChange): CreatorProfile | null {
@@ -176,6 +180,7 @@ export function endCardRows(ch: EndCardChange): { title: string; detail: string 
     if (ch.noArt) rows.push({ title: w.background, detail: w.off });
     const L = t.hand.endCard;
     if (ch.duration !== undefined) rows.push({ title: L.length, detail: `${ch.duration} s` });
+    if (ch.overlay !== undefined) rows.push({ title: L.overlay, detail: ch.overlay === 'default' ? L.overlayReset : `${Math.round(ch.overlay * 100)}%` });
     for (const a of ch.anims ?? []) {
         const what = a.element === 'all' ? L.everything : L.elements[a.element];
         const how = [a.in ? L.anims[a.in] : null, a.out === 'fade' ? `${L.tabs.out}: ${L.anims.fade}` : null, a.loop === 'pulse' ? L.anims.pulse : null, a.at !== undefined ? `${a.at} s` : null].filter(Boolean).join(' · ');

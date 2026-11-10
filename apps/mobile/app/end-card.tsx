@@ -15,6 +15,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -25,7 +26,7 @@ import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Panel, PlaybackRow, Slider, Toolbar, TopBar, useEditorColors, type ToolItem } from '@/components/editor/chrome';
 import { ReelTracks, TRACK_INSET, type Track } from '@/components/hand/reel-tracks';
-import { END_CARDS, EndCard, endCardOf } from '@/components/hand/end-card';
+import { END_CARDS, EndCard, OVERLAY, endCardOf, overlayOf } from '@/components/hand/end-card';
 import { Preview } from '@/components/hand/creator-form';
 import { BrandChatSheet } from '@/components/hand/brand-chat-sheet';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
@@ -250,14 +251,14 @@ function EndCardEditor() {
                         {panel === 'animate' ? (
                             <AnimatePanel design={design} target={target} elements={elements} onTarget={setTarget} onEdit={edit} profile={profile} onDone={() => setPanel(null)} />
                         ) : panel === 'music' ? (
-                            <MusicPanel design={design} time={clock.get()} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
+                            <MusicPanel design={design} time={clock.get()} playing={playing} onHear={() => setPlaying(false)} onEdit={edit} onOwn={() => setPanel('own-music')} onDone={() => setPanel(null)} />
                         ) : panel === 'own-music' ? (
                             <LibraryPanel kind="video" title={L().ownSound} hint={L().ownSoundHint} onPick={(a) => addOwnMusic(a, edit).then(() => setPanel('music'))} onDone={() => setPanel('music')} />
                         ) : panel === 'layout' ? (
                             <LayoutPanel tab={layoutTab} onTab={setLayoutTab} profile={profile} shown={shown} design={design} background={background} reelStyle={reelStyle} onProfile={commit} onEdit={edit} onDone={() => setPanel(null)} />
                         ) : panel === 'style' ? (
                             <Panel tabs={[{ key: 'style', label: L().tools.style }]} tab="style" onTab={() => {}} onDone={() => setPanel(null)}>
-                                <KitTab design={design} hasArt={!!profile.art} time={clock.get()} onEdit={edit} />
+                                <KitTab design={design} hasArt={!!profile.art} template={profile.outro} time={clock.get()} onEdit={edit} />
                             </Panel>
                         ) : panel === 'text' ? (
                             <TextPanel design={design} time={clock.get()} onEdit={edit} onAnimate={(id) => openAnimate({ kind: 'extra', id })} onDone={() => setPanel(null)} />
@@ -404,10 +405,10 @@ function AnimatePanel({ design, target, elements, onTarget, onEdit, profile, onD
                         </Pressable>
                     ))}
                 </View>
-                <SliderRow label={L().speed} value={secs(anim.speed)}>
+                <SliderRow label={L().speed}>
                     <Slider value={anim.speed} min={0.15} max={1.2} step={0.05} format={secs} onChange={(v) => set({ speed: v })} />
                 </SliderRow>
-                <SliderRow label={L().startsAt} value={secs(anim.at)}>
+                <SliderRow label={L().startsAt}>
                     <Slider value={anim.at} min={0} max={Math.max(0.1, design.duration - 0.3)} step={0.05} format={secs} onChange={(v) => set({ at: v })} />
                 </SliderRow>
                 <Pressable onPress={everything} style={s.link} accessibilityRole="button">
@@ -421,21 +422,45 @@ function AnimatePanel({ design, target, elements, onTarget, onEdit, profile, onD
 
 // ── Music & sounds ────────────────────────────────────────────────────
 
-function MusicPanel({ design, time, onEdit, onOwn, onDone }: {
-    design: EndCardDesign; time: number; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onOwn: () => void; onDone: () => void;
+function MusicPanel({ design, time, playing, onHear, onEdit, onOwn, onDone }: {
+    design: EndCardDesign; time: number; playing: boolean;
+    /** Hearing a track or a sound stops the card's own playback. */
+    onHear: () => void;
+    onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void; onOwn: () => void; onDone: () => void;
 }) {
     const { c } = useTheme();
     const e = useEditorColors();
     const [tab, setTab] = useState<'music' | 'sounds'>('music');
     const music = design.music;
+
+    // Hearing a bed or a sound before it goes on the card, as in the reel's Sound FX panel.
+    const player = useAudioPlayer(null);
+    const status = useAudioPlayerStatus(player);
+    const [hearing, setHearing] = useState<string | null>(null);
+    useEffect(() => { if (status.didJustFinish) setHearing(null); }, [status.didJustFinish]);
+    // Playing the card stops the preview.
+    useEffect(() => { if (playing) { player.pause(); setHearing(null); } }, [playing, player]);
+    const hear = (key: string, source: AudioSource, toggle = true) => {
+        void Haptics.selectionAsync();
+        if (hearing === key && toggle) { player.pause(); setHearing(null); return; }
+        onHear();
+        player.replace(source);
+        player.play();
+        setHearing(key);
+    };
+    const quiet = () => { player.pause(); setHearing(null); };
+
     const pick = (id: string | null) => {
         void Haptics.selectionAsync();
         const bed = id ? musicBed(id) : undefined;
+        // Picking a bed plays it, as music pickers do.
+        if (bed) hear(bed.id, bed.source, false); else quiet();
         onEdit((d) => ({ ...d, music: bed ? { id: bed.id, name: bed.name, volume: d.music?.volume ?? 0.8, fadeOut: d.music?.fadeOut ?? true } : null }));
     };
     const addFx = (id: string, name: string) => {
         void Haptics.selectionAsync();
         const at = time >= design.duration - 0.05 ? 0 : Math.round(time * 100) / 100;
+        quiet();
         onEdit((d) => ({ ...d, sounds: [...d.sounds, { id: newLayerId(), fx: id, name, at, volume: 1 }] }));
     };
     return (
@@ -444,13 +469,17 @@ function MusicPanel({ design, time, onEdit, onOwn, onDone }: {
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 6 }} showsVerticalScrollIndicator={false}>
                     <Row on={!music} icon="close" title={L().noMusic} onPress={() => pick(null)} />
                     {MUSIC_BEDS.map((m) => (
-                        <Row key={m.id} on={music?.id === m.id} icon="play" title={m.name} sub={moodOf(m.id)} onPress={() => pick(m.id)} />
+                        <Row key={m.id} on={music?.id === m.id} icon="music" title={m.name} sub={moodOf(m.id)} onPress={() => pick(m.id)}
+                            hearing={hearing === m.id} onHear={() => hear(m.id, m.source)} />
                     ))}
-                    {music && !musicBed(music.id) ? <Row on icon="music" title={music.name} sub={L().ownSound} onPress={() => {}} /> : null}
+                    {music && !musicBed(music.id) ? (
+                        <Row on icon="music" title={music.name} sub={L().ownSound} onPress={() => {}}
+                            hearing={hearing === music.id} onHear={music.uri ? () => hear(music.id, { uri: music.uri }) : undefined} />
+                    ) : null}
                     <Row on={false} icon="film" title={L().ownSound} sub={L().ownSoundHint} onPress={onOwn} dashed />
                     {music ? (
                         <>
-                            <SliderRow label={L().volume} value={`${Math.round(music.volume * 100)}%`}>
+                            <SliderRow label={L().volume}>
                                 <Slider value={music.volume} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => onEdit((d) => (d.music ? { ...d, music: { ...d.music, volume: v } } : d))} />
                             </SliderRow>
                             <Pressable onPress={() => onEdit((d) => (d.music ? { ...d, music: { ...d.music, fadeOut: !d.music.fadeOut } } : d))}
@@ -478,11 +507,20 @@ function MusicPanel({ design, time, onEdit, onOwn, onDone }: {
                         </View>
                     ) : null}
                     <View style={s.wrap}>
-                        {SOUND_EFFECTS.filter((fx) => !fx.variant).map((fx) => (
-                            <Pressable key={fx.id} onPress={() => addFx(fx.id, fx.name)} style={[s.chip, { backgroundColor: e.chip }]} accessibilityRole="button">
-                                <Text style={[s.chipText, { color: e.fg }]}>{fx.name}</Text>
-                            </Pressable>
-                        ))}
+                        {SOUND_EFFECTS.filter((fx) => !fx.variant).map((fx) => {
+                            const on = hearing === `fx:${fx.id}`;
+                            return (
+                                <Pressable key={fx.id} onPress={() => hear(`fx:${fx.id}`, fx.source)} accessibilityRole="button" accessibilityLabel={tr.hand.sfx.listen(fx.name)}
+                                    style={[s.fxChip, { backgroundColor: on ? c.accentSoft : e.chip, borderColor: on ? c.accentInk : 'transparent' }]}>
+                                    <Icon name={on ? 'pause' : 'play'} size={12} color={on ? c.accentInk : e.fg} />
+                                    <Text style={[s.chipText, { color: e.fg }]}>{fx.name}</Text>
+                                    <Pressable onPress={() => addFx(fx.id, fx.name)} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.sfx.add(fx.name)}
+                                        style={[s.fxAdd, { backgroundColor: c.accent }]}>
+                                        <Icon name="plus" size={12} color={c.onAccent} />
+                                    </Pressable>
+                                </Pressable>
+                            );
+                        })}
                     </View>
                 </ScrollView>
             )}
@@ -490,13 +528,22 @@ function MusicPanel({ design, time, onEdit, onOwn, onDone }: {
     );
 }
 
-function Row({ on, icon, title, sub, onPress, dashed = false }: { on: boolean; icon: IconName; title: string; sub?: string; onPress: () => void; dashed?: boolean }) {
+function Row({ on, icon, title, sub, onPress, dashed = false, hearing = false, onHear }: {
+    on: boolean; icon: IconName; title: string; sub?: string; onPress: () => void; dashed?: boolean;
+    /** Given, the round icon is a play button that previews the track without picking it. */
+    hearing?: boolean; onHear?: () => void;
+}) {
     const { c } = useTheme();
     const e = useEditorColors();
+    const badge = { backgroundColor: on ? c.accent : e.panel };
     return (
         <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}
             style={[s.row, { backgroundColor: on ? c.accentSoft : dashed ? 'transparent' : e.chip }, dashed && { borderWidth: 1, borderStyle: 'dashed', borderColor: e.ring }]}>
-            <View style={[s.rowIcon, { backgroundColor: on ? c.accent : e.panel }]}><Icon name={icon} size={14} color={on ? c.onAccent : e.fg} /></View>
+            {onHear ? (
+                <Pressable onPress={onHear} hitSlop={8} accessibilityRole="button" accessibilityLabel={hearing ? tr.editor.chrome.pause : tr.hand.sfx.listen(title)} style={[s.rowIcon, badge]}>
+                    <Icon name={hearing ? 'pause' : 'play'} size={14} color={on ? c.onAccent : e.fg} />
+                </Pressable>
+            ) : <View style={[s.rowIcon, badge]}><Icon name={icon} size={14} color={on ? c.onAccent : e.fg} /></View>}
             <View style={{ flex: 1 }}>
                 <Text style={[s.rowTitle, { color: e.fg }]} numberOfLines={1}>{title}</Text>
                 {sub ? <Text style={[s.rowSub, { color: e.muted }]} numberOfLines={1}>{sub}</Text> : null}
@@ -548,10 +595,11 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
                         ) : null}
                     </View>
                     <Text style={[s.hint, { color: e.muted }]}>{L().artHint}</Text>
+                    {profile.art || design.kitId || endCardOf(profile.outro).blur ? <OverlaySlider template={profile.outro} design={design} onEdit={onEdit} /> : null}
                 </ScrollView>
             ) : (
                 <ScrollView contentContainerStyle={{ paddingTop: 10, paddingBottom: 16, gap: 12 }}>
-                    <SliderRow label={L().length} value={secs(design.duration)}>
+                    <SliderRow label={L().length}>
                         <Slider value={design.duration} min={MIN_LENGTH} max={MAX_LENGTH} step={0.5} format={secs} onChange={(v) => onEdit((d) => ({ ...d, duration: v }))} />
                     </SliderRow>
                     <Text style={[s.hint, { color: e.muted }]}>{L().lengthHint}</Text>
@@ -562,7 +610,9 @@ function LayoutPanel({ tab, onTab, profile, shown, design, background, reelStyle
 }
 
 /** The creator's style kits: one draws the card in its end card art and colours; its mascot and stickers add as layers. */
-function KitTab({ design, hasArt, time, onEdit }: { design: EndCardDesign; hasArt: boolean; time: number; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void }) {
+function KitTab({ design, hasArt, template, time, onEdit }: {
+    design: EndCardDesign; hasArt: boolean; template: OutroTemplate; time: number; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void;
+}) {
     const { c } = useTheme();
     const e = useEditorColors();
     const kits = useKits().filter((k) => k.status === 'ready');
@@ -624,8 +674,33 @@ function KitTab({ design, hasArt, time, onEdit }: { design: EndCardDesign; hasAr
                     </ScrollView>
                 </>
             ) : null}
+            {kit ? <OverlaySlider template={template} design={design} onEdit={onEdit} /> : null}
             {!kits.length ? <Text style={[s.hint, { color: e.muted }]}>{L().noKits}</Text> : null}
         </ScrollView>
+    );
+}
+
+/** How dark the layer between the art and the card's pieces is; nothing for a layout that has none. */
+function OverlaySlider({ template, design, onEdit }: { template: OutroTemplate; design: EndCardDesign; onEdit: (fn: (d: EndCardDesign) => EndCardDesign) => void }) {
+    const e = useEditorColors();
+    const { c } = useTheme();
+    const value = overlayOf(template, design);
+    if (value === null) return null;
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    return (
+        <View style={{ gap: 4 }}>
+            <SliderRow label={L().overlay}>
+                <Slider value={value} min={0} max={1} step={0.05} format={pct} onChange={(v) => onEdit((d) => ({ ...d, overlay: v }))} />
+            </SliderRow>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={[s.hint, { color: e.muted, flex: 1 }]}>{L().overlayHint}</Text>
+                {design.overlay !== null && design.overlay !== OVERLAY[template] ? (
+                    <Pressable onPress={() => onEdit((d) => ({ ...d, overlay: null }))} hitSlop={8} accessibilityRole="button">
+                        <Text style={[s.linkText, { color: c.accentInk }]}>{L().overlayReset}</Text>
+                    </Pressable>
+                ) : null}
+            </View>
+        </View>
     );
 }
 
@@ -694,14 +769,12 @@ function TextPanel({ design, time, onEdit, onAnimate, onDone }: {
     );
 }
 
-function SliderRow({ label, value, children }: { label: string; value: string; children: React.ReactNode }) {
+/** A slider under its label; the slider shows its own value. */
+function SliderRow({ label, children }: { label: string; children: React.ReactNode }) {
     const e = useEditorColors();
     return (
         <View style={{ gap: 2 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={[s.label, { color: e.muted }]}>{label}</Text>
-                <Text style={[s.mono, { color: e.fg }]}>{value}</Text>
-            </View>
+            <Text style={[s.label, { color: e.muted }]}>{label}</Text>
             {children}
         </View>
     );
@@ -716,6 +789,8 @@ const s = StyleSheet.create({
     rulerText: { position: 'absolute', top: 0, fontFamily: font.monoMedium, fontSize: 10 },
     chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full },
     chipText: { fontFamily: font.sansMedium, fontSize: 13 },
+    fxChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 11, paddingRight: 5, paddingVertical: 5, borderRadius: radius.full, borderWidth: 1 },
+    fxAdd: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     tile: { width: '31.5%', height: 58, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', gap: 4 },
     tileText: { fontFamily: font.sansMedium, fontSize: 12 },

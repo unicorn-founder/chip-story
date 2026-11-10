@@ -68,10 +68,22 @@ interface Props {
     family: StyleProp<TextStyle>;
     /** A drawn background is under the card: the templates that fill the frame let it show through. */
     art: boolean;
+    /** How dark the layer over what's behind is (overlayOf). */
+    dim: number;
 }
 
-/** How much of a filled template's own background stays over a drawn one. */
-const OVER_ART = 0.55;
+/**
+ * Each layout's own layer over what's behind it: the dimming over the reel's last
+ * frame, or how much of a filled layout's colour stays over a drawn background.
+ * Lower and Split cover nothing, so the design's overlay doesn't touch them.
+ */
+export const OVERLAY: Partial<Record<OutroTemplate, number>> = { spotlight: 0.5, black: 0.55, brand: 0.55, gradient: 0.55, card: 0.35, poster: 0.62, neon: 0.55 };
+
+/** The layer the card draws: the design's when set, else the layout's own; null for a layout without one. */
+export function overlayOf(template: OutroTemplate, design: EndCardDesign): number | null {
+    const own = OVERLAY[template];
+    return own === undefined ? null : design.overlay ?? own;
+}
 
 /** The moment being drawn, for the pieces: undefined draws everything in place. */
 const Moment = createContext<{ t: number | undefined; design: EndCardDesign }>({ t: undefined, design: normalizeDesign(null) });
@@ -101,7 +113,7 @@ export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
     const primary = creator.primary ?? kit?.palette[0] ?? brand.primary;
     const secondary = creator.secondary ?? kit?.palette[1] ?? brand.secondary;
     const background: PieceSource | null = creator.art ? { uri: creator.art } : kit ? kit.source('endcard') : null;
-    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!background };
+    const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!background, dim: overlayOf(endCardOf(creator.outro).id, design) ?? 0 };
     const Body = BODIES[endCardOf(creator.outro).id];
     return (
         <DarkTheme>
@@ -171,7 +183,7 @@ const Shade = ({ alpha }: { alpha: number }) => <View style={[StyleSheet.absolut
 function Spotlight(p: Props) {
     return (
         <>
-            <Shade alpha={0.5} />
+            <Shade alpha={p.dim} />
             <Centred p={p} handleColor="#FFFFFF" />
         </>
     );
@@ -181,7 +193,7 @@ function Spotlight(p: Props) {
 function Black(p: Props) {
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000000', opacity: p.art ? OVER_ART : 1 }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000000', opacity: p.art ? p.dim : 1 }]} />
             <Centred p={p} handleColor="#FFFFFF" />
         </>
     );
@@ -192,7 +204,7 @@ function Brand(p: Props) {
     const on = onColor(p.primary);
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: p.primary, opacity: p.art ? OVER_ART : 1 }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: p.primary, opacity: p.art ? p.dim : 1 }]} />
             <Centred p={p} handleColor={on} ring={on} ctaBg={p.secondary} lineColor={withAlpha(on, 0.85)} />
         </>
     );
@@ -202,7 +214,7 @@ function Brand(p: Props) {
 function Gradient(p: Props) {
     return (
         <>
-            <LinearGradient colors={[p.primary, p.secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { opacity: p.art ? OVER_ART : 1 }]} />
+            <LinearGradient colors={[p.primary, p.secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { opacity: p.art ? p.dim : 1 }]} />
             <Centred p={p} handleColor="#FFFFFF" ring="#FFFFFF" ctaBg="#FFFFFF" lineColor="#FFFFFF" shadow />
         </>
     );
@@ -226,7 +238,7 @@ function Centred({ p, handleColor, ring, ctaBg, lineColor, shadow = false }: {
 function Card(p: Props) {
     return (
         <>
-            <Shade alpha={0.35} />
+            <Shade alpha={p.dim} />
             <View style={s.card}>
                 <View style={s.cardAvatar}><Face uri={p.c.avatar} handle={p.c.handle} size={116} /></View>
                 <Handle c={p.c} family={p.family} size={27} color="#11142A" />
@@ -261,7 +273,7 @@ function Poster(p: Props) {
     const b = useEl('cta', cta.length);
     return (
         <>
-            <Shade alpha={0.62} />
+            <Shade alpha={p.dim} />
             <View style={s.poster}>
                 <Line c={p.c} family={p.family} color={p.secondary} style={{ fontSize: 13, textAlign: 'left', marginTop: 0 }} />
                 <Text style={[s.posterHandle, p.family, h.style as TextStyle]} numberOfLines={2} adjustsFontSizeToFit>{cut(handle, h.chars)}</Text>
@@ -295,7 +307,7 @@ function Neon(p: Props) {
     const b = useEl('cta', cta.length);
     return (
         <>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05060A', opacity: p.art ? OVER_ART : 1 }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05060A', opacity: p.art ? p.dim : 1 }]} />
             <View style={s.centre}>
                 <Face uri={p.c.avatar} handle={p.c.handle} size={124} ring={p.primary} />
                 <Handle c={p.c} family={p.family} size={36} color={p.primary} style={[{ marginTop: 6 }, glow(p.primary)]} />

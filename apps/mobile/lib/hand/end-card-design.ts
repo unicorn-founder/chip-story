@@ -63,6 +63,8 @@ export interface EndCardDesign {
     extras: CardExtra[];
     music: CardMusic | null;
     sounds: CardSound[];
+    /** How dark the layer over the art behind the card is, 0–1; null keeps the layout's own (components/hand/end-card OVERLAY). */
+    overlay: number | null;
 }
 
 export const MIN_LENGTH = 2;
@@ -72,7 +74,7 @@ const fade = (at = 0): Anim => ({ in: 'fade', out: 'none', loop: 'none', at, spe
 
 /** What every end card did before the editor: the whole card fading in over 0.35 s, for 3 s, silent. */
 export function defaultDesign(): EndCardDesign {
-    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [] };
+    return { duration: 3, kitId: null, anims: { avatar: fade(), handle: fade(), cta: fade(), line: fade() }, extras: [], music: null, sounds: [], overlay: null };
 }
 
 /** A saved design with anything an older version left out filled in. */
@@ -86,6 +88,7 @@ export function normalizeDesign(d: Partial<EndCardDesign> | null | undefined): E
         extras: d.extras ?? [],
         music: d.music ?? null,
         sounds: d.sounds ?? [],
+        overlay: typeof d.overlay === 'number' ? clamp(d.overlay, 0, 1) : null,
     };
 }
 
