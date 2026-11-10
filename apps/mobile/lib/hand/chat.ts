@@ -80,6 +80,14 @@ export interface ChatOp {
     art?: string;
     noArt?: boolean;
     handle?: string;
+    duration?: number;
+    anims?: EndCardChange['anims'];
+    music?: string;
+    musicVolume?: number;
+    sounds?: EndCardChange['sounds'];
+    clearSounds?: boolean;
+    texts?: EndCardChange['texts'];
+    clearTexts?: boolean;
     /** image: the drawing, saved on the phone, and its width ÷ height; set by drawImages, not the server. */
     uri?: string;
     aspect?: number;

@@ -43,7 +43,8 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
     /** The clip's length: with it, layers fade in and out as they do in the export. */
     duration?: number;
     /** Past the clip's end: the end card over `still` (the last frame, blurred if the template wants); `alpha` while it fades in. */
-    outro?: { creator: CreatorProfile; alpha: number; still: string | null } | null;
+    /** The end card at `t` seconds into it, over the clip's last frame. */
+    outro?: { creator: CreatorProfile; t: number; still: string | null } | null;
     /** A platform's UI drawn over the reel, as it will look posted there; never exported. */
     platform?: PlatformId | null;
     /** That platform's zones a layer runs into, tinted red. */
@@ -90,7 +91,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
                 }}
             >
                 {outro
-                    ? <EndCard creator={outro.creator} reelStyle={reelStyle} style={{ opacity: outro.alpha }} />
+                    ? <EndCard creator={outro.creator} reelStyle={reelStyle} t={outro.t} />
                     : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>

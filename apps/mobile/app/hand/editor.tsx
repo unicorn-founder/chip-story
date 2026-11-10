@@ -24,7 +24,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Modal, PanResponder, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -61,6 +61,8 @@ import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel'
 import { SfxPanel } from '@/components/hand/sfx-panel';
 import { RecordPanel } from '@/components/hand/record-panel';
 import { ensureSfx, keepSoundEffect, type SoundChoice } from '@/lib/hand/sfx';
+import { endCardFrames, normalizeDesign } from '@/lib/hand/end-card-design';
+import { endCardSoundFile, useEndCardSounds } from '@/lib/hand/end-card-music';
 import { SOUND_STOPS, presentSounds, roleOf, sameSounds, soundsLabel, soundsOf } from '@/lib/hand/autosound';
 import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { GifSheet } from '@/components/editor/sheets';
@@ -116,16 +118,13 @@ interface ExportJob {
     kit: Kit | null;
     /** Set for the still fallback: the frame under the overlay. */
     background: string | null;
-    /** Set to draw the end card instead of the layers. */
+    /** Set to draw the end card instead of the layers, at `endCardT` seconds into it. */
     endCard?: CreatorProfile;
+    endCardT?: number;
     /** The moment drawn, so equities show part of the way through animating. */
     counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
 }
 
-/** Seconds the end card holds after the clip. */
-const OUTRO_HOLD = 3;
-/** How long the end card takes to fade in, as in the export (lib/hand/video.ts). */
-const OUTRO_FADE = 0.35;
 
 type ExportPhase = 'render' | 'compose' | 'save';
 const PHASE_LABEL: Record<ExportPhase, string> = tr.hand.editor.phase;
@@ -260,7 +259,9 @@ function HandEditor() {
     const duration = d?.clip.duration ?? 0;
     // With a creator profile the reel ends on the end card: the timeline runs on past
     // the clip for as long as the export holds it, and the preview plays it there.
-    const hold = d && creator && (d.outro ?? true) ? OUTRO_HOLD : 0;
+    // How long the end card runs, as designed in the end card editor (app/end-card.tsx).
+    const endDesign = creator ? normalizeDesign(creator.endCard) : null;
+    const hold = d && endDesign && (d.outro ?? true) ? endDesign.duration : 0;
     const total = duration + hold;
     const readDone = d?.read.step === 'done';
     const reading0 = d ? d.read.step !== 'done' && d.read.step !== 'error' : true;
@@ -326,7 +327,9 @@ function HandEditor() {
     // auto sounds as the reel's Sounds level has them.
     const soundsLevel = d ? soundsOf(d) : 0;
     const soundLayers = presentSounds((d?.layers ?? []).filter((l): l is AudioLayer => l.kind === 'audio'), soundsLevel);
-    useLayerSounds(soundLayers, time, playing, !!voice);
+    // The end card's music and sounds, after the clip.
+    const endSounds = useEndCardSounds(hold > 0 ? endDesign : null, d?.clip.duration ?? 0);
+    useLayerSounds([...soundLayers, ...endSounds], time, playing, !!voice);
     // Auto sounds play shared copies of the bundled effects: made once, here.
     useEffect(() => { void ensureSfx().catch(() => {}); }, []);
     useEffect(() => {
@@ -832,13 +835,20 @@ function HandEditor() {
                 }
                 setPhase({ step: 'render', progress: (i + 1) / jobs.length });
             }
-            // The end card, drawn once; the export holds the last frame under it.
-            let outroUri: string | null = null;
-            if (outro) {
-                setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro });
-                await nextPaint();
-                if (outro.avatar || outro.art) await wait(300);
-                outroUri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+            // The end card: once where nothing moves, frame by frame where something does
+            // (lib/hand/end-card-design); the export holds the last frame under it.
+            const outroDesign = outro ? normalizeDesign(outro.endCard) : null;
+            const outroFrames: { uri: string; from: number; to: number }[] = [];
+            if (outro && outroDesign) {
+                const frames = endCardFrames(outroDesign);
+                for (let i = 0; i < frames.length; i++) {
+                    setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro, endCardT: frames[i].t });
+                    await nextPaint();
+                    // Photos decode asynchronously: the first frame waits for them.
+                    if (i === 0 && (outro.avatar || outro.art || outroDesign.extras.some((x) => x.kind === 'image'))) await wait(300);
+                    const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                    outroFrames.push({ uri, from: frames[i].from, to: frames[i].to });
+                }
             }
             setJob(null);
             const px = REEL_W / CANVAS_W;
@@ -856,9 +866,22 @@ function HandEditor() {
             const sounds: SoundMix[] = ls.flatMap((l) => (l.kind === 'audio'
                 ? [{ uri: l.uri, at: l.from, offset: l.offset, length: (l.auto ? l.to : Math.min(l.to, dur)) - l.from, volume: l.volume, role: roleOf(l) }]
                 : []));
+            // The end card's music and sounds after the clip. As effects, so the bed's fade under
+            // the end card (lib/hand/mix) doesn't silence them; the music fades out on its own.
+            if (outroDesign) {
+                const cardEnd = outroDesign.duration;
+                if (outroDesign.music) {
+                    const uri = await endCardSoundFile(outroDesign.music);
+                    if (uri) sounds.push({ uri, at: dur, offset: 0, length: cardEnd, volume: outroDesign.music.volume, role: 'fx', fadeOut: outroDesign.music.fadeOut ? Math.min(1.2, cardEnd / 2) : undefined });
+                }
+                for (const sd of outroDesign.sounds) {
+                    const uri = await endCardSoundFile(sd);
+                    if (uri) sounds.push({ uri, at: dur + sd.at, offset: 0, length: Math.max(0.1, cardEnd - sd.at), volume: sd.volume, role: 'fx' });
+                }
+            }
             const out = await compositeAndSave(cur.clip.uri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
-                outro: outroUri && outro ? { uri: outroUri, hold: OUTRO_HOLD, blur: endCardOf(outro.outro).blur } : undefined,
+                outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur } : undefined,
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -1037,7 +1060,8 @@ function HandEditor() {
         if (key === 'action') return goToAction();
         if (key === 'players') return router.push(HAND_ROUTES.players);
         if (key === 'auto') return autoLayout();
-        if (key === 'endcard') return openCreator('edit');
+        // The end card editor once there's a profile; the profile sheet first otherwise.
+        if (key === 'endcard') { if (creator?.handle) { setPlaying(false); router.push('/end-card' as Href); return; } return openCreator('edit'); }
         if (key === 'safe') return openPanel('safe');
         if (key === 'style') return openStyle(sel?.kind === 'text' ? 'hook' : sel?.kind === 'runout' ? 'overlay' : selected === 'stamp' ? 'stamp' : 'presets');
         if (key === 'style-text') return openStyle('hook');
@@ -1155,7 +1179,7 @@ function HandEditor() {
             hot={hot}
             counting={{ states, t: viewT, mode: equityAnim }}
             // Past the clip: its last frame, blurred, under the end card fading in, as the export draws it.
-            outro={inOutro && creator ? { creator, alpha: Math.min(1, (time - end) / OUTRO_FADE), still: frameAt(draft.frames, end) ?? draft.clip.thumbUri ?? null } : null}
+            outro={inOutro && creator ? { creator, t: time - end, still: frameAt(draft.frames, end) ?? draft.clip.thumbUri ?? null } : null}
             state={state}
             layers={onScreen}
             stamp={stampNow}
@@ -1220,7 +1244,7 @@ function HandEditor() {
                 <View ref={canvas} collapsable={false} style={styles.canvas}>
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
-                        ? <EndCard creator={job.endCard} reelStyle={job.style} />
+                        ? <EndCard creator={job.endCard} reelStyle={job.style} t={job.endCardT} />
                         : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting} />}
                 </View>
             ) : null}

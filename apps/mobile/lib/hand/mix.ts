@@ -27,6 +27,8 @@ export interface MixSound {
     offset: number;
     length: number;
     volume: number;
+    /** Seconds it fades out over before its end (the end card's music). */
+    fadeOut?: number;
 }
 
 export interface MixInput {
@@ -55,7 +57,9 @@ export function mixGraph({ clip, clipVolume, sounds, duration, tail }: MixInput)
     const label = (s: MixSound, i: number) => {
         const ms = Math.round(Math.max(0, s.at) * 1000);
         chain.push(`[${s.input}:a]atrim=start=${s.offset.toFixed(3)}:end=${(s.offset + s.length).toFixed(3)},asetpts=PTS-STARTPTS,`
-            + `aformat=sample_rates=44100:channel_layouts=stereo,volume=${s.volume.toFixed(2)},adelay=delays=${ms}:all=1[${s.role}${i}]`);
+            + `aformat=sample_rates=44100:channel_layouts=stereo,volume=${s.volume.toFixed(2)},`
+            + (s.fadeOut ? `afade=t=out:st=${Math.max(0, s.length - s.fadeOut).toFixed(3)}:d=${Math.min(s.fadeOut, s.length).toFixed(3)},` : '')
+            + `adelay=delays=${ms}:all=1[${s.role}${i}]`);
         return `[${s.role}${i}]`;
     };
     const mix = (inputs: string[], out: string) => {

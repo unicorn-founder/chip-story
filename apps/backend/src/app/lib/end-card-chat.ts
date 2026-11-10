@@ -4,8 +4,9 @@
 // of the app's templates (apps/mobile/components/hand/end-card.tsx), the call
 // to action, the line under the handle, the two brand colours, and a background
 // drawn with Nano Banana. Used by the hand chat in the editor (an "end-card"
-// operation, app/lib/hand-chat) and on its own from Profile → Your brand
-// (app/api/brand/chat). Returns the change, never a whole card; the app applies
+// operation, app/lib/hand-chat) and in the end card editor (app/api/brand/chat).
+// It also moves and sounds: the card's length, how each element comes in, goes
+// and loops, a music bed, sound effects and extra texts. Returns the change, never a whole card; the app applies
 // it to the profile and can undo it.
 
 import { generateText, Output } from 'ai';
@@ -29,6 +30,21 @@ export const endCardFields = {
     art: z.string().max(300).optional().describe('end-card: a background to draw, in English, one vivid sentence; leave out to keep the current one.'),
     noArt: z.boolean().optional().describe('end-card: true to remove the drawn background.'),
     handle: z.string().max(40).optional().describe('end-card: the Instagram @handle, only when the player gives it.'),
+    duration: z.number().min(2).max(6).optional().describe('end-card: how long it runs, seconds.'),
+    anims: z.array(z.object({
+        element: z.enum(['avatar', 'handle', 'cta', 'line', 'all']),
+        in: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(),
+        out: z.enum(['none', 'fade']).optional(),
+        loop: z.enum(['none', 'pulse']).optional(),
+        at: z.number().min(0).max(6).optional(),
+        speed: z.number().min(0.15).max(1.2).optional(),
+    })).max(6).optional().describe('end-card: how elements animate; only the fields that change.'),
+    music: z.string().optional().describe('end-card: a music id from the list, or "none".'),
+    musicVolume: z.number().min(0).max(1).optional(),
+    sounds: z.array(z.object({ fx: z.string(), at: z.number().min(0).max(6) })).max(4).optional().describe('end-card: sound effects to add, ids from the list.'),
+    clearSounds: z.boolean().optional().describe('end-card: true to remove the sounds already on it (before adding any).'),
+    texts: z.array(z.object({ text: z.string().max(40), position: z.enum(['top', 'middle', 'bottom']), anim: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(), at: z.number().min(0).max(6).optional() })).max(3).optional().describe('end-card: extra texts to add on top.'),
+    clearTexts: z.boolean().optional().describe('end-card: true to remove the extra texts already on it.'),
 };
 
 /** The card as the app sends it. */
@@ -42,6 +58,16 @@ export interface EndCardNow {
     art: boolean;
     /** In the editor: whether this reel ends on it. */
     on?: boolean;
+    /** How it moves and sounds now. */
+    design?: {
+        duration: number;
+        anims: Record<string, { in: string; out: string; loop: string; at: number; speed: number }>;
+        music: string | null;
+        sounds: { name: string; at: number }[];
+        texts: string[];
+    };
+    /** What the app has: music beds and sound effects, by id. */
+    catalog?: { music: { id: string; name: string; mood: string }[]; sounds: { id: string; name: string }[] };
 }
 
 export const END_CARD_RULES = `
@@ -64,6 +90,19 @@ fields that change:
   background or a look a template alone can't give. "noArt" removes it.
 - "handle" only when they tell you their Instagram name. Without a handle the
   card can't show: ask for it.
+It is also a short clip of its own:
+- "duration" 2–6 seconds.
+- "anims": per element (avatar, handle, cta = the button, line, or all) how it
+  comes in ("in": fade, pop, slide up, bounce, type = typewriter for text, none),
+  goes ("out": fade at the end) and loops ("loop": pulse); "at" when it starts in
+  seconds, "speed" how long it takes. Stagger them for a lively card (avatar at
+  0, handle 0.2, button 0.45, line 0.65).
+- "music": one id from the music list, "none" to remove it; "musicVolume" 0–1.
+- "sounds": effects from the sound list by id, with "at" in seconds (a whoosh
+  as the card comes in, a pop as the button lands). "clearSounds" first to
+  replace what's there.
+- "texts": up to three short extra lines on top ("GG", "Day 47 of the grind")
+  at a position, with an animation; "clearTexts" to replace them.
 Say in a sentence what you changed.
 `.trim();
 
@@ -73,6 +112,14 @@ export function describeEndCard(c: EndCardNow): string {
         `  handle ${c.handle ? `@${c.handle}` : 'none yet'}; template ${c.template}; art ${c.art ? 'a drawn background' : 'none'}`,
         `  call to action "${c.cta}"; line "${c.line}"; colours ${c.primary ?? 'from the reel style'} / ${c.secondary ?? 'orange'}`,
         ...(c.on === undefined ? [] : [`  this reel ${c.on ? 'ends on it' : 'has it turned off'}`]),
+        ...(c.design ? [
+            `  length ${c.design.duration}s; music ${c.design.music ?? 'none'}; sounds ${c.design.sounds.map((x) => `${x.name} at ${x.at}s`).join(', ') || 'none'}; extra texts ${c.design.texts.map((x) => `"${x}"`).join(', ') || 'none'}`,
+            ...Object.entries(c.design.anims).map(([k, a]) => `  ${k}: in ${a.in} at ${a.at}s over ${a.speed}s, out ${a.out}, loop ${a.loop}`),
+        ] : []),
+        ...(c.catalog ? [
+            `Music list: ${c.catalog.music.map((m) => `${m.id} (${m.name}, ${m.mood})`).join('; ')}`,
+            `Sound list: ${c.catalog.sounds.map((x) => `${x.id} (${x.name})`).join('; ')}`,
+        ] : []),
     ].join('\n');
 }
 

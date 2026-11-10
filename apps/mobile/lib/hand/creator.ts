@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ReelStyle } from '@/lib/hand/style';
+import type { EndCardDesign } from '@/lib/hand/end-card-design';
 import { reelLang, type ReelLang } from '@/lib/hand/words';
 import { rebaseFiles } from '@/lib/hand/store';
 
@@ -37,6 +38,8 @@ export interface CreatorProfile {
     outro: OutroTemplate;
     /** file:// URI of the end card's drawn background (lib/hand/end-card-chat), or unset for none. */
     art?: string | null;
+    /** How the end card moves and sounds: length, animations, extra layers, music (lib/hand/end-card-design); unset fades in for 3 s. */
+    endCard?: EndCardDesign;
     /** The style kit new reels start in (lib/hand/kits.ts); null starts in the reel style. */
     kitId?: string | null;
     /** How busy new reels start, 0..1 (lib/hand/density.ts); unset is Balanced. */

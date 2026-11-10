@@ -33,7 +33,7 @@ interface Message {
     failed?: string;
 }
 
-export function BrandChatSheet({ visible, value, onChange, background, reelStyle, onClose }: {
+export function BrandChatSheet({ visible, value, onChange, background, reelStyle, onClose, editor = false }: {
     visible: boolean;
     /** The profile being edited on the screen. */
     value: CreatorProfile;
@@ -41,6 +41,8 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
     background: string | null;
     reelStyle?: ReelStyle;
     onClose: () => void;
+    /** In the end card editor: also music, sounds and animations, and the editor's Save keeps it. */
+    editor?: boolean;
 }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -105,7 +107,7 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
         input.current?.focus();
     }
 
-    const chips = messages.length === 0 ? w.starters.map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
+    const chips = messages.length === 0 ? (editor ? w.editorStarters : w.starters).map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
     const shown: CreatorProfile = { ...value, handle: cleanHandle(value.handle) || tr.hand.creator.sampleHandle };
 
     return (
@@ -119,7 +121,7 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                 </View>
                 <View style={s.previewRow}>
                     <Preview creator={shown} width={92} background={background} reelStyle={reelStyle} />
-                    <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>{w.intro}</Text>
+                    <Text style={[t.bodyS, { color: c.textSecondary, flex: 1 }]}>{editor ? w.editorIntro : w.intro}</Text>
                 </View>
                 <ScrollView
                     ref={scroll}
@@ -184,7 +186,7 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                         <Icon name="send" size={17} color={c.onAccent} />
                     </Pressable>
                 </View>
-                <Text style={[t.caption, { color: c.textTertiary, textAlign: 'center' }]}>{w.saveNote}</Text>
+                <Text style={[t.caption, { color: c.textTertiary, textAlign: 'center' }]}>{editor ? w.editorSaveNote : w.saveNote}</Text>
             </View>
         </SheetModal>
     );

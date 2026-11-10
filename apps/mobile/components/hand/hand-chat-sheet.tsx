@@ -101,7 +101,8 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
         const cardRows: ChatChange[] = [];
         let cardUndo: Pick<Message, 'creatorBefore' | 'creatorAfter'> = {};
         for (const o of answer.ops?.filter((x) => x.op === 'end-card') ?? []) {
-            let ch: EndCardChange = { template: o.template, cta: o.cta, line: o.line, primary: o.primary, secondary: o.secondary, art: o.art, noArt: o.noArt, handle: o.handle };
+            const { op: _op, ...fields } = o;
+            let ch = fields as EndCardChange;
             if (ch.art) {
                 setDrawing(true);
                 try { ch = await drawEndCardArt(ch); } catch (e) { failed.push(e instanceof Error ? e.message : w.drawFailed); }

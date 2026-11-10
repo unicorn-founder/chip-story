@@ -23,13 +23,15 @@ import { t as tr } from '@/lib/i18n';
 const PREVIEW_W = 168;
 const THUMB_W = 72;
 
-export function CreatorForm({ value, onChange, background, reelStyle, autoFocus = false }: {
+export function CreatorForm({ value, onChange, background, reelStyle, autoFocus = false, card = true }: {
     value: CreatorProfile;
     onChange: (next: CreatorProfile) => void;
     /** A reel's last frame, under the previews; a felt green without one. */
     background: string | null;
     reelStyle?: ReelStyle;
     autoFocus?: boolean;
+    /** The end card preview and templates; Your brand shows the end card editor's own instead. */
+    card?: boolean;
 }) {
     const { c, t } = useTheme();
     const [photos, setPhotos] = useState<MediaLibrary.Asset[] | null>(null);
@@ -63,6 +65,7 @@ export function CreatorForm({ value, onChange, background, reelStyle, autoFocus 
 
     return (
         <View style={{ gap: 22 }}>
+            {card ? (<>
             <View style={{ alignItems: 'center', gap: 8 }}>
                 <Preview creator={shown} width={PREVIEW_W} background={background} reelStyle={reelStyle} />
                 <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.creator.afterClip(endCardOf(value.outro).name)}</Text>
@@ -86,6 +89,7 @@ export function CreatorForm({ value, onChange, background, reelStyle, autoFocus 
                     <View style={{ width: 10 }} />
                 </ScrollView>
             </Section>
+            </>) : null}
 
             <Section label="Instagram">
                 <View style={s.avatarRow}>

@@ -12,7 +12,8 @@
 //                 changes, each switched on with enable='between(t,a,b)'; GIFs
 //                 on top, still moving; the clip's sound at its volume, mixed
 //                 with the sound layers as lib/hand/mix does it; then, with an
-//                 end card, the last frame held, blurred, under it
+//                 end card, the last frame held, blurred, under it; the card
+//                 itself as captured frames, so its animations play
 //   analyzeLoudness — the clip's level every 0.1 s, for auto sounds to keep
 //                 off the players' reactions
 //   extractSound — the sound of a video from Photos, as an m4a to add as a layer
@@ -157,7 +158,7 @@ export interface GifOverlay { uri: string; cx: number; cy: number; w: number; h:
 
 /** An added sound: `offset` seconds into the file play from `at` seconds into the reel for `length`. */
 /** A sound layer as the export mixes it; `role` as in lib/hand/mix. */
-export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number; role: MixSound['role'] }
+export interface SoundMix { uri: string; at: number; offset: number; length: number; volume: number; role: MixSound['role']; fadeOut?: number }
 
 export interface CompositeExtras {
     /** The clip's length; the reel is cut to it, whatever the sounds run to. */
@@ -166,12 +167,15 @@ export interface CompositeExtras {
     sounds: SoundMix[];
     /** The clip's own sound, 0..1. */
     soundVolume: number;
-    /** An end card after the clip: a 1080×1920 PNG over the last frame, held `hold` seconds, blurred if `blur`. */
-    outro?: { uri: string; hold: number; blur: boolean };
+    /**
+     * An end card after the clip, `hold` seconds over the last frame (blurred if
+     * `blur`): 1080×1920 PNGs, each shown from `from` to `to` seconds into the
+     * card — one where nothing moves, one per captured frame where something does
+     * (lib/hand/end-card-design endCardFrames).
+     */
+    outro?: { frames: { uri: string; from: number; to: number }[]; hold: number; blur: boolean };
 }
 
-/** How long the end card's PNG takes to fade in over the held frame. */
-const OUTRO_FADE = 0.35;
 /** The clip's sound fades out over its last moment when an end card follows, rather than cutting off. */
 const SOUND_TAIL = 0.8;
 
@@ -204,7 +208,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         // GIFs loop for as long as they show.
         ...gifs.flatMap((g) => ['-ignore_loop', '0', '-i', toPath(g.uri)]),
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
-        ...(outro ? ['-loop', '1', '-framerate', '30', '-t', (duration + outro.hold).toFixed(3), '-i', toPath(outro.uri)] : []),
+        ...(outro ? outro.frames.flatMap((f) => ['-i', toPath(f.uri)]) : []),
     ];
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
     const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
@@ -230,10 +234,14 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         v++;
     });
     if (outro) {
-        const input = 1 + layers.length + gifs.length + sounds.length;
-        chain.push(`[${input}:v]scale=${REEL_W}:${REEL_H},format=rgba,fade=t=in:st=${duration.toFixed(3)}:d=${OUTRO_FADE}:alpha=1[end]`);
-        chain.push(`[v${v}][end]overlay=0:0:enable='gte(t,${duration.toFixed(3)})'[v${v + 1}]`);
-        v++;
+        // Each captured frame of the card for its stretch; its own fade in is in the captures.
+        const first = 1 + layers.length + gifs.length + sounds.length;
+        outro.frames.forEach((f, k) => {
+            const a = duration + f.from, b = k === outro.frames.length - 1 ? duration + outro.hold + 1 : duration + f.to;
+            chain.push(`[${first + k}:v]scale=${REEL_W}:${REEL_H},format=rgba[end${k}]`);
+            chain.push(`[v${v}][end${k}]overlay=0:0:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'[v${v + 1}]`);
+            v++;
+        });
     }
     chain.push(`[v${v}]format=yuv420p[out]`);
 

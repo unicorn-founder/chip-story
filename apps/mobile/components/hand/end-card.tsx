@@ -9,8 +9,13 @@
 // header) or below 87% (its caption), nothing in the right 11% (its buttons).
 // Drawn on the same 360×640 canvas as the rest of the reel, so the export
 // captures it at 3× like any other overlay and the editor previews it scaled.
+//
+// At a moment `t` into the end card each element (avatar, handle, button, line)
+// and each extra layer is drawn as its animation has it then (lib/hand/
+// end-card-design); without `t` everything is simply there. The export captures
+// it frame by frame where something moves.
 
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -21,6 +26,7 @@ import { Avatar, CANVAS_H, CANVAS_W } from '@/components/hand/reel-overlay';
 import { brandOf, type CreatorProfile, type OutroTemplate } from '@/lib/hand/creator';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { t } from '@/lib/i18n';
+import { animState, normalizeDesign, type Anim, type CardElement, type CardExtra, type EndCardDesign } from '@/lib/hand/end-card-design';
 
 export interface EndCardTemplate {
     id: OutroTemplate;
@@ -61,33 +67,84 @@ interface Props {
 /** How much of a filled template's own background stays over a drawn one. */
 const OVER_ART = 0.55;
 
-export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style }: { creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle> }) {
+/** The moment being drawn, for the pieces: undefined draws everything in place. */
+const Moment = createContext<{ t: number | undefined; design: EndCardDesign }>({ t: undefined, design: normalizeDesign(null) });
+
+/** An element's look at the moment being drawn, and how much of its text a typewriter shows. */
+function useEl(el: CardElement, length = 0): { style: ViewStyle; chars: number | null } {
+    const { t: at, design } = useContext(Moment);
+    return styleOf(design.anims[el], at, design.duration, length);
+}
+
+function styleOf(a: Anim, at: number | undefined, duration: number, length = 0): { style: ViewStyle; chars: number | null } {
+    const st = animState(a, at, duration, length);
+    return { style: { opacity: st.opacity, transform: [{ translateY: st.translateY }, { scale: st.scale }] }, chars: st.chars };
+}
+
+const cut = (text: string, chars: number | null) => (chars === null ? text : text.slice(0, chars));
+
+export function EndCard({ creator, reelStyle = DEFAULT_STYLE, style, t: at }: {
+    creator: CreatorProfile; reelStyle?: ReelStyle; style?: StyleProp<ViewStyle>;
+    /** Seconds into the end card; leave out to draw it at rest. */
+    t?: number;
+}) {
     const { primary, secondary } = brandOf(creator, reelStyle);
     const props: Props = { c: creator, primary, secondary, family: TEXT_FAMILY[reelStyle.hook.font], art: !!creator.art };
     const Body = BODIES[endCardOf(creator.outro).id];
+    const design = normalizeDesign(creator.endCard);
     return (
         <DarkTheme>
-            <View style={[s.canvas, style]} pointerEvents="none" collapsable={false}>
-                {creator.art ? <Image source={{ uri: creator.art }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
-                <Body {...props} />
-            </View>
+            <Moment.Provider value={{ t: at, design }}>
+                <View style={[s.canvas, style]} pointerEvents="none" collapsable={false}>
+                    {creator.art ? <Image source={{ uri: creator.art }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} /> : null}
+                    <Body {...props} />
+                    {design.extras.map((x) => <Extra key={x.id} x={x} family={props.family} t={at} duration={design.duration} />)}
+                </View>
+            </Moment.Provider>
         </DarkTheme>
+    );
+}
+
+/** A text or image added on top of the card, centred on its point. */
+function Extra({ x, family, t: at, duration }: { x: CardExtra; family: Props['family']; t: number | undefined; duration: number }) {
+    const text = x.text ?? '';
+    const { style, chars } = styleOf(x.anim, at, duration, text.length);
+    const w = x.kind === 'image' ? 150 * x.scale : 300;
+    const h = x.kind === 'image' ? w / (x.aspect && x.aspect > 0 ? x.aspect : 1) : 80;
+    return (
+        <View style={[{ position: 'absolute', left: x.x * CANVAS_W - w / 2, top: x.y * CANVAS_H - h / 2, width: w, height: h, alignItems: 'center', justifyContent: 'center' }, style]}>
+            {x.kind === 'image' && x.uri
+                ? <Image source={{ uri: x.uri }} style={{ width: w, height: h }} contentFit="contain" transition={0} />
+                : <Text style={[s.extra, family, { fontSize: 26 * x.scale, color: x.color ?? '#FFFFFF' }]} numberOfLines={2} adjustsFontSizeToFit>{cut(text, chars).toUpperCase()}</Text>}
+        </View>
     );
 }
 
 // ── Pieces ────────────────────────────────────────────────────────────
 
-const Handle = ({ c, family, size, color, style }: { c: CreatorProfile; family: Props['family']; size: number; color: string; style?: StyleProp<TextStyle> }) => (
-    <Text style={[s.handle, family, { fontSize: size, color }, style]} numberOfLines={1} adjustsFontSizeToFit>@{c.handle}</Text>
-);
+function Handle({ c, family, size, color, style }: { c: CreatorProfile; family: Props['family']; size: number; color: string; style?: StyleProp<TextStyle> }) {
+    const text = `@${c.handle}`;
+    const a = useEl('handle', text.length);
+    return <Text style={[s.handle, family, { fontSize: size, color }, style, a.style as TextStyle]} numberOfLines={1} adjustsFontSizeToFit>{cut(text, a.chars)}</Text>;
+}
 
-const Cta = ({ c, family, bg, color, style }: { c: CreatorProfile; family: Props['family']; bg: string; color?: string; style?: StyleProp<TextStyle> }) => (c.cta ? (
-    <Text style={[s.cta, family, { backgroundColor: bg, color: color ?? onColor(bg) }, style]} numberOfLines={2}>{c.cta.toUpperCase()}</Text>
-) : null);
+function Cta({ c, family, bg, color, style }: { c: CreatorProfile; family: Props['family']; bg: string; color?: string; style?: StyleProp<TextStyle> }) {
+    const text = c.cta.toUpperCase();
+    const a = useEl('cta', text.length);
+    return c.cta ? <Text style={[s.cta, family, { backgroundColor: bg, color: color ?? onColor(bg) }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
+}
 
-const Line = ({ c, family, color, style }: { c: CreatorProfile; family: Props['family']; color: string; style?: StyleProp<TextStyle> }) => (c.platforms ? (
-    <Text style={[s.line, family, { color }, style]} numberOfLines={2}>{c.platforms.toUpperCase()}</Text>
-) : null);
+function Line({ c, family, color, style }: { c: CreatorProfile; family: Props['family']; color: string; style?: StyleProp<TextStyle> }) {
+    const text = c.platforms.toUpperCase();
+    const a = useEl('line', text.length);
+    return c.platforms ? <Text style={[s.line, family, { color }, style, a.style as TextStyle]} numberOfLines={2}>{cut(text, a.chars)}</Text> : null;
+}
+
+/** The avatar as the design animates it. */
+function Face(props: React.ComponentProps<typeof Avatar>) {
+    const a = useEl('avatar');
+    return <View style={a.style}><Avatar {...props} /></View>;
+}
 
 const Shade = ({ alpha }: { alpha: number }) => <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(8,9,16,${alpha})` }]} />;
 
@@ -140,7 +197,7 @@ function Centred({ p, handleColor, ring, ctaBg, lineColor, shadow = false }: {
 }) {
     return (
         <View style={s.centre}>
-            <Avatar uri={p.c.avatar} handle={p.c.handle} size={124} ring={ring} />
+            <Face uri={p.c.avatar} handle={p.c.handle} size={124} ring={ring} />
             <Handle c={p.c} family={p.family} size={32} color={handleColor} style={[{ marginTop: 6 }, shadow && s.shadow]} />
             <Cta c={p.c} family={p.family} bg={ctaBg ?? p.primary} />
             <Line c={p.c} family={p.family} color={lineColor ?? p.secondary} style={shadow ? s.shadow : null} />
@@ -154,7 +211,7 @@ function Card(p: Props) {
         <>
             <Shade alpha={0.35} />
             <View style={s.card}>
-                <View style={s.cardAvatar}><Avatar uri={p.c.avatar} handle={p.c.handle} size={116} /></View>
+                <View style={s.cardAvatar}><Face uri={p.c.avatar} handle={p.c.handle} size={116} /></View>
                 <Handle c={p.c} family={p.family} size={27} color="#11142A" />
                 <Line c={p.c} family={p.family} color="#6B7088" style={{ fontSize: 12, marginTop: 0 }} />
                 {p.c.cta ? <Cta c={p.c} family={p.family} bg={p.primary} style={s.cardButton} /> : null}
@@ -168,7 +225,7 @@ function Lower(p: Props) {
     return (
         <View style={s.lower}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Avatar uri={p.c.avatar} handle={p.c.handle} size={58} />
+                <Face uri={p.c.avatar} handle={p.c.handle} size={58} />
                 <View style={{ flex: 1, gap: 2 }}>
                     <Handle c={p.c} family={p.family} size={23} color="#FFFFFF" style={{ textAlign: 'left' }} />
                     <Line c={p.c} family={p.family} color={p.secondary} style={{ fontSize: 11, textAlign: 'left', marginTop: 0 }} />
@@ -181,15 +238,19 @@ function Lower(p: Props) {
 
 /** Type first: the handle huge, a rule in the primary colour, the call to action, the avatar small. */
 function Poster(p: Props) {
+    const handle = `@${p.c.handle.toUpperCase()}`;
+    const h = useEl('handle', handle.length);
+    const cta = p.c.cta.toUpperCase();
+    const b = useEl('cta', cta.length);
     return (
         <>
             <Shade alpha={0.62} />
             <View style={s.poster}>
                 <Line c={p.c} family={p.family} color={p.secondary} style={{ fontSize: 13, textAlign: 'left', marginTop: 0 }} />
-                <Text style={[s.posterHandle, p.family]} numberOfLines={2} adjustsFontSizeToFit>@{p.c.handle.toUpperCase()}</Text>
+                <Text style={[s.posterHandle, p.family, h.style as TextStyle]} numberOfLines={2} adjustsFontSizeToFit>{cut(handle, h.chars)}</Text>
                 <View style={[s.rule, { backgroundColor: p.primary }]} />
-                {p.c.cta ? <Text style={[s.posterCta, p.family]} numberOfLines={3}>{p.c.cta.toUpperCase()}</Text> : null}
-                <View style={{ marginTop: 18 }}><Avatar uri={p.c.avatar} handle={p.c.handle} size={64} /></View>
+                {p.c.cta ? <Text style={[s.posterCta, p.family, b.style as TextStyle]} numberOfLines={3}>{cut(cta, b.chars)}</Text> : null}
+                <View style={{ marginTop: 18 }}><Face uri={p.c.avatar} handle={p.c.handle} size={64} /></View>
             </View>
         </>
     );
@@ -202,7 +263,7 @@ function Split(p: Props) {
         <>
             <View style={[s.splitPanel, { backgroundColor: p.primary }]} />
             <View style={s.split}>
-                <Avatar uri={p.c.avatar} handle={p.c.handle} size={116} ring={on} />
+                <Face uri={p.c.avatar} handle={p.c.handle} size={116} ring={on} />
                 <Handle c={p.c} family={p.family} size={30} color={on} style={{ marginTop: 6 }} />
                 <Cta c={p.c} family={p.family} bg={p.secondary} />
                 <Line c={p.c} family={p.family} color={withAlpha(on, 0.85)} />
@@ -213,15 +274,17 @@ function Split(p: Props) {
 
 /** Near black, the handle glowing in the primary colour, an outlined button in the secondary. */
 function Neon(p: Props) {
+    const cta = p.c.cta.toUpperCase();
+    const b = useEl('cta', cta.length);
     return (
         <>
             <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05060A', opacity: p.art ? OVER_ART : 1 }]} />
             <View style={s.centre}>
-                <Avatar uri={p.c.avatar} handle={p.c.handle} size={124} ring={p.primary} />
+                <Face uri={p.c.avatar} handle={p.c.handle} size={124} ring={p.primary} />
                 <Handle c={p.c} family={p.family} size={36} color={p.primary} style={[{ marginTop: 6 }, glow(p.primary)]} />
                 {p.c.cta ? (
-                    <Text style={[s.cta, p.family, s.outline, { borderColor: p.secondary, color: p.secondary }, glow(p.secondary)]} numberOfLines={2}>
-                        {p.c.cta.toUpperCase()}
+                    <Text style={[s.cta, p.family, s.outline, { borderColor: p.secondary, color: p.secondary }, glow(p.secondary), b.style as TextStyle]} numberOfLines={2}>
+                        {cut(cta, b.chars)}
                     </Text>
                 ) : null}
                 <Line c={p.c} family={p.family} color="rgba(255,255,255,0.75)" />
@@ -246,6 +309,7 @@ const s = StyleSheet.create({
     line: { fontFamily: font.display, fontSize: 14, letterSpacing: 0.4, textAlign: 'center', marginTop: 4 },
     shadow: { textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     outline: { backgroundColor: 'transparent', borderWidth: 2 },
+    extra: { fontFamily: font.display, textAlign: 'center', letterSpacing: 0.2, textShadowColor: 'rgba(0,0,0,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     card: {
         position: 'absolute', left: 30, right: 30, top: 0.33 * CANVAS_H, alignItems: 'center', gap: 8,
         paddingTop: 66, paddingBottom: 22, paddingHorizontal: 22, borderRadius: 26, backgroundColor: '#FFFFFF',
