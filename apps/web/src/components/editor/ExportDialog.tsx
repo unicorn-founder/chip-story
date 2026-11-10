@@ -5,9 +5,11 @@
 // Export (Figma 234:650 → Rendering 248:2390 → Ready to post 233:512, or The
 // render stopped 248:3021). Before: the checks — cards, safe area (with Fix
 // it), the clip's sound — the quality (1080p; 4K later) and "Write captions
-// while it renders". Then the render (./export.ts) in this tab, in real time;
-// the dialog can close while it runs ("Keep editing") and the top bar's Export
-// shows the progress. The file goes to reel-exports, the row gets export_path,
+// while it renders". Then the render: on the backend, to MP4 whatever the
+// browser (./export.ts renderOnServer), or in this tab in real time in demo
+// mode, which has no backend; the dialog can close while it runs ("Keep
+// editing") and the top bar's Export shows the progress. The file goes to
+// reel-exports (the backend stores it itself), the row gets export_path,
 // exported_at and the captions (lib/reel/hand.ts captionsFor), and Ready to
 // post opens. A failure keeps the reel and every edit and gives a report id.
 
@@ -20,7 +22,7 @@ import { cardDesign, drawFrame, onImageLoad, reelLength, type RenderDraft } from
 import { cardAudio } from '@/lib/reel/end-card';
 import { ALL_ZONE_PLATFORMS, hitText, platformList } from '@/lib/reel/platforms';
 import { markExported } from '@/app/(editor)/actions';
-import { Cancelled, probeSound, renderReel, sizeMb, uploadExport, type RenderJob } from './export';
+import { Cancelled, probeSound, renderOnServer, renderReel, sizeMb } from './export';
 import { layerName, type SafeIssue } from './safe';
 import { targetLabel, type CardTarget } from './HandPanel';
 import type { EditorProfile } from './Editor';
@@ -32,7 +34,7 @@ const STAGE_NAME: Record<Stage, string> = { prepare: 'preparing', encode: 'encod
 
 interface Failure { id: string; at: number; percent: number; stage: Stage; message: string }
 
-export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
+export function ExportDialog({ open, onClose, reelId, title, demo, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
     open: boolean;
     onClose: () => void;
     reelId: string;
@@ -57,10 +59,12 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
     const [stage, setStage] = useState<Stage>('prepare');
     const [percent, setPercent] = useState(0);
     const [startedAt, setStartedAt] = useState(0);
+    /** Seconds left by how fast the server has gone so far; null until there's enough to tell (and in demo mode, which runs in real time). */
+    const [eta, setEta] = useState<number | null>(null);
     const [captions, setCaptions] = useState(true);
     const [failure, setFailure] = useState<Failure | null>(null);
     const [sound, setSound] = useState<{ src: string; has: boolean | null } | null>(null);
-    const job = useRef<RenderJob | null>(null);
+    const job = useRef<{ cancel: () => void } | null>(null);
     const progress = useRef({ percent: 0, stage: 'prepare' as Stage });
     const total = reelLength(draft, draft.clipDuration ?? 20, profile);
 
@@ -86,29 +90,42 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
 
     const start = async () => {
         if (!online) { toast({ kind: 'error', message: 'You’re offline. Export waits until you’re back.' }); return; }
-        // Sound can only start from a click, so the audio graph is made here, before anything async: the clip's sound and the end card's music both go through it.
-        const audio = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
+        // Demo mode renders in this tab. Sound can only start from a click, so its audio graph is made here, before anything async: the clip's sound and the end card's music both go through it.
+        const audio = demo && typeof AudioContext !== 'undefined' ? new AudioContext() : null;
         const snapshot = { draft, profile, title };
         setPhase('rendering');
         setFailure(null);
         setPercent(0);
-        setStartedAt(Date.now());
+        const began = Date.now();
+        setStartedAt(began);
+        setEta(null);
         progress.current = { percent: 0, stage: 'prepare' };
         const report = (p: number) => {
             const pct = Math.floor(p * 100);
             if (pct === progress.current.percent) return;
             progress.current.percent = pct;
             setPercent(pct);
+            if (!demo && pct >= 3) setEta(Math.round((((Date.now() - began) / 1000) * (100 - pct)) / pct));
             onProgress(p);
         };
         const enter = (s: Stage) => { progress.current.stage = s; setStage(s); };
-        const j = renderReel({ draft: snapshot.draft, profile: snapshot.profile, src: clipUrl, audio, onProgress: report, onStage: enter });
-        job.current = j;
         try {
+            if (!demo) {
+                const j = renderOnServer({ reelId, draft: snapshot.draft, profile: snapshot.profile, clipUrl, onProgress: report, onStage: enter });
+                job.current = j;
+                const { path } = await j.done;
+                enter('captions');
+                const written = captions ? captionsFor({ read: snapshot.draft.read, doc: snapshot.draft.doc, title: snapshot.title }) : null;
+                enter('save');
+                const res = await markExported(reelId, path, written);
+                if (!res.ok) throw new Error(res.error);
+                router.push(`/reels/${reelId}/ready`);
+                return;
+            }
+            const j = renderReel({ draft: snapshot.draft, profile: snapshot.profile, src: clipUrl, audio, onProgress: report, onStage: enter });
+            job.current = j;
             const rendered = await j.done;
-            enter('captions');
-            const written = captions ? captionsFor({ read: snapshot.draft.read, doc: snapshot.draft.doc, title: snapshot.title }) : null;
-            if (demo) {
+            {
                 const url = URL.createObjectURL(rendered.blob);
                 toast({
                     kind: 'success', message: 'Rendered. Demo mode doesn’t save exports.',
@@ -116,13 +133,7 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
                 });
                 setPhase('check');
                 onClose();
-                return;
             }
-            enter('save');
-            const path = await uploadExport(viewerId, reelId, rendered);
-            const res = await markExported(reelId, path, written);
-            if (!res.ok) throw new Error(res.error);
-            router.push(`/reels/${reelId}/ready`);
         } catch (e) {
             if (e instanceof Cancelled) { setPhase('check'); return; }
             console.error('[web] export failed', e);
@@ -146,7 +157,7 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
     const bad = [...new Set(issues.flatMap((i) => i.platforms))];
     const fits = ALL_ZONE_PLATFORMS.filter((p) => !bad.includes(p));
     const first = issues[0];
-    const left = Math.max(1, Math.round(total * (1 - percent / 100)));
+    const left = Math.max(1, eta ?? Math.round(total * (1 - percent / 100)));
 
     return (
         <Dialog open={open} onClose={phase === 'rendering' ? onClose : close} width={700} label="Export reel">
@@ -225,7 +236,9 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
                             <Icon name="info" />
                             <div className="stack">
                                 <b>Keep this tab open</b>
-                                <span>It renders here in your browser, in real time, and pauses while the tab is in the background. You can keep editing; changes go into your next export.</span>
+                                {demo
+                                    ? <span>Demo mode renders here in your browser, in real time, and pauses while the tab is in the background. You can keep editing; changes go into your next export.</span>
+                                    : <span>It renders as MP4 on our servers, faster than the reel runs. The tab can sit in the background, and you can keep editing; changes go into your next export.</span>}
                             </div>
                         </div>
                     </div>
@@ -250,7 +263,7 @@ export function ExportDialog({ open, onClose, reelId, viewerId, title, demo, onl
             <div className="dialog-foot">
                 {phase === 'check' ? (
                     <>
-                        <span className="body-s grow">Renders in real time — about {clock(total)}. Keep this tab open.</span>
+                        <span className="body-s grow">{demo ? `Renders in real time — about ${clock(total)}. Keep this tab open.` : 'Renders as MP4, faster than the reel runs. Keep this tab open.'}</span>
                         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
                         <button type="button" className="btn btn-primary" onClick={() => void start()} disabled={!online}><Icon name="download" />Export reel</button>
                     </>

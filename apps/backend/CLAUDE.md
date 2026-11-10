@@ -19,3 +19,14 @@ theories about the failure modes are wrong, and re-deriving that is expensive.
 
 Never change a tuned constant without an eval run. `npm run eval` scores the
 labelled set; `npm run eval:sweep` sweeps the segmentation threshold.
+
+## The MP4 export
+
+`/api/reel/render` renders the web editor's exports to MP4 (`src/app/lib/reel-export.ts`):
+ffmpeg decodes the clip, the web app's own renderer draws every frame on a Skia
+canvas (`@napi-rs/canvas`), ffmpeg (`@ffmpeg-installer/ffmpeg`) encodes and mixes
+the sound, and the file goes to `reel-exports`. The renderer in
+`src/app/lib/reel-render/` is a **generated copy** of `apps/web/src/lib/reel/`:
+edit the web files, then run `npm run sync:renderer` here (`npm run check:renderer`
+fails if the copy is stale). The native binaries and fonts reach the function only
+through `outputFileTracingIncludes` in `next.config.ts`.

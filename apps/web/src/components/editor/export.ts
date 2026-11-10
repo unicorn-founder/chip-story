@@ -16,12 +16,15 @@
 // A hidden tab stops drawing, so the recording pauses while the tab is in the
 // background and picks up when it's back. Cancel stops it at once.
 //
+// Exports for signed-in creators render on the backend instead (renderOnServer,
+// below): always MP4, faster than real time, with the same renderer. This
+// in-browser render is what demo mode uses, which has no backend session.
+//
 // The AudioContext must be created in the click that starts the export
 // (browsers only let sound start from a user gesture); the dialog passes it in.
 // It is suspended with the recording while the tab is hidden, so the card's
 // scheduled sounds wait too.
 
-import { createClient } from '@/lib/supabase/browser';
 import { cardAudio } from '@/lib/reel/end-card';
 import { cardDesign, clipLength, drawFrame, loadImages, reelLength, type RenderDraft, type RenderProfile } from '@/lib/reel/render';
 
@@ -312,18 +315,6 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
     }
 }
 
-/** Uploads the export to reel-exports/{uid}/{id}.{ext}, replacing the last one, and returns its path. */
-export async function uploadExport(uid: string, reelId: string, r: Rendered): Promise<string> {
-    const supabase = createClient();
-    const path = `${uid}/${reelId}.${r.format.ext}`;
-    const { error } = await supabase.storage.from('reel-exports').upload(path, r.blob, { upsert: true, contentType: r.format.type, cacheControl: '60' });
-    if (error) throw new Error(`Couldn’t save the reel: ${error.message}`);
-    // An earlier export in the other format would linger otherwise.
-    const other = `${uid}/${reelId}.${r.format.ext === 'mp4' ? 'webm' : 'mp4'}`;
-    await supabase.storage.from('reel-exports').remove([other]).catch(() => null);
-    return path;
-}
-
 /**
  * Whether the clip has a sound track: true, false, or null when this browser
  * can't tell. Firefox and Safari say so directly; Chrome only after decoding
@@ -353,4 +344,59 @@ export async function probeSound(src: string): Promise<boolean | null> {
         v.removeAttribute('src');
         v.load();
     }
+}
+
+// ── On the server ─────────────────────────────────────────────────────
+
+export interface ServerJob {
+    /** Where the backend stored the MP4 in reel-exports. */
+    done: Promise<{ path: string }>;
+    cancel: () => void;
+}
+
+/**
+ * The reel rendered to MP4 by the backend (apps/backend app/api/reel/render)
+ * with this same renderer, and stored in reel-exports there: MP4 whatever the
+ * browser, faster than real time, and the tab may sit in the background.
+ * Closing the tab or cancelling stops it. The answer streams in NDJSON:
+ * stages, progress over the frames, then the stored path or an error.
+ */
+export function renderOnServer(o: {
+    reelId: string;
+    draft: RenderDraft;
+    profile: RenderProfile;
+    clipUrl: string | null;
+    onProgress: (fraction: number) => void;
+    onStage: (stage: 'prepare' | 'encode' | 'save') => void;
+}): ServerJob {
+    const abort = new AbortController();
+    const done = (async () => {
+        const res = await fetch('/api/backend/reel/render', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal,
+            body: JSON.stringify({ reelId: o.reelId, draft: { read: o.draft.read, doc: o.draft.doc, clipDuration: o.draft.clipDuration }, profile: o.profile, clipUrl: o.clipUrl }),
+        }).catch((e: unknown) => { throw abort.signal.aborted ? new Cancelled() : e; });
+        if (!res.ok || !res.body) {
+            const body = (await res.json().catch(() => null)) as { error?: string } | null;
+            throw new Error(body?.error ?? `The render didn’t start (${res.status}).`);
+        }
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let rest = '';
+        for (;;) {
+            const { value, done: end } = await reader.read().catch((e: unknown) => { throw abort.signal.aborted ? new Cancelled() : e; });
+            if (end) break;
+            rest += value;
+            const lines = rest.split('\n');
+            rest = lines.pop() ?? '';
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                const m = JSON.parse(line) as { stage?: 'prepare' | 'encode' | 'save'; progress?: number; done?: boolean; path?: string; error?: string };
+                if (m.error) throw new Error(m.error);
+                if (m.stage) o.onStage(m.stage);
+                if (typeof m.progress === 'number') o.onProgress(m.progress);
+                if (m.done && m.path) return { path: m.path };
+            }
+        }
+        throw abort.signal.aborted ? new Cancelled() : new Error('The render stopped before it finished.');
+    })();
+    return { done, cancel: () => abort.abort() };
 }

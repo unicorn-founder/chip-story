@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 // A read takes up to a few minutes; the stream has to stay open that long.
 export const maxDuration = 300;
 
-const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan']);
+const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render']);
 
 export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend/[...path]'>) {
     const { path } = await ctx.params;

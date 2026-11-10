@@ -25,7 +25,10 @@
 // export awaits loadImages()). Everything that moves is worked out from `t`
 // alone, the end card's effects too, so a scrub and the export agree; an
 // animated end card background is a looping clip kept in step with `t`
-// (bgClip). It reads the page's font variables
+// (bgClip). The backend renders exports with this same file in Node
+// (apps/backend lib/reel-render, a synced copy): it hands over pictures and
+// background-clip frames it loaded itself (providePicture, provideClipSource).
+// It reads the page's font variables
 // (--font-sans, --font-mono, set by next/font in app/layout.tsx) when there is
 // a document; an export should await document.fonts.ready before its first
 // frame. Without a video (demo mode, a clip not loaded yet) the clip is a dark
@@ -613,10 +616,16 @@ export function onImageLoad(fn: () => void): () => void {
     return () => { pictureWaiters.delete(fn); };
 }
 
+/** A picture already loaded elsewhere, by its URL: the backend's render has no page to load one in, so it fetches each first (picturesFor). */
+export function providePicture(src: string, img: HTMLImageElement): void {
+    pictures.set(src, img);
+}
+
 function picture(src: string): HTMLImageElement | null {
-    if (typeof Image === 'undefined') return null;
     let img = pictures.get(src);
     if (!img) {
+        // Without a page (the backend's render) only pictures handed over with providePicture show.
+        if (typeof Image === 'undefined') return null;
         img = new Image();
         // Our storage answers with CORS headers; without this the picture taints the canvas and the export can't record it.
         img.crossOrigin = 'anonymous';
@@ -632,6 +641,14 @@ function picture(src: string): HTMLImageElement | null {
 interface BgClip { v: HTMLVideoElement; t: number | undefined; movedAt: number; idle?: ReturnType<typeof setTimeout> }
 /** Each canvas plays its own copy, so the stage, a preview and an export never fight over one player. */
 const bgClips = new WeakMap<object, Map<string, BgClip>>();
+/** Frames of the clip at card second `t`, from elsewhere: the backend's render decodes the clip itself. */
+type ClipSource = (uri: string, t: number) => HTMLVideoElement | null;
+let clipSource: ClipSource | null = null;
+
+/** Where the card's animated background comes from when there's no page to play it in (the backend's render). */
+export function provideClipSource(fn: ClipSource | null): void {
+    clipSource = fn;
+}
 
 /** The canvas's player for a clip in our storage, made (and loading) the first time it's asked for. */
 function clipOn(ctx: Ctx, uri: string): BgClip | null {
@@ -666,6 +683,7 @@ function clipOn(ctx: Ctx, uri: string): BgClip | null {
  */
 function bgClip(ctx: Ctx, uri: string, t: number | undefined): HTMLVideoElement | null {
     if (t === undefined) return null;
+    if (clipSource) return clipSource(uri, t);
     const c = clipOn(ctx, uri);
     if (!c) return null;
     const { v } = c;
@@ -687,14 +705,18 @@ function bgClip(ctx: Ctx, uri: string, t: number | undefined): HTMLVideoElement 
     return v;
 }
 
+/** Every picture the reel can show — and, given the profile, its end card — by URL. */
+export function picturesFor(doc: ReelDoc, profile?: RenderProfile): string[] {
+    const card = profile && doc.endCard ? cardPictures(profile, cardDesign(doc, profile)) : [];
+    return [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...card])];
+}
+
 /**
  * Resolves once every picture on the reel — and, given the profile, on its end
  * card — has loaded or failed: an export waits for it before its first frame.
  */
 export function loadImages(doc: ReelDoc, profile?: RenderProfile): Promise<void> {
-    const card = profile && doc.endCard ? cardPictures(profile, cardDesign(doc, profile)) : [];
-    const srcs = [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...card])];
-    return Promise.all(srcs.map((src) => {
+    return Promise.all(picturesFor(doc, profile).map((src) => {
         picture(src);
         const img = pictures.get(src);
         if (!img || img.complete) return undefined;

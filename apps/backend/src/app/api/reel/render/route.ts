@@ -1,0 +1,64 @@
+// app/api/reel/render/route.ts
+//
+// Exports a hand reel as MP4 (app/lib/reel-export), for the web editor.
+//
+//   POST { reelId, draft, profile, clipUrl }  →  NDJSON, one line each:
+//     { stage: 'prepare' | 'encode' | 'save' }
+//     { progress: 0.42 }                       while encoding
+//     { done: true, path, seconds, bytes }     stored in reel-exports
+//     { error }                                and the stream ends
+//
+// `draft` is the reel as the editor renders it (read, doc, clipDuration) and
+// `profile` the brand it's drawn in, end card and kit included; the clip,
+// pictures and sounds must be in our storage (or the web app's /audio). The
+// web app records the stored path on the draft itself (markExported).
+// Closing the request stops the render.
+//
+// Auth: the app's Supabase session, or the eval secret with x-user-id.
+
+import { NextRequest } from 'next/server';
+import { requestUser } from '@/app/lib/user-auth';
+import { ExportRefused, exportReel, type ExportInput } from '@/app/lib/reel-export';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+const MAX_BODY = 400_000;
+
+export async function POST(req: NextRequest) {
+    const userId = await requestUser(req);
+    if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    const text = await req.text();
+    if (text.length > MAX_BODY) return Response.json({ error: 'The reel is too large to send.' }, { status: 413 });
+    let body: Partial<ExportInput>;
+    try { body = JSON.parse(text); } catch { return Response.json({ error: 'Expected JSON.' }, { status: 400 }); }
+    const { reelId, draft, profile } = body;
+    if (typeof reelId !== 'string' || !/^[\w-]{1,64}$/.test(reelId)) return Response.json({ error: 'reelId is required.' }, { status: 400 });
+    if (!draft?.doc || !Array.isArray(draft.doc.layers) || !profile) return Response.json({ error: 'draft and profile are required.' }, { status: 400 });
+    const clipUrl = typeof body.clipUrl === 'string' ? body.clipUrl : null;
+
+    const enc = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+            let open = true;
+            const send = (o: object) => { if (open) { try { controller.enqueue(enc.encode(`${JSON.stringify(o)}\n`)); } catch { open = false; } } };
+            try {
+                const out = await exportReel(
+                    { userId, reelId, draft, profile, clipUrl },
+                    (stage) => send({ stage }),
+                    (progress) => send({ progress: Math.round(progress * 1000) / 1000 }),
+                    req.signal,
+                );
+                send({ done: true, ...out });
+            } catch (e) {
+                if (!req.signal.aborted) console.error('[reel/render]', e);
+                send({ error: e instanceof ExportRefused ? e.message : 'The render stopped. Try again in a moment.' });
+            } finally {
+                open = false;
+                try { controller.close(); } catch { /* already closed */ }
+            }
+        },
+    });
+    return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } });
+}

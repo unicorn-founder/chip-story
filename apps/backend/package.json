@@ -14,10 +14,16 @@
     "eval:probe:hybrid": "node scripts/hybrid-probe-sweep.mjs",
     "eval:probe:heightband": "node scripts/height-band-threshold-sweep.mjs",
     "eval:compare": "node scripts/compare-runs.mjs",
-    "runout:read": "node scripts/runout-read.mjs"
+    "runout:read": "node scripts/runout-read.mjs",
+    "sync:renderer": "node scripts/sync-renderer.mjs",
+    "check:renderer": "node scripts/sync-renderer.mjs --check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.85.0",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@fontsource/geist-mono": "^5.3.0",
+    "@fontsource/schibsted-grotesk": "^5.3.0",
+    "@napi-rs/canvas": "^1.1.0",
     "@supabase/supabase-js": "^2.108.1",
     "ai": "^6.0.153",
     "next": "16.2.2",
@@ -34,6 +40,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.2",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "optionalDependencies": {
