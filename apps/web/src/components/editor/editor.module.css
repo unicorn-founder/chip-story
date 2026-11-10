@@ -64,13 +64,32 @@
 .right { grid-column: 4; grid-row: 1; border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
 /*
  * The right column, between the top bar and the timeline, is Ask. With
- * something selected its properties take the top half and Ask the bottom;
- * each scrolls on its own.
+ * something selected its properties sit over it, the bar between them sharing
+ * the column out by --split (RightSplit.tsx); a folded half leaves just the bar.
  */
-.rightProps { flex: 1 1 50%; min-height: 0; overflow-y: auto; overflow-x: hidden; border-bottom: 1px solid var(--border); }
-.rightAsk { flex: 1 1 50%; min-height: 0; display: flex; flex-direction: column; }
-.right:not([data-split]) .rightAsk { flex-basis: 100%; }
+.rightSplit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rightProps { flex: 0 0 auto; height: calc((100% - 28px) * var(--split, 0.5)); min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.rightAsk { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.rightProps[hidden], .rightAsk[hidden] { display: none; }
+.rightSplit[data-folded='bottom'] .rightProps { flex: 1 1 0; height: auto; }
 .rightAsk > .panel { flex: 1; height: auto; min-height: 0; }
+/* A short half gives up thread first, never its input or suggestions. */
+.rightAsk .thread { min-height: 0; }
+.splitBar {
+    flex: none; position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 28px; padding: 0 6px 0 14px;
+    border-block: 1px solid var(--border); background: var(--raised); cursor: row-resize; touch-action: none; outline: none; user-select: none;
+}
+.rightSplit[data-folded='top'] .splitBar { border-top: 0; }
+.rightSplit[data-folded='bottom'] .splitBar { border-bottom: 0; }
+.splitBar:hover, .splitBar:focus-visible, .splitBar[data-active] { background: var(--accent-soft); }
+.splitLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.splitGrip { width: 32px; height: 4px; border-radius: 999px; background: var(--border-strong, var(--text-4, #c9cbd6)); }
+.splitBar:hover .splitGrip, .splitBar[data-active] .splitGrip { background: var(--accent); }
+.splitButtons { justify-self: end; display: flex; gap: 2px; }
+.splitBtn { display: grid; place-items: center; width: 24px; height: 22px; border-radius: 6px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; }
+.splitBtn:hover { background: var(--surface); color: var(--text-1, inherit); }
+.splitBtn svg { width: 14px; height: 14px; transition: transform 120ms; }
+.splitBtn[data-dir='up'] svg { transform: rotate(180deg); }
 
 /* Resize handles: a thin strip over each panel's inner edge, a line when hovered or dragged. */
 .splitter { position: relative; z-index: 6; touch-action: none; outline: none; }

@@ -43,6 +43,7 @@ import { SIZE_VAR, Splitter, usePanelSizes } from './Splitter';
 import { Stage } from './Stage';
 import { Inspector } from './Inspector';
 import { AskPanel, useAsk } from './AskPanel';
+import { RightSplit } from './RightSplit';
 import { Timeline } from './Timeline';
 import { CardPicker } from './CardPicker';
 import { ExportDialog } from './ExportDialog';
@@ -493,11 +494,12 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                         <StageBanner banner={banner} onRetry={() => void flush()} onRestore={restoreBackup} onDismiss={() => setBackupDismissed(true)} />
                     )}
                 />
-                <aside className={styles.right} data-split={inspecting || undefined}>
-                    {inspecting ? <div className={styles.rightProps}>{right}</div> : null}
-                    <div className={styles.rightAsk} aria-label="Ask">
-                        <AskPanel ask={ask} disabled={!editable ? (mode === 'failed' ? 'Ask opens once the hand is read' : 'Ask opens once the cards are in') : !online ? 'Ask waits until you’re back online' : null} />
-                    </div>
+                <aside className={styles.right}>
+                    <RightSplit
+                        top={inspecting ? right : null}
+                        topLabel={group.length > 1 ? `${group.length} layers` : selectedLayer ? (selectedLayer.id === doc.hookId ? 'Hook' : layerName(selectedLayer)) : ''}
+                        bottom={<AskPanel ask={ask} disabled={!editable ? (mode === 'failed' ? 'Ask opens once the hand is read' : 'Ask opens once the cards are in') : !online ? 'Ask waits until you’re back online' : null} />}
+                    />
                 </aside>
                 <Timeline
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}

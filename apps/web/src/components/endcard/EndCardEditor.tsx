@@ -28,6 +28,7 @@ import type { SafeArea } from '@/lib/reel/types';
 import { saveEndCard } from '@/app/(editor)/end-card/actions';
 import { useHistory } from '@/components/editor/history';
 import { SIZE_VAR, Splitter, usePanelSizes } from '@/components/editor/Splitter';
+import { RightSplit } from '@/components/editor/RightSplit';
 import { CardSound } from './audio';
 import { CardClock } from './clock';
 import { CardRail, type CardTool } from './CardRail';
@@ -335,9 +336,12 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                         </div>
                     ) : null}
                 />
-                <aside className={editor.right} data-split={inspecting || undefined}>
-                    {inspecting ? <div className={editor.rightProps}>{right}</div> : null}
-                    <div className={editor.rightAsk} aria-label="Ask"><CardAskPanel ask={ask} disabled={askDisabled} /></div>
+                <aside className={editor.right}>
+                    <RightSplit
+                        top={inspecting ? right : null}
+                        topLabel={group.length > 1 ? `${group.length} layers` : selected === 'bg' ? 'Background' : selected === 'music' ? 'Music' : isSound(selected) ? 'Sound' : selected ? groupName(selected) : ''}
+                        bottom={<CardAskPanel ask={ask} disabled={askDisabled} />}
+                    />
                 </aside>
                 <CardTimeline
                     clock={clock} lanes={lanes} duration={d.duration} selected={selected} group={group} onSelect={select}
