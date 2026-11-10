@@ -579,6 +579,8 @@ export const de: HandMessages = {
         send: 'Senden',
         undo: 'Rückgängig',
         undone: 'Rückgängig gemacht',
+        seeIt: 'Ansehen',
+        backToChat: 'Zurück zum Chat',
         thinking: 'Wird ausgewertet…',
         failed: 'Keine Antwort vom Chat. Versuch es noch mal.',
         refused: 'Das geht noch nicht auf, also hat sich nichts geändert:',

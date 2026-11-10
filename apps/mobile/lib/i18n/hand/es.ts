@@ -578,6 +578,8 @@ export const es: HandMessages = {
         send: 'Enviar',
         undo: 'Deshacer',
         undone: 'Deshecho',
+        seeIt: 'Verlo',
+        backToChat: 'Volver al chat',
         thinking: 'Pensando…',
         failed: 'El chat no respondió. Inténtalo de nuevo.',
         refused: 'Eso aún no cuadra, así que no cambió nada:',

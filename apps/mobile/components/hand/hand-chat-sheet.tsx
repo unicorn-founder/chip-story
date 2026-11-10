@@ -7,9 +7,11 @@
 // one Undo. Images are drawn first, which takes a while. When it doesn't add up the answer asks, with the likely answers to
 // tap, and nothing changes until the player says. Opened from the editor's
 // button on the stage and from the reading screen while the cards are read.
+// It fills the screen; a message's See it steps out to the editor to look at
+// what it changed, with a bar to come back (components/hand/chat-peek).
 
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { font, radius, type Palette } from '@/constants/design';
@@ -18,6 +20,7 @@ import { IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
+import { ChatPeek } from '@/components/hand/chat-peek';
 import { changesOf, drawImages, sendChat, type ChatAnswer, type ChatChange, type ChatOp, type ChatTurn } from '@/lib/hand/chat';
 import { rankLabel, suitSymbol, type CardCode } from '@/lib/hand/cards';
 import { getDraft, useDraft, type HandDraft } from '@/lib/hand/store';
@@ -63,13 +66,14 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
-    const { height: SH } = useWindowDimensions();
     const live = useDraft(draftId);
     const [messages, setMessages] = useState<Message[]>([]);
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [drawing, setDrawing] = useState(false);
+    // The message whose changes the player stepped out to see; the sheet is away meanwhile (ChatPeek).
+    const [peek, setPeek] = useState<number | null>(null);
     const scroll = useRef<ScrollView>(null);
     const input = useRef<TextInput>(null);
     const w = tr.hand.chat;
@@ -171,18 +175,22 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
         && (!m.after || live === m.after) && (!('creatorAfter' in m) || creatorNow === m.creatorAfter);
     const chips = messages.length === 0 ? (reel ? w.reelStarters : w.starters).map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
 
+    const close = () => { setPeek(null); onClose(); };
+    const peeked = peek !== null ? messages[peek] : undefined;
+
     return (
-        <SheetModal visible={visible} onClose={onClose} onShown={() => input.current?.focus()} avoidKeyboard style={{ paddingTop: insets.top + 8 }}>
-            <View style={[s.sheet, { maxHeight: '100%', paddingBottom: insets.bottom + 12 }]}>
+        <>
+        <SheetModal visible={visible && peek === null} onClose={close} onShown={() => { if (!messages.length) input.current?.focus(); }} avoidKeyboard style={{ paddingTop: insets.top + 8 }}>
+            <View style={[s.sheet, { flex: 1, paddingBottom: insets.bottom + 12 }]}>
                 <SheetGrabber />
                 <View style={s.head}>
                     <Icon name="sparkles" size={18} color={c.text} />
                     <Text style={[t.titleM, { flex: 1 }]} numberOfLines={1}>{w.entry}</Text>
-                    <IconButton icon="close" variant="plain" size={36} onPress={onClose} accessibilityLabel={tr.common.close} />
+                    <IconButton icon="close" variant="plain" size={36} onPress={close} accessibilityLabel={tr.common.close} />
                 </View>
                 <ScrollView
                     ref={scroll}
-                    style={{ maxHeight: Math.min(380, SH * 0.42), flexShrink: 1, flexGrow: 0 }}
+                    style={{ flex: 1 }}
                     contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 4 }}
                     onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
                     keyboardShouldPersistTaps="handled"
@@ -228,13 +236,18 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
                                 </View>
                             ))}
                             {m.failed?.map((f, i) => <Text key={`f${i}`} style={[t.bodyS, { color: c.negative }]}>{f}</Text>)}
-                            {m.undone ? <Text style={[s.undoText, { color: c.textTertiary }]}>{w.undone}</Text>
-                                : undoable(m) ? (
-                                    <Pressable onPress={() => undo(k)} hitSlop={8} accessibilityRole="button" style={s.undo}>
-                                        <Icon name="undo" size={14} color={c.accentInk} />
-                                        <Text style={[s.undoText, { color: c.accentInk }]}>{w.undo}</Text>
-                                    </Pressable>
-                                ) : null}
+                            {m.changes?.length ? (
+                                <View style={s.after}>
+                                    {!m.undone ? <SeeIt onPress={() => { void Haptics.selectionAsync(); setPeek(k); }} /> : null}
+                                    {m.undone ? <Text style={[s.undoText, { color: c.textTertiary }]}>{w.undone}</Text>
+                                        : undoable(m) ? (
+                                            <Pressable onPress={() => undo(k)} hitSlop={8} accessibilityRole="button" style={s.undo}>
+                                                <Icon name="undo" size={14} color={c.accentInk} />
+                                                <Text style={[s.undoText, { color: c.accentInk }]}>{w.undo}</Text>
+                                            </Pressable>
+                                        ) : null}
+                                </View>
+                            ) : null}
                         </View>
                     )))}
                     {busy ? (
@@ -271,6 +284,23 @@ export function HandChatSheet({ visible, draftId, reel = false, onApply, onResto
                 </View>
             </View>
         </SheetModal>
+        {visible && peeked ? (
+            <ChatPeek changes={(peeked.changes ?? []).map((x) => x.title)} onBack={() => setPeek(null)}
+                onUndo={undoable(peeked) ? () => undo(peek!) : undefined} onClose={close} />
+        ) : null}
+        </>
+    );
+}
+
+/** A message's way out to the editor, to see what it changed. */
+export function SeeIt({ onPress }: { onPress: () => void }) {
+    const { c } = useTheme();
+    const s = useStyles(makeStyles);
+    return (
+        <Pressable onPress={onPress} hitSlop={6} accessibilityRole="button" style={({ pressed }) => [s.seeIt, pressed && { opacity: 0.7 }]}>
+            <Icon name="eye" size={14} color={c.onAccent} />
+            <Text style={[s.undoText, { color: c.onAccent }]}>{tr.hand.chat.seeIt}</Text>
+        </Pressable>
     );
 }
 
@@ -328,7 +358,9 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     dot: { width: 8, height: 8, borderRadius: 4 },
     changeTitle: { fontFamily: font.sansSemiBold, fontSize: 13, lineHeight: 16, color: c.text },
     changeDetail: { fontFamily: font.sansMedium, fontSize: 12, lineHeight: 16, color: c.textTertiary },
-    undo: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
+    undo: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    after: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    seeIt: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full, backgroundColor: c.accent },
     undoText: { fontFamily: font.sansSemiBold, fontSize: 13 },
     example: { gap: 6, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: c.raised },
     tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

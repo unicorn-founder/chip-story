@@ -6,9 +6,10 @@
 // Banana (lib/hand/end-card-chat) — shown on the preview at the top, as change
 // rows with one Undo, like the hand chat. Nothing is kept until the screen's
 // Save.
+// Full screen, with See it to step out and look, as in the hand chat.
 
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { font, radius, type Palette } from '@/constants/design';
@@ -17,6 +18,8 @@ import { IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
+import { ChatPeek } from '@/components/hand/chat-peek';
+import { SeeIt } from '@/components/hand/hand-chat-sheet';
 import { Preview } from '@/components/hand/creator-form';
 import { applyEndCard, changesAnything, drawEndCardArt, endCardRows, sendBrandChat, type BrandTurn } from '@/lib/hand/end-card-chat';
 import { cleanHandle, type CreatorProfile } from '@/lib/hand/creator';
@@ -47,12 +50,13 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
-    const { height: SH } = useWindowDimensions();
     const [messages, setMessages] = useState<Message[]>([]);
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [drawing, setDrawing] = useState(false);
+    // The message whose changes the player stepped out to see (ChatPeek).
+    const [peek, setPeek] = useState<number | null>(null);
     const scroll = useRef<ScrollView>(null);
     const input = useRef<TextInput>(null);
     // The latest profile, so an answer applies to what's on screen when it lands.
@@ -110,14 +114,19 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
     const chips = messages.length === 0 ? (editor ? w.editorStarters : w.starters).map((x) => ({ label: x.label, text: x.text })) : suggestions.map((x) => ({ label: x, text: x }));
     const shown: CreatorProfile = { ...value, handle: cleanHandle(value.handle) || tr.hand.creator.sampleHandle };
 
+    const close = () => { setPeek(null); onClose(); };
+    const peeked = peek !== null ? messages[peek] : undefined;
+    const undoable = (m: Message) => !m.undone && !!m.after && value === m.after;
+
     return (
-        <SheetModal visible={visible} onClose={onClose} onShown={() => input.current?.focus()} avoidKeyboard style={{ paddingTop: insets.top + 8 }}>
-            <View style={[s.sheet, { maxHeight: '100%', paddingBottom: insets.bottom + 12 }]}>
+        <>
+        <SheetModal visible={visible && peek === null} onClose={close} onShown={() => { if (!messages.length) input.current?.focus(); }} avoidKeyboard style={{ paddingTop: insets.top + 8 }}>
+            <View style={[s.sheet, { flex: 1, paddingBottom: insets.bottom + 12 }]}>
                 <SheetGrabber />
                 <View style={s.head}>
                     <Icon name="sparkles" size={18} color={c.text} />
                     <Text style={[t.titleM, { flex: 1 }]} numberOfLines={1}>{w.title}</Text>
-                    <IconButton icon="close" variant="plain" size={36} onPress={onClose} accessibilityLabel={tr.common.close} />
+                    <IconButton icon="close" variant="plain" size={36} onPress={close} accessibilityLabel={tr.common.close} />
                 </View>
                 <View style={s.previewRow}>
                     <Preview creator={shown} width={92} background={background} reelStyle={reelStyle} />
@@ -125,8 +134,8 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                 </View>
                 <ScrollView
                     ref={scroll}
-                    style={{ maxHeight: Math.min(300, SH * 0.32), flexShrink: 1, flexGrow: 0 }}
-                    contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 4 }}
                     onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
                     keyboardShouldPersistTaps="handled"
                 >
@@ -145,13 +154,18 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                                 </View>
                             ))}
                             {m.failed ? <Text style={[t.bodyS, { color: c.negative }]}>{m.failed}</Text> : null}
-                            {m.undone ? <Text style={[s.undoText, { color: c.textTertiary }]}>{tr.hand.chat.undone}</Text>
-                                : m.after && value === m.after ? (
-                                    <Pressable onPress={() => undo(k)} hitSlop={8} accessibilityRole="button" style={s.undo}>
-                                        <Icon name="undo" size={14} color={c.accentInk} />
-                                        <Text style={[s.undoText, { color: c.accentInk }]}>{tr.hand.chat.undo}</Text>
-                                    </Pressable>
-                                ) : null}
+                            {m.changes?.length ? (
+                                <View style={s.after}>
+                                    {!m.undone ? <SeeIt onPress={() => { void Haptics.selectionAsync(); setPeek(k); }} /> : null}
+                                    {m.undone ? <Text style={[s.undoText, { color: c.textTertiary }]}>{tr.hand.chat.undone}</Text>
+                                        : undoable(m) ? (
+                                            <Pressable onPress={() => undo(k)} hitSlop={8} accessibilityRole="button" style={s.undo}>
+                                                <Icon name="undo" size={14} color={c.accentInk} />
+                                                <Text style={[s.undoText, { color: c.accentInk }]}>{tr.hand.chat.undo}</Text>
+                                            </Pressable>
+                                        ) : null}
+                                </View>
+                            ) : null}
                         </View>
                     )))}
                     {busy ? (
@@ -189,6 +203,11 @@ export function BrandChatSheet({ visible, value, onChange, background, reelStyle
                 <Text style={[t.caption, { color: c.textTertiary, textAlign: 'center' }]}>{editor ? w.editorSaveNote : w.saveNote}</Text>
             </View>
         </SheetModal>
+        {visible && peeked ? (
+            <ChatPeek changes={(peeked.changes ?? []).map((x) => x.title)} onBack={() => setPeek(null)}
+                onUndo={undoable(peeked) ? () => undo(peek!) : undefined} onClose={close} />
+        ) : null}
+        </>
     );
 }
 
@@ -203,7 +222,8 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     dot: { width: 8, height: 8, borderRadius: 4 },
     changeTitle: { fontFamily: font.sansSemiBold, fontSize: 13, lineHeight: 16, color: c.text },
     changeDetail: { fontFamily: font.sansMedium, fontSize: 12, lineHeight: 16, color: c.textTertiary },
-    undo: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
+    undo: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    after: { flexDirection: 'row', alignItems: 'center', gap: 14 },
     undoText: { fontFamily: font.sansSemiBold, fontSize: 13 },
     chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.full, borderWidth: 1, borderColor: c.borderStrong },
     chipText: { fontFamily: font.sansMedium, fontSize: 13, color: c.textSecondary },
