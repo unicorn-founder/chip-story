@@ -12,6 +12,7 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { gatewayCost } from '@/app/lib/gateway-cost';
+import { onceMoreIfUnfit } from '@/app/lib/chat-retry';
 
 /** The hand chat's model (app/lib/hand-chat imports this file, so it is read here, not imported). */
 const MODEL = process.env.HAND_CHAT_MODEL ?? 'anthropic/claude-sonnet-5.5';
@@ -20,38 +21,47 @@ export const TEMPLATES = ['spotlight', 'black', 'brand', 'gradient', 'card', 'lo
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 
+/**
+ * A field the model may get wrong: a value out of range, not in the list or
+ * the wrong shape is dropped, so one bad field never costs the whole answer
+ * ("No object generated: response did not match schema"). The ranges still
+ * reach the model in the schema; lengths are said in the descriptions and cut
+ * by the apps.
+ */
+export const loose = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
+
 /** One change to the end card: only the fields that change. */
 export const endCardFields = {
-    template: z.enum(TEMPLATES).optional().describe('end-card: the layout.'),
-    cta: z.string().max(40).optional().describe('end-card: the call to action on its button, short.'),
-    line: z.string().max(40).optional().describe('end-card: the line under the handle ("Twitch · YouTube"), "" for none.'),
-    primary: hex.optional().describe('end-card: the main brand colour, #RRGGBB.'),
-    secondary: hex.optional().describe('end-card: the second brand colour, #RRGGBB.'),
-    art: z.string().max(300).optional().describe('end-card: a background to draw, in English, one vivid sentence; leave out to keep the current one.'),
-    noArt: z.boolean().optional().describe('end-card: true to remove the drawn background.'),
-    handle: z.string().max(40).optional().describe('end-card: the Instagram @handle, only when the player gives it.'),
-    duration: z.number().min(2).max(6).optional().describe('end-card: how long it runs, seconds.'),
-    bgMove: z.enum(['none', 'zoom-in', 'zoom-out', 'pan', 'drift', 'shake']).optional().describe('end-card: how the background art moves on its own, a slow camera move.'),
-    bgFx: z.array(z.enum(['embers', 'sparkles', 'snow', 'smoke', 'rain', 'glow'])).max(4).optional().describe('end-card: effects over the background, replacing the ones there; [] for none.'),
-    bgStrength: z.number().min(0.1).max(1).optional().describe('end-card: how strong the motion and effects are, 0.1–1.'),
-    bgAnimate: z.string().max(300).optional().describe('end-card: how the background art itself should come to life, in English ("the dragon breathes fire, embers drift"); "none" to stop it.'),
-    overlay: z.union([z.number().min(0).max(1), z.literal('default')]).optional().describe('end-card: how dark the layer between the background and the card is, 0–1 (lower shows more of the art), or "default" for the layout\'s own.'),
-    anims: z.array(z.object({
+    template: loose(z.enum(TEMPLATES)).describe('end-card: the layout.'),
+    cta: loose(z.string()).describe('end-card: the call to action on its button, short (at most 40 characters).'),
+    line: loose(z.string()).describe('end-card: the line under the handle ("Twitch · YouTube"), "" for none, at most 40 characters.'),
+    primary: loose(hex).describe('end-card: the main brand colour, #RRGGBB.'),
+    secondary: loose(hex).describe('end-card: the second brand colour, #RRGGBB.'),
+    art: loose(z.string()).describe('end-card: a background to draw, in English, one vivid sentence (at most 300 characters); leave out to keep the current one.'),
+    noArt: loose(z.boolean()).describe('end-card: true to remove the drawn background.'),
+    handle: loose(z.string()).describe('end-card: the Instagram @handle, only when the player gives it.'),
+    duration: loose(z.number().min(2).max(6)).describe('end-card: how long it runs, seconds.'),
+    bgMove: loose(z.enum(['none', 'zoom-in', 'zoom-out', 'pan', 'drift', 'shake'])).describe('end-card: how the background art moves on its own, a slow camera move.'),
+    bgFx: loose(z.array(z.enum(['embers', 'sparkles', 'snow', 'smoke', 'rain', 'glow'])).max(4)).describe('end-card: effects over the background, replacing the ones there; [] for none.'),
+    bgStrength: loose(z.number().min(0.1).max(1)).describe('end-card: how strong the motion and effects are, 0.1–1.'),
+    bgAnimate: loose(z.string()).describe('end-card: how the background art itself should come to life, in English, one sentence of at most 300 characters ("the dragon breathes fire, embers drift"); "none" to stop it.'),
+    overlay: loose(z.union([z.number().min(0).max(1), z.literal('default')])).describe('end-card: how dark the layer between the background and the card is, 0–1 (lower shows more of the art), or "default" for the layout\'s own.'),
+    anims: loose(z.array(z.object({
         element: z.enum(['avatar', 'handle', 'cta', 'line', 'all']),
-        in: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(),
-        out: z.enum(['none', 'fade']).optional(),
-        loop: z.enum(['none', 'pulse', 'float', 'sway', 'wiggle', 'hop', 'spin']).optional(),
-        at: z.number().min(0).max(6).optional(),
-        speed: z.number().min(0.15).max(1.2).optional(),
-    })).max(6).optional().describe('end-card: how elements animate; only the fields that change.'),
-    music: z.string().optional().describe('end-card: a music id from the list, or "none".'),
-    musicVolume: z.number().min(0).max(1).optional(),
-    sounds: z.array(z.object({ fx: z.string(), at: z.number().min(0).max(6) })).max(4).optional().describe('end-card: sound effects to add, ids from the list.'),
-    clearSounds: z.boolean().optional().describe('end-card: true to remove the sounds already on it (before adding any).'),
-    texts: z.array(z.object({ text: z.string().max(40), position: z.enum(['top', 'middle', 'bottom']), anim: z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type']).optional(), at: z.number().min(0).max(6).optional() })).max(3).optional().describe('end-card: extra texts to add on top.'),
-    clearTexts: z.boolean().optional().describe('end-card: true to remove the extra texts already on it.'),
-    kit: z.string().optional().describe('end-card: a style kit id from the kit list to draw the card in, or "none".'),
-    kitPieces: z.array(z.string()).max(3).optional().describe('end-card: pieces of that kit to add as layers: "mascot" or a sticker name from the kit list.'),
+        in: loose(z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type'])),
+        out: loose(z.enum(['none', 'fade'])),
+        loop: loose(z.enum(['none', 'pulse', 'float', 'sway', 'wiggle', 'hop', 'spin'])),
+        at: loose(z.number().min(0).max(6)),
+        speed: loose(z.number().min(0.15).max(1.2)),
+    })).max(6)).describe('end-card: how elements animate; only the fields that change.'),
+    music: loose(z.string()).describe('end-card: a music id from the list, or "none".'),
+    musicVolume: loose(z.number().min(0).max(1)),
+    sounds: loose(z.array(z.object({ fx: z.string(), at: z.number().min(0).max(6) })).max(4)).describe('end-card: sound effects to add, ids from the list.'),
+    clearSounds: loose(z.boolean()).describe('end-card: true to remove the sounds already on it (before adding any).'),
+    texts: loose(z.array(z.object({ text: z.string(), position: z.enum(['top', 'middle', 'bottom']), anim: loose(z.enum(['none', 'fade', 'pop', 'slide', 'bounce', 'type'])), at: loose(z.number().min(0).max(6)) })).max(3)).describe('end-card: extra texts to add on top, each at most 40 characters.'),
+    clearTexts: loose(z.boolean()).describe('end-card: true to remove the extra texts already on it.'),
+    kit: loose(z.string()).describe('end-card: a style kit id from the kit list to draw the card in, or "none".'),
+    kitPieces: loose(z.array(z.string()).max(3)).describe('end-card: pieces of that kit to add as layers: "mascot" or a sticker name from the kit list.'),
 };
 
 /** The card as the app sends it. */
@@ -167,7 +177,7 @@ export function describeEndCard(c: EndCardNow): string {
 const replySchema = z.object({
     change: z.object(endCardFields).describe('Only the fields that change; empty when nothing does.'),
     reply: z.string().describe('One or two short sentences: what you changed, or your one question.'),
-    suggestions: z.array(z.string()).max(3).describe('Up to three short next requests, as the player would say them ("Make it neon", "A Vegas skyline behind it"). '),
+    suggestions: z.array(z.string()).describe('Up to three short next requests, as the player would say them ("Make it neon", "A Vegas skyline behind it"). '),
 });
 export type EndCardReply = z.infer<typeof replySchema>;
 
@@ -175,12 +185,12 @@ const LANG_NAME: Record<string, string> = { en: 'English', de: 'German', es: 'Sp
 
 /** One turn of the end card chat in Your brand. */
 export async function endCardChat(card: EndCardNow, turns: { role: 'user' | 'assistant'; text: string }[], lang: string): Promise<EndCardReply & { costUsd: number }> {
-    const res = await generateText({
+    const res = await onceMoreIfUnfit('brand/chat', () => generateText({
         abortSignal: AbortSignal.timeout(45_000),
         model: MODEL,
         system: `You help a poker creator design the end card of their short videos.\n\n${END_CARD_RULES}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describeEndCard(card)}`,
         messages: turns.map((x) => ({ role: x.role, content: x.text })),
         output: Output.object({ schema: replySchema }),
-    });
-    return { ...res.output, costUsd: gatewayCost(res.providerMetadata) };
+    }));
+    return { ...res.output, suggestions: res.output.suggestions.slice(0, 3), costUsd: gatewayCost(res.providerMetadata) };
 }

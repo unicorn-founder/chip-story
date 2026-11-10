@@ -18,7 +18,8 @@ import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { ALL_CARDS, CardCode } from '@/app/lib/runout/equity';
 import { gatewayCost } from '@/app/lib/gateway-cost';
-import { END_CARD_RULES, describeEndCard, endCardFields, type EndCardNow } from '@/app/lib/end-card-chat';
+import { END_CARD_RULES, describeEndCard, endCardFields, loose, type EndCardNow } from '@/app/lib/end-card-chat';
+import { onceMoreIfUnfit } from '@/app/lib/chat-retry';
 
 /** Gateway model string. Overridable without a deploy. */
 export const HAND_CHAT_MODEL = process.env.HAND_CHAT_MODEL ?? 'anthropic/claude-sonnet-5.5';
@@ -27,7 +28,7 @@ const CALL_TIMEOUT_MS = 45_000;
 const STREETS = ['preflop', 'flop', 'turn', 'river'] as const;
 const ACTION_TYPES = ['post', 'check', 'bet', 'call', 'raise', 'allin', 'fold'] as const;
 const card = z.enum(ALL_CARDS as [CardCode, ...CardCode[]]);
-const chips = z.number().nonnegative().optional();
+const chips = loose(z.number().nonnegative());
 
 const opSchema = z.object({
     op: z.enum([
@@ -35,50 +36,50 @@ const opSchema = z.object({
         // The reel, in the editor only.
         'text', 'edit-text', 'remove-layer', 'image', 'look', 'auto-edit', 'create-kit', 'end-card',
     ]),
-    seat: z.number().int().min(0).optional().describe('player, remove-player, action: the seat.'),
+    seat: loose(z.number().int().min(0)).describe('player, remove-player, action: the seat.'),
     name: z.string().optional().describe('add-player, player: how the player calls this seat ("Tom", "BB").'),
     stack: chips.describe('add-player, player: chips at the start of the hand (behind on the flop for a clip that starts there).'),
-    cards: z.array(card.nullable()).length(2).optional().describe('add-player, player: hole cards, null for one not stated.'),
+    cards: loose(z.array(card.nullable()).length(2)).describe('add-player, player: hole cards, null for one not stated.'),
     me: z.boolean().optional().describe('player: true when this seat is the player you are talking to.'),
     unknown: z.boolean().optional().describe('player: true when this hand was mucked or never shown.'),
     smallBlind: chips,
     bigBlind: chips,
     ante: chips,
-    level: z.number().int().positive().optional(),
-    street: z.enum(STREETS).optional().describe('action: its street. clear-actions: the one street to clear, null for all.'),
-    type: z.enum(ACTION_TYPES).optional().describe('action: what the player did.'),
+    level: loose(z.number().int().positive()),
+    street: loose(z.enum(STREETS)).describe('action: its street. clear-actions: the one street to clear, null for all.'),
+    type: loose(z.enum(ACTION_TYPES)).describe('action: what the player did.'),
     to: chips.describe('action, for bet, raise and post only: the TOTAL on that street after it.'),
-    t: z.number().nonnegative().optional().describe('action: seconds into the clip, only when the player says when.'),
-    index: z.number().int().min(0).max(4).optional().describe('board: 0-2 flop, 3 turn, 4 river.'),
-    card: card.optional().describe('board: the card.'),
+    t: loose(z.number().nonnegative()).describe('action: seconds into the clip, only when the player says when.'),
+    index: loose(z.number().int().min(0).max(4)).describe('board: 0-2 flop, 3 turn, 4 river.'),
+    card: loose(card).describe('board: the card.'),
     value: z.boolean().optional().describe('flop-start: whether the clip starts on the flop.'),
     flopPot: chips.describe('flop-start: the pot when the clip starts on the flop.'),
     layer: z.string().optional().describe('edit-text, remove-layer: the id of a text or image listed under The reel.'),
     text: z.string().optional().describe('text, edit-text: the words on screen.'),
-    from: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it appears.'),
-    until: z.number().nonnegative().optional().describe('text, image, edit-text: seconds into the clip it goes.'),
-    position: z.enum(['top', 'middle', 'bottom']).optional().describe('text, image: where on screen.'),
+    from: loose(z.number().nonnegative()).describe('text, image, edit-text: seconds into the clip it appears.'),
+    until: loose(z.number().nonnegative()).describe('text, image, edit-text: seconds into the clip it goes.'),
+    position: loose(z.enum(['top', 'middle', 'bottom'])).describe('text, image: where on screen.'),
     prompt: z.string().optional().describe('image: what to draw, in English, a few concrete words. create-kit: the look of the new style, in English, one or two sentences.'),
-    imageLook: z.enum(['sticker', 'picture']).optional().describe('image: a cut-out sticker (default) or a full picture.'),
+    imageLook: loose(z.enum(['sticker', 'picture'])).describe('image: a cut-out sticker (default) or a full picture.'),
     styleId: z.string().optional().describe('look: one of the styles listed under The reel.'),
     kitId: z.string().optional().describe('look: one of the kits listed under The reel, or "none".'),
-    density: z.number().min(0).max(1).optional().describe('look: how busy the reel is, 0 calm to 1 busy.'),
-    soundLevel: z.number().min(0).max(1).optional().describe('look: how many sound effects play, 0 none to 1 all.'),
-    stamp: z.enum(['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler']).optional().describe('look: the result stamp.'),
+    density: loose(z.number().min(0).max(1)).describe('look: how busy the reel is, 0 calm to 1 busy.'),
+    soundLevel: loose(z.number().min(0).max(1)).describe('look: how many sound effects play, 0 none to 1 all.'),
+    stamp: loose(z.enum(['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'])).describe('look: the result stamp.'),
     outro: z.boolean().optional().describe('look: whether the reel ends on the creator\'s end card.'),
     watermark: z.boolean().optional().describe('look: the small Poker Creator mark.'),
-    clipVolume: z.number().min(0).max(1).optional().describe('look: the clip\'s own sound, 0 muted to 1 full.'),
+    clipVolume: loose(z.number().min(0).max(1)).describe('look: the clip\'s own sound, 0 muted to 1 full.'),
     ...endCardFields,
 });
 export type HandChatOp = z.infer<typeof opSchema>;
 
 const replySchema = z.object({
-    ops: z.array(opSchema).max(60),
+    ops: z.array(opSchema),
     reply: z.string().describe('One or two short sentences to the player: what you changed, or your one question.'),
     question: z.boolean().describe('True when the reply asks the player something.'),
     headline: z.string().optional().describe('With a question only: what does not add up, in two to five words ("Tom only had 120k").'),
-    choices: z.array(z.string()).max(3).describe('With a question: two or three short answers the player can tap ("Yes, all-in", "It was a call"). Empty otherwise.'),
-    suggestions: z.array(z.string()).max(3).describe('Up to three short things the player could say next, written as they would say them: what the hand still lacks ("The big blind is Tom", "On the flop I bet 300k"), or in the editor once the hand is in, an edit worth making ("Add a hook", "A shocked crowd sticker on the river", "Make it calmer"). Empty with a question.'),
+    choices: z.array(z.string()).describe('With a question: two or three short answers the player can tap ("Yes, all-in", "It was a call"). Empty otherwise.'),
+    suggestions: z.array(z.string()).describe('Up to three short things the player could say next, written as they would say them: what the hand still lacks ("The big blind is Tom", "On the flop I bet 300k"), or in the editor once the hand is in, an edit worth making ("Add a hook", "A shocked crowd sticker on the river", "Make it calmer"). Empty with a question.'),
 });
 export type HandChatReply = z.infer<typeof replySchema>;
 
@@ -233,12 +234,13 @@ export async function handChat(draft: HandChatDraft, turns: HandChatTurn[], lang
         const last = messages[messages.length - 1];
         last.content += `\n\n(The app) Your edits for this message were not applied; replaying the betting refused them:\n${problems.map((p) => `- ${p}`).join('\n')}\nSend corrected operations, all of them, or ask the player.`;
     }
-    const res = await generateText({
+    const res = await onceMoreIfUnfit('hand/chat', () => generateText({
         abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         model: HAND_CHAT_MODEL,
         system: `${RULES}${draft.reel ? `\n\n${REEL_RULES}\n\n${END_CARD_RULES}` : ''}\n\nReply in ${LANG_NAME[lang] ?? 'English'}.\n\n${describe(draft)}`,
         messages,
         output: Output.object({ schema: replySchema }),
-    });
-    return { ...res.output, costUsd: gatewayCost(res.providerMetadata) };
+    }));
+    const o = res.output;
+    return { ...o, ops: o.ops.slice(0, 60), choices: o.choices.slice(0, 3), suggestions: o.suggestions.slice(0, 3), costUsd: gatewayCost(res.providerMetadata) };
 }

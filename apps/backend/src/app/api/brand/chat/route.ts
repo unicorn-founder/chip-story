@@ -15,10 +15,12 @@ import { NextRequest } from 'next/server';
 import { requestUser } from '@/app/lib/user-auth';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 import { endCardChat, type EndCardNow } from '@/app/lib/end-card-chat';
+import { chatFailure } from '@/app/lib/chat-retry';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// Two tries at most (app/lib/chat-retry), each up to 45 s.
+export const maxDuration = 100;
 
 const MAX_TURNS = 30;
 const MAX_TEXT = 2000;
@@ -40,7 +42,6 @@ export async function POST(req: NextRequest) {
         if (use?.ok) await costUsage(use.id, costUsd);
         return Response.json(reply);
     } catch (e) {
-        console.error('[brand/chat]', e);
-        return Response.json({ error: e instanceof Error ? e.message : 'Unknown error' }, { status: 502 });
+        return chatFailure('brand/chat', e);
     }
 }
