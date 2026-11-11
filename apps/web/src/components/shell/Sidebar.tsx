@@ -3,7 +3,8 @@
 // src/components/shell/Sidebar.tsx
 //
 // The Studio's sidebar (Figma "Web · Studio — Home" → Sidebar): wordmark, New
-// reel, the sections, the plan, Settings and the account with its sign-out.
+// reel, the sections, the plan, Support & feedback (the landing site's support
+// page, and an email to us), Settings and the account with its sign-out.
 // Templates appears only when its feature flag is on (lib/flags.ts).
 
 import Link from 'next/link';
@@ -18,6 +19,10 @@ export interface SidebarProps {
     viewer: { name: string; initials: string; provider: 'apple' | 'google' | 'email' };
     plan: { title: string; detail: string; warn: boolean };
 }
+
+/** The landing site's support page (apps/landing app/support): FAQs and a form that reaches us. */
+const SUPPORT_URL = 'https://chipsstory.com/support';
+const FEEDBACK_MAIL = `mailto:support@chipsstory.com?subject=${encodeURIComponent('PokerCreator.ai feedback')}`;
 
 // Short enough to sit beside the sign-out button in the 240px sidebar.
 const PROVIDER = { apple: 'Apple sign-in', google: 'Google sign-in', email: 'Email sign-in' };
@@ -53,6 +58,9 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 <p>{plan.detail}</p>
             </Link>
             <div style={{ height: 8 }} />
+            <span className="overline muted" style={{ padding: '8px 12px 4px' }}>Support & feedback</span>
+            <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="nav-item"><Icon name="info" /> Help & support <Icon name="external" style={{ marginLeft: 'auto', width: 14, height: 14 }} /></a>
+            <a href={FEEDBACK_MAIL} className="nav-item"><Icon name="mail" /> Send feedback</a>
             <Link href="/settings" className="nav-item" aria-current={current('/settings') ? 'page' : undefined}><Icon name="sliders" /> Settings</Link>
             <div className="account">
                 <span className="avatar">{viewer.initials}</span>

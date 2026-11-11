@@ -2,22 +2,20 @@
 
 // src/components/editor/ExportDialog.tsx
 //
-// Export (Figma 234:650 → Rendering 248:2390 → Ready to post 233:512, or The
-// render stopped 248:3021). Before: the checks — cards, safe area (with Fix
-// it), the clip's sound — the quality (1080p; 4K later) and "Write captions
-// while it renders". Then the render: on the backend, to MP4 whatever the
+// Export (Figma 234:650 → Rendering 248:2390 → Ready 233:512, or The render
+// stopped 248:3021). Before: the checks — cards, safe area (with Fix it), the
+// clip's sound — and the quality (1080p; 4K later). Then the render: on the backend, to MP4 whatever the
 // browser (./export.ts renderOnServer), or in this tab in real time in demo
 // mode, which has no backend; the dialog can close while it runs ("Keep
 // editing") and the top bar's Export shows the progress. The file goes to
-// reel-exports (the backend stores it itself), the row gets export_path,
-// exported_at and the captions (lib/reel/hand.ts captionsFor), and Ready to
-// post opens. A failure keeps the reel and every edit and gives a report id.
+// reel-exports (the backend stores it itself), the row gets export_path and
+// exported_at, and the Ready page opens with the download. A failure keeps the reel and every edit and gives a report id.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Dialog, Switch, useCopy, useToast } from '@/components/ui/client';
+import { Dialog, useCopy, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
-import { captionsFor, clock } from '@/lib/reel/hand';
+import { clock } from '@/lib/reel/hand';
 import { cardDesign, drawFrame, onImageLoad, reelLength, type RenderDraft } from '@/lib/reel/render';
 import { cardAudio } from '@/lib/reel/end-card';
 import { ALL_ZONE_PLATFORMS, hitText, platformList } from '@/lib/reel/platforms';
@@ -29,8 +27,8 @@ import type { EditorProfile } from './Editor';
 import type { Player } from './player';
 import styles from './editor.module.css';
 
-type Stage = 'prepare' | 'encode' | 'captions' | 'save';
-const STAGE_NAME: Record<Stage, string> = { prepare: 'preparing', encode: 'encoding', captions: 'writing captions', save: 'saving' };
+type Stage = 'prepare' | 'encode' | 'save';
+const STAGE_NAME: Record<Stage, string> = { prepare: 'preparing', encode: 'encoding', save: 'saving' };
 
 interface Failure { id: string; at: number; percent: number; stage: Stage; message: string }
 
@@ -61,7 +59,6 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
     const [startedAt, setStartedAt] = useState(0);
     /** Seconds left by how fast the server has gone so far; null until there's enough to tell (and in demo mode, which runs in real time). */
     const [eta, setEta] = useState<number | null>(null);
-    const [captions, setCaptions] = useState(true);
     const [failure, setFailure] = useState<Failure | null>(null);
     const [sound, setSound] = useState<{ src: string; has: boolean | null } | null>(null);
     const job = useRef<{ cancel: () => void } | null>(null);
@@ -114,10 +111,8 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
                 const j = renderOnServer({ reelId, draft: snapshot.draft, profile: snapshot.profile, clipUrl, onProgress: report, onStage: enter });
                 job.current = j;
                 const { path } = await j.done;
-                enter('captions');
-                const written = captions ? captionsFor({ read: snapshot.draft.read, doc: snapshot.draft.doc, title: snapshot.title }) : null;
                 enter('save');
-                const res = await markExported(reelId, path, written);
+                const res = await markExported(reelId, path, null);
                 if (!res.ok) throw new Error(res.error);
                 router.push(`/reels/${reelId}/ready`);
                 return;
@@ -209,17 +204,12 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
                                 )}
                             </div>
                         </div>
-                        <label className={styles.captionSwitch}>
-                            <Icon name="sparkles" />
-                            <span className="grow stack"><b>Write captions while it renders</b><span>One for TikTok, Shorts and Reels, from your hand</span></span>
-                            <Switch checked={captions} onChange={setCaptions} label="Write captions while it renders" />
-                        </label>
                     </div>
                 ) : phase === 'rendering' ? (
                     <div className="stack gap-14 grow">
                         <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
                             <div className="row gap-8">
-                                <span className="grow" style={{ fontSize: 14, fontWeight: 600 }}>{stage === 'prepare' ? 'Preparing the clip' : stage === 'encode' ? 'Encoding 1080p' : stage === 'captions' ? 'Writing captions' : 'Saving to your library'}</span>
+                                <span className="grow" style={{ fontSize: 14, fontWeight: 600 }}>{stage === 'prepare' ? 'Preparing the clip' : stage === 'encode' ? 'Encoding 1080p' : 'Saving to your library'}</span>
                                 <span className="num text-3" style={{ fontSize: 12 }}>{percent}%</span>
                             </div>
                             <div className="track"><div className="bar" style={{ width: `${percent}%` }} /></div>
@@ -229,7 +219,6 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
                             <Step state={stage === 'prepare' ? 'active' : 'done'} title="Clip loaded" />
                             <Step state={stage === 'prepare' ? 'todo' : stage === 'encode' ? 'active' : 'done'} title="Drawing overlays and encoding 1080p" />
                             <Step state={stage === 'prepare' ? 'todo' : 'done'} title={clipUrl ? (cardSound ? 'Clip sound and end card music mixed in' : 'Clip sound mixed in') : (cardSound ? 'End card music mixed in' : 'No clip sound')} />
-                            {captions ? <Step state={stage === 'captions' ? 'active' : stage === 'save' ? 'done' : 'todo'} title="Writing captions for TikTok, Shorts and Reels" /> : null}
                             <Step state={stage === 'save' ? 'active' : 'todo'} title="Saving to your library" />
                         </ol>
                         <div className={styles.infoBox}>
