@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import styles from './chrome.module.css';
 import { ThemeToggle } from './theme-toggle';
+import { TrackedLink } from './tracked-link';
 
 export const PORTAL = 'https://portal.chipsstory.com';
 
@@ -41,7 +42,9 @@ export function SiteNav() {
                 </nav>
                 <div className={styles.navEnd}>
                     <ThemeToggle />
-                    <Link href="/#waitlist" className={styles.navCta}>Join the waitlist</Link>
+                    <TrackedLink href="/#waitlist" className={styles.navCta} event="Waitlist CTA Click" data={{ location: 'nav' }}>
+                        Join the waitlist
+                    </TrackedLink>
                 </div>
             </div>
         </header>
@@ -67,8 +70,8 @@ export function SiteFooter() {
                     </div>
                     <div>
                         <h4>Developers</h4>
-                        <a href={`${PORTAL}/docs`}>API docs</a>
-                        <a href={PORTAL}>Developer portal</a>
+                        <TrackedLink href={`${PORTAL}/docs`} event="Developer Link Click" data={{ link: 'docs' }}>API docs</TrackedLink>
+                        <TrackedLink href={PORTAL} event="Developer Link Click" data={{ link: 'portal' }}>Developer portal</TrackedLink>
                         </div>
                     <div>
                         <h4>Company</h4>

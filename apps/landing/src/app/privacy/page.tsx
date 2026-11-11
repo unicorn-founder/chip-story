@@ -182,8 +182,9 @@ export default function Page() {
             <P>
               When you visit this website, we count visits and page views with <strong style={{ color: COLORS.white }}>Vercel
               Web Analytics</strong>. It sets no cookies and stores nothing on your device. It records the page you
-              opened, the site that linked you here, your browser, operating system, device type and country.
-              Visitors are told apart by a hash of the request that is discarded after 24 hours; it is not linked
+              opened, the site that linked you here, your browser, operating system, device type and country,
+              and a few actions on the site: joining the waitlist (not your email), clicking a &ldquo;Join the
+              waitlist&rdquo; button, and opening the developer docs or portal. Visitors are told apart by a hash of the request that is discarded after 24 hours; it is not linked
               to you, and your IP address is not stored.
             </P>
             <P>

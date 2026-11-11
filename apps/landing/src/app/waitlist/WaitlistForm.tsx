@@ -3,6 +3,7 @@
 // The waitlist sign-up. The page shows it more than once (hero and the end), so
 // each copy gets its own ids and says where it was used (`source`).
 
+import { track } from '@vercel/analytics';
 import Link from 'next/link';
 import { useActionState, useId } from 'react';
 import { joinWaitlist, type WaitlistState } from './actions';
@@ -11,7 +12,12 @@ import styles from './waitlist.module.css';
 const initial: WaitlistState = { status: 'idle', message: '' };
 
 export function WaitlistForm({ source, align = 'start' }: { source: string; align?: 'start' | 'center' }) {
-    const [state, action, pending] = useActionState(joinWaitlist, initial);
+    const [state, action, pending] = useActionState(async (previous: WaitlistState, formData: FormData) => {
+        const next = await joinWaitlist(previous, formData);
+        // A filled-in honeypot also comes back "joined"; only real sign-ups count.
+        if (next.status === 'joined' && !formData.get('website')) track('Waitlist Signup', { source });
+        return next;
+    }, initial);
     const id = useId();
 
     if (state.status === 'joined') {

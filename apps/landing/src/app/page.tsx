@@ -19,6 +19,7 @@
 import Image from 'next/image';
 import { SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
+import { TrackedLink } from '../components/tracked-link';
 import { WaitlistForm } from './waitlist/WaitlistForm';
 import styles from './home.module.css';
 
@@ -413,7 +414,9 @@ function Pricing() {
                     </article>
                 </div>
                 <div className={`${styles.priceCta} ${styles.reveal}`}>
-                    <a href="#waitlist" className={styles.btnPrimary}>Join the waitlist</a>
+                    <TrackedLink href="#waitlist" className={styles.btnPrimary} event="Waitlist CTA Click" data={{ location: 'pricing' }}>
+                        Join the waitlist
+                    </TrackedLink>
                     <span>Be first to try Pro when PokerCreator.ai launches.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
