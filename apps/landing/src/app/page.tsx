@@ -112,12 +112,12 @@ function Hero() {
                     </p>
                     <div className={styles.heroForm}>
                         <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'hero' }}>
-                            Sign up
+                            Try it free
                         </TrackedLink>
                     </div>
                     <p className={styles.availability}>
                         <span className={styles.dot} aria-hidden="true" />
-                        In your browser · Pro from {PRO_YEARLY_PER_MONTH} a month, billed yearly
+                        Your first reel is free · Pro from {PRO_YEARLY_PER_MONTH} a month, billed yearly
                     </p>
                 </div>
 
@@ -433,9 +433,9 @@ function Pricing() {
                 </div>
                 <div className={`${styles.priceCta} ${styles.reveal}`}>
                     <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'pricing' }}>
-                        Sign up
+                        Try it free
                     </TrackedLink>
-                    <span>Make your first reel in your browser today.</span>
+                    <span>Your first reel is on us. Go Pro when you want more.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
                     Pro is subscribed in the iPhone app. Prices in US dollars; the App Store shows your local price.
@@ -452,7 +452,7 @@ function Faq() {
         ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year in the US, with everything included. The App Store shows the price in your currency.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
-        ['When can I get it?', 'Now. Sign up at app.pokercreator.ai and make your first reel in your browser.'],
+        ['When can I get it?', 'Now, in your browser. Sign up at app.pokercreator.ai and your first reel is free.'],
         ['Do I need special chips?', 'No. Any chip set works. Photograph each denomination once and its colour and value are picked up for you.'],
     ];
     return (
@@ -483,10 +483,10 @@ function Closing() {
         <section id="signup" className={`${styles.closing} ${styles.sectionTint}`}>
             <div className={`${styles.wrap} ${styles.closingInner} ${styles.reveal}`}>
                 <h2 className={styles.display}>Your next deep run, <em>ready to post.</em></h2>
-                <p className={styles.lede}>Anyone with a phone can be a poker creator now. Sign up and post your first reel today.</p>
+                <p className={styles.lede}>Anyone with a phone can be a poker creator now. Your first reel is on us.</p>
                 <div className={styles.closingForm}>
                     <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'closing' }}>
-                        Sign up
+                        Try it free
                     </TrackedLink>
                 </div>
             </div>

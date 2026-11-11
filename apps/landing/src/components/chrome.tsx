@@ -44,7 +44,7 @@ export function SiteNav() {
                 <div className={styles.navEnd}>
                     <ThemeToggle />
                     <TrackedLink href={SIGN_UP_URL} className={styles.navCta} event="Sign Up CTA Click" data={{ location: 'nav' }}>
-                        Sign up
+                        Try it free
                     </TrackedLink>
                 </div>
             </div>
