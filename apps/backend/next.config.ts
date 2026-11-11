@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
             './node_modules/@ffmpeg-installer/**/*',
             './node_modules/@fontsource/schibsted-grotesk/files/*-normal.woff2',
             './node_modules/@fontsource/geist-mono/files/*-normal.woff2',
+            './node_modules/@fontsource/noto-sans-symbols-2/files/noto-sans-symbols-2-symbols-400-normal.woff2',
         ],
     },
 };

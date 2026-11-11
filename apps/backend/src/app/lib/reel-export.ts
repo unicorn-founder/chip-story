@@ -47,7 +47,7 @@ export class ExportFailed extends Error {
 // ── Tools ─────────────────────────────────────────────────────────────
 
 let fontsReady = false;
-/** The web app's two faces, from @fontsource, under the names the renderer asks for when there's no page. */
+/** The web app's two faces, from @fontsource, under the names the renderer asks for when there's no page; and the card suits, which neither face has and a server has no system font for. */
 function registerFonts() {
     if (fontsReady) return;
     const dir = (pkg: string) => join(process.cwd(), 'node_modules/@fontsource', pkg, 'files');
@@ -57,6 +57,7 @@ function registerFonts() {
             GlobalFonts.registerFromPath(join(dir('geist-mono'), `geist-mono-${subset}-${w}-normal.woff2`), 'Geist Mono');
         }
     }
+    GlobalFonts.registerFromPath(join(dir('noto-sans-symbols-2'), 'noto-sans-symbols-2-symbols-400-normal.woff2'), 'Noto Sans Symbols 2');
     fontsReady = true;
 }
 

@@ -119,9 +119,11 @@ function fonts(): { sans: string; mono: string } {
         sans = cs.getPropertyValue('--font-sans').trim();
         mono = cs.getPropertyValue('--font-mono').trim();
     }
+    // The faces have no card suits (♠♥♦♣): a browser fills them in from the system,
+    // the backend's render has no system fonts, so it falls back to Noto Sans Symbols 2.
     const out = {
-        sans: `${sans ? `${sans}, ` : ''}'Schibsted Grotesk', system-ui, sans-serif`,
-        mono: `${mono ? `${mono}, ` : ''}'Geist Mono', ui-monospace, monospace`,
+        sans: `${sans ? `${sans}, ` : ''}'Schibsted Grotesk', 'Noto Sans Symbols 2', system-ui, sans-serif`,
+        mono: `${mono ? `${mono}, ` : ''}'Geist Mono', 'Noto Sans Symbols 2', ui-monospace, monospace`,
     };
     // Cache once the page's fonts are known; before that, try again next frame.
     if (sans) fontCache = out;
