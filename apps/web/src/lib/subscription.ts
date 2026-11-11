@@ -6,6 +6,11 @@
 // the web — all through RevenueCat, whose app user id IS the Supabase user id.
 // So one REST call answers for every store; see README.md → "One subscription
 // on the web and in the app".
+//
+// The web counts only a subscription someone paid for (web checkout, App Store
+// or Play). The free lifetime grant every new account gets for the phone while
+// it's free there (supabase/app/functions/grant-launch-pro, a RevenueCat
+// promotional entitlement) does not open the studio: on the web, Pro is paid.
 
 import 'server-only';
 import { cache } from 'react';
@@ -33,7 +38,7 @@ export interface Plan {
 }
 
 interface RCEntitlement { expires_date: string | null; grace_period_expires_date?: string | null; product_identifier?: string }
-interface RCSubscription { period_type?: string; store?: string; unsubscribe_detected_at?: string | null; billing_issues_detected_at?: string | null; expires_date?: string | null }
+interface RCSubscription { period_type?: string; store?: string; unsubscribe_detected_at?: string | null; billing_issues_detected_at?: string | null; expires_date?: string | null; grace_period_expires_date?: string | null; refunded_at?: string | null }
 
 const INACTIVE: Plan = { status: 'inactive', name: 'Free', period: null, trial: false, store: 'unknown', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
 
@@ -71,22 +76,26 @@ export const getPlan = cache(async (userId: string): Promise<Plan> => {
         }
         const body = (await res.json()) as { subscriber?: { entitlements?: Record<string, RCEntitlement>; subscriptions?: Record<string, RCSubscription>; management_url?: string | null } };
         const sub = body.subscriber;
-        const ent = sub?.entitlements?.[ENTITLEMENT_ID];
-        if (!ent) return INACTIVE;
-        const ends = [ent.expires_date, ent.grace_period_expires_date].filter((d): d is string => !!d).map((d) => new Date(d).getTime());
-        const active = ent.expires_date === null || Math.max(...ends) > Date.now();
-        const product = ent.product_identifier ?? '';
-        const s = sub?.subscriptions?.[product];
+        if (!sub?.entitlements?.[ENTITLEMENT_ID]) return INACTIVE;
+        // The paid subscription that runs longest, still running (or in its grace
+        // period) and not refunded; a promotional grant never counts here.
+        const now = Date.now();
+        const endOf = (x: RCSubscription) => (x.expires_date == null ? Infinity : Math.max(...[x.expires_date, x.grace_period_expires_date].filter((d): d is string => !!d).map((d) => new Date(d).getTime())));
+        const paid = Object.entries(sub.subscriptions ?? {})
+            .filter(([, x]) => x.store !== 'promotional' && x.period_type !== 'promotional' && !x.refunded_at && endOf(x) > now)
+            .sort(([, a], [, b]) => endOf(b) - endOf(a))[0];
+        if (!paid) return INACTIVE;
+        const [product, s] = paid;
         const period = /year|annual/i.test(product) ? 'yearly' : /month/i.test(product) ? 'monthly' : null;
         return {
-            status: active ? 'active' : 'inactive',
+            status: 'active',
             name: period === 'yearly' ? 'Pro · Yearly' : period === 'monthly' ? 'Pro · Monthly' : 'Pro',
             period,
-            trial: s?.period_type === 'trial',
-            store: storeOf(s?.store),
-            expiresAt: ent.expires_date,
-            willRenew: !!s && !s.unsubscribe_detected_at && s.period_type !== 'promotional',
-            billingIssue: !!s?.billing_issues_detected_at,
+            trial: s.period_type === 'trial',
+            store: storeOf(s.store),
+            expiresAt: s.expires_date ?? null,
+            willRenew: !s.unsubscribe_detected_at,
+            billingIssue: !!s.billing_issues_detected_at,
             managementUrl: sub?.management_url ?? null,
         };
     } catch (e) {
