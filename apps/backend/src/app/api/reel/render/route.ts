@@ -18,7 +18,7 @@
 
 import { NextRequest } from 'next/server';
 import { requestUser } from '@/app/lib/user-auth';
-import { ExportRefused, exportReel, type ExportInput } from '@/app/lib/reel-export';
+import { ExportFailed, ExportRefused, exportReel, type ExportInput } from '@/app/lib/reel-export';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
                 send({ done: true, ...out });
             } catch (e) {
                 if (!req.signal.aborted) console.error('[reel/render]', e);
-                send({ error: e instanceof ExportRefused ? e.message : 'The render stopped. Try again in a moment.' });
+                // A named step goes back too, so a report says what broke without the logs (it carries no secrets: ffmpeg's last words and a /tmp path at most).
+                send({ error: e instanceof ExportRefused ? e.message : `The render stopped (${e instanceof ExportFailed ? e.message : e instanceof Error ? e.message.slice(0, 160) : 'unknown'}). Try again in a moment.` });
             } finally {
                 open = false;
                 try { controller.close(); } catch { /* already closed */ }

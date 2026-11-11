@@ -37,6 +37,10 @@ const WEB_ORIGIN = (process.env.WEB_ORIGIN ?? 'https://app.pokercreator.ai').rep
 
 export type ExportStage = 'prepare' | 'encode' | 'save';
 export class ExportRefused extends Error {}
+/** A step of the render that failed, named, so the dialog and the logs say which (`step: detail`). */
+export class ExportFailed extends Error {
+    constructor(readonly step: string, detail: string) { super(`${step}: ${detail.trim().split('\n').slice(-2).join(' ').slice(0, 240)}`); }
+}
 
 // ── Tools ─────────────────────────────────────────────────────────────
 
@@ -59,14 +63,23 @@ function registerFonts() {
  * which a locked-down install may skip, and the function's own files are
  * read-only: then a copy in /tmp is made executable instead.
  */
+let checkedBin: string | null = null;
 async function ffmpegBin(): Promise<string> {
+    if (checkedBin) return checkedBin;
     const shipped = ffmpegInstaller.path;
-    try { await access(shipped, constants.X_OK); return shipped; } catch { /* not executable */ }
-    const copy = join(tmpdir(), 'ffmpeg-reel');
-    try { await access(copy, constants.X_OK); return copy; } catch { /* first time */ }
-    await copyFile(shipped, copy);
-    await chmod(copy, 0o755);
-    return copy;
+    let bin = shipped;
+    try { await access(shipped, constants.X_OK); } catch {
+        bin = join(tmpdir(), 'ffmpeg-reel');
+        try { await access(bin, constants.X_OK); } catch {
+            await copyFile(shipped, bin).catch((e: unknown) => { throw new ExportFailed('ffmpeg missing', `${shipped}: ${e}`); });
+            await chmod(bin, 0o755);
+        }
+    }
+    // Once per instance: a binary that's there but won't run fails here, by name, not halfway through a render.
+    const { code, stderr } = await ffmpegOnce(bin, ['-hide_banner', '-version']);
+    if (code !== 0) throw new ExportFailed('ffmpeg won’t run', `${bin} (${process.arch}): ${stderr || `exit ${code}`}`);
+    checkedBin = bin;
+    return bin;
 }
 
 /** Runs ffmpeg to the end; its stderr, for the duration and errors. */
@@ -119,6 +132,8 @@ class FrameReader {
     private wake: (() => void) | null = null;
     /** Frames handed to the canvas so far. */
     shown = 0;
+    /** Why the decoder couldn't start, if it couldn't. */
+    error: string | null = null;
 
     constructor(bin: string, file: string, loop: boolean) {
         const c = createCanvas(W, H) as FrameReader['canvas'];
@@ -148,7 +163,7 @@ class FrameReader {
         });
         const end = () => { this.ended = true; this.wake?.(); };
         out.on('end', end);
-        this.proc.on('error', end);
+        this.proc.on('error', (e) => { this.error = String(e); end(); });
     }
 
     /** Puts frame `index` on the canvas, reading forward to it; past the end the last frame stays. */
@@ -265,6 +280,7 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             if (!url) throw new ExportRefused('The clip has to be one of ours.');
             clipFile = await download(url, join(dir, 'clip'), signal);
             clipInfo = await probe(bin, clipFile);
+            if (clipInfo.seconds == null && !o.draft.clipDuration) throw new ExportFailed('clip unreadable', 'ffmpeg found no duration in it');
         }
         const clip = o.draft.clipDuration ?? clipInfo.seconds ?? 20;
         const total = reelLength(o.draft, clip, o.profile);
@@ -312,6 +328,8 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
         procs.push(enc);
         let encErr = '';
         enc.stderr!.on('data', (d) => { encErr += d; });
+        // Without a listener a failed start would take the whole function down, and the stream would just stop.
+        enc.on('error', (e) => { encErr += `\n${e}`; });
         const encoded = new Promise<number | null>((resolve) => enc.on('close', resolve));
         enc.stdin!.on('error', () => { /* the encoder stopped; its exit code says why */ });
 
@@ -326,7 +344,10 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
         for (let i = 0; i < frames; i++) {
             if (signal.aborted) throw new Error('Cancelled');
             const t = i / FPS;
-            if (video && t < clip) await video.showFrame(i);
+            if (video && t < clip) {
+                await video.showFrame(i);
+                if (i === 0 && video.error) throw new ExportFailed('clip decode', video.error);
+            }
             if (bgFile && design?.bg.video && t >= clip - 1) {
                 // A second ahead, so the card opens on it.
                 if (!bg) { bg = new FrameReader(bin, bgFile, true); procs.push(bg); liveClips.set(design.bg.video.uri, bg); myClips.push(design.bg.video.uri); }
@@ -341,7 +362,7 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
         enc.stdin!.end();
         const code = await encoded;
         if (signal.aborted) throw new Error('Cancelled');
-        if (code !== 0) throw new Error(`Encoding failed (${code}): ${encErr.trim().split('\n').slice(-3).join(' ')}`);
+        if (code !== 0) throw new ExportFailed('encode', `exit ${code}: ${encErr}`);
         onProgress(1);
         return { file: outFile, seconds: total };
     } finally {
