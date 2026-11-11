@@ -78,8 +78,9 @@ export function Progress({ label, value, fraction }: { label: ReactNode; value?:
     );
 }
 
+/** A skeleton bone; never wider than where it sits, so fixed widths drawn at 1440 still fit a phone. */
 export function Bone({ w, h, r }: { w: number | string; h: number; r?: number }) {
-    return <div className="skeleton" style={{ width: w, height: h, borderRadius: r ?? 8 }} />;
+    return <div className="skeleton" style={{ width: w, maxWidth: '100%', height: h, borderRadius: r ?? 8 }} />;
 }
 
 /** An empty state: an icon tile, a title, a line, and an optional action. */

@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/browser';
+import type { InAppInfo } from '@/lib/in-app-browser';
 import { rememberNextPath } from '@/lib/next-cookie';
 import { track } from '@/lib/analytics';
 import { Banner } from '@/components/ui/primitives';
@@ -26,9 +27,15 @@ import s from '@/components/auth/auth.module.css';
 
 const MIN_PASSWORD = 8;
 
+/** The development-only ?inapp= switch (lib/in-app-browser.ts), passed on to the next page. Real visitors carry their User-Agent instead. */
+function devInApp(): string {
+    const v = new URLSearchParams(window.location.search).get('inapp');
+    return v ? `&inapp=${encodeURIComponent(v)}` : '';
+}
+
 type Errors = { email?: ReactNode; password?: string };
 
-export function SignupForm({ next, initialError }: { next: string; initialError: string | null }) {
+export function SignupForm({ next, initialError, inApp }: { next: string; initialError: string | null; inApp?: InAppInfo }) {
     const router = useRouter();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -61,7 +68,8 @@ export function SignupForm({ next, initialError }: { next: string; initialError:
                 setFields({ email: alreadyRegistered });
             } else if (!data.session) {
                 // Stay busy: the page is about to change.
-                router.push(`/auth/check-email?email=${encodeURIComponent(address)}`);
+                // Carries the in-app browser along, so "check your email" can say the link opens elsewhere.
+                router.push(`/auth/check-email?email=${encodeURIComponent(address)}${devInApp()}`);
                 return;
             } else {
                 // Signed in already (confirmation off): /auth/callback never sees this one.
@@ -82,7 +90,7 @@ export function SignupForm({ next, initialError }: { next: string; initialError:
 
             {error ? <Banner kind="error" title={error} /> : null}
 
-            <OAuthButtons next={next} disabled={busy} onError={setError} />
+            <OAuthButtons next={next} disabled={busy} onError={setError} inApp={inApp} />
 
             <form className={s.fields} onSubmit={signUp} noValidate>
                 <Field id="email" label="Email" error={fields.email}>

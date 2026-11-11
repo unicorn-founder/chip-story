@@ -44,3 +44,16 @@
 .meta[data-tone='accent'] { color: var(--accent-ink); }
 .meta[data-tone='amber'] { color: var(--amber); }
 .meta[data-tone='negative'] { color: var(--negative); }
+
+/* Phones: two cards across leaves about 140px inside the frame, too narrow for a
+ * five-card board at desktop size, so the cards drawn on it shrink a little. */
+@media (max-width: 640px) {
+    .duration { top: 8px; right: 8px; }
+    .middle { left: 5%; right: 5%; gap: 10px; }
+    .board { gap: 3px; }
+    .board :global(.pcard), .hand :global(.pcard) { width: 22px; height: 31px; font-size: 11px; }
+    .board :global(.pcard .suit), .hand :global(.pcard .suit) { font-size: 10px; }
+    .hand { left: 8px; right: 8px; bottom: 8px; padding: 6px 8px 6px 6px; }
+    .hook { font-size: 12px; line-height: 15px; padding: 6px 8px; }
+    .equity { font-size: 13px; }
+}

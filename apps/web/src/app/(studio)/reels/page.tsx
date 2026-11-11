@@ -84,8 +84,8 @@ export default async function ReelsPage({ searchParams }: PageProps<'/reels'>) {
                     <h1 className="h-display">Reels</h1>
                     <p className="body-l">{reels.length ? summary : 'Every hand you upload becomes a reel here.'}</p>
                 </div>
-                <UploadButton className="btn btn-secondary btn-l"><Icon name="upload" /> Upload clip</UploadButton>
-                <UploadButton className="btn btn-primary btn-l"><Icon name="plus" /> New reel</UploadButton>
+                <UploadButton className={`btn btn-secondary btn-l ${styles.headBtn}`}><Icon name="upload" /> Upload clip</UploadButton>
+                <UploadButton className={`btn btn-primary btn-l ${styles.headBtn}`}><Icon name="plus" /> New reel</UploadButton>
             </header>
 
             {process.env.NODE_ENV === 'development' && missing ? (

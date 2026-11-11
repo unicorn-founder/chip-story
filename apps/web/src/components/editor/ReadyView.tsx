@@ -11,6 +11,10 @@
 //
 // On the Free plan the watermark switch is on and locked (Free exports always
 // carry it), and one line under Download offers Pro.
+//
+// On a phone the save comes first and the player under it, and saving is the
+// way that works in that browser — the share sheet, Chrome from an Android
+// in-app browser, a link to paste into Safari from an iOS one (SaveVideo.tsx).
 
 import Link from 'next/link';
 import { track } from '@/lib/analytics';
@@ -20,6 +24,8 @@ import { Icon } from '@/components/ui/Icon';
 import { clock } from '@/lib/reel/hand';
 import { saveDocFlags } from '@/app/(editor)/actions';
 import { CHECKOUT, ProLock } from '@/components/ui/Upgrade';
+import type { InAppBrowser } from '@/lib/in-app-browser';
+import { SaveVideo } from './SaveVideo';
 import styles from './ready.module.css';
 
 function megabytes(bytes: number | null): string | null {
@@ -31,6 +37,12 @@ export function ReadyView(p: {
     title: string;
     playUrl: string | null;
     downloadUrl: string | null;
+    /** What the file saves as. */
+    fileName: string;
+    /** The in-app browser the page is open in, or null; whether it's Android; whether it's a phone. */
+    inApp: InAppBrowser | null;
+    android: boolean;
+    mobile: boolean;
     format: 'MP4' | 'WebM';
     duration: number;
     size: number | null;
@@ -67,7 +79,7 @@ export function ReadyView(p: {
                 <span className={styles.title}>{p.title}</span>
                 <span className="grow" />
                 <span className={`num ${styles.library}`}><Icon name="check" />In your library</span>
-                <Link href="/" className="btn btn-secondary"><Icon name="plus" />Make another</Link>
+                <Link href="/" className={`btn btn-secondary ${styles.another}`} aria-label="Make another"><Icon name="plus" /><span>Make another</span></Link>
                 <Link href="/" className="btn btn-primary">Done</Link>
             </header>
 
@@ -105,14 +117,13 @@ export function ReadyView(p: {
                     <div className="stack gap-10">
                         <span className={`overline ${styles.readyOverline}`}><Icon name="check" />Exported</span>
                         <h1 className="h-display">Your reel is ready</h1>
-                        <p className="body-l">Download the {p.format} and post it wherever you like.</p>
+                        <p className="body-l">{p.mobile ? 'Save it to your phone' : `Download the ${p.format}`} and post it wherever you like.</p>
                     </div>
-                    <div className="row gap-10">
-                        {p.downloadUrl ? (
-                            <a href={p.downloadUrl} className="btn btn-primary" download><Icon name="download" />Download {p.format}</a>
-                        ) : (
-                            <button type="button" className="btn btn-primary" disabled><Icon name="download" />Download {p.format}</button>
-                        )}
+                    <div className={`row gap-10 ${styles.save}`}>
+                        <SaveVideo
+                            downloadUrl={p.downloadUrl} playUrl={p.playUrl} fileName={p.fileName} format={p.format} title={p.title}
+                            inApp={p.inApp} android={p.android} mobile={p.mobile}
+                        />
                     </div>
                     {p.demo ? <span className="body-s">Demo mode has no export to download.</span> : null}
                     {!p.pro ? <p className="body-s"><Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'ready page' })} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for unlimited reels without the watermark.</p> : null}

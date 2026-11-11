@@ -37,3 +37,24 @@
 .chips { display: flex; flex-wrap: wrap; gap: 10px 8px; }
 .chip { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 40px; }
 .chip :global(.num) { font-size: 12px; font-weight: 500; }
+
+/* ---- Compact and phone -----------------------------------------------------------
+ * Below 900 the side cards go under the chart and timeline. On a phone the
+ * head's buttons share the width, the result card stretches, and the cards
+ * tighten. */
+
+@media (max-width: 900px) {
+    .columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+    .back { min-height: 40px; }
+    .headBtn { flex: 1 1 auto; }
+    .result { flex: 1 1 100%; }
+    .result > :first-child { flex: 1; min-width: 0; }
+    .result :global(.btn) { height: 40px; }
+    .resultText { white-space: normal; }
+    .side { padding: 18px 16px; }
+    .make :global(.btn) { height: 40px; }
+    .side :global(.link) { display: inline-flex; align-items: center; min-height: 40px; }
+}

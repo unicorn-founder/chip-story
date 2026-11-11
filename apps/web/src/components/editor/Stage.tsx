@@ -18,6 +18,7 @@ import type { SafeArea } from '@/lib/reel/types';
 import { Icon } from '@/components/ui/Icon';
 import type { Player } from './player';
 import { clampMove, paintOutlines, rectOf, toggles, touching, union } from './marquee';
+import { stageRoom } from './phone';
 import styles from './editor.module.css';
 
 const EMPTY_LAYERS: RenderDraft['doc']['layers'] = [];
@@ -61,7 +62,8 @@ export function Stage({ player, draft, profile, safeArea, onSafeArea, mode, sele
         const el = area.current;
         if (!el) return;
         const fit = () => {
-            const h = Math.max(200, Math.min(el.clientHeight - 32, ((el.clientWidth - 32) * 16) / 9));
+            const { pad, min } = stageRoom();
+            const h = Math.max(min, Math.min(el.clientHeight - pad, ((el.clientWidth - pad) * 16) / 9));
             setSize({ w: Math.round((h * 9) / 16), h: Math.round(h) });
         };
         const ro = new ResizeObserver(fit);

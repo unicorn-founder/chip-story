@@ -10,8 +10,12 @@
 // On the Free plan the plan card is the way to Pro: it says whether the one
 // free reel is still there to try (the backend's usage, lib/usage.ts, asked
 // once when the sidebar mounts) and goes to /checkout.
+//
+// Below 900px it's a drawer (globals.css): the top bar's menu button opens it
+// (SHELL_EVENTS.menu), and a tap outside, Escape or going to another page closes it.
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
@@ -44,6 +48,21 @@ const PROVIDER = { apple: 'Apple sign-in', google: 'Google sign-in', email: 'Ema
 
 export function Sidebar({ templates, viewer, plan }: SidebarProps) {
     const pathname = usePathname();
+    const [open, setOpen] = useState(false);
+    const [openedAt, setOpenedAt] = useState(pathname);
+    // Going to another page closes the drawer.
+    if (open && openedAt !== pathname) setOpen(false);
+    useEffect(() => {
+        const onMenu = () => { setOpenedAt(window.location.pathname); setOpen(true); };
+        window.addEventListener(SHELL_EVENTS.menu, onMenu);
+        return () => window.removeEventListener(SHELL_EVENTS.menu, onMenu);
+    }, []);
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open]);
     const items: { href: string; label: string; icon: IconName }[] = [
         { href: '/', label: 'Home', icon: 'home' },
         { href: '/reels', label: 'Reels', icon: 'film' },
@@ -57,9 +76,14 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
     const card = free && !plan.warn && usedUp(usage, 'export') ? { ...plan, title: 'Free · reel used', detail: 'Go Pro for unlimited reels without the watermark.' } : plan;
 
     return (
-        <aside className="sidebar" aria-label="Studio">
-            <Link href="/" style={{ padding: '0 8px 20px' }}><Wordmark /></Link>
-            <button type="button" className="btn btn-primary btn-block" onClick={() => fire(SHELL_EVENTS.upload)}>
+        <>
+        {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} aria-hidden /> : null}
+        <aside className={open ? 'sidebar open' : 'sidebar'} aria-label="Studio">
+            <div className="row" style={{ padding: '0 0 20px 8px' }}>
+                <Link href="/" className="grow"><Wordmark /></Link>
+                <button type="button" className="icon-btn only-compact" onClick={() => setOpen(false)} aria-label="Close menu"><Icon name="x" /></button>
+            </div>
+            <button type="button" className="btn btn-primary btn-block" onClick={() => { setOpen(false); fire(SHELL_EVENTS.upload); }}>
                 <Icon name="plus" /> New reel
             </button>
             <div style={{ height: 16 }} />
@@ -92,5 +116,6 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 </form>
             </div>
         </aside>
+        </>
     );
 }

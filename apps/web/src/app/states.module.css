@@ -29,3 +29,18 @@
 }
 .errorId code { font-family: var(--mono); color: var(--text); }
 .errorId button { font-size: 11px; }
+
+/* Phones: clear of the notch and the home indicator, and the two buttons
+ * stacked full width rather than squeezed side by side. */
+@media (max-width: 640px) {
+    .wrap {
+        padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .inner { width: 100%; }
+    .mark { margin-bottom: 24px; }
+    .title { font-size: 24px; line-height: 30px; }
+    .actions { flex-direction: column; align-self: stretch; }
+    .actions :global(.btn) { height: 48px; }
+    .errorId { flex-wrap: wrap; justify-content: center; max-width: 100%; }
+    .errorId code { overflow-wrap: anywhere; }
+}

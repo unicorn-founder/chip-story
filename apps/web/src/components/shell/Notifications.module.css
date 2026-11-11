@@ -1,0 +1,26 @@
+/* src/components/shell/Notifications.module.css — the bell's panel (Figma "Web · Notifications").
+ *
+ * At 1440 a 400-wide card hangs under the bell. On a phone 400 doesn't fit, so
+ * the panel rises from the bottom as a sheet over a scrim, above the tab bar,
+ * with a close button, like the dialogs (globals.css, "Phones and small tablets"). */
+
+.panel { position: absolute; right: 0; top: 48px; width: 400px; z-index: 40; box-shadow: 0 16px 48px rgba(17, 20, 42, 0.22); overflow: hidden; }
+.head { padding: 14px 18px 12px; }
+.scrim, .close { display: none; }
+
+@media (max-width: 640px) {
+    .scrim { display: block; position: fixed; inset: 0; z-index: 79; background: rgba(17, 20, 42, 0.45); animation: fade 120ms; }
+    .panel {
+        position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; z-index: 80;
+        max-height: calc(100dvh - max(24px, env(safe-area-inset-top))); overflow-y: auto; overscroll-behavior: contain;
+        border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom);
+        animation: rise 180ms ease-out;
+    }
+    .head { position: sticky; top: 0; z-index: 1; gap: 8px; padding: 10px 8px 8px 18px; background: var(--surface); }
+    .head :global(.link) { display: inline-flex; align-items: center; min-height: 40px; padding: 0 8px; }
+    .close { display: inline-grid; width: 40px; height: 40px; }
+    .foot { display: inline-flex; align-items: center; min-height: 40px; }
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { transform: translateY(24px); opacity: 0; } }

@@ -103,7 +103,44 @@
 .iconTile svg { width: 26px; height: 26px; }
 .muted { font-size: 13px; color: var(--text-3); }
 
+.compactBrand { display: none; }
+.breakAll { overflow-wrap: anywhere; }
+
+/* ---- In-app browser note (InAppNotice.tsx) ------------------------------------ */
+.inApp {
+    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-md);
+    background: var(--raised); border: 1px solid var(--border);
+}
+.inAppTitle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+.inAppTitle svg { width: 16px; height: 16px; flex: none; color: var(--accent-ink); }
+.inAppBody { font-size: 13px; line-height: 18px; color: var(--text-2); }
+.inAppActions { display: flex; align-items: center; gap: 8px; }
+.inAppHow { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--text); }
+.inAppHow b { font-weight: 600; }
+
 @media (max-width: 1023px) {
-    .split { grid-template-columns: 1fr; }
+    .split { grid-template-columns: minmax(0, 1fr); }
     .panel { display: none; }
+    /* The form first, from the top, with the wordmark above it. */
+    .side { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
+    .compactBrand { display: flex; width: 400px; max-width: 100%; }
+}
+
+/* Phones: edge to edge with a 16px gutter, clear of the notch and the home
+ * indicator, and every tap target at least 44px tall. */
+@media (max-width: 640px) {
+    .side {
+        justify-content: flex-start; gap: 20px;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .form { gap: 12px; }
+    .form :global(.input) { height: 48px; }
+    .cta { height: 48px; }
+    .head { padding-bottom: 4px; }
+    .switchLine { padding-top: 4px; }
+    .switchLine a { display: inline-block; padding: 8px 0; }
+    .tapLink { min-height: 44px; display: inline-flex; align-items: center; }
+    .mailButtons { flex-wrap: wrap; }
+    .mailButtons > :global(.btn) { flex: 1 1 140px; height: 44px; }
+    .inAppActions :global(.btn) { height: 40px; }
 }

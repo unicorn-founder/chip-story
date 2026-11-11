@@ -10,6 +10,8 @@ export const SHELL_EVENTS = {
     search: 'pc:search',
     /** Open the file picker for a new hand clip (components/studio/Uploader.tsx). */
     upload: 'pc:upload',
+    /** Open the sidebar as a drawer, below 900px (components/shell/Sidebar.tsx). */
+    menu: 'pc:menu',
 } as const;
 
 export function fire(name: (typeof SHELL_EVENTS)[keyof typeof SHELL_EVENTS]) {

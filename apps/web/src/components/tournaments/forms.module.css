@@ -65,3 +65,30 @@
 .summary { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: var(--r-md); background: var(--raised); }
 .summaryNums { display: flex; justify-content: space-between; align-items: flex-end; }
 .summaryNums :global(.num) { font-size: 26px; line-height: 31px; font-weight: 500; }
+
+/* ---- Compact and phone ------------------------------------------------------------
+ * Below 900 the side card goes under the form and stops sticking. On a phone
+ * the game types stack (their lines need the width); the three result choices
+ * stay side by side; the actions share the width. */
+
+@media (max-width: 900px) {
+    .layout, .single { grid-template-columns: minmax(0, 1fr); }
+    .side { position: static; }
+}
+
+@media (max-width: 640px) {
+    .back { min-height: 40px; }
+    .section, .side { padding: 18px 16px 20px; }
+    .choices { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .choices:has(> .choiceCenter) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .choiceCenter { padding: 14px 8px; }
+    /* !important: beats globals.css's 16px phone rule for fields (it's under :where). */
+    .bigInput { height: 60px; font-size: 28px !important; }
+    .chipHead, .chipRow { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1.3fr) 40px; gap: 8px; }
+    .chipRow :global(.icon-btn) { width: 40px; height: 40px; }
+    .actions { flex-wrap: wrap; }
+    .actions > :global(.btn-primary) { flex: 1 1 auto; }
+    .actions > :global(.grow) { display: none; }
+    .facts { padding: 18px 16px; }
+    .toggleRow :global(.switch)::before { content: ''; position: absolute; inset: -10px -4px; }
+}

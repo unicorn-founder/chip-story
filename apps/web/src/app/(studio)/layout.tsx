@@ -16,6 +16,7 @@ import { listReels } from '@/lib/data/reels';
 import { listEvents } from '@/lib/data/events';
 import { Sidebar, type SidebarPlan } from '@/components/shell/Sidebar';
 import { Topbar } from '@/components/shell/Topbar';
+import { MobileNav } from '@/components/shell/MobileNav';
 import { CommandPalette } from '@/components/shell/CommandPalette';
 import { SessionWatcher } from '@/components/shell/SessionWatcher';
 import { OfflineBanner } from '@/components/shell/OfflineBanner';
@@ -65,6 +66,7 @@ export default async function StudioLayout({ children }: { children: ReactNode }
                 <Topbar notes={notesFrom(plan, reels)} />
                 {children}
             </main>
+            <MobileNav />
             <Uploader events={events.filter((e) => !e.result).map((e) => ({ id: e.id, name: e.name }))} free={!isPro(plan)} />
             <CommandPalette
                 reels={reels.map((r) => ({ id: r.id, title: r.title, detail: r.status === 'ready' ? 'Reel' : 'Draft' }))}

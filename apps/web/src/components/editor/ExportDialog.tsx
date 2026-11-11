@@ -29,6 +29,7 @@ import { forgetUsage, usedUp, useUsage } from '@/lib/usage';
 import { GoProLink, UpgradeNote, UpgradePanel } from '@/components/ui/Upgrade';
 import { Cancelled, probeSound, renderOnServer, renderReel, sizeMb } from './export';
 import { layerName, type SafeIssue } from './safe';
+import { saveBlob } from './SaveVideo';
 import { targetLabel, type CardTarget } from './HandPanel';
 import type { EditorProfile } from './Editor';
 import type { Player } from './player';
@@ -138,10 +139,10 @@ export function ExportDialog({ open, onClose, reelId, title, demo, pro, online, 
             job.current = j;
             const rendered = await j.done;
             {
-                const url = URL.createObjectURL(rendered.blob);
+                // On a phone Save opens the share sheet (Save Video, or straight into TikTok); elsewhere it downloads.
                 toast({
                     kind: 'success', message: 'Rendered. Demo mode doesn’t save exports.',
-                    action: { label: 'Download', run: () => { const a = document.createElement('a'); a.href = url; a.download = `reel.${rendered.format.ext}`; a.click(); } },
+                    action: { label: 'Download', run: () => { void saveBlob(rendered.blob, `reel.${rendered.format.ext}`); } },
                 });
                 setPhase('check');
                 onClose();

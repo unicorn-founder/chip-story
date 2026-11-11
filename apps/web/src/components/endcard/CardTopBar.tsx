@@ -7,10 +7,15 @@
 // saved, the Ask bar, who the card is for — "Every reel ends on this card"
 // from Brand kit, Every reel / Just this reel from a reel — Preview, and Save.
 // Leaving with unsaved changes asks first.
+//
+// On a phone (below 900px) it keeps back, "End card" with whether it's saved
+// under it, a ··· menu with who the card is for and Preview, and Save; the
+// Ask bar gives way to the Ask tab (components/editor/phone.tsx).
 
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { PhoneMenu } from '@/components/editor/phone';
 import { useDictation } from './CardAsk';
 import type { Scope } from './model';
 import editor from '@/components/editor/editor.module.css';
@@ -76,15 +81,34 @@ export function CardTopBar({ back, crumbs, save, dirty, onAsk, askDisabled, scop
                 <button type="submit" className="icon-btn filled round" aria-label="Send" disabled={!!askDisabled || !ask.trim()}><Icon name="arrow-up" /></button>
             </form>
             <div className={editor.topActions}>
+                <PhoneMenu label="More: who it’s for, Preview">
+                    {(close) => (
+                        <>
+                            {fromReel ? (
+                                <>
+                                    <span className={editor.phoneMenuNote}>The change is for</span>
+                                    <button type="button" role="menuitemradio" aria-checked={scope === 'every'} className={editor.phoneMenuItem} onClick={() => { onScope('every'); close(); }}>
+                                        <Icon name={scope === 'every' ? 'check' : 'film'} />Every reel
+                                    </button>
+                                    <button type="button" role="menuitemradio" aria-checked={scope === 'reel'} className={editor.phoneMenuItem} onClick={() => { onScope('reel'); close(); }}>
+                                        <Icon name={scope === 'reel' ? 'check' : 'film'} />Just this reel
+                                    </button>
+                                </>
+                            ) : <span className={editor.phoneMenuNote}>Every reel ends on this card</span>}
+                            <span className={editor.phoneMenuSep} />
+                            <button type="button" role="menuitem" className={editor.phoneMenuItem} onClick={() => { close(); onPreview(); }}><Icon name="play" />Preview</button>
+                        </>
+                    )}
+                </PhoneMenu>
                 {fromReel ? (
-                    <div className={`seg ${styles.scopeSeg}`} role="group" aria-label="The change is for">
+                    <div className={`seg ${styles.scopeSeg} ${editor.wideOnly}`} role="group" aria-label="The change is for">
                         <button type="button" aria-pressed={scope === 'every'} onClick={() => onScope('every')} title="Changes your brand’s card, so every reel ends on it">Every reel</button>
                         <button type="button" aria-pressed={scope === 'reel'} onClick={() => onScope('reel')} title="Copies your card into this reel and changes it there">Just this reel</button>
                     </div>
                 ) : (
-                    <span className={styles.scopePill}>Every reel ends on this card</span>
+                    <span className={`${styles.scopePill} ${editor.wideOnly}`}>Every reel ends on this card</span>
                 )}
-                <button type="button" className="btn btn-secondary" onClick={onPreview}><Icon name="play" />Preview</button>
+                <button type="button" className={`btn btn-secondary ${editor.wideOnly}`} onClick={onPreview}><Icon name="play" />Preview</button>
                 <button type="button" className="btn btn-primary" onClick={onSave} disabled={save.kind === 'saving'}>
                     {save.kind === 'saving' ? <><span className="spinner" />Saving</> : 'Save'}
                 </button>

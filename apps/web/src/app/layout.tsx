@@ -19,7 +19,8 @@ export const metadata: Metadata = {
     description: 'The creator studio for every poker player: hand reels, hooks and captions, ready to post.',
 };
 
-export const viewport: Viewport = { themeColor: '#F5F6FA', colorScheme: 'light' };
+// viewportFit cover: the shell pads itself with env(safe-area-inset-*) on phones with a notch.
+export const viewport: Viewport = { themeColor: '#F5F6FA', colorScheme: 'light', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
     return (

@@ -26,3 +26,19 @@
 
 .stage { flex: 1; display: grid; place-items: center; border-radius: var(--r-md); background: var(--sunken); padding: 20px; min-height: 0; }
 .stageCard { width: 240px; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-2); }
+
+/* Phones: the sheet takes the screen. The result (with Close) sits on top and
+ * scrolls within half of it; the chat fills the rest, composer at the bottom
+ * where the thumb is. The end card shrinks to fit beside nothing. */
+@media (max-width: 640px) {
+    .split {
+        grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+        height: calc(100dvh - max(24px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+    }
+    .side { order: -1; max-height: 48dvh; gap: 12px; padding: 14px 12px 14px 16px; border-left: 0; border-bottom: 1px solid var(--border); }
+    .side > footer { flex-wrap: wrap; }
+    .chat { padding: 14px 16px 16px; }
+    .pieces { gap: 8px; }
+    .stage { padding: 12px; }
+    .stageCard { width: 112px; }
+}

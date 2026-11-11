@@ -23,3 +23,15 @@
     .steps { display: none; }
     .bar { grid-template-columns: 1fr auto; }
 }
+
+/* Phones: clear of the notch, a 16px gutter, and the email gives way (ellipsis)
+ * before the wordmark or Sign out do. */
+@media (max-width: 640px) {
+    .bar {
+        grid-template-columns: auto minmax(0, 1fr); gap: 12px;
+        height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+    }
+    .who { gap: 10px; }
+    .email { font-size: 13px; }
+    .who button { min-height: 44px; white-space: nowrap; }
+}

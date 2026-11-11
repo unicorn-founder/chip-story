@@ -50,3 +50,23 @@
 .ghosts span:nth-child(1) { left: 0; transform: rotate(-4deg); }
 .ghosts span:nth-child(2) { left: 50px; top: 0; width: 70px; z-index: 1; }
 .ghosts span:nth-child(3) { left: 104px; transform: rotate(5deg); width: 62px; }
+
+/* ---- Compact and phone ----------------------------------------------------------
+ * Below 900 the two rows stack (the 370 column won't fit beside anything), the
+ * reels go three across, and on a phone two across. Five reels in two columns
+ * leaves one alone on the last row, so a phone shows four. */
+
+@media (max-width: 900px) {
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .reels { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+}
+
+@media (max-width: 640px) {
+    .sectionHead { flex-wrap: wrap; row-gap: 8px; }
+    .live { padding: 18px 16px; }
+    .big { font-size: 30px; line-height: 36px; }
+    .reels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+    .reels > :nth-child(5) { display: none; }
+    .firstReels { flex-direction: column; align-items: flex-start; gap: 20px; padding: 24px 20px; }
+    .ghosts { align-self: center; }
+}

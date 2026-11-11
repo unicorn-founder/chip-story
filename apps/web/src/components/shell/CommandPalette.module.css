@@ -40,3 +40,20 @@
 }
 
 @keyframes fade { from { opacity: 0; } }
+
+.cancel { display: none; }
+
+/* Phones: nearly full screen, pinned to the top so the keyboard doesn't cover
+ * the results; no key hints (there are no keys), and esc becomes Cancel. */
+@media (max-width: 640px) {
+    .scrim { padding: max(8px, env(safe-area-inset-top)) 8px 8px; }
+    .panel { width: 100%; max-height: calc(100dvh - max(8px, env(safe-area-inset-top)) - 8px); }
+    .inputRow { height: 56px; gap: 10px; padding: 0 6px 0 16px; }
+    .close { height: 40px; padding: 0 10px; background: none; font-family: var(--sans); font-size: 15px; font-weight: 600; color: var(--accent-ink); }
+    .cancel { display: inline; }
+    .results { padding: 4px 6px 8px; }
+    .foot { display: none; }
+}
+@media (hover: none) {
+    .enter { display: none; }
+}

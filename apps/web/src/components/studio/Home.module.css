@@ -26,3 +26,21 @@
 .barFill[data-empty] { height: 8px; background: var(--raised); }
 .barDay { font-family: var(--mono); font-size: 10px; color: var(--text-3); }
 .barDay[data-today] { color: var(--text); font-weight: 600; }
+
+/* ---- Phones ----------------------------------------------------------------------
+ * A queue row doesn't fit on one line at 360: the clip and its title keep the
+ * first line, and the hands, the pill and what to do next wrap under them —
+ * hands on the left, the pill and button on the right. */
+
+@media (max-width: 640px) {
+    .qrow { flex-wrap: wrap; gap: 10px; padding: 14px 12px 14px 16px; }
+    .qrow > :global(.grow) { flex-basis: calc(100% - 56px); }
+    .hands { margin-right: auto; gap: 3px; }
+    .hands :global(.pcard) { width: 22px; height: 31px; font-size: 11px; }
+    .hands :global(.pcard .suit) { font-size: 10px; }
+    .vs { margin: 0 2px; }
+    .qrow > :global(.grow) + :global(.badge) { margin-right: auto; }
+    .qrow > :global(.btn) { height: 40px; }
+    .qclip { width: 44px; height: 56px; }
+    .rhythm { padding: 18px 16px; }
+}

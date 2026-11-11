@@ -17,6 +17,11 @@
 // button, not autosave: for every reel it writes the brand (the design and
 // its look), for just this reel the reel's own copy (../../app/(editor)/end-card/actions.ts).
 // Leaving with unsaved changes asks first. Demo mode never saves.
+//
+// On a phone (below 900px) it stacks as the reel editor does (components/
+// editor/phone.tsx): the card, a strip with play and undo, then the tabs Ask,
+// Tools, Timeline and Layer. Selecting something opens Layer, except over the
+// timeline; with nothing selected Layer lists everything on the card.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
@@ -29,14 +34,15 @@ import { saveEndCard } from '@/app/(editor)/end-card/actions';
 import { useHistory } from '@/components/editor/history';
 import { SIZE_VAR, Splitter, usePanelSizes } from '@/components/editor/Splitter';
 import { RightSplit } from '@/components/editor/RightSplit';
+import { PhoneLayerBack, PhoneLayerList, PhoneStrip, PhoneTabs, useCompact, type PhoneTab } from '@/components/editor/phone';
 import { CardSound } from './audio';
-import { CardClock } from './clock';
+import { CardClock, useClockPlaying, useClockTime } from './clock';
 import { CardRail, type CardTool } from './CardRail';
 import { CardTopBar, type SaveState } from './CardTopBar';
 import { CardStage, type LayerTools } from './CardStage';
 import { CardInspector } from './CardInspector';
 import { CardAskPanel, useCardAsk } from './CardAsk';
-import { CardTimeline, lanesOf } from './CardTimeline';
+import { cardStops, CardTimeline, lanesOf, type Lane } from './CardTimeline';
 import { CardPreview } from './CardPreview';
 import { LayoutPanel, type LayoutTab } from './LayoutPanel';
 import { AnimatePanel } from './AnimatePanel';
@@ -143,6 +149,18 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
     const [safeArea, setSafeArea] = useState<SafeArea>('tiktok');
     const [focusText, setFocusText] = useState(0);
     const parts = useMemo(() => shownParts(state), [state]);
+    // ── On a phone ────────────────────────────────────────────────
+    const compact = useCompact();
+    const [phoneTab, setPhoneTab] = useState<PhoneTab>('tools');
+    /** Opens a tool's panel, and on a phone the Tools tab it's in. */
+    const openTool = (t: CardTool) => { setTool(t); setPhoneTab('tools'); };
+    // Something newly selected opens the Layer tab with its settings — but not over the timeline, where a tap selects a bar to drag it.
+    const selectionKey = group.length > 1 ? group.join() : selected;
+    const [seenSelection, setSeenSelection] = useState(selectionKey);
+    if (seenSelection !== selectionKey) {
+        setSeenSelection(selectionKey);
+        if (selectionKey && compact && phoneTab !== 'timeline') setPhoneTab('layer');
+    }
     const names = useMemo(() => Object.fromEntries((['avatar', 'handle', 'cta', 'line'] as CardElement[]).map((k) => [k, partLabel(k, state.look, handle)])) as Record<CardElement, string>, [state.look, handle]);
 
     // ── Panel sizes ───────────────────────────────────────────────
@@ -253,7 +271,7 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
         left = (
             <LayoutPanel
                 tab={layoutTab} onTab={setLayoutTab} state={state} profile={profile} kits={kits} video={video} hasClip={hasClip}
-                onEdit={edit} onBegin={begin} onEnd={end} onDescribe={describe} onStyleTool={() => setTool('style')}
+                onEdit={edit} onBegin={begin} onEnd={end} onDescribe={describe} onStyleTool={() => openTool('style')}
             />
         );
     } else if (tool === 'animate') {
@@ -292,18 +310,26 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
         <CardInspector
             state={state} selected={selected} names={names} kits={kits} hasClip={hasClip} focusText={focusText}
             onEdit={edit} onBegin={begin} onEnd={end} onSelect={select}
-            onDuplicate={duplicateSelected} onDelete={deleteSelected} onDescribe={describe} onStyleTool={() => setTool('style')}
+            onDuplicate={duplicateSelected} onDelete={deleteSelected} onDescribe={describe} onStyleTool={() => openTool('style')}
         />
     );
 
     const extra = isExtra(selected) ? d.extras.find((x) => `extra:${x.id}` === selected) : undefined;
     const tools: LayerTools | null = isPart(selected) || extra ? {
-        text: extra?.kind === 'text' || selected === 'cta' || selected === 'line' ? () => setFocusText((n) => n + 1) : undefined,
-        style: () => setTool('style'),
+        text: extra?.kind === 'text' || selected === 'cta' || selected === 'line' ? () => { setFocusText((n) => n + 1); setPhoneTab('layer'); } : undefined,
+        style: () => openTool('style'),
         duplicate: extra ? duplicateSelected : undefined,
         remove: deleteSelected,
     } : null;
     const lanes = lanesOf(d, parts, names, backgroundLabel(state, kits, hasClip));
+    const inspectLabel = group.length > 1 ? `${group.length} layers` : selected === 'bg' ? 'Background' : selected === 'music' ? 'Music' : isSound(selected) ? 'Sound' : selected ? groupName(selected) : '';
+    /** Something picked from the Layer tab's list: selected, and the playhead moved to where it shows. */
+    const pickLayer = (id: string) => {
+        const b = lanes.flatMap((l) => l.bars).find((x) => x.id === id);
+        if (!b) return;
+        select(b.id);
+        if (clock.t < b.from) clock.seek(Math.min(d.duration, b.from + 0.5));
+    };
     const back = reel ? { href: `/reels/${reel.id}/edit`, label: 'Back to the reel' } : { href: '/brand', label: 'Back to Brand kit' };
     const crumbs = reel ? [{ label: reel.title || 'Your reel', href: back.href }, { label: 'End card' }] : [{ label: 'Brand kit', href: '/brand' }, { label: 'End card' }];
 
@@ -318,9 +344,11 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 onPreview={() => { setPreviewOpen(true); clock.seek(0); clock.play(); }}
                 onSave={() => void save()}
             />
-            <div ref={bodyRef} className={editor.body} style={bodyStyle}>
-                <CardRail tool={tool} onTool={setTool} />
-                <aside className={editor.left}>{left}</aside>
+            <div ref={bodyRef} className={editor.body} style={bodyStyle} data-tab={phoneTab}>
+                <div className={editor.toolsPane}>
+                    <CardRail tool={tool} onTool={setTool} />
+                    <aside className={editor.left}>{left}</aside>
+                </div>
                 <CardStage
                     clock={clock} profile={profile} design={d} video={video} safeArea={safeArea} onSafeArea={setSafeArea}
                     selected={selected} onSelect={select} group={group} onGroup={selectGroup} onBegin={begin} onEnd={end}
@@ -338,8 +366,8 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 />
                 <aside className={editor.right}>
                     <RightSplit
-                        top={inspecting ? right : null}
-                        topLabel={group.length > 1 ? `${group.length} layers` : selected === 'bg' ? 'Background' : selected === 'music' ? 'Music' : isSound(selected) ? 'Sound' : selected ? groupName(selected) : ''}
+                        top={inspecting && !compact ? right : null}
+                        topLabel={inspectLabel}
                         bottom={<CardAskPanel ask={ask} disabled={askDisabled} />}
                     />
                 </aside>
@@ -353,8 +381,48 @@ export function EndCardEditor({ brand, look, brandDesign, reelDesign, reel, init
                 <Splitter edge="left" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
                 <Splitter edge="right" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
                 <Splitter edge="timeline" sizes={sizes} body={bodyRef} storageKey={SIZES_KEY} />
+                {/* A phone's strip, tabs and Layer tab; hidden on a desktop (editor.module.css). */}
+                <CardStrip clock={clock} duration={d.duration} lanes={lanes} onUndo={undo} onRedo={redo} canUndo={history.canUndo} canRedo={history.canRedo} />
+                <PhoneTabs tab={phoneTab} onTab={setPhoneTab} marked={inspecting} />
+                {compact ? (
+                    <aside className={editor.layerPane} aria-label="Layer">
+                        {inspecting ? (
+                            <>
+                                <PhoneLayerBack label={inspectLabel} onBack={() => setSelected(null)} />
+                                {right}
+                            </>
+                        ) : (
+                            <PhoneLayerList
+                                layers={lanes.flatMap((l) => l.bars.map((b) => ({
+                                    id: b.id as string, icon: b.tone === 'audio' ? 'music' as const : b.tone === 'bg' ? 'image' as const : l.label === 'Text' ? 'type' as const : 'user' as const,
+                                    name: l.label, detail: b.label,
+                                })))}
+                                empty="Nothing on the card yet."
+                                onPick={pickLayer}
+                            />
+                        )}
+                    </aside>
+                ) : null}
             </div>
             <CardPreview open={previewOpen} onClose={() => { setPreviewOpen(false); clock.pause(); }} clock={clock} profile={profile} design={d} video={video} />
         </div>
+    );
+}
+
+/** The phone's strip, reading the card's clock itself so only it re-renders while the card plays. */
+function CardStrip({ clock, duration, lanes, onUndo, onRedo, canUndo, canRedo }: {
+    clock: CardClock; duration: number; lanes: Lane[];
+    onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean;
+}) {
+    const t = useClockTime(clock);
+    const playing = useClockPlaying(clock);
+    const stops = cardStops(lanes, duration);
+    return (
+        <PhoneStrip
+            t={t} total={duration} playing={playing} onToggle={() => clock.toggle()}
+            onPrev={() => clock.seek([...stops].reverse().find((s) => s < clock.t - 0.1) ?? 0)}
+            onNext={() => { const s = stops.find((v) => v > clock.t + 0.05); if (s != null) clock.seek(s); }}
+            onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
+        />
     );
 }

@@ -33,3 +33,11 @@
 .field::placeholder { color: var(--text-3); }
 .composer :global(.icon-btn) { width: 32px; height: 32px; }
 .composer :global(.icon-btn):disabled { opacity: 0.4; cursor: default; }
+
+/* Phones: a narrower thread, so the user's bubbles may run wider; a bigger send button. */
+@media (max-width: 640px) {
+    .user .bubble { max-width: 82%; }
+    .chips { padding-left: 0; }
+    .composer { height: 48px; }
+    .composer :global(.icon-btn) { width: 38px; height: 38px; }
+}

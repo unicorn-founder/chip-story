@@ -6,8 +6,13 @@
 // Players, Text, Overlay, Media, Audio, Stamp, End card and Style, then Auto
 // and Safe area apart at the bottom. Each tool opens its panel; Safe area
 // counts the layers that run into a platform's UI.
+//
+// On a phone it's a row of chips over the tool's panel, in the Tools tab
+// (phone.tsx), scrolled to keep the chosen tool in view.
 
+import { useRef } from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { useRevealPressed } from './phone';
 import styles from './editor.module.css';
 
 export type Tool = 'hand' | 'action' | 'players' | 'text' | 'overlay' | 'media' | 'audio' | 'stamp' | 'endcard' | 'style' | 'auto' | 'safe';
@@ -26,6 +31,8 @@ const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
 ];
 
 export function ToolRail({ tool, onTool, safeCount }: { tool: Tool; onTool: (t: Tool) => void; safeCount: number }) {
+    const nav = useRef<HTMLElement>(null);
+    useRevealPressed(nav, tool);
     const item = (t: { id: Tool; label: string; icon: IconName }, badge?: number) => (
         <button key={t.id} type="button" className={styles.tool} aria-pressed={tool === t.id} onClick={() => onTool(t.id)}>
             <span className={styles.toolIcon}>
@@ -36,7 +43,7 @@ export function ToolRail({ tool, onTool, safeCount }: { tool: Tool; onTool: (t: 
         </button>
     );
     return (
-        <nav className={styles.rail} aria-label="Tools">
+        <nav className={styles.rail} ref={nav} aria-label="Tools">
             {TOOLS.map((t) => item(t))}
             <span className="grow" />
             {item({ id: 'auto', label: 'Auto', icon: 'wand' })}

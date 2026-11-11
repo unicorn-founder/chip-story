@@ -53,3 +53,45 @@
     .body { grid-template-columns: minmax(0, 1fr); }
     .nav { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* ---- Phones ------------------------------------------------------------------------
+ * The section list becomes a strip that scrolls sideways, edge to edge. A row
+ * keeps its title and detail on the left and small controls (a switch, "In
+ * use", Edit) on the right; a button with a longer label wraps under the words,
+ * lined up with them. The notification switches get a 40px target. */
+
+@media (max-width: 640px) {
+    .nav {
+        flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; gap: 4px;
+        scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    .nav::-webkit-scrollbar { display: none; }
+    .nav :global(.nav-item) { flex: none; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; }
+    .nav :global(.nav-item) svg { width: 18px; height: 18px; }
+    .nav :global(.nav-item)[aria-current='location'] { border-color: transparent; }
+
+    .section { padding: 18px 16px 6px; scroll-margin-top: 12px; }
+    .head { flex-wrap: wrap; }
+    .row { flex-wrap: wrap; column-gap: 12px; row-gap: 10px; }
+    .rowText { flex: 1 1 160px; }
+    .rowIcon ~ .rowText ~ :global(.btn), .rowIcon ~ .rowText ~ form, :global(.logo) ~ .rowText ~ :global(.btn) { margin-left: 48px; }
+    .row > :global(.btn), .row > form :global(.btn), .footRow :global(.btn), .planRow :global(.btn) { height: 40px; }
+    .row > :global(.link) { display: inline-flex; align-items: center; min-height: 40px; padding: 0 4px; margin-right: -4px; }
+    .inline { flex-wrap: wrap; }
+    .inline :global(.input) { flex: 1 1 100%; height: 44px; }
+    .inline :global(.btn) { height: 40px; }
+
+    .planRow { flex-wrap: wrap; row-gap: 12px; }
+    .planRow > :global(.grow) { flex: 1 1 180px; }
+    .planRow > :global(.btn) { margin-left: 60px; }
+    .planName { flex-wrap: wrap; row-gap: 4px; }
+    .planName :global(.badge) { white-space: nowrap; }
+    .footRow { flex-wrap: wrap; }
+    .footRow p { flex-basis: 100%; }
+
+    .colHead, .cells { gap: 6px; }
+    .colHead span, .cell { width: 52px; }
+    .cell :global(.switch)::before { content: ''; position: absolute; inset: -10px -8px; }
+    .select { height: 40px; }
+    .dialogBody { padding: 4px 16px 20px; }
+}

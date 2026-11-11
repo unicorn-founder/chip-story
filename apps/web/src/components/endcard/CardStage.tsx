@@ -26,6 +26,7 @@ import type { SafeArea } from '@/lib/reel/types';
 import { isPart, placeFromDrag, type Selection } from './model';
 import type { CardClock } from './clock';
 import { clampMove, paintOutlines, rectOf, toggles, touching, union } from '@/components/editor/marquee';
+import { stageRoom } from '@/components/editor/phone';
 import editor from '@/components/editor/editor.module.css';
 import styles from './endcard.module.css';
 
@@ -83,7 +84,8 @@ export function CardStage({ clock, profile, design, video, safeArea, onSafeArea,
         const el = area.current;
         if (!el) return;
         const measure = () => {
-            const h = Math.max(200, Math.min(el.clientHeight - 32, ((el.clientWidth - 32) * 16) / 9));
+            const { pad, min } = stageRoom();
+            const h = Math.max(min, Math.min(el.clientHeight - pad, ((el.clientWidth - pad) * 16) / 9));
             setFit({ w: Math.round((h * 9) / 16), h: Math.round(h) });
         };
         const ro = new ResizeObserver(measure);

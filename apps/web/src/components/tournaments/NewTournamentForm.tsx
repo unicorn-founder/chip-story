@@ -155,7 +155,7 @@ export function NewTournamentForm({ past, defaultCurrency }: { past: boolean; de
                 <div className="stack gap-10">
                     <span className="overline muted">Looks right?</span>
                     <div><span className="badge">{GAME_LABEL[gameType]}</span></div>
-                    <div className={`h-3 ${name.trim() ? '' : 'text-3'}`}>{name.trim() || 'Name it on the left'}</div>
+                    <div className={`h-3 ${name.trim() ? '' : 'text-3'}`}>{name.trim() || <><span className="hide-compact">Name it on the left</span><span className="only-compact">Name it above</span></>}</div>
                     <span className={styles.info}>{[location.trim(), day ? shortDay(day) : null].filter(Boolean).join(' · ') || 'Where and when'}</span>
                 </div>
 

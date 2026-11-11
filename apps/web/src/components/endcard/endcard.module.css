@@ -242,3 +242,23 @@ button.sourceRow:hover { background: var(--raised); }
     font-family: inherit; color: var(--text);
 }
 .chatInput textarea::placeholder { color: var(--text-3); }
+
+/* ---- Phones and small tablets -------------------------------------------------
+ *
+ * Below 900px the end card editor stacks like the reel editor (components/
+ * editor/phone.tsx and editor.module.css); this grows the end card's own small
+ * controls for a finger and narrows its timeline labels to match.
+ */
+
+@media (max-width: 900px) {
+    .tlLabel { width: 72px; font-size: 11.5px; }
+    .chip { padding: 8px 12px; }
+    .fxPlay { width: 32px; height: 32px; }
+    .fxName { padding: 8px 10px 8px 5px; }
+    .musicPlay { width: 40px; height: 40px; }
+    .customSwatch { width: 32px; height: 32px; }
+    .describe { height: 48px; }
+    .layerBar button { width: 36px; height: 36px; }
+    .layerRow :global(.icon-btn) { width: 40px; height: 40px; }
+    .layoutGrid { grid-template-columns: repeat(auto-fill, 72px); justify-content: space-between; }
+}

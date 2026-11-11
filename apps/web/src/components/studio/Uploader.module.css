@@ -87,3 +87,31 @@
     background: var(--accent-soft); color: var(--accent-ink); font-family: var(--mono); font-size: 10px; font-weight: 500;
 }
 .formats { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-left: 8px; }
+
+/* ---- Compact and phone ------------------------------------------------------------
+ * Below 900 the floating panel spans the width and sits above the tab bar; the
+ * drop zone tightens up, and on a phone its tile moves above the words. Phones
+ * can't drag a file in, so the zone reads as a button to choose one. */
+
+@media (max-width: 900px) {
+    .panel {
+        left: 12px; right: 12px; width: auto; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 12px);
+        max-height: calc(100dvh - var(--tabbar) - env(safe-area-inset-bottom) - max(24px, env(safe-area-inset-top)) - 12px);
+    }
+}
+
+.onPhone { display: none; }
+
+@media (max-width: 640px) {
+    .onPhone { display: inline; }
+    .zone { padding: 20px 16px; gap: 14px; }
+    .zoneBody { flex-direction: column; gap: 14px; }
+    .zoneTile { width: 48px; height: 48px; }
+    .zoneTitle { font-size: 22px; line-height: 28px; }
+    .choose { width: 100%; height: 48px; }
+    .formats { flex-basis: 100%; margin-left: 0; }
+    .dropTitle { font-size: 24px; line-height: 30px; }
+    /* A finished clip's buttons wrap under its name rather than squeeze it to nothing. */
+    .job { flex-wrap: wrap; row-gap: 8px; padding: 10px; }
+    .job > :global(.grow) { flex-basis: 160px; }
+}

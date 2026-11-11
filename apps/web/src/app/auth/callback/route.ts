@@ -9,28 +9,27 @@
 // localhost, Vercel previews and app.pokercreator.ai — as long as each origin's
 // /auth/callback is in the App project's Redirect URLs (README.md).
 //
-// A new account counts as a Sign Up here (lib/analytics.ts), whichever way it
-// came: an email link confirms it just now, or Apple or Google created it just
-// now. A password-reset link or a returning sign-in is neither.
+// A new account counts as a Sign Up here (lib/analytics.ts, sign-up-method.ts),
+// whichever way it came: an email link confirms it just now, or Apple or Google
+// created it just now. A password-reset link or a returning sign-in is neither.
+//
+// The code is PKCE: exchanging it needs the code verifier @supabase/ssr stored
+// in a cookie in the browser where sign-up (or sign-in) started. Sign up inside
+// TikTok's web view, tap the link in the Mail app, and it opens in Safari, which
+// has no verifier, so the exchange fails with pkce_code_verifier_not_found. By
+// then Supabase has already confirmed the email (its /verify does that before
+// redirecting here with the code), so that case goes to sign-in with "your
+// email is confirmed" rather than a dead end. (There is no user to look at, so
+// no Sign Up is counted for it.) /auth/confirm is the fix that signs them
+// straight in, in any browser; it needs a Supabase email template change,
+// written down in /auth/confirm/route.ts.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import type { User } from '@supabase/supabase-js';
 import { safeNextPath } from '@/lib/safe-redirect';
 import { NEXT_COOKIE, clearNextCookie } from '@/lib/next-cookie';
 import { trackServer } from '@/lib/analytics-server';
-import type { AnalyticsEvents } from '@/lib/analytics';
-
-/** How recent "just now" is: the exchange happens seconds after the account is made or confirmed. */
-const NEW_ACCOUNT_MS = 5 * 60_000;
-
-function signUpMethod(user: User): AnalyticsEvents['Sign Up']['method'] | null {
-    const recent = (at: string | null | undefined) => !!at && Date.now() - Date.parse(at) < NEW_ACCOUNT_MS;
-    const provider = user.app_metadata.provider;
-    if (provider === 'email') return recent(user.email_confirmed_at) ? 'email' : null;
-    if (!recent(user.created_at)) return null;
-    return provider === 'apple' || provider === 'google' ? provider : 'other';
-}
+import { signUpMethod } from '../sign-up-method';
 
 export const runtime = 'nodejs';
 
@@ -40,7 +39,10 @@ export async function GET(request: NextRequest) {
     const next = safeNextPath(request.cookies.get(NEXT_COOKIE)?.value ?? searchParams.get('next'));
 
     if (!code) {
-        return NextResponse.redirect(`${origin}/login?error=missing_code`);
+        // Supabase comes back with ?error_code=otp_expired when the email link
+        // was too old or already used (a mail scanner may have opened it first).
+        const expired = searchParams.get('error_code') === 'otp_expired';
+        return NextResponse.redirect(`${origin}/login?error=${expired ? 'link_expired' : 'missing_code'}`);
     }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -68,6 +70,11 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
+        if (error.code === 'pkce_code_verifier_not_found') {
+            console.warn('[web] code exchange without a verifier: link opened in another browser');
+            const login = `${origin}/login?notice=other_browser${next === '/' ? '' : `&next=${encodeURIComponent(next)}`}`;
+            return NextResponse.redirect(login);
+        }
         console.error('[web] code exchange failed', error);
         return NextResponse.redirect(`${origin}/login?error=exchange_failed`);
     }

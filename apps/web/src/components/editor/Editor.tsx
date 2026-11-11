@@ -36,11 +36,17 @@
 // export, so the stage, the preview and the export dialog show what comes out),
 // Ask can't turn it off, new style kits are Pro, and the export dialog spends
 // the one free export or offers Pro.
+//
+// On a phone (below 900px) the same parts stack instead (phone.tsx): the reel,
+// a strip with play and undo, then the tabs Ask, Tools (the rail and its
+// panel), Timeline and Layer. Selecting something opens Layer, unless the
+// timeline is showing, where a tap on a bar selects it to drag; with nothing
+// selected Layer lists every layer to pick one.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui/client';
 import { Icon, type IconName } from '@/components/ui/Icon';
-import { firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
+import { clockTenths, firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
 import { clipLength, reelLength, type RenderProfile } from '@/lib/reel/render';
 import { withEquity, type ChatProfile, type ReelLooks } from '@/lib/reel/chat';
 import type { CardCode, ReadResult, ReelDoc, ReelDraft, ReelLayer, ReelStatus, SafeArea } from '@/lib/reel/types';
@@ -51,7 +57,7 @@ import { autoSounds, sameSounds, soundLevelOf, withSounds } from '@/lib/reel/aut
 import { densityOf } from '@/lib/reel/density';
 import { measureLoudness } from '@/lib/reel/loudness';
 import { saveReel, pollReel } from '@/app/(editor)/actions';
-import { Player } from './player';
+import { Player, usePlaying, useTime } from './player';
 import { useHistory } from './history';
 import { layerName, safeIssues, type SafeIssue } from './safe';
 import { TopBar } from './TopBar';
@@ -70,7 +76,8 @@ import { Stage } from './Stage';
 import { Inspector } from './Inspector';
 import { AskPanel, useAsk } from './AskPanel';
 import { RightSplit } from './RightSplit';
-import { Timeline } from './Timeline';
+import { stopAfter, stopBefore, streetStops, Timeline } from './Timeline';
+import { PhoneLayerBack, PhoneLayerList, PhoneStrip, PhoneTabs, useCompact, type PhoneTab } from './phone';
 import { CardPicker } from './CardPicker';
 import { ExportDialog } from './ExportDialog';
 import { Preview } from './Preview';
@@ -182,6 +189,20 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const [exportOpen, setExportOpen] = useState(false);
     const [rendering, setRendering] = useState<number | null>(null);
     const [previewOpen, setPreviewOpen] = useState(false);
+
+    // ── On a phone ────────────────────────────────────────────────
+    const compact = useCompact();
+    // A reel still being read, or with a card to check, opens on the Hand panel; a ready one on Ask.
+    const [phoneTab, setPhoneTab] = useState<PhoneTab>(() => (status === 'needs_check' || status === 'uploading' || status === 'reading' || (status === 'failed' && !draft.read) ? 'tools' : 'ask'));
+    /** Opens a tool's panel, and on a phone the Tools tab it's in. */
+    const openTool = (t: Tool) => { setTool(t); setPhoneTab('tools'); };
+    // Something newly selected opens the Layer tab with its settings — but not over the timeline, where a tap selects a bar to drag it.
+    const selectionKey = group.length > 1 ? group.join() : selected;
+    const [seenSelection, setSeenSelection] = useState(selectionKey);
+    if (seenSelection !== selectionKey) {
+        setSeenSelection(selectionKey);
+        if (selectionKey && compact && phoneTab !== 'timeline') setPhoneTab('layer');
+    }
 
     // ── Panel sizes ───────────────────────────────────────────────
     const bodyRef = useRef<HTMLDivElement>(null);
@@ -562,8 +583,17 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
         left = <SafePanel safeArea={doc.safeArea} onSafeArea={setSafeArea} issues={issues} onFix={fixIssue} onSelect={(id) => { setSelected(id); }} />;
     }
 
-    // The right column is Ask; what's selected gets its top half.
+    // The right column is Ask; what's selected gets its top half (on a phone, the Layer tab).
     const inspecting = !!selectedLayer || group.length > 1;
+    const inspectLabel = group.length > 1 ? `${group.length} layers` : selectedLayer ? (selectedLayer.id === doc.hookId ? 'Hook' : layerName(selectedLayer)) : '';
+    const stops = [...new Set([0, ...streetStops(read, doc.endCard, clip).map((m) => m.t)])].sort((a, b) => a - b);
+    /** A layer picked from the Layer tab's list: selected, and the playhead moved to where it shows. */
+    const pickLayer = (id: string) => {
+        const l = doc.layers.find((x) => x.id === id);
+        if (!l) return;
+        setSelected(id);
+        if (player.t < l.from || player.t > l.until) player.seek(Math.min(l.until, l.from + 0.05));
+    };
     let right = null;
     if (group.length > 1) {
         right = (
@@ -612,9 +642,11 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
                 onPreview={() => { setPreviewOpen(true); player.seek(0); player.play(); }}
                 onExport={() => setExportOpen(true)} exportDisabled={!editable} rendering={rendering}
             />
-            <div ref={bodyRef} className={styles.body} style={bodyStyle}>
-                <ToolRail tool={tool} onTool={setTool} safeCount={issues.length} />
-                <aside className={styles.left}>{left}</aside>
+            <div ref={bodyRef} className={styles.body} style={bodyStyle} data-tab={phoneTab}>
+                <div className={styles.toolsPane}>
+                    <ToolRail tool={tool} onTool={setTool} safeCount={issues.length} />
+                    <aside className={styles.left}>{left}</aside>
+                </div>
                 <Stage
                     player={player} draft={renderDraft} profile={renderProfile} safeArea={doc.safeArea} onSafeArea={setSafeArea}
                     mode={mode} selected={selected} onSelect={setSelected} group={group} onGroup={selectGroup}
@@ -625,8 +657,8 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
                 />
                 <aside className={styles.right}>
                     <RightSplit
-                        top={inspecting ? right : null}
-                        topLabel={group.length > 1 ? `${group.length} layers` : selectedLayer ? (selectedLayer.id === doc.hookId ? 'Hook' : layerName(selectedLayer)) : ''}
+                        top={inspecting && !compact ? right : null}
+                        topLabel={inspectLabel}
                         bottom={<AskPanel ask={ask} disabled={!editable ? (mode === 'failed' ? 'Ask opens once the hand is read' : 'Ask opens once the cards are in') : !online ? 'Ask waits until you’re back online' : null} />}
                     />
                 </aside>
@@ -634,7 +666,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}
                     selected={selected} group={group} onSelect={setSelected} soundLevel={soundLevel}
                     onTiming={(id, from, until) => updateLayer(id, { from, until })}
-                    onSoundTrim={trimSound} onClipSound={() => setTool('audio')}
+                    onSoundTrim={trimSound} onClipSound={() => openTool('audio')}
                     onBegin={begin} onEnd={end}
                     onSplit={() => selected && splitLayer(selected)}
                     onDuplicate={() => selected && duplicateLayer(selected)}
@@ -644,6 +676,28 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
                 <Splitter edge="left" sizes={sizes} body={bodyRef} />
                 <Splitter edge="right" sizes={sizes} body={bodyRef} />
                 <Splitter edge="timeline" sizes={sizes} body={bodyRef} />
+                {/* A phone's strip, tabs and Layer tab; hidden on a desktop (editor.module.css). */}
+                <ReelStrip
+                    player={player} total={total} stops={stops}
+                    onUndo={undo} onRedo={redo} canUndo={history.canUndo} canRedo={history.canRedo}
+                />
+                <PhoneTabs tab={phoneTab} onTab={setPhoneTab} marked={inspecting} badge={issues.length} />
+                {compact ? (
+                    <aside className={styles.layerPane} aria-label="Layer">
+                        {inspecting ? (
+                            <>
+                                <PhoneLayerBack label={inspectLabel} onBack={() => setSelected(null)} />
+                                {right}
+                            </>
+                        ) : (
+                            <PhoneLayerList
+                                layers={editable ? [...doc.layers].sort((a, b) => a.from - b.from).map((l) => ({ id: l.id, icon: KIND_ICON[l.kind], name: l.id === doc.hookId ? `Hook · ${layerName(l)}` : layerName(l), meta: clockTenths(l.from) })) : []}
+                                empty={editable ? 'Nothing on the reel yet. Add text, a stamp or a sound under Tools, or ask for one.' : 'The layers appear once the hand is in.'}
+                                onPick={pickLayer}
+                            />
+                        )}
+                    </aside>
+                ) : null}
             </div>
             <CardPicker target={picker} read={read} clipUrl={clipUrl} onClose={() => setPicker(null)} onUse={(card) => { if (picker) setCard(picker, card); setPicker(null); }} />
             <ExportDialog
@@ -655,6 +709,23 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
             />
             <Preview open={previewOpen} onClose={() => { setPreviewOpen(false); player.pause(); }} player={player} draft={renderDraft} profile={renderProfile} />
         </div>
+    );
+}
+
+/** The phone's strip, reading the playhead itself so only it re-renders while the reel plays. */
+function ReelStrip({ player, total, stops, onUndo, onRedo, canUndo, canRedo }: {
+    player: Player; total: number; stops: number[];
+    onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean;
+}) {
+    const t = useTime(player);
+    const playing = usePlaying(player);
+    return (
+        <PhoneStrip
+            t={t} total={total} playing={playing} onToggle={() => player.toggle()}
+            onPrev={() => player.seek(stopBefore(stops, player.t))}
+            onNext={() => { const s = stopAfter(stops, player.t); if (s != null) player.seek(s); }}
+            onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
+        />
     );
 }
 

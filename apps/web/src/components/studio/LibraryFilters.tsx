@@ -27,7 +27,7 @@ export function LibraryFilters({ filter, event, sort, events }: {
         router.push(q.size ? `/reels?${q}` : '/reels', { scroll: false });
     };
     return (
-        <div className="row gap-8">
+        <div className={`row gap-8 ${styles.menus}`}>
             <select className={`input ${styles.menu}`} aria-label="Tournament" value={event ?? ''} onChange={(e) => go({ event: e.target.value || null })}>
                 <option value="">All tournaments</option>
                 {events.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}

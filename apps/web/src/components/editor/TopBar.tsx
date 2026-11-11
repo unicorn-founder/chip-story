@@ -5,6 +5,10 @@
 // The editor's top bar (Figma 231:360): back to Studio, the reel's title (edit
 // in place), whether it's saved, the Ask bar, Preview and Export. While an
 // export renders behind a closed dialog, Export shows its progress.
+//
+// On a phone (below 900px, editor.module.css) it keeps back, the title with
+// whether it's saved under it, Preview as an icon and Export; the Ask bar
+// gives way to the Ask tab (phone.tsx), which sends into the same thread.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -43,7 +47,7 @@ export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, on
                     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                     onBlur={() => { if (!title.trim()) onTitle('Untitled hand'); }}
                 />
-                <span className={`${styles.saveState} ${styles[`save_${save.kind}`]}`} aria-live="polite">
+                <span className={`${styles.saveState} ${styles[`save_${save.kind}`]}`} aria-live="polite" title={save.text}>
                     {save.kind === 'saved' ? <Icon name="check" /> : save.kind === 'saving' ? <span className="spinner" /> : save.kind === 'offline' ? <Icon name="wifi-off" /> : save.kind === 'failed' ? <Icon name="alert" /> : null}
                     {save.text}
                 </span>
@@ -66,9 +70,9 @@ export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, on
                 <button type="submit" className="icon-btn filled round" aria-label="Send" disabled={askDisabled || !ask.trim()}><Icon name="arrow-up" /></button>
             </form>
             <div className={styles.topActions}>
-                <button type="button" className="btn btn-secondary" onClick={onPreview}><Icon name="play" />Preview</button>
+                <button type="button" className={`btn btn-secondary ${styles.topIconBtn}`} onClick={onPreview} aria-label="Preview"><Icon name="play" /><span className={styles.wideOnly}>Preview</span></button>
                 <button type="button" className="btn btn-primary" onClick={onExport} disabled={exportDisabled}>
-                    {rendering != null ? <><span className="spinner" />Rendering {Math.round(rendering * 100)}%</> : <><Icon name="download" />Export</>}
+                    {rendering != null ? <><span className="spinner" /><span className={styles.wideOnly}>Rendering </span>{Math.round(rendering * 100)}%</> : <><Icon name="download" />Export</>}
                 </button>
             </div>
         </header>

@@ -5,11 +5,13 @@
 // The bell and its panel (Figma "Web · Notifications"). There is no
 // notifications table: the Studio layout derives these from what it already
 // knows — reels just rendered or read, reads waiting for a check, the trial
-// ending — and the panel remembers in this browser which ones were seen.
+// ending — and the panel remembers in this browser which ones were seen. On a
+// phone the panel is a bottom sheet (Notifications.module.css).
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import styles from './Notifications.module.css';
 
 export interface Note {
     id: string;
@@ -77,11 +79,13 @@ export function Notifications({ notes }: { notes: Note[] }) {
                 <Icon name="bell" />
                 {unread.length ? <span style={{ position: 'absolute', top: 7, right: 9, width: 9, height: 9, borderRadius: 999, background: 'var(--negative)', border: '2px solid var(--surface)' }} /> : null}
             </button>
+            {open ? <div className={styles.scrim} onClick={() => setOpen(false)} aria-hidden /> : null}
             {open ? (
-                <div className="card" role="dialog" aria-label="Notifications" style={{ position: 'absolute', right: 0, top: 48, width: 400, zIndex: 40, boxShadow: '0 16px 48px rgba(17,20,42,0.22)', overflow: 'hidden' }}>
-                    <div className="row" style={{ padding: '14px 18px 12px' }}>
+                <div className={`card ${styles.panel}`} role="dialog" aria-label="Notifications">
+                    <div className={`row ${styles.head}`}>
                         <span className="h-4 grow">Notifications</span>
                         {unread.length ? <button type="button" className="link" onClick={markAll}>Mark all read</button> : null}
+                        <button type="button" className={`icon-btn ${styles.close}`} aria-label="Close" onClick={() => setOpen(false)}><Icon name="x" /></button>
                     </div>
                     {notes.length === 0 ? (
                         <p className="body-s" style={{ padding: '18px', borderTop: '1px solid var(--border)' }}>Nothing new. Reads, renders and posts show up here.</p>
@@ -103,7 +107,7 @@ export function Notifications({ notes }: { notes: Note[] }) {
                         );
                     })}
                     <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', textAlign: 'center' }}>
-                        <Link href="/settings#notifications" className="text-2" style={{ fontSize: 12, fontWeight: 600 }} onClick={() => setOpen(false)}>Notification settings</Link>
+                        <Link href="/settings#notifications" className={`text-2 ${styles.foot}`} style={{ fontSize: 12, fontWeight: 600 }} onClick={() => setOpen(false)}>Notification settings</Link>
                     </div>
                 </div>
             ) : null}

@@ -6,11 +6,18 @@
 // chosen plan's RevenueCat Web Purchase Link; while the browser is on its way
 // there it shows the pending state (the design's "processing"), and it resets
 // if the visitor comes back with the Back button.
+//
+// On a phone the page is one long column (the pitch, the plans, the features,
+// then the payment card), so the button would sit far below the plan picker.
+// There it moves into a bar fixed to the bottom of the screen, above the home
+// indicator, with what's due today beside it; the card keeps everything else.
 
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Banner } from '@/components/ui/primitives';
 import { track } from '@/lib/analytics';
+import { IN_APP_NAME, type InAppInfo } from '@/lib/in-app-browser';
+import { InAppNotice } from '@/components/auth/InAppNotice';
 import s from './checkout.module.css';
 
 type PlanId = 'yearly' | 'monthly';
@@ -38,13 +45,15 @@ const FEATURES = [
 
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
-export function Checkout({ trialDays, trialUsed, links, dates }: {
+export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
     /** The free trial on offer, or null: none configured, or this account had one. */
     trialDays: number | null;
     /** The trial this account already had (the offered length), or null. */
     trialUsed: number | null;
     links: Record<PlanId, string | null>;
     dates: CheckoutDates;
+    /** The in-app browser this page is open in (TikTok, Instagram…), decided on the server. */
+    inApp?: InAppInfo;
 }) {
     const [plan, setPlan] = useState<PlanId>('yearly');
     const [pending, setPending] = useState(false);
@@ -67,6 +76,29 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
         yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
         monthly: 'Billed every month · cancel any time',
     };
+
+    const label = trial
+        ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trial}-day free trial`)
+        : pending ? 'Opening checkout…' : `Pay ${p.price} and start`;
+
+    // The one button, drawn in the payment card on wider screens and in the
+    // phone's bottom bar below 640px (CSS shows one or the other).
+    const cta = (className: string) => (
+        <a
+            className={`btn btn-primary btn-block ${className}`}
+            href={href ?? undefined}
+            aria-disabled={!href}
+            aria-busy={pending}
+            onClick={(e) => {
+                if (!href || pending) return e.preventDefault();
+                track('Checkout Started', { plan, trial: !!trial });
+                setPending(true);
+            }}
+        >
+            {pending ? <span className="spinner" /> : null}
+            {label}
+        </a>
+    );
 
     return (
         <div className={s.grid}>
@@ -156,6 +188,12 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     <span>Next you pay on RevenueCat’s secure page — card, Apple Pay or Google Pay — and come straight back here.</span>
                 </p>
 
+                {inApp?.app ? (
+                    <InAppNotice app={inApp.app} android={inApp.android}>
+                        Apple Pay and Google Pay don’t work inside {IN_APP_NAME[inApp.app]}. Pay by card here, or open this page in your browser and sign in there.
+                    </InAppNotice>
+                ) : null}
+
                 <div className={s.due}>
                     <div className="row">
                         <span className="grow" style={{ fontSize: 15, fontWeight: 600 }}>Due today</span>
@@ -173,22 +211,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     </Banner>
                 )}
 
-                <a
-                    className={`btn btn-primary btn-block ${s.cta}`}
-                    href={href ?? undefined}
-                    aria-disabled={!href}
-                    aria-busy={pending}
-                    onClick={(e) => {
-                        if (!href || pending) return e.preventDefault();
-                        track('Checkout Started', { plan, trial: !!trial });
-                        setPending(true);
-                    }}
-                >
-                    {pending ? <span className="spinner" /> : null}
-                    {trial
-                        ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trial}-day free trial`)
-                        : pending ? 'Opening checkout…' : `Pay ${p.price} and start`}
-                </a>
+                {cta(`${s.cta} ${s.cardCta}`)}
 
                 {pending ? (
                     <p className={s.pendingNote} role="status"><span className="spinner" /> Opening secure checkout — don’t close this tab</p>
@@ -201,6 +224,15 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     </p>
                 )}
             </section>
+
+            <div className={s.stickyBar}>
+                <div className={s.stickyDue}>
+                    <span className="body-s">Due today</span>
+                    <span className={`num ${s.stickyAmount}`}>{trial ? '$0.00' : p.price}</span>
+                    <span className="body-s">{trial ? `then ${p.price} / ${p.unit}` : `per ${p.unit}`}</span>
+                </div>
+                {cta(s.stickyCta)}
+            </div>
         </div>
     );
 }

@@ -130,7 +130,8 @@ function Plot({ series, values, start, reels, axis }: {
 
     const markers = reels.map((r) => {
         const [mx, my] = pointOnCurve(pts, indexAt(times, new Date(r.at).getTime()));
-        return { ...r, left: pct(mx, W), top: pct(my, H) };
+        // Near either end a centred label would run off a phone's screen (EventChart.module.css).
+        return { ...r, left: pct(mx, W), top: pct(my, H), edge: mx < W * 0.25 ? 'start' : mx > W * 0.75 ? 'end' : undefined };
     });
     const labelled = markers.length <= 3;
 
@@ -161,7 +162,7 @@ function Plot({ series, values, start, reels, axis }: {
                 ) : null}
                 <span className={styles.dot} style={{ left: pct(end[0], W), top: pct(end[1], H) }} />
                 {markers.map((m) => (
-                    <Link key={m.id} href={`/reels/${m.id}/edit`} className={`${styles.marker} ${labelled ? styles.labelled : ''}`} style={{ left: m.left, top: m.top }} aria-label={`Open the reel “${m.title}”`}>
+                    <Link key={m.id} href={`/reels/${m.id}/edit`} className={`${styles.marker} ${labelled ? styles.labelled : ''}`} style={{ left: m.left, top: m.top }} data-edge={m.edge} aria-label={`Open the reel “${m.title}”`}>
                         <span className={styles.pin}><Icon name="film" size={11} /></span>
                         <span className={styles.label}>{m.title}</span>
                     </Link>

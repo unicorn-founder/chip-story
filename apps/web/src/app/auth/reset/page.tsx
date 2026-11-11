@@ -11,10 +11,12 @@ import { ResetForm } from './ResetForm';
 
 export const metadata: Metadata = { title: 'Set a new password' };
 
-export default function ResetPage() {
+export default async function ResetPage({ searchParams }: PageProps<'/auth/reset'>) {
+    // ?expired=1 comes from /auth/confirm when a recovery link didn't verify.
+    const { expired } = await searchParams;
     return (
         <AuthSplit>
-            <ResetForm />
+            <ResetForm expired={expired === '1'} />
         </AuthSplit>
     );
 }

@@ -6,7 +6,8 @@
 // it from the search pill and from ⌘K — and searches what the Studio layout
 // already loaded: reels, tournaments, and a short list of things to do. Typing
 // filters and highlights the match; ↑↓ move, ↵ opens, ⌘↵ opens in a new tab,
-// esc closes.
+// esc closes. On a phone it fills the screen from the top (the keyboard takes
+// the bottom), esc reads Cancel and the key hints go.
 //
 // New reel and Upload a clip fire SHELL_EVENTS.upload synchronously from the
 // key or click, so the uploader's file picker still counts as user-initiated.
@@ -157,7 +158,7 @@ export function CommandPalette({ reels, events, templates }: CommandPaletteProps
                         aria-activedescendant={flat.length ? `palette-${flat[current].key}` : undefined}
                         aria-autocomplete="list"
                     />
-                    <button type="button" className="kbd" onClick={close} style={{ border: 0 }}>esc</button>
+                    <button type="button" className={`kbd ${s.close}`} onClick={close} style={{ border: 0 }} aria-label="Close search"><span className="hide-phone">esc</span><span className={s.cancel}>Cancel</span></button>
                 </div>
 
                 <div className={s.results} id="palette-results" role="listbox" ref={listRef}>

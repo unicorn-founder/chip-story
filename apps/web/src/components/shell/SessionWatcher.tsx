@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/browser';
 import { Dialog } from '@/components/ui/client';
 import { AppleGlyph, GoogleGlyph } from '@/components/auth/ProviderIcons';
 import { continueWith } from '@/components/auth/oauth';
+import { useInAppBrowser } from '@/lib/use-in-app-browser';
 
 const here = () => window.location.pathname + window.location.search;
 
@@ -20,6 +21,9 @@ export function SessionWatcher({ email, provider }: { email: string; provider: '
     const [signedOut, setSignedOut] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Google refuses sign-in inside TikTok's or Instagram's web view: there the
+    // only way back is the sign-in page, which offers the way out to the browser.
+    const inApp = useInAppBrowser();
 
     useEffect(() => {
         let unsubscribe = () => {};
@@ -57,7 +61,7 @@ export function SessionWatcher({ email, provider }: { email: string; provider: '
                 </div>
                 {error ? <p className="error" role="alert" style={{ fontSize: 13, color: 'var(--negative)' }}>{error}</p> : null}
                 <div className="stack gap-10">
-                    {provider === 'email' ? (
+                    {provider === 'email' || (provider === 'google' && inApp) ? (
                         <button type="button" className="btn btn-primary btn-block btn-l" onClick={elsewhere}>Sign in</button>
                     ) : (
                         <>

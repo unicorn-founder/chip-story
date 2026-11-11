@@ -7,6 +7,14 @@
 // email was requested — so the link has to be opened in the same browser).
 // getSession() waits for that, then either we have a session and can set the
 // password, or the link was expired, used, or opened elsewhere.
+//
+// "Opened elsewhere" is the common one on a phone: ask for the link inside
+// TikTok's or Instagram's browser and the Mail app opens it in Safari or
+// Chrome, with no verifier. So the expired screen says so and lets them ask
+// again right here, in this browser, where the next link will work. Once the
+// Reset password email template points at /auth/confirm (see that route), the
+// session is set there in any browser and this page just finds it; ?expired=1
+// is that route's way of saying the link didn't verify.
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -16,22 +24,24 @@ import { Banner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/client';
 import { FormHead } from '@/components/auth/AuthSplit';
 import { Field, describedBy } from '@/components/auth/Field';
+import { looksLikeEmail } from '@/components/auth/oauth';
 import s from '@/components/auth/auth.module.css';
 
 const MIN_PASSWORD = 8;
 
 type State = { kind: 'checking' } | { kind: 'ready'; email: string } | { kind: 'expired' };
 
-export function ResetForm() {
+export function ResetForm({ expired = false }: { expired?: boolean }) {
     const router = useRouter();
     const toast = useToast();
-    const [state, setState] = useState<State>({ kind: 'checking' });
+    const [state, setState] = useState<State>(expired ? { kind: 'expired' } : { kind: 'checking' });
     const [password, setPassword] = useState('');
     const [fieldError, setFieldError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
+        if (expired) return;
         let live = true;
         createClient().auth.getSession()
             .then(({ data }) => {
@@ -40,7 +50,7 @@ export function ResetForm() {
             })
             .catch(() => live && setState({ kind: 'expired' }));
         return () => { live = false; };
-    }, []);
+    }, [expired]);
 
     async function save(e: FormEvent) {
         e.preventDefault();
@@ -71,16 +81,7 @@ export function ResetForm() {
         );
     }
 
-    if (state.kind === 'expired') {
-        return (
-            <>
-                <FormHead overline="Reset password" title="That link has expired">
-                    A reset link works once, for a short while, in the browser you asked from. Ask for a new one on the sign-in page.
-                </FormHead>
-                <Link className={`btn btn-primary btn-block ${s.cta}`} href="/login">Back to sign in</Link>
-            </>
-        );
-    }
+    if (state.kind === 'expired') return <AskAgain />;
 
     return (
         <>
@@ -106,6 +107,78 @@ export function ResetForm() {
                     {saving ? <><span className="spinner" /> Saving…</> : 'Save and continue'}
                 </button>
             </form>
+        </>
+    );
+}
+
+/**
+ * The link didn't work here: too old, used, or opened in a different browser
+ * from the one that asked for it. Asking again from this page means the new
+ * link's verifier lives in this browser.
+ */
+function AskAgain() {
+    const [email, setEmail] = useState('');
+    const [fieldError, setFieldError] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [sending, setSending] = useState(false);
+    const [sent, setSent] = useState<string | null>(null);
+
+    async function send(e: FormEvent) {
+        e.preventDefault();
+        const address = email.trim();
+        if (!looksLikeEmail(address)) return setFieldError('Enter the email you signed up with.');
+        setFieldError(null);
+        setError(null);
+        setSending(true);
+        try {
+            const { error } = await createClient().auth.resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/auth/reset` });
+            if (!error) setSent(address);
+            else if (error.code === 'over_email_send_rate_limit') setError('We just sent one. Wait a minute before asking for another.');
+            else setError('Couldn’t send the reset email. Try again.');
+        } catch {
+            setError('Sign-in isn’t set up on this server yet.');
+        }
+        setSending(false);
+    }
+
+    if (sent) {
+        return (
+            <>
+                <FormHead overline="Reset password" title="Check your email">
+                    We sent a new link to {sent}. Open it in this browser to set your password.
+                </FormHead>
+                <Link className={`btn btn-secondary btn-block ${s.cta}`} href="/login">Back to sign in</Link>
+            </>
+        );
+    }
+
+    return (
+        <>
+            <FormHead overline="Reset password" title="That link didn’t work here">
+                A reset link works once, for a short while, and only in the browser you asked from. If you asked inside TikTok or Instagram, your mail app opened it somewhere else. Ask for a new one here.
+            </FormHead>
+            {error ? <Banner kind="error" title={error} /> : null}
+            <form className={s.fields} onSubmit={send} noValidate>
+                <Field id="email" label="Email" error={fieldError}>
+                    <input
+                        id="email"
+                        className="input"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="you@example.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        aria-invalid={!!fieldError}
+                        aria-describedby={fieldError ? describedBy('email') : undefined}
+                    />
+                </Field>
+                <button type="submit" className={`btn btn-primary btn-block ${s.cta}`} disabled={sending}>
+                    {sending ? <><span className="spinner" /> Sending…</> : 'Send a new link'}
+                </button>
+            </form>
+            <p className={s.switchLine} style={{ paddingTop: 0 }}>
+                Remembered it? <Link href="/login">Sign in</Link>
+            </p>
         </>
     );
 }

@@ -13,6 +13,11 @@
 //
 // The playhead moves by itself every frame without re-rendering the timeline:
 // it subscribes to the clock and sets its own position.
+//
+// On a phone it's a tab of its own, as the reel editor's is (components/
+// editor/Timeline.tsx): the transport and undo move to the strip under the
+// card, lanes and labels fit a finger, a finger on the lanes scrolls them, a
+// tap on a bar selects it and only the selected bar drags.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
@@ -20,13 +25,22 @@ import { clockTenths } from '@/lib/reel/hand';
 import type { CardElement, EndCardDesign } from '@/lib/reel/end-card';
 import { useClockPlaying, useClockTime, type CardClock } from './clock';
 import { extraLabel, musicLabel, soundLength, withAnim, type Selection } from './model';
+import { useCompact } from '@/components/editor/phone';
+import { onTouchTap } from '@/components/editor/Timeline';
 import editor from '@/components/editor/editor.module.css';
 import styles from './endcard.module.css';
 
 const LABEL_W = 112;
 const END_PAD = 28;
 const ROW = { ruler: 22, lane: 26 };
+/** On a phone: narrower labels, lanes a finger can hit, and zoomed in a little to start. */
+const PHONE = { label: 72, lane: 40, zoom: 1.5 };
 const snap = (v: number) => Math.round(v * 20) / 20;
+
+/** Where Back and On in the transport stop: the card's start, each bar's start, its end. */
+export function cardStops(lanes: Lane[], duration: number): number[] {
+    return [...new Set([0, ...lanes.flatMap((l) => l.bars.map((b) => snap(b.from))), duration])].sort((a, b) => a - b);
+}
 
 export interface Lane {
     key: string;
@@ -75,7 +89,11 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
     const scroll = useRef<HTMLDivElement>(null);
     const playhead = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(1000);
-    const [zoom, setZoom] = useState(1);
+    const compact = useCompact();
+    const labelW = compact ? PHONE.label : LABEL_W;
+    /** Null until the creator zooms: then the phone's or the desktop's starting zoom. */
+    const [zoomSet, setZoom] = useState<number | null>(null);
+    const zoom = zoomSet ?? (compact ? PHONE.zoom : 1);
 
     useEffect(() => {
         const el = scroll.current;
@@ -85,8 +103,8 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
         return () => ro.disconnect();
     }, []);
 
-    const pps = Math.max(40, ((width - LABEL_W - END_PAD) / duration) * zoom);
-    const x = useCallback((t: number) => LABEL_W + t * pps, [pps]);
+    const pps = Math.max(40, ((width - labelW - END_PAD) / duration) * zoom);
+    const x = useCallback((t: number) => labelW + t * pps, [pps, labelW]);
 
     useEffect(() => {
         const place = () => {
@@ -94,25 +112,30 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
             if (!el || !sc) return;
             const px = x(clock.t);
             el.style.transform = `translateX(${px}px)`;
-            if (clock.playing && (px > sc.scrollLeft + sc.clientWidth - 40 || px < sc.scrollLeft + LABEL_W)) sc.scrollLeft = px - LABEL_W - 20;
+            if (clock.playing && (px > sc.scrollLeft + sc.clientWidth - 40 || px < sc.scrollLeft + labelW)) sc.scrollLeft = px - labelW - 20;
         };
         place();
         return clock.subscribe(place);
-    }, [clock, x]);
+    }, [clock, x, labelW]);
 
     // Back and on: the card's start, each bar's start, its end.
-    const stops = useMemo(() => [...new Set([0, ...lanes.flatMap((l) => l.bars.map((b) => snap(b.from))), duration])].sort((a, b) => a - b), [lanes, duration]);
+    const stops = useMemo(() => cardStops(lanes, duration), [lanes, duration]);
     const prevStop = () => clock.seek([...stops].reverse().find((s) => s < clock.t - 0.1) ?? 0);
     const nextStop = () => { const s = stops.find((v) => v > clock.t + 0.05); if (s != null) clock.seek(s); };
 
     const scrub = (e: React.PointerEvent<HTMLDivElement>) => {
         if ((e.target as HTMLElement).closest('[data-bar]') || e.button !== 0) return;
         const sc = scroll.current!;
-        if (e.clientX - sc.getBoundingClientRect().left < LABEL_W) return;
+        if (e.clientX - sc.getBoundingClientRect().left < labelW) return;
         const seekAt = (clientX: number) => {
             const r = sc.getBoundingClientRect();
-            clock.seek(snap((clientX - r.left + sc.scrollLeft - LABEL_W) / pps));
+            clock.seek(snap((clientX - r.left + sc.scrollLeft - labelW) / pps));
         };
+        // A finger on the lanes scrolls them; only a tap there seeks (and clears the selection, as a click does).
+        if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('[data-ruler]')) {
+            onTouchTap(e, (ev) => { seekAt(ev.clientX); onSelect(null); });
+            return;
+        }
         seekAt(e.clientX);
         // Scrubbing on the ruler keeps the selection; a press on an empty lane clears it.
         if (!(e.target as HTMLElement).closest('[data-ruler]')) onSelect(null);
@@ -126,6 +149,8 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
 
     const drag = (e: React.PointerEvent<HTMLElement>, b: Lane['bars'][number]) => {
         e.stopPropagation();
+        // A finger on a bar that isn't selected may be scrolling: it selects on a tap, and drags once selected.
+        if (e.pointerType === 'touch' && selected !== b.id) { onTouchTap(e, () => onSelect(b.id)); return; }
         onSelect(b.id);
         if (!b.movable || e.button !== 0) return;
         const el = e.currentTarget;
@@ -157,19 +182,19 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
     return (
         <section className={editor.timeline} aria-label="Timeline">
             <div className={editor.tlBar}>
-                <div className="row gap-4">
+                <div className={`row gap-4 ${editor.tlEdit}`}>
                     <button type="button" className="icon-btn" aria-label="Split" title="Nothing to split on the end card" disabled><Icon name="scissors" /></button>
                     <button type="button" className="icon-btn" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate} disabled={!canDuplicate}><Icon name="copy" /></button>
                     <button type="button" className="icon-btn" aria-label="Delete" title="Delete" onClick={onDelete} disabled={!canDelete}><Icon name="trash" /></button>
-                    <span className={editor.tlSep} />
-                    <button type="button" className="icon-btn" aria-label="Undo" title="Undo (⌘Z)" onClick={onUndo} disabled={!canUndo}><Icon name="undo" /></button>
-                    <button type="button" className="icon-btn" aria-label="Redo" title="Redo (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}><Icon name="redo" /></button>
+                    <span className={`${editor.tlSep} ${editor.tlHistory}`} />
+                    <button type="button" className={`icon-btn ${editor.tlHistory}`} aria-label="Undo" title="Undo (⌘Z)" onClick={onUndo} disabled={!canUndo}><Icon name="undo" /></button>
+                    <button type="button" className={`icon-btn ${editor.tlHistory}`} aria-label="Redo" title="Redo (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}><Icon name="redo" /></button>
                 </div>
                 <Transport clock={clock} duration={duration} onPrev={prevStop} onNext={nextStop} />
-                <div className="row gap-6">
-                    <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Icon name="zoom-out" /></button>
+                <div className={`row gap-6 ${editor.tlZoom}`}>
+                    <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => setZoom(Math.max(1, zoom / 1.5))}><Icon name="zoom-out" /></button>
                     <input type="range" min={1} max={4} step={0.1} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className={editor.zoom} aria-label="Zoom" />
-                    <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(4, z * 1.5))}><Icon name="zoom-in" /></button>
+                    <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => setZoom(Math.min(4, zoom * 1.5))}><Icon name="zoom-in" /></button>
                 </div>
             </div>
             <div ref={scroll} className={editor.tlScroll} onPointerDown={scrub}>
@@ -183,7 +208,7 @@ export function CardTimeline({ clock, lanes, duration, selected, group = [], onS
                         ))}
                     </div>
                     {lanes.map((l) => (
-                        <div key={l.key} className={editor.tlRow} style={{ height: ROW.lane }}>
+                        <div key={l.key} className={editor.tlRow} style={{ height: compact ? PHONE.lane : ROW.lane }}>
                             <span className={`${editor.tlLabel} ${styles.tlLabel}`}>{l.label}</span>
                             {l.bars.map((b) => (
                                 <div
@@ -212,7 +237,7 @@ function Transport({ clock, duration, onPrev, onNext }: { clock: CardClock; dura
     const t = useClockTime(clock);
     const playing = useClockPlaying(clock);
     return (
-        <div className="row gap-8">
+        <div className={`row gap-8 ${editor.tlTransport}`}>
             <button type="button" className="icon-btn" aria-label="Back to the previous start" title="Back" onClick={onPrev}><Icon name="skip-back" /></button>
             <button type="button" className={`icon-btn filled round ${editor.playBtn}`} aria-label={playing ? 'Pause' : 'Play'} onClick={() => clock.toggle()}><Icon name={playing ? 'pause' : 'play'} /></button>
             <button type="button" className="icon-btn" aria-label="On to the next start" title="On" onClick={onNext}><Icon name="skip-forward" /></button>

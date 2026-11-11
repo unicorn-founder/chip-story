@@ -13,11 +13,19 @@
 // redirect should be https://app.pokercreator.ai/welcome. Without the links the
 // button stays off and we point people at the iPhone app, whose purchase works
 // here too (same RevenueCat app user id).
+//
+// Inside TikTok or Instagram the payment card adds a line: Apple Pay and
+// Google Pay don't run in an app's web view, so it's card there, or the way out
+// to the real browser (components/auth/InAppNotice.tsx). Demo mode (lib/demo.ts)
+// shows the page even though its user has Pro, so it can be checked in a
+// browser, and never asks RevenueCat about the demo user.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getViewer, getViewerPlan } from '@/lib/session';
+import { isDemo } from '@/lib/demo';
+import { inAppFromRequest } from '@/components/auth/in-app-server';
 import { Banner } from '@/components/ui/primitives';
 import { FlowHeader } from '@/components/auth/FlowHeader';
 import { Checkout, type CheckoutDates } from './Checkout';
@@ -43,10 +51,11 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
     const viewer = await getViewer();
     if (!viewer) redirect('/login?next=/checkout');
     const plan = (await getViewerPlan())!;
-    if (plan.status === 'active') redirect('/');
+    if (plan.status === 'active' && !isDemo()) redirect('/');
 
-    const { error } = await searchParams;
-    const facts = await subscriberFacts(viewer.id);
+    const { error, inapp } = await searchParams;
+    const facts = isDemo() ? null : await subscriberFacts(viewer.id);
+    const inApp = await inAppFromRequest(inapp);
     const offered = trialDays();
     const trialUsed = !!offered && !!facts?.hadSubscription;
 
@@ -84,6 +93,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
                             monthly: purchaseLink(process.env.NEXT_PUBLIC_RC_PURCHASE_LINK_MONTHLY, viewer.id),
                         }}
                         dates={datesFrom(trialUsed ? null : offered)}
+                        inApp={inApp}
                     />
                     <Link href="/" className="link" style={{ fontSize: 14 }}>Not now, back to the studio</Link>
                 </main>

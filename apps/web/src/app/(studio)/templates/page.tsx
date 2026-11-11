@@ -77,7 +77,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<'/templa
                 </div>
             </header>
 
-            <nav className="row gap-8" aria-label="Show">
+            <nav className="row gap-8" aria-label="Show" style={{ flexWrap: 'wrap' }}>
                 {(['all', ...kinds] as const).map((k) => (
                     <Link key={k} href={k === 'all' ? '/templates' : `/templates?kind=${k}`} scroll={false} className="pill" aria-current={(kind ?? 'all') === k ? 'true' : undefined}>
                         {FILTER[k]}

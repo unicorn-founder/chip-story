@@ -5,6 +5,10 @@
 // runout, three cards floating around it, and the headline — and whatever form
 // the page needs on the right. Sign up, sign in, check your email and set a new
 // password all use it.
+//
+// Below 1024px the product panel goes and the form comes first; a slim
+// wordmark bar takes the panel's place so a phone still shows whose page this
+// is (most people reach it from a link in TikTok or Instagram).
 
 import type { ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
@@ -16,6 +20,7 @@ export function AuthSplit({ children }: { children: ReactNode }) {
         <div className={s.split}>
             <ProductPanel />
             <main className={s.side}>
+                <div className={s.compactBrand}><Wordmark /></div>
                 <div className={s.form}>{children}</div>
             </main>
         </div>

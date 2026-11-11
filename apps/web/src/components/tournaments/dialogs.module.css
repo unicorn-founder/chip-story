@@ -41,9 +41,27 @@
 .steps li[data-status='active'] .stepMark { border-color: transparent; }
 
 .total { height: 56px; font-size: 28px; font-weight: 500; }
+/* !important: beats globals.css's 16px phone rule for fields (it's under :where). */
+@media (max-width: 640px) { .total { font-size: 28px !important; } }
 .breakdown { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); max-height: 260px; overflow: auto; }
 .denom { display: grid; grid-template-columns: 24px 64px 10px 76px minmax(0, 1fr) 52px; gap: 10px; align-items: center; padding: 6px 12px; font-size: 14px; }
 .denom + .denom { border-top: 1px solid var(--border); }
 .countInput { height: 32px; padding: 0 10px; font-size: 14px; }
 .subtotal { text-align: right; color: var(--text-2); }
 .carry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* Phones: one column, the photo cropped short so the numbers are in view, and
+ * a denomination row narrow enough for 360. The drop box asks for a photo
+ * rather than a drop (.onPhone shows only here). */
+.onPhone { display: none; }
+@media (max-width: 640px) {
+    .onPhone { display: inline; }
+    .body { padding: 4px 16px 20px; }
+    .split { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 4px 16px 20px; }
+    .photo { aspect-ratio: 16 / 10; }
+    .drop { min-height: 180px; }
+    .denom { grid-template-columns: 18px 52px 8px 60px minmax(0, 1fr) auto; gap: 6px; padding: 6px 10px; }
+    .countInput { height: 36px; padding: 0 8px; }
+    .chipList li { padding: 6px 6px 6px 12px; }
+    .chipList :global(.icon-btn) { width: 40px; height: 40px; }
+}

@@ -85,12 +85,12 @@ export default async function TournamentPage({ params, searchParams }: PageProps
                         <h1 className="h-1">{event.name}</h1>
                         {where ? <p className={styles.lede}>{where}</p> : null}
                     </div>
-                    <Link href={`/tournaments/${event.id}/stack`} className="btn btn-secondary"><Icon name="plus" /> Add stack</Link>
-                    <OpenDialog which="count" className="btn btn-secondary"><Icon name="camera" /> Count a stack photo</OpenDialog>
+                    <Link href={`/tournaments/${event.id}/stack`} className={`btn btn-secondary ${styles.headBtn}`}><Icon name="plus" /> Add stack</Link>
+                    <OpenDialog which="count" className={`btn btn-secondary ${styles.headBtn}`}><Icon name="camera" /> Count a stack photo</OpenDialog>
                     {event.result ? (
                         <Result event={event} />
                     ) : (
-                        <Link href={`/tournaments/${event.id}/finish`} className="btn btn-primary">{tournament ? 'Finish tournament' : 'Finish session'}</Link>
+                        <Link href={`/tournaments/${event.id}/finish`} className={`btn btn-primary ${styles.headBtn}`}>{tournament ? 'Finish tournament' : 'Finish session'}</Link>
                     )}
                 </header>
             </div>

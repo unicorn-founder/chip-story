@@ -57,3 +57,41 @@
 .bulkDanger:hover { background: rgba(229, 72, 77, 0.3); }
 
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* ---- Compact, phone and touch -----------------------------------------------------
+ * Below 900 the grid goes three across and the bulk bar centres on the page
+ * (there's no sidebar beside it) above the tab bar; on a phone two across, the
+ * menus share a row, and the bulk bar keeps only its icons.
+ *
+ * A touch screen can't hover, so the hover actions aren't there to find: the
+ * whole preview opens the editor, the select box is always showing (with a
+ * 40px target), and duplicate, download and delete go through selecting; once
+ * something is selected, tapping a preview selects it rather than opening it. */
+
+@media (max-width: 900px) {
+    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 16px; }
+    .bulk { left: 50%; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 12px); max-width: calc(100vw - 24px); }
+}
+
+@media (max-width: 640px) {
+    .headBtn { flex: 1 1 auto; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
+    .menus { flex: 1 1 100%; min-width: 0; }
+    .menus .menu { flex: 1 1 0; min-width: 0; height: 40px; }
+    .bulk { padding: 4px 4px 4px 14px; gap: 2px; }
+    .bulkRule { margin: 0 4px; }
+    .bulkBtn { justify-content: center; min-width: 40px; height: 40px; padding: 0 8px; }
+    .bulkLabel { display: none; }
+}
+
+@media (hover: none) {
+    .actions { opacity: 1; background: none; }
+    .actions > :global(.row) { display: none; }
+    .open { position: absolute; inset: 0; height: auto; border-radius: 0; background: none; font-size: 0; }
+    .open svg { display: none; }
+    .open:hover { background: none; }
+    .check { opacity: 1; width: 26px; height: 26px; }
+    .check::before { content: ''; position: absolute; inset: -8px; }
+    /* While picking, a tap anywhere on a preview (clipped to it) toggles it, as in a photo library. */
+    .item[data-picking] .check::before { inset: -10px -999px -999px -10px; }
+}

@@ -5,7 +5,9 @@
 // The Reels library's grid (Figma "Web · Reels", 252:4169): reel cards in
 // their groups, each with hover actions (Open in editor, Duplicate, Download
 // once exported, Delete), a select box, and the floating bar for what's
-// selected (Download, Move to tournament, Duplicate, Delete). The writes are
+// selected (Download, Move to tournament, Duplicate, Delete). On a touch
+// screen there's no hover: a tap on the preview opens the editor and the rest
+// goes through the select box and the bar (Library.module.css). The writes are
 // Server Actions in app/(studio)/reels/actions.ts; the page refreshes itself
 // when they revalidate.
 
@@ -112,10 +114,10 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
                 <div className={styles.bulk} role="toolbar" aria-label="Selected reels">
                     <span className={styles.bulkCount}>{selected.length} selected</span>
                     <span className={styles.bulkRule} />
-                    {anyExported ? <button type="button" className={styles.bulkBtn} disabled={pending} onClick={() => download(selected)}><Icon name="download" /> Download</button> : null}
-                    <button type="button" className={styles.bulkBtn} disabled={pending || !events.length} onClick={() => { setMoveTo(''); setMoving(selected); }}><Icon name="trophy" /> Move to tournament</button>
-                    <button type="button" className={styles.bulkBtn} disabled={pending} onClick={() => run(() => duplicateReels(selected), `Duplicated ${plural(selected.length, 'reel')}`)}><Icon name="copy" /> Duplicate</button>
-                    <button type="button" className={`${styles.bulkBtn} ${styles.bulkDanger}`} disabled={pending} onClick={() => setDeleting(selected)}><Icon name="trash" /> Delete</button>
+                    {anyExported ? <button type="button" className={styles.bulkBtn} aria-label="Download" disabled={pending} onClick={() => download(selected)}><Icon name="download" /><span className={styles.bulkLabel}>Download</span></button> : null}
+                    <button type="button" className={styles.bulkBtn} aria-label="Move to tournament" disabled={pending || !events.length} onClick={() => { setMoveTo(''); setMoving(selected); }}><Icon name="trophy" /><span className={styles.bulkLabel}>Move to tournament</span></button>
+                    <button type="button" className={styles.bulkBtn} aria-label="Duplicate" disabled={pending} onClick={() => run(() => duplicateReels(selected), `Duplicated ${plural(selected.length, 'reel')}`)}><Icon name="copy" /><span className={styles.bulkLabel}>Duplicate</span></button>
+                    <button type="button" className={`${styles.bulkBtn} ${styles.bulkDanger}`} aria-label="Delete" disabled={pending} onClick={() => setDeleting(selected)}><Icon name="trash" /><span className={styles.bulkLabel}>Delete</span></button>
                     <button type="button" className={styles.bulkBtn} aria-label="Clear selection" onClick={clear}><Icon name="x" /></button>
                 </div>
             ) : null}

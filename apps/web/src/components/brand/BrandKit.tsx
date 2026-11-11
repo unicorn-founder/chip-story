@@ -327,7 +327,7 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
                                 </button>
                             ))}
                         </div>
-                        <div className="row gap-8">
+                        <div className={`row gap-8 ${s.endActions}`}>
                             <Link href="/end-card" className="btn btn-primary btn-s"><Icon name="wand" /> Edit end card</Link>
                             <button type="button" className="btn btn-secondary btn-s" onClick={() => setDialog({ kind: 'chat' })}><Icon name="sparkles" /> Describe it</button>
                             <span className="grow" />

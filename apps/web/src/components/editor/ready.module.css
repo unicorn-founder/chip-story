@@ -53,3 +53,39 @@
     .switches { align-self: stretch; }
     .library { display: none; }
 }
+
+/* Saving on a phone (SaveVideo.tsx): the share sheet, Chrome, or a link for Safari. */
+.saveBtn { align-self: flex-start; }
+.altLink { align-self: flex-start; font-size: 14px; padding: 6px 0; }
+.inAppNote {
+    display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-md);
+    background: var(--accent-soft); color: var(--accent-ink); font-size: 14px; line-height: 20px;
+}
+.inAppNote svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.inAppNote span { color: var(--text); }
+.steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding-left: 34px; counter-increment: step; }
+.steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 999px;
+    display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 13px; font-weight: 700;
+}
+.steps b { display: block; font-size: 14.5px; line-height: 24px; }
+.steps span { font-size: 13px; color: var(--text-3); }
+
+/* A phone: the top bar keeps back, the title and Done; saving comes first, then the player. */
+@media (max-width: 640px) {
+    .top { gap: 8px; height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0; }
+    .top > a:first-child { width: 40px; height: 40px; flex: none; }
+    .crumb, .crumbSep { display: none; }
+    .title { min-width: 0; flex: 1; font-size: 15px; }
+    .top > :global(.grow) { display: none; }
+    .another { width: 40px; padding: 0; }
+    .another span { display: none; }
+    .main { gap: 24px; padding: 20px 16px calc(32px + env(safe-area-inset-bottom)); }
+    .right { order: -1; gap: 16px; padding-top: 0; }
+    .right :global(.h-display) { font-size: 28px; line-height: 34px; }
+    .save { flex-direction: column; align-items: stretch; }
+    .save .saveBtn, .save > :global(.btn) { align-self: stretch; }
+    .player { width: min(280px, 100%); }
+    .switchRow { padding: 14px 12px; }
+}

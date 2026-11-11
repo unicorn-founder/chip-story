@@ -10,6 +10,8 @@
 // `autoOpen` is /?upload=1, where Welcome's "Drop your first hand clip" lands:
 // it opens the picker once, then drops the param. A browser may refuse a
 // picker no click opened, so the zone also scrolls into view and flashes.
+//
+// A phone can't drag a file in, so there the title asks for an upload instead.
 
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -50,7 +52,7 @@ export function DropZone({ autoOpen = false }: { autoOpen?: boolean }) {
                 <div className="grow stack gap-12" style={{ minWidth: 0 }}>
                     <div className="stack gap-6">
                         <span className="overline">{heading?.overline ?? 'New hand reel'}</span>
-                        <h2 className={styles.zoneTitle}>{heading?.title ?? 'Drop a hand clip here'}</h2>
+                        <h2 className={styles.zoneTitle}>{heading?.title ?? <><span className="hide-phone">Drop a hand clip here</span><span className={styles.onPhone}>Upload a hand clip</span></>}</h2>
                         <p className={styles.zoneText}>
                             {heading?.body ?? 'We read both hands, the board and the equity on every street. You check the cards, we cut the reel for Reels, Shorts and TikTok.'}
                         </p>
@@ -59,7 +61,7 @@ export function DropZone({ autoOpen = false }: { autoOpen?: boolean }) {
                     {active ? null : (
                         <>
                             <div className="row gap-10" style={{ flexWrap: 'wrap' }}>
-                                <button type="button" className="btn btn-primary" onClick={() => fire(SHELL_EVENTS.upload)}>
+                                <button type="button" className={`btn btn-primary ${styles.choose}`} onClick={() => fire(SHELL_EVENTS.upload)}>
                                     <Icon name="upload" /> {busy ? 'Choose another video' : 'Choose a video'}
                                 </button>
                             </div>

@@ -104,7 +104,7 @@ export default async function TournamentsPage({ searchParams }: PageProps<'/tour
             {live ? <LiveCard event={live} reels={reelCount.get(live.id) ?? 0} photos={liveMoments.filter((m) => m.kind === 'photo').length} /> : null}
 
             <div className="stack gap-20">
-                <div className="row gap-8">
+                <div className={`row gap-8 ${styles.filters}`}>
                     {TYPES.map((t) => (
                         <Link key={t.key} href={href({ type: t.key === 'all' ? null : t.key, more: null })} className="pill" aria-current={type === t.key ? 'true' : undefined} scroll={false}>
                             {t.label}
@@ -146,8 +146,8 @@ function Head() {
                 <h1 className="h-1">Tournaments</h1>
                 <p className={styles.lede}>Every event you’ve played, and the stories in them.</p>
             </div>
-            <Link href="/tournaments/new?past=1" className="btn btn-secondary">Add a past result</Link>
-            <Link href="/tournaments/new" className="btn btn-primary"><Icon name="plus" /> Start a tournament</Link>
+            <Link href="/tournaments/new?past=1" className={`btn btn-secondary ${styles.headBtn}`}>Add a past result</Link>
+            <Link href="/tournaments/new" className={`btn btn-primary ${styles.headBtn}`}><Icon name="plus" /> Start a tournament</Link>
         </header>
     );
 }

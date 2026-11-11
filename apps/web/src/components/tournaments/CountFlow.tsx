@@ -241,8 +241,9 @@ function Picker({ retake, onPick }: { retake?: string; onPick: (f: File | undefi
                 onDrop={drop}
             >
                 <span className="tile accent" style={{ width: 48, height: 48, borderRadius: 14 }}><Icon name="camera" /></span>
-                <span className="h-4">Drop a photo of your stack</span>
-                <span className="body-s">or <span className="link">choose one</span> · JPEG, PNG or HEIC</span>
+                {/* A phone can't drop a file; tapping offers the camera or the library. */}
+                <span className="h-4"><span className="hide-phone">Drop a photo of your stack</span><span className={styles.onPhone}>Take or choose a photo</span></span>
+                <span className="body-s"><span className="hide-phone">or <span className="link">choose one</span> · </span>JPEG, PNG or HEIC</span>
                 <input type="file" accept="image/*,.heic,.heif" className="sr-only" onChange={(e) => onPick(e.target.files?.[0])} />
             </label>
             <ul className={styles.tips}>

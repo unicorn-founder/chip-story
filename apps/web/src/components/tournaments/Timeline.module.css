@@ -24,3 +24,28 @@ a.title:hover { color: var(--accent-ink); }
 .thumb { width: 64px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--raised); }
 .clip { display: grid; place-items: center; width: 38px; height: 56px; border-radius: 8px; background: linear-gradient(160deg, #2A2350, #0C0C16); color: rgba(255, 255, 255, 0.85); }
 .clip svg { width: 14px; height: 14px; }
+
+/* Phones: no room for a time column, so the time and blind sit on a line above
+ * the title, beside the icon; the photo or clip stays on the right. The filter
+ * pills go under the heading in a strip that scrolls sideways. */
+@media (max-width: 640px) {
+    .card { padding: 18px 16px 6px; }
+    .head { flex-wrap: wrap; row-gap: 10px; }
+    .head > [role='group'] { flex: 1 1 100%; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+    .head > [role='group']::-webkit-scrollbar { display: none; }
+    .pill { flex: none; min-height: 40px; padding: 0 12px; font-size: 13px; }
+    .add { gap: 8px; }
+    .add :global(.tile) { display: none; }
+    .add :global(.input) { height: 40px; }
+    .add :global(.btn) { height: 40px; }
+    .item {
+        grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-areas: 'tile when media' 'tile what media';
+        column-gap: 12px; row-gap: 2px;
+    }
+    .item > :nth-child(2) { grid-area: tile; }
+    .when { grid-area: when; flex-direction: row; align-items: baseline; gap: 8px; padding-top: 0; }
+    .what { grid-area: what; padding-top: 0; }
+    .thumb, .clip { grid-area: media; }
+    .thumb { width: 56px; height: 42px; }
+    .clip { width: 32px; height: 46px; }
+}

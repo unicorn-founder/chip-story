@@ -18,6 +18,8 @@ import { signOut } from '@/app/auth/actions';
 import { Dialog, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
 import { AppleGlyph, GoogleGlyph } from '@/components/auth/ProviderIcons';
+import { IN_APP_NAME } from '@/lib/in-app-browser';
+import { useInAppBrowser } from '@/lib/use-in-app-browser';
 import s from './Settings.module.css';
 
 type Provider = 'apple' | 'google' | 'email';
@@ -30,6 +32,8 @@ export function AccountSection({ name, email, providers, provider }: { name: str
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [emailSent, setEmailSent] = useState<string | null>(null);
     const [passwordOpen, setPasswordOpen] = useState(false);
+    // Google refuses sign-in (and linking) inside an in-app browser's web view.
+    const inApp = useInAppBrowser();
 
     const fail = (key: string, message: string) => setErrors((e) => ({ ...e, [key]: message }));
     const clear = (key: string) => setErrors((e) => { const next = { ...e }; delete next[key]; return next; });
@@ -76,16 +80,18 @@ export function AccountSection({ name, email, providers, provider }: { name: str
 
     const signIn = (p: 'apple' | 'google', label: string, icon: ReactNode) => {
         const has = providers.includes(p);
+        const blocked = p === 'google' && !has && inApp;
         return (
             <div className={s.row}>
                 <span className={s.rowIcon}>{icon}</span>
                 <div className={s.rowText}>
                     <span className={s.rowTitle}>{label}</span>
-                    <span className={s.rowSub}>{has ? `Connected${provider === p ? ' · how you signed in this time' : ''}` : 'Not connected'}</span>
+                    <span className={s.rowSub}>{has ? `Connected${provider === p ? ' · how you signed in this time' : ''}` : blocked ? `Not connected · Google doesn’t work inside ${IN_APP_NAME[inApp]}; open this page in your browser to connect it` : 'Not connected'}</span>
                     {errors[p] ? <span className={s.rowError} role="alert">{errors[p]}</span> : null}
                 </div>
                 {has
                     ? <span className={s.inUse}><Icon name="check" size={14} /> In use</span>
+                    : blocked ? null
                     : <button type="button" className="btn btn-secondary btn-s" onClick={() => void link(p)} disabled={busy === p}>{busy === p ? <span className="spinner" /> : null} Connect {p === 'apple' ? 'Apple' : 'Google'}</button>}
             </div>
         );

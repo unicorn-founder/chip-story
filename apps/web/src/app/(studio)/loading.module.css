@@ -13,3 +13,11 @@
 @media (max-width: 1180px) {
     .grid { grid-template-columns: 1fr; }
 }
+
+/* Phones: the bones follow the page, one column and reels two across. */
+@media (max-width: 640px) {
+    .hero, .side { padding: 18px 16px; min-height: 0; }
+    .row { padding: 0 16px; }
+    .tiles { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .tiles > :nth-child(n + 5) { display: none; }
+}
