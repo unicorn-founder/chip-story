@@ -75,7 +75,7 @@ export function SignupForm({ next, initialError }: { next: string; initialError:
 
     return (
         <>
-            <FormHead overline="Create your account" title="Start making reels">One account for the web and the iPhone app.</FormHead>
+            <FormHead overline="Create your account" title="Start making reels">Your first reel is on us.</FormHead>
 
             {error ? <Banner kind="error" title={error} /> : null}
 

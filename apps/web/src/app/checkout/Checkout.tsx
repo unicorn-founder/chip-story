@@ -77,8 +77,8 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                         {trialUsed
                             ? `Free gives you one reel to try. Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
                             : trial
-                                ? 'Free gives you one reel to try. Pro makes every reel, without the watermark, on the web and on your iPhone. Cancel any time.'
-                                : 'Free gives you one reel to try. Pro makes every reel, without the watermark, on the web and on your iPhone. Pro starts today — cancel any time.'}
+                                ? 'Free gives you one reel to try. Pro makes every reel, without the watermark. Cancel any time.'
+                                : 'Free gives you one reel to try. Pro makes every reel, without the watermark. Pro starts today — cancel any time.'}
                     </p>
                 </div>
 
@@ -168,7 +168,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
 
                 {href ? null : (
                     <Banner kind="info" title="Web checkout isn’t switched on yet">
-                        Subscribe in the PokerCreator.ai app on your phone — it works here as soon as you sign in.
+                        Pro can’t be bought here yet. Check back soon.
                     </Banner>
                 )}
 

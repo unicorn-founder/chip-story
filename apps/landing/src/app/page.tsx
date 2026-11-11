@@ -24,12 +24,11 @@ import { SIGN_UP_URL } from '../components/links';
 import styles from './home.module.css';
 
 // The web's prices (RevenueCat Web Billing), where the site's buttons lead; the
-// iPhone app's are a little higher, to cover the App Store's cut.
+// iPhone app's will be a little higher ($14.99 / $119.99), to cover the App
+// Store's cut. The app is still in App Store review, so the page doesn't quote them.
 const PRO_MONTHLY = '$12.99';
 const PRO_YEARLY = '$99.99';
 const PRO_YEARLY_PER_MONTH = '$8.33';
-const APP_MONTHLY = '$14.99';
-const APP_YEARLY = '$119.99';
 
 function Phone({ src, alt, className = '', priority = false }: { src: string; alt: string; className?: string; priority?: boolean }) {
     return (
@@ -442,7 +441,7 @@ function Pricing() {
                     <span>Your first reel is on us. Go Pro when you want more.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
-                    Web prices in US dollars. In the iPhone app Pro is {APP_MONTHLY} a month or {APP_YEARLY} a year, and the App Store shows your local price.
+                    Prices in US dollars. The iPhone app is on its way.
                 </p>
             </div>
         </section>
@@ -453,7 +452,7 @@ function Faq() {
     const faqs = [
         ['Who is PokerCreator.ai for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
         ['Do I need editing skills?', 'No. You capture, check the hand and pick the story. The formats are designed for you; making it yours is optional.'],
-        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year on the web, with everything included. In the iPhone app it's ${APP_MONTHLY} or ${APP_YEARLY}, and the App Store shows the price in your currency.`],
+        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included. The iPhone app is in review with Apple and comes later.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
         ['When can I get it?', 'Now, in your browser. Sign up at app.pokercreator.ai and your first reel is free.'],

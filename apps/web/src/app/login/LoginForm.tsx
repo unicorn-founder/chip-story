@@ -84,7 +84,7 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
 
     return (
         <>
-            <FormHead overline="Welcome back" title="Sign in">With the account you use here or on your phone.</FormHead>
+            <FormHead overline="Welcome back" title="Sign in">With your PokerCreator.ai account.</FormHead>
 
             {error ? <Banner kind="error" title={error} /> : null}
             {notice ? <Banner kind="success" title="Check your email" icon="mail">We sent a link to {notice} to set a new password.</Banner> : null}

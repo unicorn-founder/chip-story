@@ -148,7 +148,7 @@ export function AccountSection({ name, email, providers, provider }: { name: str
                 <span className={s.rowIcon}><Icon name="logout" /></span>
                 <div className={s.rowText}>
                     <span className={s.rowTitle}>Sign out</span>
-                    <span className={s.rowSub}>Of this browser only. The app on your phone stays signed in.</span>
+                    <span className={s.rowSub}>Of this browser only.</span>
                 </div>
                 <form action={signOut}>
                     <button type="submit" className="btn btn-secondary btn-s">Sign out</button>
@@ -186,7 +186,7 @@ function PasswordDialog({ open, onClose, change, onDone }: { open: boolean; onCl
                     <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
                 </div>
                 <div className={s.dialogBody}>
-                    <p className="body-s" style={{ color: 'var(--text-2)' }}>For signing in with your email on the web and in the app. Apple and Google keep working.</p>
+                    <p className="body-s" style={{ color: 'var(--text-2)' }}>For signing in with your email. Apple and Google keep working.</p>
                     <label className="field">
                         <span className="label">New password</span>
                         <input className="input" name="password" type="password" autoComplete="new-password" minLength={8} required autoFocus aria-invalid={!!error} />
