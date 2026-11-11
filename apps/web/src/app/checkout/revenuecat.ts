@@ -16,7 +16,6 @@
 // unlocks the phone too.
 
 import 'server-only';
-import { ENTITLEMENT_ID } from '@/lib/subscription';
 
 export interface SubscriberFacts { hadSubscription: boolean; activeNow: boolean }
 
@@ -29,12 +28,15 @@ export async function subscriberFacts(userId: string): Promise<SubscriberFacts |
             cache: 'no-store',
         });
         if (!res.ok) return null;
-        const body = (await res.json()) as { subscriber?: { entitlements?: Record<string, { expires_date: string | null }>; subscriptions?: Record<string, unknown> } };
-        const ent = body.subscriber?.entitlements?.[ENTITLEMENT_ID];
-        return {
-            hadSubscription: Object.keys(body.subscriber?.subscriptions ?? {}).length > 0 || !!ent,
-            activeNow: !!ent && (ent.expires_date === null || new Date(ent.expires_date).getTime() > Date.now()),
-        };
+        type Sub = { store?: string; period_type?: string; expires_date?: string | null; grace_period_expires_date?: string | null; refunded_at?: string | null };
+        const body = (await res.json()) as { subscriber?: { subscriptions?: Record<string, Sub> } };
+        // Only what someone paid for counts, as in lib/subscription.ts: the free launch
+        // grant every account gets for the phone (a promotional subscription) is neither
+        // Pro on the web nor a used-up trial.
+        const paid = Object.values(body.subscriber?.subscriptions ?? {}).filter((x) => x.store !== 'promotional' && x.period_type !== 'promotional');
+        const now = Date.now();
+        const live = (x: Sub) => !x.refunded_at && (x.expires_date == null || [x.expires_date, x.grace_period_expires_date].some((d) => !!d && new Date(d).getTime() > now));
+        return { hadSubscription: paid.length > 0, activeNow: paid.some(live) };
     } catch {
         return null;
     }
