@@ -10,7 +10,7 @@ export const metadata = {
 // ⚠️  TODO BEFORE SUBMISSION — fill these in:
 const COMPANY_ADDRESS_LINE1 = "Weilburger Straße 16";
 const COMPANY_ADDRESS_LINE2 = "60326 Frankfurt am Main";
-const SUPPORT_EMAIL = "support@chipsstory.com";
+const SUPPORT_EMAIL = "development@unicornfounder.ai";
 const PRIVACY_EMAIL = "privacy@chipsstory.com";
 
 // The site tokens (globals.css), so these pages follow light and dark mode.

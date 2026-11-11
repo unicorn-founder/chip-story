@@ -403,7 +403,7 @@ export default function SupportPage() {
               Email
             </p>
             <a
-              href="mailto:support@chipsstory.com"
+              href="mailto:development@unicornfounder.ai"
               style={{
                 color: COLORS.greenLight,
                 textDecoration: "none",
@@ -411,7 +411,7 @@ export default function SupportPage() {
                 fontWeight: 600,
               }}
             >
-              support@chipsstory.com
+              development@unicornfounder.ai
             </a>
           </div>
           <div

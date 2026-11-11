@@ -22,7 +22,7 @@ export interface SidebarProps {
 
 /** The landing site's support page (apps/landing app/support): FAQs and a form that reaches us. */
 const SUPPORT_URL = 'https://chipsstory.com/support';
-const FEEDBACK_MAIL = `mailto:support@chipsstory.com?subject=${encodeURIComponent('PokerCreator.ai feedback')}`;
+const FEEDBACK_MAIL = `mailto:development@unicornfounder.ai?subject=${encodeURIComponent('PokerCreator.ai feedback')}`;
 
 // Short enough to sit beside the sign-out button in the 240px sidebar.
 const PROVIDER = { apple: 'Apple sign-in', google: 'Google sign-in', email: 'Email sign-in' };
