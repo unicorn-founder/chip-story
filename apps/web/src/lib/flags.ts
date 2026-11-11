@@ -15,16 +15,9 @@ const DEFAULTS = {
     /**
      * Posting straight to TikTok, YouTube and Instagram, and Settings → Connected
      * accounts. Needs developer apps and OAuth with each platform, which don't
-     * exist yet; off, Ready to post downloads the reel and opens each platform's
-     * own upload page with the caption copied.
+     * exist yet; off, the Ready page only downloads the reel.
      */
     directPosting: false,
-    /**
-     * Ready to post's "Send to my phone". Needs the mobile app to open a reel it
-     * didn't make (its notification handler only opens local drafts); off until
-     * the app can.
-     */
-    sendToPhone: false,
     /** A tournament's Day recap and Day vlog reels. Need a montage renderer; the Stack story poster works without it. */
     tournamentRecaps: false,
 } as const;

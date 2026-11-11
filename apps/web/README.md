@@ -52,8 +52,7 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 | Flag | Default | Why it's off |
 | --- | --- | --- |
 | `templates` | off | Asked to ship without the Templates page for now |
-| `directPosting` | off | Posting to TikTok, YouTube and Instagram needs a developer app and OAuth with each. Off, Ready to post downloads the reel and opens each platform's upload page with the caption copied |
-| `sendToPhone` | off | The phone only opens reels it made itself (`apps/mobile/app/_layout.tsx` notification handler); it needs an update first |
+| `directPosting` | off | Posting to TikTok, YouTube and Instagram needs a developer app and OAuth with each. Off, the Ready page only downloads the reel |
 | `tournamentRecaps` | off | Day recap and Day vlog need a montage renderer; the Stack story poster works without it |
 
 ## How it fits together
