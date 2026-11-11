@@ -5,6 +5,7 @@ import Link from 'next/link';
 import styles from './chrome.module.css';
 import { ThemeToggle } from './theme-toggle';
 import { TrackedLink } from './tracked-link';
+import { SIGN_UP_URL } from './links';
 
 export const PORTAL = 'https://portal.chipsstory.com';
 
@@ -42,8 +43,8 @@ export function SiteNav() {
                 </nav>
                 <div className={styles.navEnd}>
                     <ThemeToggle />
-                    <TrackedLink href="/#waitlist" className={styles.navCta} event="Waitlist CTA Click" data={{ location: 'nav' }}>
-                        Join the waitlist
+                    <TrackedLink href={SIGN_UP_URL} className={styles.navCta} event="Sign Up CTA Click" data={{ location: 'nav' }}>
+                        Sign up
                     </TrackedLink>
                 </div>
             </div>

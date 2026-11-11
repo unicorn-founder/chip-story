@@ -20,7 +20,7 @@ import Image from 'next/image';
 import { SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
 import { TrackedLink } from '../components/tracked-link';
-import { WaitlistForm } from './waitlist/WaitlistForm';
+import { SIGN_UP_URL } from '../components/links';
 import styles from './home.module.css';
 
 const PRO_MONTHLY = '$9.99';
@@ -110,11 +110,13 @@ function Hero() {
                         full runout. No editing skills, no crew. Anyone can be a poker creator.
                     </p>
                     <div className={styles.heroForm}>
-                        <WaitlistForm source="hero" />
+                        <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'hero' }}>
+                            Sign up
+                        </TrackedLink>
                     </div>
                     <p className={styles.availability}>
                         <span className={styles.dot} aria-hidden="true" />
-                        For iPhone · Pro from {PRO_YEARLY_PER_MONTH} a month, billed yearly
+                        In your browser · Pro from {PRO_YEARLY_PER_MONTH} a month, billed yearly
                     </p>
                 </div>
 
@@ -414,10 +416,10 @@ function Pricing() {
                     </article>
                 </div>
                 <div className={`${styles.priceCta} ${styles.reveal}`}>
-                    <TrackedLink href="#waitlist" className={styles.btnPrimary} event="Waitlist CTA Click" data={{ location: 'pricing' }}>
-                        Join the waitlist
+                    <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'pricing' }}>
+                        Sign up
                     </TrackedLink>
-                    <span>Be first to try Pro when PokerCreator.ai launches.</span>
+                    <span>Make your first reel in your browser today.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
                     Pro is subscribed in the iPhone app. Prices in US dollars; the App Store shows your local price.
@@ -434,7 +436,7 @@ function Faq() {
         ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year in the US, with everything included. The App Store shows the price in your currency.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
-        ['When can I get it?', 'PokerCreator.ai is launching on iPhone. Join the waitlist and we’ll email you the day it’s out, and nothing else.'],
+        ['When can I get it?', 'Now. Sign up at app.pokercreator.ai and make your first reel in your browser.'],
         ['Do I need special chips?', 'No. Any chip set works. Photograph each denomination once and its colour and value are picked up for you.'],
     ];
     return (
@@ -462,12 +464,14 @@ function Faq() {
 
 function Closing() {
     return (
-        <section id="waitlist" className={`${styles.closing} ${styles.sectionTint}`}>
+        <section id="signup" className={`${styles.closing} ${styles.sectionTint}`}>
             <div className={`${styles.wrap} ${styles.closingInner} ${styles.reveal}`}>
                 <h2 className={styles.display}>Your next deep run, <em>ready to post.</em></h2>
-                <p className={styles.lede}>Anyone with a phone can be a poker creator now. Join the waitlist and be first in when it launches.</p>
+                <p className={styles.lede}>Anyone with a phone can be a poker creator now. Sign up and post your first reel today.</p>
                 <div className={styles.closingForm}>
-                    <WaitlistForm source="closing" align="center" />
+                    <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'closing' }}>
+                        Sign up
+                    </TrackedLink>
                 </div>
             </div>
         </section>
