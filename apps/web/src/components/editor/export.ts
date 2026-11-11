@@ -10,8 +10,12 @@
 // (VP9/Opus). Past the clip the end card plays on a clock, and its music and
 // sound effects (lib/reel/end-card.ts cardAudio), decoded up front, are
 // scheduled into the same recording on the reel's own clock — the music may
-// start under the clip's last seconds. A clip without sound still gets a sound
-// track when the card has some.
+// start under the clip's last seconds. The reel's own audio layers (the auto
+// sounds its Sounds level keeps, lib/reel/autosound.ts, and the ones the
+// creator added) are scheduled the same way, and the clip's sound goes through
+// a gain at the reel's clip volume. A clip without sound still gets a sound
+// track when there are sounds. Best effort: the server's export (below) also
+// ducks the effects under the players and evens out the loudness; this doesn't.
 //
 // A hidden tab stops drawing, so the recording pauses while the tab is in the
 // background and picks up when it's back. Cancel stops it at once.
@@ -25,6 +29,7 @@
 // It is suspended with the recording while the tab is hidden, so the card's
 // scheduled sounds wait too.
 
+import { presentSounds, soundLevelOf } from '@/lib/reel/autosound';
 import { cardAudio } from '@/lib/reel/end-card';
 import { cardDesign, clipLength, drawFrame, loadImages, reelLength, type RenderDraft, type RenderProfile } from '@/lib/reel/render';
 
@@ -63,6 +68,8 @@ export function renderReel(o: {
     profile: RenderProfile;
     src: string | null;
     audio: AudioContext | null;
+    /** The reel's Sounds level (soundLevelOf); unset, the doc's, else the profile's, else Balanced. */
+    soundLevel?: number;
     /** Playback position over the whole reel, 0–1. */
     onProgress: (fraction: number) => void;
     onStage: (stage: 'prepare' | 'encode') => void;
@@ -95,7 +102,7 @@ async function loadVideo(src: string): Promise<{ video: HTMLVideoElement; url: s
     return { video, url };
 }
 
-/** The end card's sound files, decoded once and kept for every export after (a failed one is tried again next time). */
+/** The reel's and the end card's sound files, decoded once and kept for every export after (a failed one is tried again next time). */
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 
 function decoded(audio: AudioContext, src: string): Promise<AudioBuffer | null> {
@@ -110,10 +117,10 @@ function decoded(audio: AudioContext, src: string): Promise<AudioBuffer | null> 
     return buffer;
 }
 
-/** One of the card's sounds, decoded: from `at` to `until` seconds into the card (cardAudio). */
-type Cue = ReturnType<typeof cardAudio>[number] & { buffer: AudioBuffer };
+/** A sound on the reel's clock, decoded: from `from` to `until` seconds into the reel, starting `offset` s into the file. */
+interface Cue { buffer: AudioBuffer; from: number; until: number; offset: number; volume: number; fadeOut: number | null }
 
-/** How far ahead of its moment a card sound is scheduled, in seconds: a frame or two late on the reel's clock still starts it on time. */
+/** How far ahead of its moment a sound is scheduled, in seconds: a frame or two late on the reel's clock still starts it on time. */
 const LEAD = 0.25;
 
 function seek(v: HTMLVideoElement, t: number): Promise<void> {
@@ -149,18 +156,27 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
         const stream = canvas.captureStream(30);
         disposers.push(() => stream.getTracks().forEach((t) => t.stop()));
 
-        // The end card's music and sounds, decoded before the recording starts; one that won't load is left out.
+        // The reel's sounds and the end card's music and sounds, decoded before the recording starts; one that won't load is left out.
         const audio = o.audio;
         const cues: Cue[] = [];
-        if (audio && o.draft.doc.endCard) {
-            await Promise.all(cardAudio(cardDesign(o.draft.doc, o.profile)).map(async (c) => {
-                const buffer = await decoded(audio, c.src);
+        if (audio) {
+            const level = o.soundLevel ?? soundLevelOf(o.draft.doc, o.profile.sounds);
+            // Auto sounds may run on into the end card (its whoosh); what the creator added stops with the clip.
+            const layers = presentSounds(o.draft.doc.layers, level).flatMap((l) => (l.kind === 'audio' && l.sound?.src
+                ? [{ src: l.sound.src, from: Math.max(0, l.from), until: Math.min(total, l.sound.auto ? l.until : Math.min(l.until, clip)), offset: Math.max(0, l.sound.offset), volume: l.sound.volume, fadeOut: null }]
+                : []));
+            const card = o.draft.doc.endCard
+                ? cardAudio(cardDesign(o.draft.doc, o.profile)).map((c) => ({ src: c.src, from: clip + c.at, until: clip + c.until, offset: 0, volume: c.volume, fadeOut: c.fadeOut }))
+                : [];
+            await Promise.all([...layers, ...card].filter((c) => c.until > c.from).map(async ({ src, ...c }) => {
+                const buffer = await decoded(audio, src);
                 if (buffer) cues.push({ ...c, buffer });
             }));
             if (token.cancelled) throw new Cancelled();
         }
+        const clipVolume = Math.max(0, Math.min(1, o.draft.doc.clipVolume ?? 1));
 
-        // One sound track for both: the clip's own sound and the card's.
+        // One sound track for all of it: the clip's own sound, the reel's and the card's.
         let clipSound = false;
         let mix: MediaStreamAudioDestinationNode | null = null;
         if (audio && (video || cues.length)) {
@@ -169,15 +185,17 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
                 if (video) {
                     try {
                         const node = audio.createMediaElementSource(video);
-                        node.connect(dest);
-                        disposers.push(() => node.disconnect());
+                        const gain = audio.createGain();
+                        gain.gain.value = clipVolume;
+                        node.connect(gain).connect(dest);
+                        disposers.push(() => { node.disconnect(); gain.disconnect(); });
                         clipSound = true;
-                    } catch { /* the clip plays muted; the card's sound still goes in */ }
+                    } catch { /* the clip plays muted; the other sounds still go in */ }
                 }
                 if (clipSound || cues.length) {
                     dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
                     mix = dest;
-                    // Silence from the first frame on: a track nothing plays into records nothing, and the card's sound could then land at the start of the file.
+                    // Silence from the first frame on: a track nothing plays into records nothing, and a later sound could then land at the start of the file.
                     const hold = audio.createConstantSource();
                     hold.offset.value = 0;
                     hold.connect(dest);
@@ -196,16 +214,16 @@ async function run(o: Parameters<typeof renderReel>[0], token: { cancelled: bool
         const pending = mix ? [...cues] : [];
         const playing: AudioBufferSourceNode[] = [];
         disposers.push(() => playing.forEach((s) => { try { s.stop(); } catch { /* never started */ } s.disconnect(); }));
-        /** Schedules each card sound due within LEAD of reel second `t`, from wherever the reel is: one already under way starts part-way in. */
+        /** Schedules each sound due within LEAD of reel second `t`, from wherever the reel is: one already under way starts part-way in. */
         const cue = (t: number) => {
             if (!audio || !mix) return;
             const now = audio.currentTime;
             for (let i = pending.length - 1; i >= 0; i--) {
                 const c = pending[i];
-                const from = clip + c.at, until = clip + c.until;
+                const { from, until } = c;
                 if (t < from - LEAD) continue;
                 pending.splice(i, 1);
-                const offset = Math.max(0, t - from);
+                const offset = c.offset + Math.max(0, t - from);
                 if (t >= until || offset >= c.buffer.duration) continue;
                 const start = now + Math.max(0, from - t), stop = now + (until - t);
                 const gain = audio.createGain();

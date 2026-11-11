@@ -215,8 +215,8 @@ export function SoundPanel({ tab, onTab, state, clock, viewerId, demo, onEdit, o
     );
 }
 
-/** Records a voice-over with the microphone, where the browser can. */
-function Recorder({ disabled, onDone }: { disabled: boolean; onDone: (blob: Blob) => void }) {
+/** Records a voice-over with the microphone, where the browser can (the reel editor's Audio panel uses it too). */
+export function Recorder({ disabled, onDone }: { disabled: boolean; onDone: (blob: Blob) => void }) {
     const rec = useRef<MediaRecorder | null>(null);
     const [since, setSince] = useState<number | null>(null);
     const [now, setNow] = useState(0);

@@ -9,6 +9,7 @@ import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 import { DEMO_END_CARD, isDemo } from '@/lib/demo';
 import type { EndCardDesign } from '@/lib/reel/end-card';
+import { readPieces, type KitDef } from '@/lib/reel/kit';
 
 export const END_CARDS = ['spotlight', 'black', 'brand', 'gradient', 'card', 'lower', 'poster', 'split', 'neon'] as const;
 export type EndCardLayout = (typeof END_CARDS)[number];
@@ -66,17 +67,20 @@ export interface Kit {
     progress: { done: number; total: number } | null;
     /** Piece name → public PNG URL, once drawn. */
     pieces: Record<string, string>;
+    /** The pieces with their boxes, the stickers and the sounds, and the palette: what the reel is drawn in (lib/reel/kit.ts); unset on a kit made in this visit until it's read again. */
+    def?: KitDef;
     error: string | null;
     createdAt: string;
 }
 
 export async function listKits(): Promise<Kit[]> {
-    if (isDemo()) return [{ id: 'demo-kit', name: 'Chipmon', prompt: 'Cute trading card game vibe, holo foil, and a mascot that’s a poker chip', status: 'ready', progress: { done: 9, total: 9 }, pieces: {}, error: null, createdAt: new Date().toISOString() }];
+    if (isDemo()) return [{ id: 'demo-kit', name: 'Chipmon', prompt: 'Cute trading card game vibe, holo foil, and a mascot that’s a poker chip', status: 'ready', progress: { done: 9, total: 9 }, pieces: {}, def: { id: 'demo-kit', name: 'Chipmon', palette: [], pieces: {} }, error: null, createdAt: new Date().toISOString() }];
     const supabase = await createClient();
-    const { data, error } = await supabase.from('reel_kits').select('id, name, prompt, status, progress, pieces, error, created_at').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('reel_kits').select('id, name, prompt, status, progress, pieces, palette, error, created_at').order('created_at', { ascending: false });
     if (error) return [];
     return (data ?? []).map((k) => ({
         id: k.id, name: k.name ?? 'Your style', prompt: k.prompt ?? '', status: k.status, progress: k.progress, error: k.error, createdAt: k.created_at,
+        def: { id: k.id, name: k.name ?? 'Your style', palette: Array.isArray(k.palette) ? k.palette : [], pieces: readPieces(k.pieces) },
         pieces: Object.fromEntries(Object.entries((k.pieces ?? {}) as Record<string, unknown>).map(([name, v]) => [name, typeof v === 'string' ? v : ((v as { url?: string })?.url ?? '')]).filter(([, url]) => url)),
     }));
 }

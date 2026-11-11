@@ -6,9 +6,12 @@
 // transport (previous street, play, next street, the time); zoom. Under it a
 // ruler, the street markers from the read's reveals, a filmstrip drawn from
 // the clip, the end card, and one track per layer — texts packed onto as few
-// rows as they fit, the plates, runout and stamp on their own — with drag to
-// move, the ends to trim, and the playhead to scrub. Times snap to a tenth of
-// a second.
+// rows as they fit, the plates, runout and stamp on their own, the clip's own
+// sound, and the Sound lane's audio layers (the auto sounds dashed, dimmed
+// when the Sounds level leaves them out) — with drag to move, the ends to trim,
+// and the playhead to scrub. A sound trimmed at its start starts later in its
+// file too, and can't be stretched past its file's end. Times snap to a tenth
+// of a second.
 //
 // The playhead moves by itself every frame without re-rendering the timeline:
 // it subscribes to the player and sets its own position.
@@ -16,6 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { actionLabel, clockTenths, seats } from '@/lib/reel/hand';
+import { presentSounds } from '@/lib/reel/autosound';
 import type { ReadResult, ReelDoc, ReelLayer } from '@/lib/reel/types';
 import { drawCover, drawPlaceholder, grabStills, type Still } from './frames';
 import { usePlaying, useTime, type Player } from './player';
@@ -37,9 +41,9 @@ function pack(layers: ReelLayer[]): ReelLayer[][] {
     return rows.map((r) => r.items);
 }
 
-const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · strip', stamp: 'Stamp', action: 'Action', image: 'Picture' };
+const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · strip', stamp: 'Stamp', action: 'Action', image: 'Picture', audio: 'Sound' };
 
-export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, group = [], onSelect, onTiming, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
+export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, group = [], soundLevel = 1, onSelect, onTiming, onSoundTrim, onClipSound, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
     player: Player;
     doc: ReelDoc;
     read: ReadResult | null;
@@ -50,8 +54,14 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     selected: string | null;
     /** Several layers selected on the stage: their bars light up too. */
     group?: string[];
+    /** The reel's Sounds level: the auto sounds it leaves out are dimmed. */
+    soundLevel?: number;
     onSelect: (id: string | null) => void;
     onTiming: (id: string, from: number, until: number) => void;
+    /** A sound trimmed at its start: where it starts on the reel and in its file. */
+    onSoundTrim?: (id: string, from: number, offset: number) => void;
+    /** The clip's sound bar, clicked: its settings (the Audio tool). */
+    onClipSound?: () => void;
     onBegin: () => void;
     onEnd: () => void;
     onSplit: () => void;
@@ -95,8 +105,11 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     const live = editable ? doc.layers : NO_LAYERS;
     const textRows = useMemo(() => pack(live.filter((l) => l.kind === 'text')), [live]);
     const overlayRows = useMemo(() => (['players', 'runout', 'stamp', 'action', 'image'] as const).flatMap((k) => pack(live.filter((l) => l.kind === k))), [live]);
+    const soundRows = useMemo(() => pack(live.filter((l) => l.kind === 'audio')), [live]);
+    const heard = useMemo(() => new Set(presentSounds(live, soundLevel).filter((l) => l.kind === 'audio').map((l) => l.id)), [live, soundLevel]);
     const names = useMemo(() => (read ? seats(read, doc.players).map((s) => s.label) : []), [read, doc.players]);
-    const barText = (l: ReelLayer) => (l.kind === 'action' ? actionLabel(l, names) : l.kind === 'text' || l.kind === 'stamp' ? l.text || BAR_LABEL[l.kind] : BAR_LABEL[l.kind]);
+    const barText = (l: ReelLayer) => (l.kind === 'action' ? actionLabel(l, names) : l.kind === 'text' || l.kind === 'stamp' ? l.text || BAR_LABEL[l.kind]
+        : l.kind === 'audio' ? `${l.sound?.auto ? 'Auto · ' : ''}${l.sound?.name ?? BAR_LABEL.audio}` : BAR_LABEL[l.kind]);
 
     const markers = useMemo(() => {
         const out: { t: number; label: string }[] = [];
@@ -140,13 +153,22 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
         const el = e.currentTarget;
         el.setPointerCapture(e.pointerId);
         const x0 = e.clientX, from0 = l.from, until0 = l.until, len = until0 - from0;
+        // A sound may run on into the end card when it already does (the outro whoosh), and no further than its file.
+        const s = l.kind === 'audio' ? l.sound : undefined;
+        const limit = s ? Math.max(clip, until0) : clip;
+        const minLen = s ? 0.1 : 0.3;
         let began = false;
         const move = (ev: PointerEvent) => {
             const dt = (ev.clientX - x0) / pps;
             if (!began) { if (Math.abs(ev.clientX - x0) < 3) return; began = true; onBegin(); }
-            if (edge === 'move') { const from = snap(Math.max(0, Math.min(clip - len, from0 + dt))); onTiming(l.id, from, snap(from + len)); }
-            else if (edge === 'start') onTiming(l.id, snap(Math.max(0, Math.min(until0 - 0.3, from0 + dt))), until0);
-            else onTiming(l.id, from0, snap(Math.min(clip, Math.max(from0 + 0.3, until0 + dt))));
+            if (edge === 'move') { const from = snap(Math.max(0, Math.min(limit - len, from0 + dt))); onTiming(l.id, from, snap(from + len)); }
+            else if (edge === 'start' && s && onSoundTrim) {
+                // Trimming a sound's start starts it later in its file; dragged back, no earlier than the file's start.
+                const from = snap(Math.max(0, from0 - s.offset, Math.min(until0 - minLen, from0 + dt)));
+                onSoundTrim(l.id, from, Math.max(0, Math.round((s.offset + from - from0) * 100) / 100));
+            }
+            else if (edge === 'start') onTiming(l.id, snap(Math.max(0, Math.min(until0 - minLen, from0 + dt))), until0);
+            else onTiming(l.id, from0, snap(Math.min(s ? Math.min(limit, from0 + s.length - s.offset) : limit, Math.max(from0 + minLen, until0 + dt))));
         };
         const up = () => {
             el.removeEventListener('pointermove', move);
@@ -164,14 +186,16 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     const contentW = x(total) + END_PAD;
 
     const bar = (l: ReelLayer) => {
-        const tone = l.kind === 'text' ? styles.barText : styles.barOverlay;
+        const tone = l.kind === 'text' ? styles.barText : l.kind === 'audio' ? `${styles.barSound} ${l.sound?.auto ? styles.barAuto : ''}` : styles.barOverlay;
+        const off = l.kind === 'audio' && !heard.has(l.id);
         return (
             <div
                 key={l.id} data-bar className={`${styles.bar} ${tone}`} aria-pressed={selected === l.id || group.includes(l.id)} role="button" tabIndex={0}
+                data-off={off || undefined}
                 style={{ left: x(l.from), width: Math.max(10, (l.until - l.from) * pps) }}
                 onPointerDown={(e) => drag(e, l, 'move')}
                 onKeyDown={(e) => { if (e.key === 'Enter') onSelect(l.id); }}
-                title={`${barText(l)} · ${clockTenths(l.from)}–${clockTenths(l.until)}`}
+                title={`${barText(l)} · ${clockTenths(l.from)}–${clockTenths(l.until)}${off ? ' · off at this Sounds level' : ''}`}
             >
                 <span className={styles.handle} data-edge="start" onPointerDown={(e) => drag(e, l, 'start')} />
                 <span className={styles.barLabel}>{barText(l)}</span>
@@ -232,8 +256,22 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
                     ))}
                     <div className={styles.tlRow} style={{ height: ROW.track + 4 }}>
                         <span className={styles.tlLabel}>Audio</span>
-                        {editable && clipUrl ? <div className={`${styles.bar} ${styles.barAudio}`} style={{ left: x(0), width: clip * pps }}><span className={styles.barLabel}>Clip sound · as filmed</span></div> : null}
+                        {editable && clipUrl ? (
+                            <div
+                                data-bar className={`${styles.bar} ${styles.barAudio}`} style={{ left: x(0), width: clip * pps }}
+                                role={onClipSound ? 'button' : undefined} tabIndex={onClipSound ? 0 : undefined} title="Clip sound · set it under Audio"
+                                onClick={onClipSound} onKeyDown={(e) => { if (e.key === 'Enter') onClipSound?.(); }}
+                            >
+                                <span className={styles.barLabel}>Clip sound · {doc.loudness?.length === 0 ? 'none' : (doc.clipVolume ?? 1) === 0 ? 'muted' : (doc.clipVolume ?? 1) === 1 ? 'as filmed' : `${Math.round((doc.clipVolume ?? 1) * 100)}%`}</span>
+                            </div>
+                        ) : null}
                     </div>
+                    {(soundRows.length ? soundRows : [[]]).map((row, i) => (
+                        <div key={`s${i}`} className={styles.tlRow} style={{ height: ROW.track + 4 }}>
+                            <span className={styles.tlLabel}>{i === 0 ? 'Sound' : ''}</span>
+                            {row.map(bar)}
+                        </div>
+                    ))}
                     <div ref={playhead} className={styles.playhead} aria-hidden><i /></div>
                 </div>
             </div>

@@ -50,6 +50,8 @@ const PATHS = {
     sparkles: '<path d="M9.9 2.6 11.3 7a3 3 0 0 0 1.9 1.9l4.4 1.4-4.4 1.4a3 3 0 0 0-1.9 1.9l-1.4 4.4-1.4-4.4a3 3 0 0 0-1.9-1.9L2.2 10.3l4.4-1.4A3 3 0 0 0 8.5 7z"/><path d="M19 3v4M21 5h-4M19 17v4M21 19h-4"/>',
     layers: '<path d="m12 2 10 5-10 5L2 7l10-5Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    volume: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+    'volume-x': '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/>',
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     'chart-line': '<path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-6"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',

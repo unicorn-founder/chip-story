@@ -7,6 +7,7 @@
 
 import type { Platform } from '@/components/ui/primitives';
 import type { EndCardDesign } from './end-card';
+import type { ReelStyle } from './style';
 
 /** Backend card code: rank then suit letter, "As", "Td", "9c". */
 export type CardCode = string;
@@ -40,7 +41,14 @@ export interface ReadResult {
     } | null;
 }
 
-export type LayerKind = 'text' | 'players' | 'runout' | 'stamp' | 'action' | 'image';
+export type LayerKind = 'text' | 'players' | 'runout' | 'stamp' | 'action' | 'image' | 'audio';
+
+/** The moment of the hand an automatic sound marks (lib/reel/autosound.ts). */
+export type AutoCue = 'hook' | 'shown' | 'flop' | 'turn' | 'river' | 'sweat' | 'swing' | 'result' | 'outro';
+/** A style kit's sound slots (apps/backend lib/kits/types.ts). */
+export type KitSoundSlot = 'pop' | 'whoosh' | 'card' | 'card-2' | 'impact' | 'riser' | 'win' | 'lose';
+/** A piece of a style kit a layer draws (lib/reel/kit-layout.ts). */
+export type KitPart = 'board' | 'nameplate' | 'check' | 'bet' | 'allin' | 'mascot' | 'cardBack' | 'cutaway' | 'sticker';
 
 /** What a player did, for an action layer. */
 export type ActionMove = 'check' | 'bet' | 'call' | 'raise' | 'all-in' | 'fold';
@@ -70,6 +78,30 @@ export interface ReelLayer {
     src?: string;
     width?: number;
     aspect?: number;
+    /**
+     * How much the layer matters when the reel is made calmer (ReelDoc.density),
+     * 0..1: it shows while priority ≥ 1 − density. Unset always shows (what the
+     * creator added themselves). Layers a style kit or the auto layout made carry one.
+     */
+    priority?: number;
+    /** A callout (a bubble, a sticker): a calmer reel shows it for a shorter part of its span. */
+    callout?: boolean;
+    /** Which kit piece the layer draws, when a style kit laid it out. */
+    kitPart?: KitPart;
+    /** Sticker layers from a kit: the sticker's name in the kit. */
+    sticker?: string;
+    /** Audio layers: the sound. `src` is a public URL or /audio/…; it plays from `offset` s into the file for until − from s. */
+    sound?: {
+        src: string;
+        name: string;
+        offset: number;
+        /** The file's own length, seconds. */
+        length: number;
+        volume: number;
+        /** Made by the auto sounds for this moment; re-laid out when the hand changes. */
+        auto?: AutoCue;
+        role?: 'fx' | 'voice' | 'music';
+    };
 }
 
 export type SafeArea = 'tiktok' | 'reels' | 'shorts' | 'off';
@@ -90,6 +122,18 @@ export interface ReelDoc {
     endCardDesign?: EndCardDesign;
     /** The names on the plates, by seat (Players tool); a blank one keeps "You", "Opponent" or "Player n". */
     players?: string[];
+    /** How the reel looks (Style tool); unset is the default style (lib/reel/style.ts). */
+    style?: ReelStyle;
+    /** The style kit the reel is drawn in; null or unset draws it in `style`. */
+    kitId?: string | null;
+    /** How busy, 0 calm … 1 loud (lib/reel/density.ts); unset is the profile's, else 0.5. */
+    density?: number;
+    /** How many automatic sound effects play, 0 none … 1 all (lib/reel/autosound.ts); unset is the profile's, else 0.6. */
+    sounds?: number;
+    /** The clip's own sound, 0 muted … 1 as filmed; unset is 1. */
+    clipVolume?: number;
+    /** The clip's loudness in dB every 0.1 s, measured once in the editor; the auto sounds fit their volume to it. */
+    loudness?: number[];
 }
 
 export type ReelStatus = 'uploading' | 'reading' | 'needs_check' | 'ready' | 'failed';

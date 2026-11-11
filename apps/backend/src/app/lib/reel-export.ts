@@ -8,7 +8,7 @@
 //
 //   clip ─ ffmpeg decode (cover-cropped to 1080×1920, 30 fps, raw RGBA) ┐
 //   drawFrame(t) for every frame: the clip, then the end card           ├─ ffmpeg encode → MP4
-//   the clip's sound + the card's music and sounds (cardAudio)          ┘
+//   the clip's sound + the reel's sound layers + the card's (cardAudio) ┘
 //
 // The card's animated background is a second decode, looping, fed to the
 // renderer frame by frame (provideClipSource). Pictures, the clip and the
@@ -27,6 +27,7 @@ import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { FRAME_H, FRAME_W, cardDesign, drawFrame, picturesFor, provideClipSource, providePicture, reelLength, type RenderDraft, type RenderProfile } from './reel-render/render';
 import { cardAudio } from './reel-render/end-card';
+import { presentSounds, roleOf, soundLevelOf } from './reel-render/autosound';
 
 const W = FRAME_W, H = FRAME_H, FPS = 30;
 const FRAME_BYTES = W * H * 4;
@@ -195,36 +196,98 @@ class FrameReader {
 
 // ── Sound ─────────────────────────────────────────────────────────────
 
-interface Cue { file: string; at: number; until: number; volume: number; fadeOut: number | null }
+/** A sound file on the reel's clock: from `at` s into the reel for `dur` s, starting `offset` s into the file. */
+interface Part { file: string; role: 'fx' | 'voice' | 'music' | 'card'; at: number; offset: number; dur: number; volume: number; fadeOut: number | null }
 
 /**
- * The sound track as ffmpeg filters: the clip's own sound and each of the
- * card's cues at its place on the reel's clock (one under the clip's last
- * seconds starts part-way in, as the browser export did). Written for ffmpeg
- * 4.1, which the Linux package ships: each part is padded to the whole reel so
- * amix keeps a constant scale, which `volume` then undoes.
+ * Effects back off a little once the voices pass about −20 dB: a safety net, as
+ * auto sounds are already set against the clip around them (reel-render/autosound).
  */
-function soundGraph(clipAudio: boolean, cues: Cue[], clip: number, total: number, firstCueInput: number): { graph: string; parts: number } {
-    const parts: string[] = [];
-    const filters: string[] = [];
-    if (clipAudio) {
-        filters.push(`[1:a]atrim=0:${clip.toFixed(3)},asetpts=PTS-STARTPTS,apad,atrim=0:${total.toFixed(3)}[p0]`);
-        parts.push('[p0]');
+const DUCK_FX = 'threshold=0.1:ratio=1.6:attack=5:release=350';
+/** The clip dips a few dB under each effect, so a hit lands. */
+const DIP_CLIP = 'threshold=0.06:ratio=3:attack=5:release=300';
+/** What Instagram and TikTok normalise to, give or take. */
+const LOUDNESS = 'loudnorm=I=-14:TP=-1.5:LRA=11';
+/** With an end card, the clip and what was added fade out over the clip's last this many seconds; effects run on into the card. */
+const SOUND_TAIL = 0.8;
+const FORMAT = 'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+
+/**
+ * The sound track as ffmpeg filters, mixed the way an editor would (the
+ * phone's apps/mobile lib/hand/mix.ts):
+ *
+ *   - effects back off a little whenever someone speaks or shouts: the clip's
+ *     sound and any voice-over drive a compressor on the effects (sidechain)
+ *   - the clip dips a little under each effect, so a hit still lands
+ *   - music sits underneath, as it was added
+ *   - with an end card, the clip, voices and music fade out over the clip's
+ *     last moment; effects run on into the card (its whoosh)
+ *   - the card's own music and sounds as they were, on top
+ *   - the whole reel evened out to the loudness the platforms play at (−14
+ *     LUFS, peaks under −1.5 dB)
+ *
+ * Written for ffmpeg 4.1, which the Linux package ships: every part is padded
+ * to the whole reel, so the compressors' two inputs end together and amix keeps
+ * a constant scale, which `volume` then undoes (4.1's amix has no `normalize`).
+ */
+function soundGraph(o: { clipInput: number | null; clipVolume: number; clip: number; total: number; parts: (Part & { input: number })[]; endCard: boolean }): string | null {
+    const T = o.total.toFixed(3);
+    const chain: string[] = [];
+    const mix = (inputs: string[], out: string) => {
+        chain.push(inputs.length === 1 ? `${inputs[0]}anull[${out}]` : `${inputs.join('')}amix=inputs=${inputs.length}:duration=longest:dropout_transition=0,volume=${inputs.length}[${out}]`);
+        return `[${out}]`;
+    };
+    const split = (from: string, a: string, b: string): [string, string] => {
+        chain.push(`${from}asplit=2[${a}][${b}]`);
+        return [`[${a}]`, `[${b}]`];
+    };
+
+    let clip: string | null = null;
+    if (o.clipInput !== null) {
+        chain.push(`[${o.clipInput}:a]atrim=0:${o.clip.toFixed(3)},asetpts=PTS-STARTPTS,${FORMAT},volume=${o.clipVolume.toFixed(3)},apad,atrim=0:${T}[clip]`);
+        clip = '[clip]';
     }
-    cues.forEach((c, k) => {
-        const from = clip + c.at, stop = clip + c.until;
-        const skip = Math.max(0, -from);
-        const dur = stop - from - skip;
-        if (dur <= 0.01) return;
-        const ms = Math.round(Math.max(0, from) * 1000);
-        const fade = c.fadeOut ? `,afade=t=out:st=${Math.max(0, dur - c.fadeOut).toFixed(3)}:d=${Math.min(c.fadeOut, dur).toFixed(3)}` : '';
-        const label = `[c${k}]`;
-        filters.push(`[${firstCueInput + k}:a]atrim=start=${skip.toFixed(3)}:duration=${dur.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,volume=${c.volume.toFixed(3)}${fade},adelay=${ms}|${ms},apad,atrim=0:${total.toFixed(3)}${label}`);
-        parts.push(label);
+    const labels: Record<Part['role'], string[]> = { fx: [], voice: [], music: [], card: [] };
+    o.parts.forEach((p, k) => {
+        const ms = Math.round(Math.max(0, p.at) * 1000);
+        const fade = p.fadeOut ? `,afade=t=out:st=${Math.max(0, p.dur - p.fadeOut).toFixed(3)}:d=${Math.min(p.fadeOut, p.dur).toFixed(3)}` : '';
+        chain.push(`[${p.input}:a]atrim=start=${p.offset.toFixed(3)}:duration=${p.dur.toFixed(3)},asetpts=PTS-STARTPTS,${FORMAT},volume=${p.volume.toFixed(3)}${fade},adelay=${ms}|${ms},apad,atrim=0:${T}[p${k}]`);
+        labels[p.role].push(`[p${k}]`);
     });
-    if (!parts.length) return { graph: '', parts: 0 };
-    filters.push(`${parts.join('')}amix=inputs=${parts.length}:duration=longest:dropout_transition=0,volume=${parts.length}[aout]`);
-    return { graph: filters.join(';'), parts: parts.length };
+    let voices = labels.voice;
+
+    // The effects, backing off under whoever speaks; the clip dipping under them.
+    let fx = labels.fx.length ? mix(labels.fx, 'fxbus') : null;
+    const speakers = [...(clip ? [clip] : []), ...voices];
+    if (fx && speakers.length) {
+        const pairs = speakers.map((sp, i) => split(sp, `sp${i}`, `spk${i}`));
+        const mains = pairs.map(([m]) => m);
+        if (clip) clip = mains[0];
+        voices = mains.slice(clip ? 1 : 0);
+        const key = mix(pairs.map(([, k]) => k), 'voicekey');
+        chain.push(`${fx}${key}sidechaincompress=${DUCK_FX}[fxduck]`);
+        fx = '[fxduck]';
+        if (clip) {
+            const [main, fxKey] = split(fx, 'fxmain', 'fxkey');
+            chain.push(`${clip}${fxKey}sidechaincompress=${DIP_CLIP}[clipdip]`);
+            clip = '[clipdip]';
+            fx = main;
+        }
+    }
+
+    // The clip, voices and music; faded out as the end card comes in.
+    const bedParts = [...(clip ? [clip] : []), ...voices, ...labels.music];
+    let bed = bedParts.length ? mix(bedParts, 'bed') : null;
+    if (bed && o.endCard) {
+        const t = Math.min(SOUND_TAIL, o.clip / 2);
+        chain.push(`${bed}afade=t=out:st=${(o.clip - t).toFixed(3)}:d=${t.toFixed(3)}[bedout]`);
+        bed = '[bedout]';
+    }
+    const all = [...(bed ? [bed] : []), ...(fx ? [fx] : []), ...labels.card];
+    if (!all.length) return null;
+    const out = mix(all, 'all');
+    chain.push(`${out}${LOUDNESS},${FORMAT}[aout]`);
+    return chain.join(';');
 }
 
 // ── The render ────────────────────────────────────────────────────────
@@ -304,33 +367,63 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             if (img) providePicture(src, img as unknown as HTMLImageElement);
         }));
 
-        // The card's music and sounds, downloaded; one that won't is left out.
+        // The reel's sound layers (the auto sounds its Sounds level keeps) and the card's
+        // music and sounds, each file downloaded once; one that isn't ours or won't load is left out.
         const design = o.draft.doc.endCard ? cardDesign(o.draft.doc, o.profile) : null;
-        const cues: Cue[] = [];
-        if (design) {
-            await Promise.all(cardAudio(design).map(async (c, i) => {
-                const url = ourUrl(c.src);
-                if (!url) return;
-                const file = await download(url, join(dir, `cue-${i}`), signal).catch((e: unknown) => { console.warn('[reel-export] sound left out:', String(e)); return null; });
-                // One ffmpeg can't read would stop the whole encode; it's left out instead.
-                if (file && (await probe(bin, file)).audio) cues.push({ file, at: c.at, until: c.until, volume: c.volume, fadeOut: c.fadeOut });
-            }));
+        const files = new Map<string, Promise<string | null>>();
+        const fileOf = (src: string): Promise<string | null> => {
+            let f = files.get(src);
+            if (!f) {
+                const url = ourUrl(src);
+                const to = join(dir, `sound-${files.size}`);
+                f = !url ? Promise.resolve(null) : download(url, to, signal)
+                    // One ffmpeg can't read would stop the whole encode; it's left out instead.
+                    .then(async (file) => ((await probe(bin, file)).audio ? file : (console.warn('[reel-export] sound left out: no audio in', src), null)))
+                    .catch((e: unknown) => { console.warn('[reel-export] sound left out:', String(e)); return null; });
+                files.set(src, f);
+            }
+            return f;
+        };
+        const level = soundLevelOf(o.draft.doc, o.profile.sounds);
+        const wanted: (Omit<Part, 'file'> & { src: string })[] = [];
+        for (const l of presentSounds(o.draft.doc.layers, level)) {
+            if (l.kind !== 'audio' || !l.sound?.src) continue;
+            // Auto sounds may run on into the end card (its whoosh); what the creator added stops with the clip.
+            const at = Math.max(0, l.from);
+            const until = Math.min(total, l.sound.auto ? l.until : Math.min(l.until, clip));
+            wanted.push({ src: l.sound.src, role: roleOf(l), at, offset: Math.max(0, l.sound.offset), dur: until - at, volume: Math.max(0, l.sound.volume), fadeOut: null });
         }
+        if (design) {
+            for (const c of cardAudio(design)) {
+                // One under the clip's last seconds starts part-way in when the clip is shorter than its lead.
+                const from = clip + c.at, stop = clip + c.until;
+                const skip = Math.max(0, -from);
+                wanted.push({ src: c.src, role: 'card', at: from + skip, offset: skip, dur: stop - from - skip, volume: c.volume, fadeOut: c.fadeOut });
+            }
+        }
+        const parts: Part[] = [];
+        await Promise.all(wanted.filter((w) => w.dur > 0.01 && w.at < total).map(async ({ src, ...w }) => {
+            const file = await fileOf(src);
+            if (file) parts.push({ ...w, file });
+        }));
+        // Mixed in a fixed order whatever finished downloading first.
+        parts.sort((a, b) => a.at - b.at || a.role.localeCompare(b.role));
         const bgUrl = design?.bg.video?.uri ? ourUrl(design.bg.video.uri) : null;
         const bgFile = bgUrl ? await download(bgUrl, join(dir, 'bg'), signal).catch(() => null) : null;
         if (signal.aborted) throw new Error('Cancelled');
 
-        // The encoder: frames on stdin, the sound from the files.
-        const clipAudio = !!clipFile && clipInfo.audio;
-        const firstCue = clipAudio ? 2 : 1;
-        const sound = soundGraph(clipAudio, cues, clip, total, firstCue);
+        // The encoder: frames on stdin, the sound from the files. A clip volume of 0 leaves the clip's sound out.
+        const clipVolume = Math.max(0, o.draft.doc.clipVolume ?? 1);
+        const clipAudio = !!clipFile && clipInfo.audio && clipVolume > 0;
+        const firstPart = clipAudio ? 2 : 1;
+        const graph = soundGraph({ clipInput: clipAudio ? 1 : null, clipVolume, clip, total, parts: parts.map((p, k) => ({ ...p, input: firstPart + k })), endCard: !!design });
         const outFile = join(dir, 'reel.mp4');
         const enc = spawn(bin, [
             '-v', 'error', '-y',
             '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0',
             ...(clipAudio ? ['-i', clipFile!] : []),
-            ...cues.flatMap((c) => ['-i', c.file]),
-            ...(sound.parts ? ['-filter_complex', sound.graph, '-map', '0:v', '-map', '[aout]', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] : ['-map', '0:v']),
+            ...parts.flatMap((p) => ['-i', p.file]),
+            ...(graph ? ['-filter_complex', graph, '-map', '0:v', '-map', '[aout]', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] : ['-map', '0:v']),
             // Two threads and a short lookahead: a function has a couple of CPUs, and each thread holds frames in memory.
             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-threads', '2', '-x264-params', 'rc-lookahead=10',
             '-t', total.toFixed(3), '-movflags', '+faststart', outFile,

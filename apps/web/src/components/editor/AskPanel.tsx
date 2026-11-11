@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackendCallError } from '@/lib/backend';
 import { Icon } from '@/components/ui/Icon';
-import { applyReelOps, askReel, type Change, type ChatProfile, type ChatTurn, type ReelState } from '@/lib/reel/chat';
+import { applyReelOps, askReel, type Change, type ChatProfile, type ChatTurn, type ReelLooks, type ReelState } from '@/lib/reel/chat';
 import styles from './editor.module.css';
 
 export type ThreadItem =
@@ -39,30 +39,32 @@ function turnsOf(thread: Thread): ChatTurn[] {
  * The conversation and the way to add to it, owned by the editor so the top
  * bar's Ask bar and the panel's own input send into the same thread.
  */
-export function useAsk({ state, duration, profile, onApply, onUndo }: {
+export function useAsk({ state, duration, profile, looks, onApply, onUndo }: {
     state: ReelState;
     duration: number;
     profile: ChatProfile;
+    /** The kits and styles a look change may pick from. */
+    looks?: ReelLooks;
     onApply: (next: ReelState, readChanged: boolean) => void;
     onUndo: (fn: (s: ReelState) => ReelState) => void;
 }) {
     const [thread, setThread] = useState<Thread>([]);
     const [pending, setPending] = useState(false);
-    const latest = useRef({ state, duration, profile, thread, onApply });
-    useEffect(() => { latest.current = { state, duration, profile, thread, onApply }; });
+    const latest = useRef({ state, duration, profile, looks, thread, onApply });
+    useEffect(() => { latest.current = { state, duration, profile, looks, thread, onApply }; });
 
     /** Asks with `t`; `again` resends the last message after a failure, in place of the failure. */
     const run = useCallback(async (t: string, again: boolean) => {
-        const { state: s0, duration: dur, profile: p } = latest.current;
+        const { state: s0, duration: dur, profile: p, looks: lk } = latest.current;
         const th = again ? latest.current.thread.slice(0, -1) : latest.current.thread;
         const turns = again ? turnsOf(th) : [...turnsOf(th), { role: 'user' as const, text: t }];
         setThread((xs) => (again ? xs.slice(0, -1) : [...xs, { kind: 'user', text: t }]));
         setPending(true);
         try {
-            const res = await askReel(s0, turns, dur, p);
+            const res = await askReel(s0, turns, dur, p, lk);
             // Edits may have happened while it thought: apply the answer to the reel as it is now.
             const now = latest.current.state;
-            const applied = res.ops ? applyReelOps(now, res.ops, latest.current.duration) : null;
+            const applied = res.ops ? applyReelOps(now, res.ops, latest.current.duration, latest.current.looks) : null;
             const good = applied && applied.problems.length === 0 && applied.changes.length > 0 ? applied : null;
             if (good) latest.current.onApply(good.next, good.changes.some((c) => c.title === 'Board' || c.title === 'Cards'));
             setThread((xs) => [...xs, {

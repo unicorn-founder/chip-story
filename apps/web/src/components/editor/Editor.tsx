@@ -19,14 +19,31 @@
 // — then the doc, and the read and status once the editor has changed them.
 // A failed save retries every 5 s and keeps a copy in localStorage until it
 // goes through. Demo mode never saves.
+//
+// Sound and look: the reel's audio layers play in step with the playhead
+// (reel-audio.ts useReelAudio) at the reel's Sounds level, and the clip at its
+// clip volume. The clip's loudness is measured once (lib/reel/loudness.ts) and
+// kept on the doc; the auto sounds (lib/reel/autosound.ts) are laid out again
+// whenever what they're timed to changes — the read, the hook, the stamp, the
+// end card, the loudness, the kit, the clip's length — as an amendment to the
+// edit that caused it, never an undo step of their own (history.ts amend). A
+// reel drawn in a style kit gets that kit's pieces in the profile it's drawn
+// with (RenderProfile.reelKit), so the stage, the preview and the export draw
+// it while the end card keeps the brand's kit.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui/client';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
 import { clipLength, reelLength, type RenderProfile } from '@/lib/reel/render';
-import { withEquity, type ChatProfile } from '@/lib/reel/chat';
+import { withEquity, type ChatProfile, type ReelLooks } from '@/lib/reel/chat';
 import type { CardCode, ReadResult, ReelDoc, ReelDraft, ReelLayer, ReelStatus, SafeArea } from '@/lib/reel/types';
+import type { Kit } from '@/lib/data/profile';
+import type { KitDef } from '@/lib/reel/kit';
+import { applyKit, kitPieceLayer, type KitPieceChoice } from '@/lib/reel/kit-layout';
+import { autoSounds, sameSounds, soundLevelOf, withSounds } from '@/lib/reel/autosound';
+import { densityOf } from '@/lib/reel/density';
+import { measureLoudness } from '@/lib/reel/loudness';
 import { saveReel, pollReel } from '@/app/(editor)/actions';
 import { Player } from './player';
 import { useHistory } from './history';
@@ -36,7 +53,10 @@ import { ToolRail, type Tool } from './ToolRail';
 import { HandPanel, type CardTarget } from './HandPanel';
 import { ReadingPanel } from './ReadingPanel';
 import { TellHand } from './TellHand';
-import { AudioPanel, AutoPanel, EndCardPanel, OverlayPanel, SafePanel, StampPanel, StylePanel, TextPanel } from './ToolPanels';
+import { AutoPanel, EndCardPanel, OverlayPanel, SafePanel, StampPanel, TextPanel } from './ToolPanels';
+import { AudioPanel } from './AudioPanel';
+import { StylePanel, useMyStyles } from './StylePanel';
+import { useReelAudio } from './reel-audio';
 import { ActionPanel, PlayersPanel } from './HandTools';
 import { MediaPanel } from './MediaPanel';
 import { SIZE_VAR, Splitter, usePanelSizes } from './Splitter';
@@ -50,7 +70,7 @@ import { ExportDialog } from './ExportDialog';
 import { Preview } from './Preview';
 import styles from './editor.module.css';
 
-const KIND_ICON: Record<ReelLayer['kind'], IconName> = { text: 'type', players: 'users', runout: 'layers', stamp: 'trophy', action: 'zap', image: 'image' };
+const KIND_ICON: Record<ReelLayer['kind'], IconName> = { text: 'type', players: 'users', runout: 'layers', stamp: 'trophy', action: 'zap', image: 'image', audio: 'music' };
 
 export interface EditorProfile extends RenderProfile, ChatProfile {
     endCardOn: boolean;
@@ -81,10 +101,26 @@ function storageSubscribe(fn: () => void) {
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
+const NO_KITS: Kit[] = [];
 
-export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo }: {
+/** A kit as the reel is drawn in it; one made in this visit (no def yet) as an empty one. */
+const defOf = (k: Kit): KitDef => k.def ?? { id: k.id, name: k.name, palette: [], pieces: {} };
+
+/** An audio layer as the creator's own: no longer re-laid out with the auto sounds. */
+function ownSound(l: ReelLayer): ReelLayer {
+    if (l.kind !== 'audio' || !l.sound?.auto) return l;
+    const sound = { ...l.sound };
+    delete sound.auto;
+    const out = { ...l, sound };
+    delete out.priority;
+    return out;
+}
+
+export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo }: {
     draft: ReelDraft;
     profile: EditorProfile;
+    /** The creator's style kits, for the Style panel and the kit the reel is drawn in. */
+    kits?: Kit[];
     clipUrl: string | null;
     viewerId: string;
     demo: boolean;
@@ -96,7 +132,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     // ── The reel ──────────────────────────────────────────────────
     const history = useHistory<ReelState>({ doc: draft.doc, read: draft.read });
     const { doc, read } = history.present;
-    const { set: setReel, reset: resetReel, begin, end, undo, redo } = history;
+    const { set: setReel, amend: amendReel, reset: resetReel, begin, end, undo, redo } = history;
     const [status, setStatus] = useState<ReelStatus>(draft.status);
     const [readError, setReadError] = useState(draft.readError);
     const [readEdited, setReadEdited] = useState(false);
@@ -111,6 +147,18 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     const clip = clipLength({ clipDuration });
     const total = reelLength({ doc }, clip, profile);
     const renderDraft = useMemo(() => ({ doc, read, clipDuration: clip }), [doc, read, clip]);
+
+    // ── Kit, How busy, sound level ────────────────────────────────
+    const kitEntry = kits.find((k) => k.id === doc.kitId && k.status !== 'failed');
+    const docKit = useMemo(() => (kitEntry ? defOf(kitEntry) : null), [kitEntry]);
+    /** What the stage, the preview and the export draw with: the profile and the kit the doc is in. */
+    const renderProfile = useMemo<EditorProfile>(() => ({ ...profile, reelKit: docKit }), [profile, docKit]);
+    const density = densityOf(doc, profile.density);
+    const soundLevel = soundLevelOf(doc, profile.sounds);
+    const myStyles = useMyStyles();
+    const looks = useMemo<ReelLooks>(() => ({
+        kits: kits.filter((k) => k.status === 'ready').map(defOf), styles: myStyles, density: profile.density, sounds: profile.sounds,
+    }), [kits, myStyles, profile.density, profile.sounds]);
 
     // ── Selection and tools ───────────────────────────────────────
     const [tool, setTool] = useState<Tool>('hand');
@@ -133,10 +181,10 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
 
     // ── Playback ──────────────────────────────────────────────────
     const [player] = useState(() => new Player());
-    const videoRef = useRef<HTMLVideoElement>(null);
+    const [video, setVideo] = useState<HTMLVideoElement | null>(null);
 
     useEffect(() => {
-        const v = videoRef.current;
+        const v = video;
         player.attach(v);
         if (!v) return;
         const frame = () => player.emit();
@@ -150,10 +198,11 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
             v.removeEventListener('seeked', frame);
             v.removeEventListener('loadedmetadata', meta);
         };
-    }, [player, clipUrl, clipDuration]);
+    }, [player, video, clipUrl, clipDuration]);
 
     useEffect(() => { player.setLengths(clip, total); }, [player, clip, total]);
     useEffect(() => () => player.destroy(), [player]);
+    useReelAudio(player, doc, soundLevel, video);
 
     // ── Autosave ──────────────────────────────────────────────────
     const payload = useMemo(() => JSON.stringify(
@@ -258,6 +307,43 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         return () => { stopped = true; clearInterval(id); };
     }, [mode, reelId, clipUrl, status, resetReel, toast]);
 
+    // ── Loudness and auto sounds ──────────────────────────────────
+    // The clip's loudness, once per clip: what the auto sounds keep clear of and
+    // fit their level to. [] when it has no sound this browser can decode, so
+    // it isn't measured again; kept here too, for an undo back past it.
+    const loudKnown = doc.loudness !== undefined;
+    const measured = useRef<number[] | null>(null);
+    useEffect(() => {
+        if (mode !== 'edit' || !clipUrl || loudKnown) return;
+        const put = (levels: number[]) => amendReel((s) => (s.doc.loudness !== undefined ? s : { ...s, doc: { ...s.doc, loudness: levels } }));
+        if (measured.current) { put(measured.current); return; }
+        const ac = new AbortController();
+        void measureLoudness(clipUrl, ac.signal).then((levels) => {
+            if (ac.signal.aborted) return;
+            measured.current = levels ?? [];
+            put(levels ?? []);
+        });
+        return () => ac.abort();
+    }, [mode, clipUrl, loudKnown, amendReel]);
+
+    // The auto sounds follow the hand: laid out again when what they're timed to
+    // changes, and only when that changes them (sameSounds). An auto sound the
+    // creator deleted stays gone until then.
+    const hookLayer = doc.layers.find((l) => l.id === doc.hookId);
+    const stampLayer = doc.layers.find((l) => l.kind === 'stamp' && l.text?.trim());
+    const soundKey = mode === 'edit' && read ? JSON.stringify([
+        read.reveals, read.shown, read.equity, read.near, read.far, read.hero,
+        hookLayer?.kind === 'text' && hookLayer.from < 0.1 && !!hookLayer.text?.trim(), stampLayer?.text, stampLayer?.from,
+        doc.endCard, doc.loudness?.length ?? -1, docKit?.id ?? null, Object.keys(docKit?.pieces.sounds ?? {}).join(), clip,
+    ]) : '';
+    useEffect(() => {
+        if (!soundKey) return;
+        amendReel((s) => {
+            const next = autoSounds({ doc: s.doc, read: s.read, clip, kit: docKit, seed: reelId });
+            return sameSounds(s.doc.layers, next) ? s : { ...s, doc: withSounds(s.doc, next) };
+        });
+    }, [soundKey, clip, docKit, reelId, amendReel]);
+
     // ── Edits ─────────────────────────────────────────────────────
     const setDoc = useCallback((fn: (d: ReelDoc) => ReelDoc) => setReel((s) => ({ ...s, doc: fn(s.doc) })), [setReel]);
 
@@ -285,7 +371,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         if (!l) return;
         const len = l.until - l.from;
         const from = l.until + len <= clip ? l.until : Math.max(0, clip - len);
-        const copy: ReelLayer = { ...l, id: layerId(), from: round1(from), until: round1(Math.min(clip, from + len)) };
+        const copy: ReelLayer = { ...ownSound(l), id: layerId(), from: round1(from), until: round1(Math.min(clip, from + len)) };
         setDoc((d) => ({ ...d, layers: [...d.layers, copy] }));
         setSelected(copy.id);
     }, [doc.layers, clip, setDoc, setSelected]);
@@ -297,11 +383,14 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
             toast({ kind: 'error', message: 'Move the playhead inside the selected layer to split it' });
             return;
         }
-        const second: ReelLayer = { ...l, id: layerId(), from: t };
+        // A sound's second half plays on from where the first stopped; both are the creator's now.
+        const base = ownSound(l);
+        const second: ReelLayer = { ...base, id: layerId(), from: t, ...(base.sound ? { sound: { ...base.sound, offset: round1(base.sound.offset + t - l.from) } } : {}) };
         setDoc((d) => {
             const i = d.layers.findIndex((x) => x.id === id);
             const layers = [...d.layers];
-            layers.splice(i, 1, { ...l, until: t }, second);
+            // An auto sound's id is its moment's (`auto-river`): the creator's halves get their own.
+            layers.splice(i, 1, { ...base, id: base === l ? l.id : layerId(), until: t }, second);
             return { ...d, layers };
         });
         setSelected(second.id);
@@ -364,8 +453,29 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
         toast({ kind: 'success', message: 'Laid out again — ⌘Z puts it back' });
     }, [read, clip, setDoc, toast, setSelected]);
 
+    /** Draws the reel in a kit (or its style, with null): laid out for it in one undo step. */
+    const pickKit = useCallback((id: string | null) => {
+        const k = id ? kits.find((x) => x.id === id) : undefined;
+        if (id && (!k || k.status !== 'ready')) return;
+        setDoc((d) => applyKit(d, k ? defOf(k) : null, read, clip));
+        setSelected(null);
+        toast({ kind: 'success', message: k ? `Drawn in ${k.name} — ⌘Z puts it back` : 'Back to the style — ⌘Z puts the kit back' });
+    }, [kits, read, clip, setDoc, setSelected, toast]);
+
+    const addKitPiece = useCallback((choice: KitPieceChoice) => {
+        if (!docKit) return;
+        const layer = kitPieceLayer(docKit, choice, round1(player.t), clip, read);
+        setDoc((d) => ({ ...d, layers: [...d.layers, layer] }));
+        setSelected(layer.id);
+    }, [docKit, player, clip, read, setDoc, setSelected]);
+
+    /** A sound trimmed at its start: the file starts later too. */
+    const trimSound = useCallback((id: string, from: number, offset: number) => {
+        setDoc((d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.sound ? { ...l, from, sound: { ...l.sound, offset } } : l)) }));
+    }, [setDoc]);
+
     const ask = useAsk({
-        state: history.present, duration: clip, profile,
+        state: history.present, duration: clip, profile, looks,
         onApply: (next, readChanged) => { setReel(next); if (readChanged) setReadEdited(true); },
         onUndo: (fn) => { setReel(fn); setReadEdited(true); },
     });
@@ -424,11 +534,21 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     } else if (tool === 'overlay') {
         left = <OverlayPanel doc={doc} read={read} clip={clip} disabled={!editable} onDoc={setDoc} onSelect={setSelected} />;
     } else if (tool === 'audio') {
-        left = <AudioPanel hasClip={!!clipUrl} />;
+        left = (
+            <AudioPanel
+                doc={doc} clip={clip} kit={docKit} level={soundLevel} player={player} clipUrl={clipUrl} reelId={reelId} viewerId={viewerId} demo={demo}
+                selected={selected} disabled={!editable} onDoc={setDoc} onBegin={begin} onEnd={end} onSelect={setSelected}
+            />
+        );
     } else if (tool === 'endcard') {
         left = <EndCardPanel doc={doc} profile={profile} onDoc={setDoc} onShow={() => { player.pause(); player.seek(clip + 0.9); }} />;
     } else if (tool === 'style') {
-        left = <StylePanel />;
+        left = (
+            <StylePanel
+                doc={doc} kits={kits} kit={docKit} density={density} profile={profile} disabled={!editable}
+                onDoc={setDoc} onBegin={begin} onEnd={end} onPickKit={pickKit} onAddPiece={addKitPiece}
+            />
+        );
     } else {
         left = <SafePanel safeArea={doc.safeArea} onSafeArea={setSafeArea} issues={issues} onFix={fixIssue} onSelect={(id) => { setSelected(id); }} />;
     }
@@ -476,7 +596,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
     return (
         <div className={styles.shell}>
             {/* The clip plays here, unseen: the stage draws its frames onto a canvas with everything else. */}
-            <video ref={videoRef} src={clipUrl ?? undefined} crossOrigin="anonymous" preload="auto" playsInline className={styles.hiddenVideo} />
+            <video ref={setVideo} src={clipUrl ?? undefined} crossOrigin="anonymous" preload="auto" playsInline className={styles.hiddenVideo} />
             <TopBar
                 title={title} onTitle={setTitle} save={saveLabel}
                 onAsk={openAsk} askDisabled={!editable}
@@ -487,7 +607,7 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 <ToolRail tool={tool} onTool={setTool} safeCount={issues.length} />
                 <aside className={styles.left}>{left}</aside>
                 <Stage
-                    player={player} draft={renderDraft} profile={profile} safeArea={doc.safeArea} onSafeArea={setSafeArea}
+                    player={player} draft={renderDraft} profile={renderProfile} safeArea={doc.safeArea} onSafeArea={setSafeArea}
                     mode={mode} selected={selected} onSelect={setSelected} group={group} onGroup={selectGroup}
                     onBegin={begin} onEnd={end} onMove={(id, at) => updateLayer(id, at)} onMoveGroup={moveGroup}
                     banner={banner && (
@@ -503,8 +623,9 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
                 </aside>
                 <Timeline
                     player={player} doc={doc} read={read} clip={clip} total={total} clipUrl={clipUrl} mode={mode}
-                    selected={selected} group={group} onSelect={setSelected}
+                    selected={selected} group={group} onSelect={setSelected} soundLevel={soundLevel}
                     onTiming={(id, from, until) => updateLayer(id, { from, until })}
+                    onSoundTrim={trimSound} onClipSound={() => setTool('audio')}
                     onBegin={begin} onEnd={end}
                     onSplit={() => selected && splitLayer(selected)}
                     onDuplicate={() => selected && duplicateLayer(selected)}
@@ -519,11 +640,11 @@ export function Editor({ draft, profile, clipUrl: initialClipUrl, viewerId, demo
             <ExportDialog
                 open={exportOpen} onClose={() => setExportOpen(false)}
                 reelId={reelId} viewerId={viewerId} title={title} demo={demo} online={online}
-                draft={renderDraft} profile={profile} player={player} clipUrl={clipUrl} issues={issues} unsure={unsureCards}
+                draft={renderDraft} profile={renderProfile} player={player} clipUrl={clipUrl} issues={issues} unsure={unsureCards}
                 onFix={fixIssue} onCheckCard={(t) => { setExportOpen(false); setPicker(t); }}
                 onProgress={setRendering}
             />
-            <Preview open={previewOpen} onClose={() => { setPreviewOpen(false); player.pause(); }} player={player} draft={renderDraft} profile={profile} />
+            <Preview open={previewOpen} onClose={() => { setPreviewOpen(false); player.pause(); }} player={player} draft={renderDraft} profile={renderProfile} />
         </div>
     );
 }

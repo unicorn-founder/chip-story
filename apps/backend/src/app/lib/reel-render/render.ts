@@ -37,19 +37,52 @@
 // a document; an export should await document.fonts.ready before its first
 // frame. Without a video (demo mode, a clip not loaded yet) the clip is a dark
 // gradient.
+//
+// How it looks comes from the reel's style (ReelDoc.style, lib/reel/style.ts):
+// the hook's font, caps, box or shadow and opacities; the plates', runout's
+// and action chips' background, text, accent, win colour and radius; the
+// stamp's colours. A reel without a style draws as it always has, the hook in
+// the creator's primary colour. In a style kit (ReelDoc.kitId, laid out by
+// lib/reel/kit-layout.ts) the plates, board, bubbles and stickers are the
+// kit's PNG art from `profile.reelKit` (or `profile.kit.def`) with the hand drawn in code inside the
+// boxes the backend measured on each piece, as the phone's kit-overlay.tsx
+// does; until a piece's art is in, the layer draws as code. How busy
+// (ReelDoc.density, lib/reel/density.ts) hides the least important kit layers,
+// shrinks the rest towards their anchor and shortens callouts. Audio layers
+// are never drawn.
 
 import type { CreatorProfile, EndCardLayout } from './web-types';
-import type { ReadResult, ReelDoc, ReelDraft, ReelLayer, SafeArea, Street } from './types';
+import type { KitPart, ReadResult, ReelDoc, ReelDraft, ReelLayer, SafeArea, Street } from './types';
+import type { Box, KitDef } from './kit';
 import { BLURRED, PX, animState, bgMotion, designFor, normalizeDesign, overlayOf, type BgFx, type CardBg, type CardElement, type CardExtra, type CardPlace, type EndCardDesign } from './end-card';
 import { actionLabel, boardAt, equityAt, seats, streetAt } from './hand';
 import { FRAME_H, FRAME_W, coverage, safeFor, zonesOf, type Rect } from './platforms';
+import { normalizeStyle, type HookFont, type ReelStyle } from './style';
+import { densityOf, presentLayers, shownScale } from './density';
+import { ASPECT, KIT_W, PLATE_GAP, pieceAspect, platesHeight, type BubbleKind } from './kit-layout';
 
 export { FRAME_H, FRAME_W };
 
-/** What the renderer reads of the creator profile. The end card's design, avatar and style kit are optional: a card without them draws as it always has. */
+/** What the renderer reads of the creator profile. The end card's design, avatar, style kit and How busy are optional: a reel without them draws as it always has. */
 export type RenderProfile = Pick<CreatorProfile, 'handle' | 'platforms' | 'cta' | 'primary' | 'secondary' | 'endCard' | 'badgeOn'>
     & Partial<Pick<CreatorProfile, 'avatarUrl' | 'endCardDesign'>>
-    & { /** The style kit the end card is drawn in, when its design names one: piece name → public PNG URL ("endcard", "mascot", …). */ kit?: { id: string; pieces: Record<string, string> } | null };
+    & {
+        /**
+         * The style kit: piece name → public PNG URL ("endcard", "mascot", …) for
+         * the end card when its design names it, and `def` (pieces with their
+         * boxes) for a reel drawn in it (ReelDoc.kitId the same id).
+         */
+        kit?: { id: string; pieces: Record<string, string>; def?: KitDef } | null;
+        /**
+         * The style kit the reel itself is drawn in, when it isn't `kit` (the
+         * editor carries the doc's kit here, so the end card keeps the brand's).
+         */
+        reelKit?: KitDef | null;
+        /** The creator's default How busy, for a reel without its own (ReelDoc.density). */
+        density?: number;
+        /** The creator's default auto-sound level, for a reel without its own (ReelDoc.sounds); the exports read it. */
+        sounds?: number;
+    };
 
 /** What the renderer reads of a draft. */
 export type RenderDraft = Pick<ReelDraft, 'read' | 'doc' | 'clipDuration'>;
@@ -73,6 +106,8 @@ export interface FrameOptions {
      * select. Never set it for an export.
      */
     still?: boolean;
+    /** The layer selected in the editor: shown whatever How busy says. Never set it for an export. */
+    keep?: string | null;
 }
 
 /** Where a layer is on the frame, as fractions of it (platforms.ts Rect). */
@@ -164,6 +199,94 @@ const PLATE_BG = 'rgba(12, 12, 22, 0.86)';
 const GREEN = '#34D27B';
 const RED_CARD = '#D9443B';
 
+type Fonts = ReturnType<typeof fonts>;
+
+/**
+ * The colours the overlays are drawn in, worked out once a frame from the
+ * reel's style. A reel without a style gets today's: the creator's primary
+ * for the hook and the loud action chips, dark glass plates, green for the
+ * leader. The radius is in frame pixels (the style's are the phone's points,
+ * scaled so the default style's 20 is today's 30).
+ */
+interface Look {
+    styled: boolean;
+    style: ReelStyle;
+    primary: string;
+    secondary: string;
+    plate: string;
+    text: string;
+    muted: string;
+    accent: string;
+    win: string;
+    radius: number;
+    alpha: number;
+    slotFill: string;
+    slotLine: string;
+}
+
+function lookOf(doc: Pick<ReelDoc, 'style'>, profile: Pick<RenderProfile, 'primary' | 'secondary'>): Look {
+    const style = normalizeStyle(doc.style);
+    const base = { style, primary: profile.primary, secondary: profile.secondary };
+    if (!doc.style) {
+        return {
+            ...base, styled: false, plate: PLATE_BG, text: '#FFFFFF', muted: 'rgba(255, 255, 255, 0.6)', accent: profile.primary, win: GREEN,
+            radius: 30, alpha: 1, slotFill: 'rgba(255, 255, 255, 0.07)', slotLine: 'rgba(255, 255, 255, 0.42)',
+        };
+    }
+    const o = style.overlay;
+    return {
+        ...base, styled: true, plate: alpha(o.bg, clamp01(o.opacity)), text: o.text, muted: o.muted, accent: o.accent, win: o.win,
+        radius: Math.max(0, o.radius) * 1.5, alpha: clamp01(o.alpha), slotFill: alpha(o.text, 0.07), slotLine: alpha(o.text, 0.42),
+    };
+}
+
+/** A hook font as the canvas can draw it: the backend has only the bundled faces, so serif and marker fall back to the sans there. */
+interface Face { family: string; weight: number; italic: boolean; squeeze: number }
+
+function faceOf(id: HookFont, f: Fonts): Face {
+    switch (id) {
+        case 'serif': return { family: "Georgia, 'Times New Roman', 'Schibsted Grotesk', 'Noto Sans Symbols 2', serif", weight: 400, italic: true, squeeze: 1 };
+        case 'mono': return { family: f.mono, weight: 600, italic: false, squeeze: 1 };
+        case 'marker': return { family: "'Marker Felt', 'Comic Sans MS', 'Schibsted Grotesk', 'Noto Sans Symbols 2', cursive", weight: 700, italic: false, squeeze: 1 };
+        // The phone's condensed extra bold: the heaviest sans, drawn narrower.
+        case 'bold': return { family: f.sans, weight: 900, italic: false, squeeze: 0.86 };
+        default: return { family: f.sans, weight: 700, italic: false, squeeze: 1 };
+    }
+}
+
+const faceFont = (fc: Face, size: number) => `${fc.italic ? 'italic ' : ''}${font(fc.weight, size, fc.family)}`;
+
+/** One line of text, narrowed by `squeeze` about where it's anchored. */
+function fillLine(ctx: Ctx, text: string, x: number, y: number, squeeze: number) {
+    if (squeeze === 1) { ctx.fillText(text, x, y); return; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(squeeze, 1);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+}
+
+/** What every layer's painter shares this frame. */
+interface Env {
+    draft: RenderDraft;
+    look: Look;
+    /** The style kit the reel is drawn in, when the profile carries its pieces. */
+    kit: KitDef | null;
+    f: Fonts;
+    still: boolean;
+}
+
+/** The reel's style kit, when the profile carries it: as `reelKit`, or as `kit` with its pieces. */
+function kitOf(doc: Pick<ReelDoc, 'kitId'>, profile?: Pick<RenderProfile, 'kit' | 'reelKit'> | null): KitDef | null {
+    if (!doc.kitId || !profile) return null;
+    if (profile.reelKit?.id === doc.kitId) return profile.reelKit;
+    return profile.kit?.id === doc.kitId ? profile.kit.def ?? null : null;
+}
+
+function envOf(draft: RenderDraft, profile: Pick<RenderProfile, 'primary' | 'secondary' | 'kit' | 'reelKit'>, f: Fonts, still: boolean): Env {
+    return { draft, look: lookOf(draft.doc, profile), kit: kitOf(draft.doc, profile), f, still };
+}
+
 // ── The frame ─────────────────────────────────────────────────────────
 
 /**
@@ -188,8 +311,9 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
             if (v) clipOn(ctx, v.uri);
         }
         drawClip(ctx, o.video ?? null);
-        boxes = drawLayers(ctx, o.draft, o.profile, t, f, !!o.still);
-        if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(o.draft), f);
+        const e = envOf(o.draft, o.profile, f, !!o.still);
+        boxes = drawLayers(ctx, e, densityOf(o.draft.doc, o.profile.density), t, o.keep ?? null);
+        if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(e), f);
     }
     if (o.draft.doc.watermark) drawWatermark(ctx, f);
     if (o.safeArea && o.safeArea !== 'off') drawSafeArea(ctx, o.safeArea, boxes, f);
@@ -213,21 +337,21 @@ export function drawEndCard(ctx: Ctx, o: { profile: RenderProfile; t: number; sc
 /**
  * Every layer's box at rest (no animation), whether or not it shows at a
  * given moment, as fractions of the frame: what the check before export tests
- * against each platform's zones. Measures text on `ctx`, or on a canvas of its
- * own when there is a document.
+ * against each platform's zones. Layers How busy hides are left out and the
+ * ones it shrinks are measured shrunk; given the profile, a kit reel's pieces
+ * are measured as drawn in the kit. Audio layers have no box. Measures text on
+ * `ctx`, or on a canvas of its own when there is a document.
  */
-export function layerBoxes(draft: RenderDraft, ctx?: Ctx | null): LayerBox[] {
+export function layerBoxes(draft: RenderDraft, ctx?: Ctx | null, profile?: Pick<RenderProfile, 'primary' | 'secondary' | 'kit' | 'reelKit' | 'density'> | null): LayerBox[] {
     const c = ctx ?? (typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null);
-    const f = fonts();
+    const e = envOf(draft, profile ?? { primary: '#7C5CFF', secondary: '#F5A524' }, fonts(), true);
+    const density = densityOf(draft.doc, profile?.density);
     const out: LayerBox[] = [];
-    for (const l of draft.doc.layers) {
-        let r: Rect | null = null;
-        if (l.kind === 'players' && draft.read) r = playersRect(draft.read, l);
-        else if (l.kind === 'runout' && draft.read) r = runoutRect(l);
-        else if (l.kind === 'text' && c) { const lay = layoutText(c, l, f); r = { x: lay.cx - lay.w / 2, y: lay.cy - lay.h / 2, w: lay.w, h: lay.h }; }
-        else if (l.kind === 'stamp' && c) r = stampLayout(c, l, f).rect;
-        else if (l.kind === 'action' && c) r = actionLayout(c, l, draft, f).rect;
-        else if (l.kind === 'image') r = imageRect(l);
+    for (const l of presentLayers(draft.doc.layers, density)) {
+        if (l.kind === 'audio') continue;
+        let r = restRect(c, l, e);
+        const g = r ? shownScale(l, density) : null;
+        if (r && g) r = scaleAbout(r, { x: r.x + r.w * g.ax, y: r.y + r.h * g.ay }, g.s);
         if (r) out.push({ id: l.id, kind: l.kind, ...frac(r) });
     }
     return out;
@@ -235,20 +359,69 @@ export function layerBoxes(draft: RenderDraft, ctx?: Ctx | null): LayerBox[] {
 
 const frac = (r: Rect): Rect => ({ x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
 
-function drawLayers(ctx: Ctx, draft: RenderDraft, profile: RenderProfile, t: number, f: ReturnType<typeof fonts>, still: boolean): LayerBox[] {
+/** A box scaled by `s` about a point. */
+const scaleAbout = (r: Rect, p: { x: number; y: number }, s: number): Rect => ({ x: p.x + (r.x - p.x) * s, y: p.y + (r.y - p.y) * s, w: r.w * s, h: r.h * s });
+
+/** A layer's box at its place and at rest, as drawn now (in the kit's art once it's in), in frame pixels. */
+function restRect(ctx: Ctx | null, l: ReelLayer, e: Env): Rect | null {
+    const { draft, kit, look, f } = e;
+    const art = pieceArt(l, kit);
+    switch (l.kind) {
+        case 'players': return draft.read ? (art ? kitPlatesRect(l, kit, draft.read) : playersRect(draft.read, l)) : null;
+        case 'runout': return draft.read ? (art ? kitRect(l, pieceAspect(kit, 'board', ASPECT.board), KIT_W.board, RUNOUT.cy) : runoutRect(l)) : null;
+        case 'text': {
+            if (art) return kitRect(l, pieceAspect(kit, l.kitPart as BubbleKind, ASPECT.bubble), KIT_W.bubble, 0.42);
+            if (!ctx) return null;
+            const lay = layoutText(ctx, l, look, f);
+            return { x: lay.cx - lay.w / 2, y: lay.cy - lay.h / 2, w: lay.w, h: lay.h };
+        }
+        case 'stamp': return ctx ? stampLayout(ctx, l, f).rect : null;
+        case 'action':
+            if (art) return kitRect(l, pieceAspect(kit, l.kitPart as BubbleKind, ASPECT.bubble), KIT_W.bubble, 0.42);
+            return ctx ? actionLayout(ctx, l, draft, f).rect : null;
+        case 'image': return imageRect(l);
+        default: return null;
+    }
+}
+
+/** The layers showing at `t`, at `density`, bottom first; their boxes as drawn, top last. */
+function drawLayers(ctx: Ctx, e: Env, density: number, t: number, keep: string | null): LayerBox[] {
     const out: LayerBox[] = [];
-    for (const l of draft.doc.layers) {
-        if (t < l.from || t >= l.until) continue;
-        let r: Rect | null = null;
-        if (l.kind === 'players' && draft.read) r = drawPlayers(ctx, draft.read, l, t, f, draft.doc.players);
-        else if (l.kind === 'runout' && draft.read) r = drawRunout(ctx, draft.read, l, t);
-        else if (l.kind === 'text') r = drawText(ctx, l, t, profile.primary, f, still);
-        else if (l.kind === 'stamp') r = drawStamp(ctx, l, t, profile.secondary, f, still);
-        else if (l.kind === 'action') r = drawAction(ctx, l, draft, t, profile.primary, f, still);
-        else if (l.kind === 'image') r = drawImage(ctx, l, t, still);
+    for (const l of presentLayers(e.draft.doc.layers, density, keep)) {
+        if (l.kind === 'audio' || t < l.from || t >= l.until) continue;
+        // A shrunk layer is drawn at full size about its anchor point, scaled down.
+        const g = shownScale(l, density);
+        const rest = g ? restRect(ctx, l, e) : null;
+        const pivot = g && rest ? { x: rest.x + rest.w * g.ax, y: rest.y + rest.h * g.ay } : null;
+        ctx.save();
+        if (g && pivot) {
+            ctx.translate(pivot.x, pivot.y);
+            ctx.scale(g.s, g.s);
+            ctx.translate(-pivot.x, -pivot.y);
+        }
+        let r = paintLayer(ctx, l, e, t);
+        ctx.restore();
+        if (r && g && pivot) r = scaleAbout(r, pivot, g.s);
         if (r) out.push({ id: l.id, kind: l.kind, ...frac(r) });
     }
     return out;
+}
+
+/** One layer as it is at `t`, in the kit's art when it has some; its box as drawn. */
+function paintLayer(ctx: Ctx, l: ReelLayer, e: Env, t: number): Rect | null {
+    const { draft, look, f, still } = e;
+    const art = pieceArt(l, e.kit);
+    if (l.kind === 'players' && draft.read) return art ? drawKitPlates(ctx, l, e, t, art) : drawPlayers(ctx, draft.read, l, t, look, f, draft.doc.players);
+    if (l.kind === 'runout' && draft.read) return art ? drawKitBoard(ctx, l, e, t, art) : drawRunout(ctx, draft.read, l, t, look);
+    if (l.kind === 'text') return art ? drawBubble(ctx, l, l.text ?? '', e, t, art) : drawText(ctx, l, t, look, f, still);
+    if (l.kind === 'stamp') return drawStamp(ctx, l, t, look, f, still);
+    if (l.kind === 'action') {
+        if (!art) return drawAction(ctx, l, draft, t, look, f, still);
+        const names = draft.read ? seats(draft.read, draft.doc.players).map((s) => s.label) : [];
+        return drawBubble(ctx, l, actionLabel(l, names), e, t, art);
+    }
+    if (l.kind === 'image') return l.kitPart ? drawKitImage(ctx, l, e, t) : drawImage(ctx, l, t, still);
+    return null;
 }
 
 // ── The clip ──────────────────────────────────────────────────────────
@@ -281,7 +454,7 @@ function drawClip(ctx: Ctx, video: HTMLVideoElement | null, filter?: string) {
 // ── Cards ─────────────────────────────────────────────────────────────
 
 /** A card face ("K♣", from hand.ts face()) or, when null, an empty slot. */
-function drawCard(ctx: Ctx, card: string | null, x: number, y: number, w: number, h: number, f: ReturnType<typeof fonts>, opts: { ring?: string; flip?: number } = {}) {
+function drawCard(ctx: Ctx, card: string | null, x: number, y: number, w: number, h: number, f: Fonts, opts: { ring?: string; flip?: number; look?: Look } = {}) {
     const r = w * 0.13;
     ctx.save();
     if (opts.flip != null && opts.flip < 1) {
@@ -292,11 +465,11 @@ function drawCard(ctx: Ctx, card: string | null, x: number, y: number, w: number
     if (!card) {
         ctx.beginPath();
         ctx.roundRect(x, y, w, h, r);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.fillStyle = opts.look?.slotFill ?? 'rgba(255, 255, 255, 0.07)';
         ctx.fill();
         ctx.setLineDash([10, 8]);
         ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.strokeStyle = opts.look?.slotLine ?? 'rgba(255, 255, 255, 0.42)';
         ctx.stroke();
         ctx.restore();
         return;
@@ -341,13 +514,15 @@ function playersRect(read: ReadResult, l: Pick<ReelLayer, 'x' | 'y'>): Rect {
     return { x: l.x != null ? l.x * W - PLATE.w / 2 : PLATE.x, y: top, w: PLATE.w, h };
 }
 
-/** Where the badge goes: under the plates (in their default place). */
-function badgeTop(draft: RenderDraft): number {
-    const r = draft.read ? playersRect(draft.read, {}) : { y: PLATE.top, h: 2 * PLATE.h + PLATE.gap };
+/** Where the badge goes: under the plates (in their default place; a kit's, where its layout put them). */
+function badgeTop(e: Env): number {
+    const { read, doc } = e.draft;
+    const kitPlates = read ? doc.layers.find((l) => l.kind === 'players' && pieceArt(l, e.kit)) : undefined;
+    const r = kitPlates && read ? kitPlatesRect(kitPlates, e.kit, read) : read ? playersRect(read, {}) : { y: PLATE.top, h: 2 * PLATE.h + PLATE.gap };
     return r.y + r.h + 26;
 }
 
-function drawPlayers(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, f: ReturnType<typeof fonts>, names?: string[]): Rect {
+function drawPlayers(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, look: Look, f: Fonts, names?: string[]): Rect {
     const rect = playersRect(read, l);
     const street = streetAt(read, t);
     const two = equityAt(read, street);
@@ -362,30 +537,33 @@ function drawPlayers(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, f: Ret
     const winIdx = !riverOut || !winner || winner === 'split' ? -1 : winner === 'near' ? 0 : winner === 'far' ? 1 : leader;
     const handName = (i: number) => (i === 0 ? read.equity?.nearHand : i === 1 ? read.equity?.farHand : undefined);
 
+    ctx.save();
+    ctx.globalAlpha *= look.alpha;
     list.forEach((seat, i) => {
         const x = rect.x, y = rect.y + i * (PLATE.h + PLATE.gap);
         ctx.beginPath();
-        ctx.roundRect(x, y, PLATE.w, PLATE.h, PLATE.r);
-        ctx.fillStyle = PLATE_BG;
+        ctx.roundRect(x, y, PLATE.w, PLATE.h, look.radius);
+        ctx.fillStyle = look.plate;
         ctx.fill();
-        if (winIdx === i) {
-            ctx.lineWidth = 5;
-            ctx.strokeStyle = GREEN;
+        // The winner in the win colour; with a style, the filmer's own row in the accent until then.
+        if (winIdx === i || (look.styled && read.hero && i === 0)) {
+            ctx.lineWidth = winIdx === i ? 5 : 4.5;
+            ctx.strokeStyle = winIdx === i ? look.win : look.accent;
             ctx.stroke();
         }
         const cy = y + PLATE.h / 2;
         const cardY = cy - PLATE.cardH / 2;
-        seat.cards.slice(0, 2).forEach((c, k) => drawCard(ctx, c, x + 18 + k * (PLATE.cardW + 10), cardY, PLATE.cardW, PLATE.cardH, f));
+        seat.cards.slice(0, 2).forEach((c, k) => drawCard(ctx, c, x + 18 + k * (PLATE.cardW + 10), cardY, PLATE.cardW, PLATE.cardH, f, { look }));
         const tx = x + 18 + 2 * PLATE.cardW + 10 + 28;
         const sub = riverOut ? handName(i) : undefined;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#FFFFFF';
+        ctx.fillStyle = look.text;
         ctx.font = font(700, 44, f.sans);
         ctx.fillText(seat.label, tx, sub ? cy - 20 : cy);
         if (sub) {
             ctx.font = font(500, 30, f.mono);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.fillStyle = look.muted;
             ctx.fillText(sub, tx, cy + 26);
         }
         const p = pct[i];
@@ -393,13 +571,25 @@ function drawPlayers(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, f: Ret
             ctx.save();
             ctx.textAlign = 'right';
             ctx.font = font(600, 54, f.mono);
-            ctx.fillStyle = leader === i ? GREEN : '#FFFFFF';
-            if (winIdx >= 0 && winIdx !== i) ctx.globalAlpha = 0.45;
+            ctx.fillStyle = leader === i ? look.win : look.text;
+            if (winIdx >= 0 && winIdx !== i) ctx.globalAlpha *= 0.45;
             ctx.fillText(`${Math.round(p)}%`, x + PLATE.w - 30, cy);
             ctx.restore();
         }
     });
+    ctx.restore();
     return rect;
+}
+
+/** Each seat's equity on the street showing at `t`, which one leads, and who has won once the river is out. */
+function equities(read: ReadResult, t: number, n: number) {
+    const street = streetAt(read, t);
+    const two = equityAt(read, street);
+    const others = read.equity?.streets.find((s) => s.street === street)?.others ?? [];
+    const pct = Array.from({ length: n }, (_, i) => (i === 0 ? two?.near : i === 1 ? two?.far : others[i - 2]) ?? null);
+    const known = pct.filter((p): p is number => p != null);
+    const best = known.length ? Math.max(...known) : null;
+    return { street, pct, best };
 }
 
 // ── The runout ────────────────────────────────────────────────────────
@@ -415,29 +605,35 @@ function runoutRect(l: Pick<ReelLayer, 'x' | 'y'>): Rect {
 
 const REVEAL_OF: ('flop' | 'turn' | 'river')[] = ['flop', 'flop', 'flop', 'turn', 'river'];
 
-function drawRunout(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number): Rect {
+function drawRunout(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, look: Look): Rect {
     const rect = runoutRect(l);
     const street: Street = streetAt(read, t);
     const board = boardAt(read, street);
+    ctx.save();
+    ctx.globalAlpha *= look.alpha;
     ctx.beginPath();
-    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, RUNOUT.r);
-    ctx.fillStyle = PLATE_BG;
+    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, look.radius);
+    ctx.fillStyle = look.plate;
     ctx.fill();
     const f = fonts();
     board.forEach((c, i) => {
         const x = rect.x + RUNOUT.pad + i * (RUNOUT.cardW + RUNOUT.gap);
-        const at = read.reveals[REVEAL_OF[i]]?.t;
-        // A card turns over as its street is dealt.
-        const flip = c && at != null && t >= at ? easeOut((t - at) / 0.28) : 1;
-        const ring = i === 4 && street === 'river' && read.equity ? GREEN : undefined;
-        drawCard(ctx, c, x, rect.y + RUNOUT.pad, RUNOUT.cardW, RUNOUT.cardH, f, { flip, ring });
+        const ring = i === 4 && street === 'river' && read.equity ? look.win : undefined;
+        drawCard(ctx, c, x, rect.y + RUNOUT.pad, RUNOUT.cardW, RUNOUT.cardH, f, { flip: flipAt(read, i, c, t), ring, look });
     });
+    ctx.restore();
     return rect;
+}
+
+/** A board card turns over as its street is dealt: how far over it is at `t`. */
+function flipAt(read: ReadResult, i: number, card: string | null, t: number): number {
+    const at = read.reveals[REVEAL_OF[i]]?.t;
+    return card && at != null && t >= at ? easeOut((t - at) / 0.28) : 1;
 }
 
 // ── Text ──────────────────────────────────────────────────────────────
 
-interface TextLayout { lines: string[]; size: number; padX: number; padY: number; lineH: number; w: number; h: number; cx: number; cy: number }
+interface TextLayout { lines: string[]; size: number; padX: number; padY: number; lineH: number; w: number; h: number; cx: number; cy: number; face: Face }
 
 function wrap(ctx: Ctx, text: string, maxW: number, max = 3): string[] {
     const words = text.split(/\s+/).filter(Boolean);
@@ -461,14 +657,18 @@ function wrap(ctx: Ctx, text: string, maxW: number, max = 3): string[] {
     return lines.length ? lines : [''];
 }
 
-function layoutText(ctx: Ctx, l: ReelLayer, f: ReturnType<typeof fonts>): TextLayout {
+/** A text layer in the style's hook font, wrapped to at most three lines (in capitals when the style says so). */
+function layoutText(ctx: Ctx, l: ReelLayer, look: Look, f: Fonts): TextLayout {
+    const hook = look.style.hook;
+    const face = faceOf(hook.font, f);
     const size = l.size ?? DEFAULT_TEXT_SIZE;
     const padX = size * 0.5, padY = size * 0.34, lineH = size * 1.2;
-    ctx.font = font(700, size, f.sans);
-    const lines = wrap(ctx, (l.text ?? '').trim() || ' ', TEXT_MAX_W - 2 * padX);
-    const w = Math.min(TEXT_MAX_W, Math.max(...lines.map((s) => ctx.measureText(s).width)) + 2 * padX);
+    const text = (l.text ?? '').trim() || ' ';
+    ctx.font = faceFont(face, size);
+    const lines = wrap(ctx, hook.caps ? text.toUpperCase() : text, (TEXT_MAX_W - 2 * padX) / face.squeeze);
+    const w = Math.min(TEXT_MAX_W, Math.max(...lines.map((s) => ctx.measureText(s).width)) * face.squeeze + 2 * padX);
     const h = lines.length * lineH + 2 * padY;
-    return { lines, size, padX, padY, lineH, w, h, cx: (l.x ?? 0.5) * W, cy: (l.y ?? 0.42) * H };
+    return { lines, size, padX, padY, lineH, w, h, cx: (l.x ?? 0.5) * W, cy: (l.y ?? 0.42) * H, face };
 }
 
 /** How a layer's animation has it at `t`: opacity, scale, sideways offset and the share of its characters typed. */
@@ -487,38 +687,54 @@ function motion(l: ReelLayer, t: number, still = false): { a: number; s: number;
     }
 }
 
-function drawText(ctx: Ctx, l: ReelLayer, t: number, primary: string, f: ReturnType<typeof fonts>, still: boolean): Rect {
-    const lay = layoutText(ctx, l, f);
+/**
+ * A text layer as the style's hook: in a box (the layer's own colour, else the
+ * style's, else — without a style — the creator's primary) at the box's
+ * opacity, or with no box and a shadow under the words when the style has
+ * none; the whole of it at the hook's opacity.
+ */
+function drawText(ctx: Ctx, l: ReelLayer, t: number, look: Look, f: Fonts, still: boolean): Rect {
+    const hook = look.style.hook;
+    const lay = layoutText(ctx, l, look, f);
     const m = motion(l, t, still);
-    const bg = l.color ?? primary;
+    const box = l.color ?? (look.styled ? hook.bg : look.primary);
+    const ink = l.color ? onColor(l.color) : look.styled ? hook.color : onColor(look.primary);
     const rect = { x: lay.cx - lay.w / 2, y: lay.cy - lay.h / 2, w: lay.w, h: lay.h };
     ctx.save();
-    ctx.globalAlpha = m.a;
+    ctx.globalAlpha = m.a * clamp01(hook.alpha);
     ctx.translate(lay.cx + m.dx, lay.cy);
     ctx.scale(m.s, m.s);
     ctx.translate(-lay.cx, -lay.cy);
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 6;
-    ctx.beginPath();
-    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, Math.min(lay.size * 0.5, rect.h / 2));
-    ctx.fillStyle = bg;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = onColor(bg);
-    ctx.font = font(700, lay.size, f.sans);
-    ctx.textAlign = 'center';
+    if (box) {
+        const opacity = clamp01(hook.bgOpacity);
+        ctx.shadowColor = `rgba(0, 0, 0, ${0.28 * opacity})`;
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 6;
+        ctx.beginPath();
+        ctx.roundRect(rect.x, rect.y, rect.w, rect.h, Math.min(lay.size * 0.5, rect.h / 2));
+        ctx.fillStyle = opacity < 1 ? alpha(box, opacity) : box;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+    } else {
+        // No box: the phone's shadow under the words (0 2 8 at 3×).
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 6;
+    }
+    ctx.fillStyle = ink;
+    ctx.font = faceFont(lay.face, lay.size);
     ctx.textBaseline = 'middle';
+    const sq = lay.face.squeeze;
     let chars = Math.floor(lay.lines.join(' ').length * m.typed);
     lay.lines.forEach((line, i) => {
         const shown = line.slice(0, Math.max(0, chars));
         chars -= line.length + 1;
         if (!shown) return;
         // While typing, the line keeps its place: draw from where its full width starts.
-        const full = ctx.measureText(line).width;
+        const full = ctx.measureText(line).width * sq;
         ctx.textAlign = shown.length < line.length ? 'left' : 'center';
         const x = shown.length < line.length ? lay.cx - full / 2 : lay.cx;
-        ctx.fillText(shown, x, rect.y + lay.padY + lay.lineH * (i + 0.5));
+        fillLine(ctx, shown, x, rect.y + lay.padY + lay.lineH * (i + 0.5), sq);
     });
     ctx.restore();
     return rect;
@@ -526,7 +742,7 @@ function drawText(ctx: Ctx, l: ReelLayer, t: number, primary: string, f: ReturnT
 
 // ── Stamp ─────────────────────────────────────────────────────────────
 
-function stampLayout(ctx: Ctx, l: ReelLayer, f: ReturnType<typeof fonts>): { text: string; rect: Rect } {
+function stampLayout(ctx: Ctx, l: ReelLayer, f: Fonts): { text: string; rect: Rect } {
     const text = (l.text ?? 'WIN').toUpperCase();
     ctx.font = font(900, 92, f.sans);
     const w = ctx.measureText(text).width + 80, h = 140;
@@ -534,23 +750,30 @@ function stampLayout(ctx: Ctx, l: ReelLayer, f: ReturnType<typeof fonts>): { tex
     return { text, rect: { x: (l.x ?? 0.5) * W - w / 2, y: cy - h / 2, w, h } };
 }
 
-function drawStamp(ctx: Ctx, l: ReelLayer, t: number, secondary: string, f: ReturnType<typeof fonts>, still: boolean): Rect {
+/** The stamp: without a style, outlined in the creator's secondary colour on dark glass; with one, solid in the style's stamp colours. */
+function drawStamp(ctx: Ctx, l: ReelLayer, t: number, look: Look, f: Fonts, still: boolean): Rect {
     const { text, rect } = stampLayout(ctx, l, f);
     const m = motion({ ...l, animation: l.animation ?? 'pop' }, t, still);
     const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    const st = look.style.stamp;
     ctx.save();
-    ctx.globalAlpha = m.a;
+    ctx.globalAlpha = m.a * (look.styled ? clamp01(st.alpha) : 1);
     ctx.translate(cx, cy);
     ctx.rotate(-0.12);
     ctx.scale(m.s, m.s);
     ctx.beginPath();
     ctx.roundRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h, 22);
-    ctx.fillStyle = 'rgba(12, 12, 22, 0.55)';
-    ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = secondary;
-    ctx.stroke();
-    ctx.fillStyle = secondary;
+    if (look.styled) {
+        ctx.fillStyle = st.bg;
+        ctx.fill();
+    } else {
+        ctx.fillStyle = 'rgba(12, 12, 22, 0.55)';
+        ctx.fill();
+        ctx.lineWidth = 9;
+        ctx.strokeStyle = look.secondary;
+        ctx.stroke();
+    }
+    ctx.fillStyle = look.styled ? st.color : look.secondary;
     ctx.font = font(900, 92, f.sans);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -566,7 +789,7 @@ function drawStamp(ctx: Ctx, l: ReelLayer, t: number, secondary: string, f: Retu
  * right-aligned with them (the creator's badge takes the left of that row);
  * without plates, mid-frame.
  */
-function actionLayout(ctx: Ctx, l: ReelLayer, draft: RenderDraft, f: ReturnType<typeof fonts>): { text: string; rect: Rect } {
+function actionLayout(ctx: Ctx, l: ReelLayer, draft: RenderDraft, f: Fonts): { text: string; rect: Rect } {
     const names = draft.read ? seats(draft.read, draft.doc.players).map((s) => s.label) : [];
     const text = actionLabel(l, names);
     ctx.font = font(800, 46, f.sans);
@@ -583,15 +806,15 @@ function actionLayout(ctx: Ctx, l: ReelLayer, draft: RenderDraft, f: ReturnType<
     return { text, rect: { x: cx - w / 2, y: cy - h / 2, w, h } };
 }
 
-function drawAction(ctx: Ctx, l: ReelLayer, draft: RenderDraft, t: number, primary: string, f: ReturnType<typeof fonts>, still: boolean): Rect {
+function drawAction(ctx: Ctx, l: ReelLayer, draft: RenderDraft, t: number, look: Look, f: Fonts, still: boolean): Rect {
     const { text, rect } = actionLayout(ctx, l, draft, f);
     const m = motion({ ...l, animation: l.animation ?? 'pop' }, t, still);
-    // Money going in is the brand's colour; a call or check is white; a fold fades back.
+    // Money going in is the accent (the brand's colour without a style); a call or check is the text colour; a fold fades back.
     const loud = !l.move || l.move === 'bet' || l.move === 'raise' || l.move === 'all-in';
-    const bg = loud ? primary : l.move === 'fold' ? PLATE_BG : '#FFFFFF';
-    const ink = loud ? onColor(primary) : l.move === 'fold' ? 'rgba(255, 255, 255, 0.82)' : '#11142A';
+    const bg = loud ? look.accent : l.move === 'fold' ? look.plate : look.text;
+    const ink = loud ? onColor(look.accent) : l.move === 'fold' ? (look.styled ? look.muted : 'rgba(255, 255, 255, 0.82)') : onColor(look.text);
     ctx.save();
-    ctx.globalAlpha = m.a;
+    ctx.globalAlpha = m.a * look.alpha;
     ctx.translate(rect.x + rect.w / 2 + m.dx, rect.y + rect.h / 2);
     ctx.scale(m.s, m.s);
     ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
@@ -711,10 +934,12 @@ function bgClip(ctx: Ctx, uri: string, t: number | undefined): HTMLVideoElement 
     return v;
 }
 
-/** Every picture the reel can show — and, given the profile, its end card — by URL. */
+/** Every picture the reel can show — and, given the profile, its style kit's art and its end card — by URL. */
 export function picturesFor(doc: ReelDoc, profile?: RenderProfile): string[] {
     const card = profile && doc.endCard ? cardPictures(profile, cardDesign(doc, profile)) : [];
-    return [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...card])];
+    const kit = kitOf(doc, profile);
+    const art = kit ? kitPictures(doc, kit) : [];
+    return [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...art, ...card])];
 }
 
 /**
@@ -759,6 +984,260 @@ function drawImage(ctx: Ctx, l: ReelLayer, t: number, still: boolean): Rect {
     }
     ctx.restore();
     return rect;
+}
+
+// ── Style kit pieces ──────────────────────────────────────────────────
+//
+// The phone's kit-overlay.tsx at 3×: each piece's PNG stretched over its box,
+// the hand drawn in code inside the boxes measured on it (card slots, the
+// name, the equity bar, a bubble's words).
+
+const KIT_RED = '#D63B2E';
+const KIT_BLACK = '#0A0A0A';
+const BAR = { lead: '#3FCF5A', mid: '#F2C230', low: '#E8483B' } as const;
+/** A playing card's width ÷ height. */
+const CARD_ASPECT = 5 / 7;
+
+const isBubble = (p: KitPart | undefined): p is BubbleKind => p === 'check' || p === 'bet' || p === 'allin';
+
+/** The kit art a plates, board or bubble layer is drawn in, once it's loaded; null draws the layer in code. */
+function pieceArt(l: ReelLayer, kit: KitDef | null): HTMLImageElement | null {
+    if (!kit || !l.kitPart) return null;
+    const p = kit.pieces;
+    const piece = l.kind === 'players' ? (l.kitPart === 'nameplate' ? p.nameplate : undefined)
+        : l.kind === 'runout' ? (l.kitPart === 'board' ? p.board : undefined)
+        : (l.kind === 'text' || l.kind === 'action') && isBubble(l.kitPart) ? p[l.kitPart] : undefined;
+    return piece?.url ? picture(piece.url) : null;
+}
+
+/** The darkest colour of the kit, for words drawn on its light parts. */
+function inkOf(kit: KitDef): string {
+    const lum = (hex: string) => { const c = rgb(hex); return c ? 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] : Infinity; };
+    return [...kit.palette].filter((c) => rgb(c)).sort((a, b) => lum(a) - lum(b))[0] ?? '#1B1F4B';
+}
+
+/** A kit piece's box: centred on its x and y, `width` of the frame wide (`w0` px unset), as tall as its art says. */
+function kitRect(l: Pick<ReelLayer, 'x' | 'y' | 'width'>, aspect: number, w0: number, y0: number): Rect {
+    const w = (l.width ?? w0 / W) * W, h = w * aspect;
+    return { x: (l.x ?? 0.5) * W - w / 2, y: (l.y ?? y0) * H - h / 2, w, h };
+}
+
+/** The kit's plates, one per player, stacked: unmoved, where the code-drawn ones start. */
+function kitPlatesRect(l: Pick<ReelLayer, 'x' | 'y' | 'width'>, kit: KitDef | null, read: ReadResult): Rect {
+    const w = (l.width ?? KIT_W.plate / W) * W, h = platesHeight(kit, plateCount(read), w);
+    return { x: (l.x ?? 0.5) * W - w / 2, y: l.y != null ? l.y * H - h / 2 : PLATE.top, w, h };
+}
+
+/** A box measured on a piece, where that piece is drawn. */
+const inside = (b: Box, r: Rect): Rect => ({ x: r.x + b.x * r.w, y: r.y + b.y * r.h, w: b.w * r.w, h: b.h * r.h });
+
+/** `text` cut to fit `maxW` with an ellipsis, in the font already set. */
+function fit(ctx: Ctx, text: string, maxW: number): string {
+    if (ctx.measureText(text).width <= maxW) return text;
+    let s = text;
+    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1);
+    return `${s.trimEnd()}…`;
+}
+
+/**
+ * One card slot of a piece: the card, white with rank over suit, or the kit's
+ * card back while it isn't out — card-shaped inside the slot whatever its
+ * shape, so a near-square slot doesn't squash it.
+ */
+function drawKitSlot(ctx: Ctx, slot: Rect, card: string | null, back: HTMLImageElement | null, f: Fonts, flip = 1) {
+    const ch = Math.min(slot.h * 1.02, (slot.w * 0.98) / CARD_ASPECT), cw = ch * CARD_ASPECT;
+    const fw = cw * 0.92, fh = ch * 0.94, r = Math.min(fw, fh) * 0.12;
+    const cx = slot.x + slot.w / 2, cy = slot.y + slot.h / 2;
+    const x = cx - fw / 2, y = cy - fh / 2;
+    ctx.save();
+    if (flip < 1) {
+        ctx.translate(cx, 0);
+        ctx.scale(Math.max(0.02, flip), 1);
+        ctx.translate(-cx, 0);
+    }
+    ctx.beginPath();
+    ctx.roundRect(x, y, fw, fh, r);
+    if (!card) {
+        if (back) {
+            ctx.clip();
+            drawCover(ctx, back, x, y, fw, fh);
+        } else {
+            ctx.fillStyle = 'rgba(10, 12, 40, 0.55)';
+            ctx.fill();
+        }
+        ctx.restore();
+        return;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, fw * 0.015);
+    ctx.strokeStyle = 'rgba(10, 10, 10, 0.25)';
+    ctx.stroke();
+    const suit = card.slice(-1);
+    const rank = card.slice(0, -1).replace('T', '10');
+    const size = Math.min(fh * 0.36, fw * 0.55);
+    ctx.fillStyle = suit === '♥' || suit === '♦' ? KIT_RED : KIT_BLACK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = font(600, rank.length > 1 ? size * 0.82 : size, f.sans);
+    ctx.fillText(rank, cx, cy - size * 0.52);
+    // U+FE0E keeps ♥ and ♦ from turning into emoji.
+    ctx.font = font(400, size, f.sans);
+    ctx.fillText(`${suit}︎`, cx, cy + size * 0.55);
+    ctx.restore();
+}
+
+/** How much of a kit layer shows: its fade when it has one, else all of it (as the code-drawn plates and runout). */
+const kitFade = (l: ReelLayer, t: number, still: boolean) => (l.animation ? motion(l, t, still).a : 1);
+
+/**
+ * The kit's plates, one per player: hole cards in the slots (the card back
+ * while a hand is hidden), the name in the kit's ink, and an equity bar that
+ * fills to the street's equity, green for the leader. A hand that lost at the
+ * river fades back.
+ */
+function drawKitPlates(ctx: Ctx, l: ReelLayer, e: Env, t: number, art: HTMLImageElement): Rect {
+    const read = e.draft.read!, kit = e.kit!, np = kit.pieces.nameplate!;
+    const rect = kitPlatesRect(l, kit, read);
+    const list = seats(read, e.draft.doc.players);
+    const { street, pct, best } = equities(read, t, list.length);
+    const k = rect.w / KIT_W.plate;
+    const h1 = rect.w * pieceAspect(kit, 'nameplate', ASPECT.nameplate), gap = PLATE_GAP * k, pad = 18 * k;
+    const back = kit.pieces.cardBack?.url ? picture(kit.pieces.cardBack.url) : null;
+    const ink = inkOf(kit);
+    ctx.save();
+    ctx.globalAlpha *= kitFade(l, t, e.still);
+    list.forEach((seat, i) => {
+        const r = { x: rect.x, y: rect.y + i * (h1 + gap), w: rect.w, h: h1 };
+        const p = pct[i];
+        ctx.save();
+        if (street === 'river' && p === 0) ctx.globalAlpha *= 0.55;
+        ctx.drawImage(art, r.x, r.y, r.w, r.h);
+        np.slots.slice(0, 2).forEach((b, j) => drawKitSlot(ctx, inside(b, r), seat.cards[j] ?? null, back, e.f));
+
+        const nb = inside(np.name, r);
+        ctx.font = font(700, nb.h * 0.8, e.f.sans);
+        ctx.fillStyle = ink;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fit(ctx, seat.label, nb.w - 2 * pad), nb.x + pad, nb.y + nb.h / 2);
+
+        const bb = inside(np.bar, r);
+        const fill = p == null ? 0 : Math.max(0, Math.min(100, p));
+        if (fill > 0) {
+            const bw = bb.w * 0.96 * (fill / 100), bh = bb.h * 0.72;
+            ctx.beginPath();
+            ctx.roundRect(bb.x + bb.w * 0.02, bb.y + bb.h * 0.14, bw, bh, Math.min(bh / 2, bw / 2));
+            ctx.fillStyle = p === best && fill > 0 ? BAR.lead : fill >= 25 ? BAR.mid : BAR.low;
+            ctx.fill();
+        }
+        ctx.font = font(700, bb.h * 0.95, e.f.sans);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'right';
+        ctx.shadowColor = 'rgba(10, 12, 40, 0.9)';
+        ctx.shadowBlur = 9;
+        ctx.fillText(p != null ? `${Math.round(p)}%` : '—', bb.x + bb.w - pad, bb.y + bb.h / 2);
+        ctx.restore();
+    });
+    ctx.restore();
+    return rect;
+}
+
+/** The kit's board with the board cards in its five slots, the card back until a street is out. */
+function drawKitBoard(ctx: Ctx, l: ReelLayer, e: Env, t: number, art: HTMLImageElement): Rect {
+    const read = e.draft.read!, kit = e.kit!;
+    const rect = kitRect(l, pieceAspect(kit, 'board', ASPECT.board), KIT_W.board, RUNOUT.cy);
+    const board = boardAt(read, streetAt(read, t));
+    const back = kit.pieces.cardBack?.url ? picture(kit.pieces.cardBack.url) : null;
+    ctx.save();
+    ctx.globalAlpha *= kitFade(l, t, e.still);
+    ctx.drawImage(art, rect.x, rect.y, rect.w, rect.h);
+    (kit.pieces.board?.slots ?? []).slice(0, 5).forEach((b, i) => {
+        const c = board[i] ?? null;
+        drawKitSlot(ctx, inside(b, rect), c, back, e.f, flipAt(read, i, c, t));
+    });
+    ctx.restore();
+    return rect;
+}
+
+/**
+ * A kit bubble with its words in capitals, in the style's hook font, as big as
+ * fits its box: the longest line across, at most three lines down (a word
+ * longer than a line sets the size instead, so it never breaks mid-word). Dark
+ * ink on the light check bubble, white on the bet, yellow on the all-in.
+ */
+function drawBubble(ctx: Ctx, l: ReelLayer, text: string, e: Env, t: number, art: HTMLImageElement): Rect {
+    const kit = e.kit!, kind = l.kitPart as BubbleKind, piece = kit.pieces[kind]!;
+    const rect = kitRect(l, pieceAspect(kit, kind, ASPECT.bubble), KIT_W.bubble, 0.42);
+    const m = motion(l.kind === 'action' ? { ...l, animation: l.animation ?? 'pop' } : l, t, e.still);
+    const tb = inside(piece.text, rect);
+    const words = text.trim().toUpperCase() || ' ';
+    const face = faceOf(e.look.style.hook.font, e.f);
+    const guess = Math.min(3, Math.max(1, Math.ceil(words.length / 11)));
+    const longest = Math.max(...words.split(/[\s-]+/).map((x) => x.length));
+    const first = Math.min(tb.h / (guess * 1.08), tb.w / (Math.max(Math.min(words.length, 11), longest) * 0.56));
+    // Shrinks a little rather than cut off, as the phone's adjustsFontSizeToFit does.
+    let size = first, lines: string[] = [];
+    for (;;) {
+        ctx.font = faceFont(face, size);
+        lines = wrap(ctx, words, tb.w / face.squeeze, 3);
+        const wide = Math.max(...lines.map((s) => ctx.measureText(s).width)) * face.squeeze;
+        if ((wide <= tb.w && lines.length * size * 1.02 <= tb.h) || size <= first * 0.6) break;
+        size *= 0.92;
+    }
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    ctx.save();
+    ctx.globalAlpha *= m.a;
+    ctx.translate(cx + m.dx, cy);
+    ctx.scale(m.s, m.s);
+    ctx.translate(-cx, -cy);
+    ctx.drawImage(art, rect.x, rect.y, rect.w, rect.h);
+    ctx.fillStyle = kind === 'check' ? inkOf(kit) : kind === 'allin' ? '#FFE14A' : '#FFFFFF';
+    if (kind !== 'check') {
+        ctx.shadowColor = 'rgba(10, 12, 40, 0.95)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 3;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lineH = size * 1.02;
+    const top = tb.y + tb.h / 2 - ((lines.length - 1) * lineH) / 2;
+    lines.forEach((line, i) => fillLine(ctx, line, tb.x + tb.w / 2, top + i * lineH, face.squeeze));
+    ctx.restore();
+    return rect;
+}
+
+/** A kit picture — a sticker, the mascot, the card back — whole in its box (no rounded crop), stickers tilted as the phone has them. */
+function drawKitImage(ctx: Ctx, l: ReelLayer, e: Env, t: number): Rect {
+    const rect = imageRect(l);
+    const st = l.sticker ? e.kit?.pieces.stickers?.find((s) => s.name === l.sticker) : undefined;
+    const src = l.src ?? st?.url;
+    const img = src ? picture(src) : null;
+    if (!img) return rect;
+    const m = motion({ ...l, animation: l.animation ?? 'fade' }, t, e.still);
+    const tilt = l.kitPart === 'sticker' ? ((st?.role === 'lose' ? -10 : -6) * Math.PI) / 180 : 0;
+    ctx.save();
+    ctx.globalAlpha *= m.a;
+    ctx.translate(rect.x + rect.w / 2 + m.dx, rect.y + rect.h / 2);
+    ctx.rotate(tilt);
+    ctx.scale(m.s, m.s);
+    drawContain(ctx, img, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
+    ctx.restore();
+    return rect;
+}
+
+/** The kit art a reel's layers are drawn in, for an export to load before its first frame. */
+function kitPictures(doc: ReelDoc, kit: KitDef): string[] {
+    const p = kit.pieces;
+    const out: (string | undefined)[] = [];
+    for (const l of doc.layers) {
+        if (!l.kitPart || l.kind === 'audio') continue;
+        if (l.kind === 'players') out.push(p.nameplate?.url, p.cardBack?.url);
+        else if (l.kind === 'runout') out.push(p.board?.url, p.cardBack?.url);
+        else if ((l.kind === 'text' || l.kind === 'action') && isBubble(l.kitPart)) out.push(p[l.kitPart]?.url);
+        else if (l.kind === 'image' && !l.src && l.sticker) out.push(p.stickers?.find((s) => s.name === l.sticker)?.url);
+    }
+    return out.filter((s): s is string => !!s);
 }
 
 // ── Badge and watermark ───────────────────────────────────────────────

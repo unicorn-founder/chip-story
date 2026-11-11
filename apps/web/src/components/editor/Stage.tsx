@@ -83,6 +83,8 @@ export function Stage({ player, draft, profile, safeArea, onSafeArea, mode, sele
             scale: c.width / 1080,
             safeArea: sa,
             still: !player.playing,
+            // What's selected shows whatever How busy says, so it can be edited.
+            keep: live ? sel : null,
         });
         const ids = preview.current ?? grp;
         const past = player.t >= player.clip;

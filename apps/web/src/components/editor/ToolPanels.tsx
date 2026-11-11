@@ -2,11 +2,9 @@
 
 // src/components/editor/ToolPanels.tsx
 //
-// The rail's other panels. Text, Overlay, Stamp, End card, Auto and Safe area
-// edit the reel; Audio and Style say what they will do, because the web has no
-// backend for kit sounds or style kits yet (the phone has both) — they don't
-// pretend to work. Action and Players are in HandTools.tsx, Media in
-// MediaPanel.tsx.
+// The rail's other panels: Text, Overlay, Stamp, End card, Auto and Safe area.
+// Action and Players are in HandTools.tsx, Media in MediaPanel.tsx, Audio in
+// AudioPanel.tsx and Style in StylePanel.tsx.
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -162,33 +160,6 @@ export function AutoPanel({ read, doc, disabled, onLayout }: {
             </div>
             <button type="button" className="btn btn-primary" onClick={() => onLayout(keep)} disabled={disabled || !read}><Icon name="wand" />Lay out again</button>
             <span className="body-s">{read ? 'It replaces the hook, plates, runout and stamp. ⌘Z puts them back.' : 'Auto layout works from the hand, once it’s in.'}</span>
-        </div>
-    );
-}
-
-export function AudioPanel({ hasClip }: { hasClip: boolean }) {
-    return (
-        <div className={styles.panel}>
-            <Head overline="Audio" title="Sound" />
-            <div className={`card ${styles.infoCard}`}>
-                <span className="tile accent"><Icon name="music" /></span>
-                <b>{hasClip ? 'The clip’s own sound goes in as filmed' : 'No clip yet'}</b>
-                <p>Kit sounds, music and sound effects are coming to the web editor. On the phone they’re under Audio today.</p>
-            </div>
-        </div>
-    );
-}
-
-export function StylePanel() {
-    return (
-        <div className={styles.panel}>
-            <Head overline="Style" title="Look" />
-            <div className={`card ${styles.infoCard}`}>
-                <span className="tile accent"><Icon name="palette" /></span>
-                <b>Styles and style kits are coming here</b>
-                <p>Your brand colours already colour the hook and the end card. Change them, or make a style kit, in Brand kit.</p>
-                <Link href="/brand" className="btn btn-secondary btn-s">Open Brand kit</Link>
-            </div>
         </div>
     );
 }

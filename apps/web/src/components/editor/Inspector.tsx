@@ -5,25 +5,28 @@
 // The right column (Figma 231:360): the selected layer's settings. A text gets
 // its words, hook ideas from the hand (lib/reel/hand.ts hookIdeas) with Use,
 // size, colour, animation and its in and out times; an action who did what;
-// a picture its size; a plate, runout or stamp its timing. Anything moved on
-// the reel can be put back in its place. Typing in a text box or dragging a
-// slider is one undo step, however long it takes.
+// a picture its size; a plate, runout or stamp its timing; a sound its name,
+// volume, how it's mixed and when it starts. Anything moved on the reel can be
+// put back in its place — except a style kit's pieces, which the kit placed
+// and draws in its own art (no text colour or size either). Typing in a text
+// box or dragging a slider is one undo step, however long it takes.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { clockTenths } from '@/lib/reel/hand';
 import { DEFAULT_TEXT_SIZE } from '@/lib/reel/render';
 import type { ReelLayer } from '@/lib/reel/types';
 import type { EditorProfile } from './Editor';
 import { MOVES, takesAmount } from './HandTools';
+import { previewSound } from './reel-audio';
 import styles from './editor.module.css';
 
 const TEXT_LIMIT = 60;
 const ANIMATIONS: { id: NonNullable<ReelLayer['animation']>; label: string }[] = [
     { id: 'pop', label: 'Pop' }, { id: 'fade', label: 'Fade' }, { id: 'type', label: 'Type on' }, { id: 'slide', label: 'Slide' },
 ];
-const KIND_NAME: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Player plates', runout: 'Runout', stamp: 'Stamp', action: 'Action', image: 'Picture' };
-const KIND_WORD: Record<ReelLayer['kind'], string> = { text: 'text', players: 'overlay', runout: 'overlay', stamp: 'stamp', action: 'action', image: 'picture' };
+const KIND_NAME: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Player plates', runout: 'Runout', stamp: 'Stamp', action: 'Action', image: 'Picture', audio: 'Sound' };
+const KIND_WORD: Record<ReelLayer['kind'], string> = { text: 'text', players: 'overlay', runout: 'overlay', stamp: 'stamp', action: 'action', image: 'picture', audio: 'sound' };
 /** Each kind's animation when it has none of its own (lib/reel/render.ts). */
 const DEFAULT_ANIMATION: Partial<Record<ReelLayer['kind'], ReelLayer['animation']>> = { text: 'pop', stamp: 'pop', action: 'pop', image: 'fade' };
 
@@ -79,12 +82,18 @@ export function Inspector({ layer, isHook, ideas, clip, mode, profile, names, on
         );
     }
 
+    if (layer.kind === 'audio') {
+        return <SoundInspector key={layer.id} layer={layer} clip={clip} onChange={onChange} onBegin={onBegin} onEnd={onEnd} onDuplicate={onDuplicate} onDelete={onDelete} />;
+    }
+
     const isText = layer.kind === 'text';
+    /** A style kit's piece: placed by the kit and drawn in its art. */
+    const kitPiece = !!layer.kitPart;
     const hasWords = isText || layer.kind === 'stamp';
     const swatches = [...new Set([profile.primary, '#FFFFFF', '#11142A', profile.secondary, '#16A34A'].map((c) => c.toUpperCase()))];
     const color = (layer.color ?? profile.primary).toUpperCase();
     const size = layer.size ?? DEFAULT_TEXT_SIZE;
-    const moved = layer.x != null || layer.y != null;
+    const moved = !kitPiece && (layer.x != null || layer.y != null);
     const animations = DEFAULT_ANIMATION[layer.kind] ? ANIMATIONS.filter((a) => isText || a.id !== 'type') : [];
 
     return (
@@ -114,6 +123,7 @@ export function Inspector({ layer, isHook, ideas, clip, mode, profile, names, on
             ) : layer.kind === 'players' || layer.kind === 'runout' ? (
                 <p className="body-s">{layer.kind === 'players' ? 'Both hands with their equity on each street; the winner lights up once the river is out. Name the players under Players.' : 'The board, each card turning over as its street is dealt.'}</p>
             ) : null}
+            {kitPiece ? <p className="body-s">Drawn in the style kit’s art{layer.priority !== undefined ? '; How busy (Style → Kit) decides when it shows' : ''}.</p> : null}
 
             {isText ? ideaList : null}
 
@@ -154,7 +164,7 @@ export function Inspector({ layer, isHook, ideas, clip, mode, profile, names, on
                 </section>
             ) : null}
 
-            {isText ? (
+            {isText && !kitPiece ? (
                 <section className={styles.section}>
                     <h3 className={styles.sectionTitle}>Style</h3>
                     <div className={styles.fontField}>Schibsted Grotesk · Bold</div>
@@ -184,7 +194,7 @@ export function Inspector({ layer, isHook, ideas, clip, mode, profile, names, on
             <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>Position</h3>
                 <div className="row gap-8">
-                    <span className="body-s grow">{moved ? 'Moved on the reel' : 'In its usual place · drag it on the reel to move it'}</span>
+                    <span className="body-s grow">{kitPiece ? 'Where the kit put it · drag it on the reel to move it' : moved ? 'Moved on the reel' : 'In its usual place · drag it on the reel to move it'}</span>
                     {moved ? <button type="button" className="btn btn-secondary btn-s" onClick={() => onChange({ x: undefined, y: undefined })}>Reset</button> : null}
                 </div>
             </section>
@@ -202,6 +212,88 @@ export function Inspector({ layer, isHook, ideas, clip, mode, profile, names, on
                         ))}
                     </div>
                 ) : null}
+            </section>
+        </div>
+    );
+}
+
+const ROLES: { id: 'fx' | 'voice' | 'music'; label: string }[] = [{ id: 'fx', label: 'Effect' }, { id: 'voice', label: 'Voice' }, { id: 'music', label: 'Music' }];
+
+/** An audio layer: its name, how loud, how the export mixes it, when it starts; hear it from here. */
+function SoundInspector({ layer, clip, onChange, onBegin, onEnd, onDuplicate, onDelete }: {
+    layer: ReelLayer;
+    clip: number;
+    onChange: (patch: Partial<ReelLayer>) => void;
+    onBegin: () => void;
+    onEnd: () => void;
+    onDuplicate: () => void;
+    onDelete: () => void;
+}) {
+    const [hearing, setHearing] = useState(false);
+    const stop = useRef<(() => void) | null>(null);
+    useEffect(() => () => stop.current?.(), []);
+    const sound = layer.sound;
+    if (!sound) return null;
+    const auto = !!sound.auto;
+    const len = layer.until - layer.from;
+    const max = Math.max(2, sound.volume);
+    const patch = (p: Partial<NonNullable<ReelLayer['sound']>>) => onChange({ sound: { ...sound, ...p } });
+    const hear = () => {
+        if (hearing) { stop.current?.(); return; }
+        setHearing(true);
+        stop.current = previewSound(sound.src, { volume: sound.volume, offset: sound.offset, length: len, onEnd: () => setHearing(false) });
+    };
+    const role = sound.role ?? (auto ? 'fx' : undefined);
+    return (
+        <div className={styles.panel}>
+            <div className={styles.panelHead}>
+                <div className="row gap-8">
+                    <span className="overline grow">Selected · {auto ? 'auto sound' : 'sound'}</span>
+                    <button type="button" className="icon-btn" aria-label="Duplicate" onClick={onDuplicate}><Icon name="copy" /></button>
+                    <button type="button" className="icon-btn" aria-label="Delete" onClick={onDelete}><Icon name="trash" /></button>
+                </div>
+                <h2 className={`h-3 ${styles.panelTitle}`}>{sound.name || 'Sound'}</h2>
+                {auto ? <span className="body-s">Put on the hand’s {sound.auto} by the auto sound effects. Change the hand and it’s laid out again; delete it and it stays gone until then. Audio → Auto sound effects sets how many play.</span> : null}
+            </div>
+
+            <button type="button" className="btn btn-secondary btn-s" style={{ alignSelf: 'flex-start' }} onClick={hear}><Icon name={hearing ? 'pause' : 'play'} />{hearing ? 'Stop' : 'Hear it'}</button>
+
+            {!auto ? (
+                <label className="field">
+                    <span className="label">Name</span>
+                    <input className="input" value={sound.name} maxLength={60} onFocus={onBegin} onBlur={onEnd} onChange={(e) => patch({ name: e.target.value })} />
+                </label>
+            ) : null}
+
+            <section className={styles.section}>
+                <h3 className={styles.sectionTitle}>Sound</h3>
+                <div className={styles.inspectRow}>
+                    <span className={styles.inspectLabel}>Volume</span>
+                    <input
+                        type="range" min={0} max={max} step={0.05} value={sound.volume} className={styles.range}
+                        onPointerDown={onBegin} onPointerUp={onEnd} onKeyDown={onBegin} onKeyUp={onEnd} onBlur={onEnd}
+                        onChange={(e) => patch({ volume: Math.round(Number(e.target.value) * 100) / 100 })} aria-label="Volume"
+                    />
+                    <span className={`num ${styles.inspectValue}`} style={{ width: 40 }}>{Math.round(sound.volume * 100)}%</span>
+                </div>
+                <div className={styles.chips}>
+                    {ROLES.map((r) => (
+                        <button key={r.id} type="button" className={styles.animPill} aria-pressed={role === r.id} onClick={() => patch({ role: r.id })}>{r.label}</button>
+                    ))}
+                </div>
+                <span className="body-s">In the export, effects back off a little under the clip’s own sound and voice-overs; music sits underneath.</span>
+            </section>
+
+            <section className={styles.section}>
+                <h3 className={styles.sectionTitle}>Timing</h3>
+                <div className="row gap-8">
+                    <TimeField label="Start" value={layer.from} onCommit={(v) => {
+                        const from = Math.max(0, Math.min(v, clip - 0.1));
+                        onChange({ from, until: Math.round((from + len) * 10) / 10 });
+                    }} />
+                    <span className="body-s num">{len.toFixed(1)} s long</span>
+                </div>
+                <span className="body-s">Drag it on the Sound lane to move it, or its ends to trim it.</span>
             </section>
         </div>
     );

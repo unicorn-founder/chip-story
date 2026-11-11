@@ -15,6 +15,12 @@ export interface History<T> {
     present: T;
     /** A new state; inside a gesture it replaces the present without adding a step. */
     set: (next: T | ((p: T) => T)) => void;
+    /**
+     * Changes the present without a step of its own: what follows from it (the
+     * auto sounds laid out again, the clip's loudness measured). Undo goes back
+     * past it with the edit it followed.
+     */
+    amend: (fn: (p: T) => T) => void;
     begin: () => void;
     end: () => void;
     undo: () => void;
@@ -40,6 +46,13 @@ export function useHistory<T>(initial: T): History<T> {
             const value = typeof next === 'function' ? (next as (p: T) => T)(h.present) : next;
             if (Object.is(value, h.present)) return h;
             return transient ? { ...h, present: value } : { past: [...h.past.slice(-LIMIT + 1), h.present], present: value, future: [] };
+        });
+    }, []);
+
+    const amend = useCallback((fn: (p: T) => T) => {
+        setS((h) => {
+            const value = fn(h.present);
+            return Object.is(value, h.present) ? h : { ...h, present: value };
         });
     }, []);
 
@@ -69,5 +82,5 @@ export function useHistory<T>(initial: T): History<T> {
         setS({ past: [], present: value, future: [] });
     }, []);
 
-    return { present: s.present, set, begin, end, undo, redo, reset, canUndo: s.past.length > 0, canRedo: s.future.length > 0 };
+    return { present: s.present, set, amend, begin, end, undo, redo, reset, canUndo: s.past.length > 0, canRedo: s.future.length > 0 };
 }

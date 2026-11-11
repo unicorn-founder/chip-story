@@ -9,10 +9,11 @@
 //
 // Two uses:
 //   - Ask, in the editor: the reel is in the summary, so the chat may edit
-//     texts, the board and the hole cards, the watermark, the end card and the
-//     stamp. Each applied change comes back as a row with its own undo. What
-//     the web can't do yet (images, styles, kits, sounds, the betting) is
-//     reported, never pretended.
+//     texts, the board and the hole cards, the watermark, the end card, the
+//     stamp, the style, the style kit (lib/reel/kit-layout.ts applyKit), How
+//     busy, the auto sounds' level and the clip's volume. Each applied change
+//     comes back as a row with its own undo. What the web can't do yet
+//     (images, the betting) is reported, never pretended.
 //   - "Tell us the hand", when the read failed: no reel in the summary, a hand
 //     sketch the chat fills in (seats, cards, board); once both hands and the
 //     board are known it becomes a ReadResult (readFromSketch).
@@ -25,6 +26,11 @@ import type { CreatorProfile } from '@/lib/data/profile';
 import type { CardCode, ReadResult, ReelDoc, ReelLayer, Street } from './types';
 import { face, layerId, seats } from './hand';
 import { canonical, equityOf } from './equity';
+import type { KitDef } from './kit';
+import { applyKit } from './kit-layout';
+import { PRESETS, type ReelStyle } from './style';
+import { densityOf } from './density';
+import { soundLevelOf } from './autosound';
 
 /** One edit, as the backend sends it: only the fields its `op` uses are set. */
 export interface ChatOp {
@@ -113,6 +119,24 @@ export type ChatProfile = Pick<CreatorProfile, 'handle' | 'endCard' | 'cta' | 'p
 
 export interface ReelState { doc: ReelDoc; read: ReadResult | null }
 
+/**
+ * What the chat's look operations can reach: the creator's ready style kits,
+ * the styles saved in this browser (the presets are always there), and the
+ * creator's default How busy and Sounds level.
+ */
+export interface ReelLooks {
+    kits: KitDef[];
+    styles: ReelStyle[];
+    density?: number;
+    sounds?: number;
+}
+
+const NO_LOOKS: ReelLooks = { kits: [], styles: [] };
+/** The chat's id for "no style of its own": the creator's brand colours. */
+const BRAND_STYLE = 'default';
+const unit = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
 const STAMP_TEXT: Record<string, string> = { win: 'WIN', eliminated: 'ELIMINATED', 'win-eliminated': 'WIN', doubled: 'DOUBLED UP', 'bad-beat': 'BAD BEAT', cooler: 'COOLER' };
 
 function stampOf(doc: ReelDoc): string {
@@ -121,7 +145,7 @@ function stampOf(doc: ReelDoc): string {
 }
 
 /** The editor's reel as the chat sees it: the hand from the read, and the reel's texts and switches. */
-export function reelSummary(s: ReelState, duration: number, profile: ChatProfile): HandSummary {
+export function reelSummary(s: ReelState, duration: number, profile: ChatProfile, looks: ReelLooks = NO_LOOKS): HandSummary {
     const read = s.read;
     const at = (st: 'flop' | 'turn' | 'river') => read?.reveals[st]?.t ?? null;
     return {
@@ -138,16 +162,16 @@ export function reelSummary(s: ReelState, duration: number, profile: ChatProfile
         reel: {
             texts: s.doc.layers.filter((l) => l.kind === 'text').map((l) => ({ id: l.id, text: l.text ?? '', from: l.from, to: Math.min(l.until, duration), hook: l.id === s.doc.hookId })),
             images: [],
-            styles: [{ id: 'default', name: 'Default' }],
-            styleId: 'default',
-            kits: [],
-            kitId: null,
-            density: 0.5,
-            soundLevel: 0,
+            styles: [{ id: BRAND_STYLE, name: 'Your brand' }, ...[...PRESETS, ...looks.styles].map((x) => ({ id: x.id, name: x.name }))],
+            styleId: s.doc.style?.id ?? BRAND_STYLE,
+            kits: looks.kits.map((k) => ({ id: k.id, name: k.name })),
+            kitId: s.doc.kitId ?? null,
+            density: densityOf(s.doc, looks.density),
+            soundLevel: soundLevelOf(s.doc, looks.sounds),
             stamp: stampOf(s.doc),
             outro: s.doc.endCard,
             watermark: s.doc.watermark,
-            clipVolume: 1,
+            clipVolume: s.doc.clipVolume ?? 1,
             endCard: {
                 handle: profile.handle || null, template: profile.endCard, cta: profile.cta, line: profile.platforms,
                 primary: profile.primary, secondary: profile.secondary, art: false, on: s.doc.endCard,
@@ -240,7 +264,7 @@ function duplicates(read: ReadResult): string[] {
 }
 
 /** The reel with every operation the web can apply, in order; the rest listed in `skipped`. */
-export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number): ReelApplied {
+export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number, looks: ReelLooks = NO_LOOKS): ReelApplied {
     let doc = s.doc;
     let read = s.read;
     const problems: string[] = [];
@@ -353,8 +377,40 @@ export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number): Ree
                         undo: (x) => ({ ...x, doc: { ...x.doc, layers: [...x.doc.layers.filter((l) => !added.some((a) => a.id === l.id)), ...old.filter((l) => !x.doc.layers.some((k) => k.id === l.id))] } }),
                     });
                 }
-                if (o.styleId !== undefined || o.kitId !== undefined || o.density !== undefined) skipped.add('Styles and kits come to the web editor soon — change them on the phone for now.');
-                if (o.soundLevel !== undefined || o.clipVolume !== undefined) skipped.add('Sound effects and clip volume come to the web editor soon.');
+                if (o.styleId !== undefined) {
+                    const style = o.styleId === BRAND_STYLE ? null : [...PRESETS, ...looks.styles].find((x) => x.id === o.styleId);
+                    if (style === undefined) problems.push(`There is no style ${o.styleId}.`);
+                    else {
+                        const was = doc.style;
+                        doc = { ...doc, style: style ?? undefined };
+                        changes.push({ title: 'Style', detail: style?.name ?? 'Your brand', undo: (x) => ({ ...x, doc: { ...x.doc, style: was } }) });
+                    }
+                }
+                if (o.kitId !== undefined) {
+                    const id = o.kitId === 'none' || !o.kitId ? null : o.kitId;
+                    const kit = id ? looks.kits.find((k) => k.id === id) : null;
+                    if (id && !kit) problems.push(`There is no kit ${o.kitId}.`);
+                    else if ((doc.kitId ?? null) !== id) {
+                        const was = doc.kitId ? looks.kits.find((k) => k.id === doc.kitId) ?? null : null;
+                        doc = applyKit(doc, kit ?? null, read, duration);
+                        changes.push({ title: 'Kit', detail: kit?.name ?? 'No kit', undo: (x) => ({ ...x, doc: applyKit(x.doc, was, x.read, duration) }) });
+                    }
+                }
+                if (o.density !== undefined && Number.isFinite(o.density)) {
+                    const was = doc.density;
+                    doc = { ...doc, density: unit(o.density) };
+                    changes.push({ title: 'How busy', detail: pct(unit(o.density)), undo: (x) => ({ ...x, doc: { ...x.doc, density: was } }) });
+                }
+                if (o.soundLevel !== undefined && Number.isFinite(o.soundLevel)) {
+                    const was = doc.sounds;
+                    doc = { ...doc, sounds: unit(o.soundLevel) };
+                    changes.push({ title: 'Sound effects', detail: pct(unit(o.soundLevel)), undo: (x) => ({ ...x, doc: { ...x.doc, sounds: was } }) });
+                }
+                if (o.clipVolume !== undefined && Number.isFinite(o.clipVolume)) {
+                    const was = doc.clipVolume;
+                    doc = { ...doc, clipVolume: unit(o.clipVolume) };
+                    changes.push({ title: 'Clip sound', detail: o.clipVolume <= 0 ? 'Muted' : pct(unit(o.clipVolume)), undo: (x) => ({ ...x, doc: { ...x.doc, clipVolume: was } }) });
+                }
                 break;
             }
             case 'image':
@@ -395,10 +451,10 @@ export interface AskResult extends ChatResult<ReelState> {
 }
 
 /** Ask, in the editor. Throws BackendCallError (its message is the one to show, 429 included). */
-export async function askReel(s: ReelState, turns: ChatTurn[], duration: number, profile: ChatProfile): Promise<AskResult> {
+export async function askReel(s: ReelState, turns: ChatTurn[], duration: number, profile: ChatProfile, looks: ReelLooks = NO_LOOKS): Promise<AskResult> {
     let last: ReelApplied | null = null;
-    const res = await ask(reelSummary(s, duration, profile), turns, s, (state, ops) => {
-        last = applyReelOps(state, ops, duration);
+    const res = await ask(reelSummary(s, duration, profile, looks), turns, s, (state, ops) => {
+        last = applyReelOps(state, ops, duration, looks);
         return { next: last.next, problems: last.problems };
     });
     const applied = last as ReelApplied | null;
