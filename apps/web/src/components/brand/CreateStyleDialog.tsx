@@ -8,13 +8,16 @@
 // the row gets them. The brand kit page polls the row (every 5 s) and hands the
 // kit back in; this dialog only shows it. "Use it when it's ready" makes the
 // kit the default the moment it is. Each new style counts against the monthly
-// allowance; the backend's 429 says so in words.
+// allowance; the backend's 429 says so in words. New styles are Pro's: on the
+// Free plan the brand kit page links to /checkout instead of opening this, and
+// a 429 that says so (upgrade) shows Go Pro here.
 
 import { useState } from 'react';
 import type { Kit } from '@/lib/data/profile';
-import { callBackend } from '@/lib/backend';
+import { BackendCallError, callBackend } from '@/lib/backend';
 import { Dialog } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
+import { GoProLink, UpgradeNote } from '@/components/ui/Upgrade';
 import { KIT_PIECES, piecesDone } from './brand';
 import { Bubble, Chips, Composer, Thread } from './Chat';
 import s from './dialogs.module.css';
@@ -38,6 +41,8 @@ export interface CreateStyleProps {
     /** Back to describing: Try again (with the old words) or Create another. */
     onCompose: (prompt?: string) => void;
     initialPrompt?: string;
+    /** Pro (paid); on Free there are no new styles to make. */
+    pro: boolean;
 }
 
 export function CreateStyleDialog(props: CreateStyleProps) {
@@ -49,11 +54,13 @@ export function CreateStyleDialog(props: CreateStyleProps) {
     );
 }
 
-function Body({ onClose, kit, allowance, used, resetsOn, isDefault, useWhenReady, onStarted, onUse, onCompose, initialPrompt }: CreateStyleProps) {
+function Body({ onClose, kit, allowance, used, resetsOn, isDefault, useWhenReady, onStarted, onUse, onCompose, initialPrompt, pro }: CreateStyleProps) {
     const [sent, setSent] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const left = Math.max(0, allowance - used);
+    /** The backend said the Free plan can't make one. */
+    const [upgrade, setUpgrade] = useState(false);
+    const left = pro && !upgrade ? Math.max(0, allowance - used) : 0;
 
     async function start(prompt: string) {
         setSent(prompt);
@@ -63,6 +70,7 @@ function Body({ onClose, kit, allowance, used, resetsOn, isDefault, useWhenReady
             const { kitId } = await callBackend<{ kitId: string }>('kits', { prompt });
             onStarted(kitId, prompt);
         } catch (e) {
+            if (e instanceof BackendCallError && e.upgrade) setUpgrade(true);
             setError(e instanceof Error ? e.message : 'The style couldn’t be started. Try once more.');
             setBusy(false);
         }
@@ -84,13 +92,13 @@ function Body({ onClose, kit, allowance, used, resetsOn, isDefault, useWhenReady
                     {!kit && !sent ? <Chips items={EXAMPLES} onPick={(t) => void start(t)} disabled={busy || left === 0} /> : null}
                     {kit || sent ? <Bubble from="user">{kit?.prompt || sent}</Bubble> : null}
                     {!kit && busy ? <Bubble from="assistant"><span className="row gap-8"><span className="spinner" /> Starting…</span></Bubble> : null}
-                    {error ? <Bubble from="assistant" tone="error">{error}</Bubble> : null}
+                    {error && upgrade ? <UpgradeNote role="alert">{error}</UpgradeNote> : error ? <Bubble from="assistant" tone="error">{error}</Bubble> : null}
                     {status === 'drawing' ? <Bubble from="assistant">Love it. Drawing it now — 9 pieces, about a minute. Keep working; it lands in your styles when it’s done.</Bubble> : null}
                     {status === 'ready' ? <Bubble from="assistant">“{kit!.name}” is ready. Make it your default, or keep it for later.</Bubble> : null}
                     {status === 'failed' ? <Bubble from="assistant" tone="error">{kit!.error ?? 'Drawing the style failed. Try again in a moment.'}</Bubble> : null}
                 </Thread>
                 <Composer
-                    placeholder={kit ? (status === 'drawing' ? 'Drawing your style…' : 'One style per description') : left === 0 ? 'No new styles left this month' : 'A theme, colours, a mood…'}
+                    placeholder={kit ? (status === 'drawing' ? 'Drawing your style…' : 'One style per description') : !pro || upgrade ? 'New styles come with Pro' : left === 0 ? 'No new styles left this month' : 'A theme, colours, a mood…'}
                     onSend={(t) => void start(t)}
                     disabled={!!kit || left === 0}
                     busy={busy}
@@ -139,8 +147,10 @@ function Body({ onClose, kit, allowance, used, resetsOn, isDefault, useWhenReady
 
                 <footer className="row gap-8">
                     <span className="body-s grow">
-                        {left === 0 ? `All ${allowance} new styles used this month · more on ${resetsOn}` : `${used} of ${allowance} new styles this month`}
+                        {!pro || upgrade ? 'New styles come with Pro'
+                            : left === 0 ? `All ${allowance} new styles used this month · more on ${resetsOn}` : `${used} of ${allowance} new styles this month`}
                     </span>
+                    {!pro || upgrade ? <GoProLink className="btn btn-secondary" /> : null}
                     {!kit ? <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button> : null}
                     {status === 'drawing' ? (
                         <>

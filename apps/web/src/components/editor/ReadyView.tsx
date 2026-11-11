@@ -8,6 +8,9 @@
 // On the right, one thing to do: download the file. Posting happens in each
 // platform's own app; the page no longer offers captions, share links or
 // buttons into TikTok, YouTube or Instagram.
+//
+// On the Free plan the watermark switch is on and locked (Free exports always
+// carry it), and one line under Download offers Pro.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -15,6 +18,7 @@ import { Switch, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
 import { clock } from '@/lib/reel/hand';
 import { saveDocFlags } from '@/app/(editor)/actions';
+import { CHECKOUT, ProLock } from '@/components/ui/Upgrade';
 import styles from './ready.module.css';
 
 function megabytes(bytes: number | null): string | null {
@@ -32,6 +36,8 @@ export function ReadyView(p: {
     watermark: boolean;
     featureOk: boolean;
     demo: boolean;
+    /** Pro (paid); false is the Free plan, whose exports keep the watermark. */
+    pro: boolean;
 }) {
     const toast = useToast();
     const [watermark, setWatermark] = useState(p.watermark);
@@ -75,10 +81,18 @@ export function ReadyView(p: {
                     </div>
                     <span className={`num ${styles.facts}`}>{facts}</span>
                     <div className={`card ${styles.switches}`}>
-                        <label className={styles.switchRow}>
-                            <span className="grow stack"><b>Poker Creator watermark</b><span>Small, bottom right. Changing it applies to your next export.</span></span>
-                            <Switch checked={watermark} onChange={(v) => void setFlag('watermark', v)} label="Poker Creator watermark" />
-                        </label>
+                        {p.pro ? (
+                            <label className={styles.switchRow}>
+                                <span className="grow stack"><b>Poker Creator watermark</b><span>Small, bottom right. Changing it applies to your next export.</span></span>
+                                <Switch checked={watermark} onChange={(v) => void setFlag('watermark', v)} label="Poker Creator watermark" />
+                            </label>
+                        ) : (
+                            <div className={styles.switchRow} style={{ cursor: 'default' }}>
+                                <span className="grow stack"><b>Poker Creator watermark</b><span>Small, bottom right. Free reels always carry it.</span></span>
+                                <ProLock />
+                                <Switch checked disabled label="Poker Creator watermark (on for Free reels)" />
+                            </div>
+                        )}
                         <label className={styles.switchRow}>
                             <span className="grow stack"><b>Let Poker Creator feature this hand</b><span>We may use your clip and this reel in our posts and ads. Change it any time.</span></span>
                             <Switch checked={featureOk} onChange={(v) => void setFlag('featureOk', v)} label="Let Poker Creator feature this hand" />
@@ -100,6 +114,7 @@ export function ReadyView(p: {
                         )}
                     </div>
                     {p.demo ? <span className="body-s">Demo mode has no export to download.</span> : null}
+                    {!p.pro ? <p className="body-s"><Link href={CHECKOUT} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for unlimited reels without the watermark.</p> : null}
                 </div>
             </main>
         </div>

@@ -28,10 +28,11 @@ const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: s
     monthly: { label: 'Monthly', price: '$9.99', per: 'per month', unit: 'month' },
 };
 
+// What Pro adds over the Free plan (one reel to try, with the watermark) first, then the rest of the studio.
 const FEATURES = [
-    'Hand editor: hooks, hand overlays and runout reels',
-    'AI hook and caption ideas for every platform',
-    '9:16 exports for TikTok, Reels and Shorts, no watermark',
+    'Unlimited reels: 9:16 exports for TikTok, Reels and Shorts, no watermark',
+    'Unlimited hand reads, and Ask as much as you like',
+    'New style kits, drawn backgrounds and animated end cards',
     'Stack counts from one photo, any chip set',
     'Tournament timelines, stack stories and chart posters',
 ];
@@ -73,13 +74,13 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
             <section className={s.left}>
                 <div className="stack gap-8">
                     <span className="overline">PokerCreator.ai Pro</span>
-                    <h1 className="h-1">{trial ? `Try Pro free for ${days(trial)}` : 'Get Pro'}</h1>
+                    <h1 className="h-1">{trial ? `Try Pro free for ${days(trial)}` : 'Go Pro'}</h1>
                     <p className="body-l">
                         {trialUsed
-                            ? `Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
+                            ? `Free gives you one reel to try. Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
                             : trial
-                                ? 'The whole studio, on the web and on your iPhone. Cancel any time.'
-                                : 'The whole studio, on the web and on your iPhone. Pro starts today — cancel any time.'}
+                                ? 'Free gives you one reel to try. Pro makes every reel, without the watermark, on the web and on your iPhone. Cancel any time.'
+                                : 'Free gives you one reel to try. Pro makes every reel, without the watermark, on the web and on your iPhone. Pro starts today — cancel any time.'}
                     </p>
                 </div>
 

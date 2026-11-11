@@ -1,0 +1,22 @@
+/* src/components/ui/Upgrade.module.css — the Free plan's "Go Pro" notes (Upgrade.tsx). */
+
+.note {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm);
+    background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 18px;
+}
+.note > svg { width: 16px; height: 16px; flex: none; color: var(--accent-ink); }
+.note b { font-weight: 600; }
+
+.panel {
+    display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--r-md);
+    background: var(--accent-soft); border: 1px solid rgba(93, 59, 231, 0.25);
+}
+.panel h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: var(--accent-ink); }
+.panel h3 svg { width: 18px; height: 18px; flex: none; }
+.panel p { font-size: 13px; line-height: 19px; color: var(--text-2); }
+.panel ul { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.panel li { display: flex; align-items: center; gap: 8px; }
+.panel li svg { width: 14px; height: 14px; flex: none; color: var(--accent-ink); }
+
+.locked { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+.locked svg { width: 13px; height: 13px; }

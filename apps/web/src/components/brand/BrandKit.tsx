@@ -17,6 +17,7 @@ import { CARD_ELEMENTS, normalizeDesign } from '@/lib/reel/end-card';
 import { createClient } from '@/lib/supabase/browser';
 import { Switch, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
+import { CHECKOUT } from '@/components/ui/Upgrade';
 import {
     BUILT_IN_KEY, BUILT_IN_STYLES, DENSITY_STOPS, END_CARD_NAME, END_CARD_ORDER, SOUND_STOPS, SUGGESTED_PAIRS,
     cleanHandle, kitFromRow, nearestStop, normalizeHex, onColor, piecesDone, type ProfilePatch,
@@ -75,9 +76,11 @@ export interface BrandKitProps {
     allowance: number;
     /** "Dec 1": when the monthly allowance starts again. */
     resetsOn: string;
+    /** Pro (paid). On the Free plan the built-in styles and existing kits stay; making a new one is Pro's. */
+    pro: boolean;
 }
 
-export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, styleUsed, allowance, resetsOn }: BrandKitProps) {
+export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, styleUsed, allowance, resetsOn, pro }: BrandKitProps) {
     const toast = useToast();
     const saver = useProfileSave();
     const [brand, setBrand] = useState<Brand>(() => brandOf(profile));
@@ -288,12 +291,21 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
                                     </button>
                                 );
                             })}
-                            <button type="button" className={s.createTile} onClick={() => setDialog({ kind: 'style', kitId: null })} disabled={left === 0}>
-                                <Icon name="sparkles" />
-                                <b>Create a style</b>
-                                <span>Describe a look, we draw the whole set</span>
-                                <span className={left ? 'badge solid' : 'badge'}>{left ? `${left} of ${allowance} left` : `More on ${resetsOn}`}</span>
-                            </button>
+                            {pro ? (
+                                <button type="button" className={s.createTile} onClick={() => setDialog({ kind: 'style', kitId: null })} disabled={left === 0}>
+                                    <Icon name="sparkles" />
+                                    <b>Create a style</b>
+                                    <span>Describe a look, we draw the whole set</span>
+                                    <span className={left ? 'badge solid' : 'badge'}>{left ? `${left} of ${allowance} left` : `More on ${resetsOn}`}</span>
+                                </button>
+                            ) : (
+                                <Link href={CHECKOUT} className={s.createTile}>
+                                    <Icon name="sparkles" />
+                                    <b>Create a style</b>
+                                    <span>Describe a look, we draw the whole set</span>
+                                    <span className="badge solid"><Icon name="lock" />Pro</span>
+                                </Link>
+                            )}
                         </div>
                     </section>
 
@@ -372,6 +384,7 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
                 onUse={onUse}
                 onCompose={(prompt) => setDialog({ kind: 'style', kitId: null, prompt })}
                 initialPrompt={dialog?.kind === 'style' ? dialog.prompt : undefined}
+                pro={pro}
             />
             <BrandChatDialog open={dialog?.kind === 'chat'} onClose={() => setDialog(null)} look={render} onChange={update} />
         </>

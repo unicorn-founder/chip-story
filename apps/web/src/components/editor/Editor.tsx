@@ -30,6 +30,12 @@
 // reel drawn in a style kit gets that kit's pieces in the profile it's drawn
 // with (RenderProfile.reelKit), so the stage, the preview and the export draw
 // it while the end card keeps the brand's kit.
+//
+// The Free plan (`pro` false): everything here works, but the reel is drawn
+// with the watermark whatever the doc says (the backend forces it on a Free
+// export, so the stage, the preview and the export dialog show what comes out),
+// Ask can't turn it off, new style kits are Pro, and the export dialog spends
+// the one free export or offers Pro.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui/client';
@@ -116,7 +122,7 @@ function ownSound(l: ReelLayer): ReelLayer {
     return out;
 }
 
-export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo }: {
+export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro }: {
     draft: ReelDraft;
     profile: EditorProfile;
     /** The creator's style kits, for the Style panel and the kit the reel is drawn in. */
@@ -124,6 +130,8 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     clipUrl: string | null;
     viewerId: string;
     demo: boolean;
+    /** Pro (paid); false is the Free plan. */
+    pro: boolean;
 }) {
     const toast = useToast();
     const mounted = useMounted();
@@ -146,7 +154,8 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const effStatus: ReelStatus = status === 'needs_check' && read && unsureCards.length === 0 ? 'ready' : status;
     const clip = clipLength({ clipDuration });
     const total = reelLength({ doc }, clip, profile);
-    const renderDraft = useMemo(() => ({ doc, read, clipDuration: clip }), [doc, read, clip]);
+    // Free reels always carry the watermark: drawn here as the backend's export will have it.
+    const renderDraft = useMemo(() => ({ doc: pro || doc.watermark ? doc : { ...doc, watermark: true }, read, clipDuration: clip }), [doc, read, clip, pro]);
 
     // ── Kit, How busy, sound level ────────────────────────────────
     const kitEntry = kits.find((k) => k.id === doc.kitId && k.status !== 'failed');
@@ -157,8 +166,8 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const soundLevel = soundLevelOf(doc, profile.sounds);
     const myStyles = useMyStyles();
     const looks = useMemo<ReelLooks>(() => ({
-        kits: kits.filter((k) => k.status === 'ready').map(defOf), styles: myStyles, density: profile.density, sounds: profile.sounds,
-    }), [kits, myStyles, profile.density, profile.sounds]);
+        kits: kits.filter((k) => k.status === 'ready').map(defOf), styles: myStyles, density: profile.density, sounds: profile.sounds, watermarkLocked: !pro,
+    }), [kits, myStyles, profile.density, profile.sounds, pro]);
 
     // ── Selection and tools ───────────────────────────────────────
     const [tool, setTool] = useState<Tool>('hand');
@@ -545,7 +554,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     } else if (tool === 'style') {
         left = (
             <StylePanel
-                doc={doc} kits={kits} kit={docKit} density={density} profile={profile} disabled={!editable}
+                doc={doc} kits={kits} kit={docKit} density={density} profile={profile} disabled={!editable} pro={pro}
                 onDoc={setDoc} onBegin={begin} onEnd={end} onPickKit={pickKit} onAddPiece={addKitPiece}
             />
         );
@@ -639,7 +648,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
             <CardPicker target={picker} read={read} clipUrl={clipUrl} onClose={() => setPicker(null)} onUse={(card) => { if (picker) setCard(picker, card); setPicker(null); }} />
             <ExportDialog
                 open={exportOpen} onClose={() => setExportOpen(false)}
-                reelId={reelId} viewerId={viewerId} title={title} demo={demo} online={online}
+                reelId={reelId} viewerId={viewerId} title={title} demo={demo} pro={pro} online={online}
                 draft={renderDraft} profile={renderProfile} player={player} clipUrl={clipUrl} issues={issues} unsure={unsureCards}
                 onFix={fixIssue} onCheckCard={(t) => { setExportOpen(false); setPicker(t); }}
                 onProgress={setRendering}

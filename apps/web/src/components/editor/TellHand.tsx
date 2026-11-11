@@ -8,10 +8,13 @@
 // are known, "Make the reel" builds a read from it (lib/reel/chat.ts
 // readFromSketch: every card sure, equity worked out here, the streets spread
 // over the clip) and the editor carries on as if the read had worked.
+// A read the Free plan had no more of says so with Go Pro, and the chat still
+// works (within Free's Ask messages).
 
 import { useEffect, useRef, useState } from 'react';
-import { BackendCallError } from '@/lib/backend';
+import { BackendCallError, isUpgradeMessage } from '@/lib/backend';
 import { Icon } from '@/components/ui/Icon';
+import { UpgradeNote } from '@/components/ui/Upgrade';
 import { PlayingCard } from '@/components/ui/primitives';
 import { face } from '@/lib/reel/hand';
 import { EMPTY_SKETCH, askHand, readFromSketch, sketchReady, type ChatTurn, type HandSketch } from '@/lib/reel/chat';
@@ -21,7 +24,7 @@ import styles from './editor.module.css';
 type Item =
     | { kind: 'user'; text: string }
     | { kind: 'reply'; text: string; headline?: string; choices: string[]; sketch: HandSketch | null; problems: string[] }
-    | { kind: 'error'; text: string };
+    | { kind: 'error'; text: string; upgrade?: boolean };
 
 export function TellHand({ duration, readError, note, onDone }: { duration: number; readError: string | null; note: string; onDone: (r: ReadResult) => void }) {
     const [sketch, setSketch] = useState<HandSketch>(EMPTY_SKETCH);
@@ -50,7 +53,7 @@ export function TellHand({ duration, readError, note, onDone }: { duration: numb
             setItems((xs) => [...xs, { kind: 'reply', text: res.reply, headline: res.headline, choices: res.choices, sketch: res.next, problems: res.next ? [] : res.problems }]);
             setSuggestions(res.suggestions);
         } catch (e) {
-            setItems((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach the chat. Try again.' }]);
+            setItems((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach the chat. Try again.', upgrade: e instanceof BackendCallError && e.upgrade }]);
         } finally {
             setPending(false);
         }
@@ -64,20 +67,24 @@ export function TellHand({ duration, readError, note, onDone }: { duration: numb
                 <span className="overline">Hand</span>
                 <h2 className={`h-3 ${styles.panelTitle}`}>Tell us the hand</h2>
             </div>
-            <div className={styles.failBox} role="status">
-                <Icon name="alert-circle" />
-                <div className="stack">
-                    <b>We couldn’t read the cards</b>
-                    <span>{readError || 'Tell us who had what and the board, and we’ll build the reel from that.'}</span>
+            {isUpgradeMessage(readError) ? (
+                <UpgradeNote role="status"><b>The cards weren’t read.</b> {readError} Or tell us the hand below.</UpgradeNote>
+            ) : (
+                <div className={styles.failBox} role="status">
+                    <Icon name="alert-circle" />
+                    <div className="stack">
+                        <b>We couldn’t read the cards</b>
+                        <span>{readError || 'Tell us who had what and the board, and we’ll build the reel from that.'}</span>
+                    </div>
                 </div>
-            </div>
+            )}
             <div className={styles.thread}>
                 {!items.length ? (
                     <p className="body-s">For example: “I had A♥ K♥ on the button, the big blind had queens. Board 9♥ 4♥ 2♣ J♠ K♣.”</p>
                 ) : null}
                 {items.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={styles.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <div key={i} className={styles.msgError}><Icon name="alert-circle" />{it.text}</div>;
+                    if (it.kind === 'error') return it.upgrade ? <UpgradeNote key={i} role="alert">{it.text}</UpgradeNote> : <div key={i} className={styles.msgError}><Icon name="alert-circle" />{it.text}</div>;
                     return (
                         <div key={i} className="stack gap-8">
                             {it.sketch ? <SketchCard sketch={it.sketch} /> : null}

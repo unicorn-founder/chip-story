@@ -1,8 +1,10 @@
 // src/app/checkout/page.tsx
 //
 // Get Pro on the web (Figma "Web · Checkout" 238:857, "trial already used"
-// 249:3277). The Studio layout sends anyone signed in without Pro here, and
-// with ?error=check_failed when RevenueCat couldn't be asked.
+// 249:3277): the upgrade from the Free plan. Every "Go Pro" in the studio comes
+// here (components/ui/Upgrade.tsx); "Not now" goes back, since Free keeps
+// working. ?error=check_failed, or a plan RevenueCat couldn't be asked about,
+// adds a notice that the studio runs as Free until the check goes through.
 //
 // Payment is RevenueCat Web Billing through Web Purchase Links: hosted checkout
 // pages made in the RevenueCat dashboard, one per plan
@@ -22,7 +24,7 @@ import { Checkout, type CheckoutDates } from './Checkout';
 import { purchaseLink, subscriberFacts, trialDays } from './revenuecat';
 import s from './checkout.module.css';
 
-export const metadata: Metadata = { title: 'Get Pro' };
+export const metadata: Metadata = { title: 'Go Pro' };
 
 const fmt = (d: Date, year = true) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
 
@@ -59,7 +61,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
                         title="You have Pro"
                         action={<Link className="btn btn-secondary btn-s" href="/">Open the studio</Link>}
                     >
-                        It can take a minute to switch on everywhere. If the studio sends you back here, wait a moment and try again.
+                        It can take a minute to switch on everywhere. If the studio still shows Free, wait a moment and refresh.
                     </Banner>
                 </main>
             ) : (
@@ -69,9 +71,9 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
                             <Banner
                                 kind="error"
                                 title="We couldn’t check your subscription"
-                                action={<Link className="btn btn-secondary btn-s" href="/">Try again</Link>}
+                                action={<Link className="btn btn-secondary btn-s" href="/">Back to the studio</Link>}
                             >
-                                If you already have Pro, it shows up as soon as the check goes through.
+                                If you already have Pro, it shows up as soon as the check goes through. Until then the studio runs on Free.
                             </Banner>
                         </div>
                     ) : null}
@@ -84,6 +86,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
                         }}
                         dates={datesFrom(trialUsed ? null : offered)}
                     />
+                    <Link href="/" className="link" style={{ fontSize: 14 }}>Not now, back to the studio</Link>
                 </main>
             )}
         </div>

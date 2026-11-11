@@ -129,6 +129,8 @@ export interface ReelLooks {
     styles: ReelStyle[];
     density?: number;
     sounds?: number;
+    /** The Free plan: the watermark stays on, so "remove the watermark" is turned down. */
+    watermarkLocked?: boolean;
 }
 
 const NO_LOOKS: ReelLooks = { kits: [], styles: [] };
@@ -355,7 +357,8 @@ export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number, look
                 break;
             }
             case 'look': {
-                if (o.watermark !== undefined) {
+                if (o.watermark === false && looks.watermarkLocked) skipped.add('Free reels keep the watermark. Go Pro to remove it.');
+                else if (o.watermark !== undefined) {
                     const was = doc.watermark;
                     doc = { ...doc, watermark: o.watermark };
                     changes.push({ title: 'Watermark', detail: o.watermark ? 'On' : 'Off', undo: (x) => ({ ...x, doc: { ...x.doc, watermark: was } }) });

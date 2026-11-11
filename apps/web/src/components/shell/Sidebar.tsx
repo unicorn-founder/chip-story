@@ -6,18 +6,32 @@
 // reel, the sections, the plan, Support & feedback (the landing site's support
 // page, and an email to us), Settings and the account with its sign-out.
 // Templates appears only when its feature flag is on (lib/flags.ts).
+//
+// On the Free plan the plan card is the way to Pro: it says whether the one
+// free reel is still there to try (the backend's usage, lib/usage.ts, asked
+// once when the sidebar mounts) and goes to /checkout.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Wordmark } from '@/components/ui/primitives';
+import { CHECKOUT } from '@/components/ui/Upgrade';
 import { signOut } from '@/app/auth/actions';
+import { usedUp, useUsage } from '@/lib/usage';
 import { fire, SHELL_EVENTS } from './events';
+
+export interface SidebarPlan {
+    title: string;
+    detail: string;
+    warn: boolean;
+    /** The Free plan (or a plan that couldn't be checked): the card offers Pro. */
+    free?: boolean;
+}
 
 export interface SidebarProps {
     templates: boolean;
     viewer: { name: string; initials: string; provider: 'apple' | 'google' | 'email' };
-    plan: { title: string; detail: string; warn: boolean };
+    plan: SidebarPlan;
 }
 
 /** The landing site's support page (apps/landing app/support): FAQs and a form that reaches us. */
@@ -37,6 +51,9 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
         { href: '/brand', label: 'Brand kit', icon: 'palette' },
     ];
     const current = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
+    const free = !!plan.free;
+    const usage = useUsage(free);
+    const card = free && !plan.warn && usedUp(usage, 'export') ? { ...plan, title: 'Free · reel used', detail: 'Go Pro for unlimited reels without the watermark.' } : plan;
 
     return (
         <aside className="sidebar" aria-label="Studio">
@@ -53,9 +70,10 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 ))}
             </nav>
             <div className="grow" />
-            <Link href="/settings#plan" className="plan-card" style={plan.warn ? { background: 'var(--amber-soft)' } : undefined}>
-                <span className="name" style={plan.warn ? { color: 'var(--amber)' } : undefined}><Icon name={plan.warn ? 'alert' : 'sparkles'} /> {plan.title}</span>
-                <p>{plan.detail}</p>
+            <Link href={free ? CHECKOUT : '/settings#plan'} className="plan-card" style={card.warn ? { background: 'var(--amber-soft)' } : undefined}>
+                <span className="name" style={card.warn ? { color: 'var(--amber)' } : undefined}><Icon name={card.warn ? 'alert' : 'sparkles'} /> {card.title}</span>
+                <p>{card.detail}</p>
+                {free ? <span className="btn btn-primary btn-s" style={{ marginTop: 6, alignSelf: 'flex-start' }}><Icon name="sparkles" /> Go Pro</span> : null}
             </Link>
             <div style={{ height: 8 }} />
             <span className="overline muted" style={{ padding: '8px 12px 4px' }}>Support & feedback</span>

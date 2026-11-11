@@ -2,7 +2,8 @@
 //
 // Create an account (Figma "Web · Sign up", 237:806) for someone who finds the
 // web app first. It is the same Supabase account the iPhone app signs into; a
-// new account still needs Pro, so the Studio sends it on to /checkout.
+// new account starts on the Free plan in the studio (one reel to try), and
+// Pro is offered from there (/checkout).
 
 import type { Metadata } from 'next';
 import { safeNextPath } from '@/lib/safe-redirect';

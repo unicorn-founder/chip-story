@@ -11,10 +11,11 @@
 
 import { useState } from 'react';
 import type { EndCardLayout } from '@/lib/data/profile';
-import { callBackend } from '@/lib/backend';
+import { BackendCallError, callBackend } from '@/lib/backend';
 import type { RenderProfile } from '@/lib/reel/render';
 import { Dialog } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
+import { UpgradeNote } from '@/components/ui/Upgrade';
 import { END_CARD_NAME, END_CARD_ORDER, cleanHandle, normalizeHex, type ProfilePatch } from './brand';
 import { Bubble, Chips, Composer, Thread } from './Chat';
 import { RenderedPreview } from './RenderedPreview';
@@ -36,6 +37,8 @@ interface Msg {
     from: 'user' | 'assistant';
     text: string;
     error?: boolean;
+    /** The Free plan's Ask messages ran out: Go Pro under the message. */
+    upgrade?: boolean;
     rows?: { title: string; detail: string }[];
     undo?: ProfilePatch;
     skipped?: boolean;
@@ -105,7 +108,7 @@ function Body({ onClose, look, onChange }: { onClose: () => void; look: RenderPr
             }
             setMsgs((m) => [...m, { id: thread.length + 1, from: 'assistant', text: res.reply || 'Done.', rows, undo: Object.keys(undo).length ? undo : undefined, skipped, suggestions: res.suggestions ?? [] }]);
         } catch (e) {
-            setMsgs((m) => [...m, { id: thread.length + 1, from: 'assistant', text: e instanceof Error ? e.message : 'That didn’t work. Try once more.', error: true }]);
+            setMsgs((m) => [...m, { id: thread.length + 1, from: 'assistant', text: e instanceof Error ? e.message : 'That didn’t work. Try once more.', error: true, upgrade: e instanceof BackendCallError && e.upgrade }]);
         } finally {
             setBusy(false);
         }
@@ -138,6 +141,7 @@ function Body({ onClose, look, onChange }: { onClose: () => void; look: RenderPr
                                         : <button type="button" className="link" style={{ display: 'block', marginTop: 6 }} onClick={() => { onChange(m.undo!); setUndone((u) => new Set(u).add(m.id)); setPlayed((n) => n + 1); }}>Undo</button>
                                 ) : null}
                             </Bubble>
+                            {m.upgrade ? <UpgradeNote role="alert">Pro has no daily limit.</UpgradeNote> : null}
                             {m === last && m.suggestions?.length ? <Chips items={m.suggestions} onPick={(t) => void send(t)} disabled={busy} /> : null}
                         </div>
                     ))}

@@ -10,14 +10,16 @@
 // "Undo all". A background to draw is drawn after (about fifteen seconds), and
 // one to bring to life is animated after that (a minute or two); each joins
 // the rows when it's in. A message that fails offers Try again (the reel
-// editor's ErrorRow). Owned by the editor, so the top bar's Ask bar
+// editor's ErrorRow); one the Free plan has no more of (Ask, or a drawing or
+// animated background) offers Go Pro. Owned by the editor, so the top bar's Ask bar
 // and the chat's own input send into one thread. Built like the reel editor's
 // AskPanel (components/editor/AskPanel.tsx), and looks the same.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackendCallError } from '@/lib/backend';
-import { ErrorRow, canRetry } from '@/components/editor/AskPanel';
+import { ErrorRow, errorItem } from '@/components/editor/AskPanel';
 import { Icon } from '@/components/ui/Icon';
+import { UpgradeNote } from '@/components/ui/Upgrade';
 import type { Kit } from '@/lib/data/profile';
 import { animateArt, applyChange, artSource, countWord, drawArt, sendCardChat, type ChangeRow, type ChatTurn } from './chat';
 import type { CardState } from './model';
@@ -28,8 +30,8 @@ type Row = ChangeRow & { undone: boolean };
 
 export type ThreadItem =
     | { kind: 'user'; text: string }
-    | { kind: 'reply'; text: string; rows: Row[]; notes: string[]; suggestions: string[]; drawing: boolean; animating: boolean }
-    | { kind: 'error'; text: string; retry: boolean };
+    | { kind: 'reply'; text: string; rows: Row[]; notes: string[]; suggestions: string[]; drawing: boolean; animating: boolean; upgrade?: string }
+    | { kind: 'error'; text: string; retry: boolean; upgrade?: boolean };
 
 const MAX_TURNS = 30;
 const STARTERS = ['Shorter card', 'More hype', 'Calmer music'];
@@ -94,7 +96,8 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
                 } catch (e) {
                     drawn = false;
                     const why = e instanceof BackendCallError || e instanceof Error ? e.message : 'Drawing the background failed.';
-                    patchReply(replyAt, (it) => ({ ...it, drawing: false, notes: [...it.notes, `The background wasn’t drawn: ${why}`] }));
+                    if (e instanceof BackendCallError && e.upgrade) patchReply(replyAt, (it) => ({ ...it, drawing: false, upgrade: why }));
+                    else patchReply(replyAt, (it) => ({ ...it, drawing: false, notes: [...it.notes, `The background wasn’t drawn: ${why}`] }));
                 }
             }
             if (animate) {
@@ -114,12 +117,13 @@ export function useCardAsk({ state, handle, kits, aspects, onApply, onUndo }: {
                         patchReply(replyAt, (it) => ({ ...it, animating: false, rows: [...it.rows, row] }));
                     } catch (e) {
                         const why = e instanceof BackendCallError || e instanceof Error ? e.message : 'Bringing the background to life failed.';
-                        patchReply(replyAt, (it) => ({ ...it, animating: false, notes: [...it.notes, `The background didn’t come alive: ${why}`] }));
+                        if (e instanceof BackendCallError && e.upgrade) patchReply(replyAt, (it) => ({ ...it, animating: false, upgrade: why }));
+                        else patchReply(replyAt, (it) => ({ ...it, animating: false, notes: [...it.notes, `The background didn’t come alive: ${why}`] }));
                     }
                 }
             }
         } catch (e) {
-            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Check your connection.', retry: canRetry(e) }]);
+            setThread((xs) => [...xs, errorItem(e)]);
         } finally {
             setPending(false);
         }
@@ -217,7 +221,7 @@ export function CardAskPanel({ ask, disabled }: { ask: CardAskState; disabled: s
                 {!thread.length ? <p className="body-s">Try “make it a Vegas night”, “a whoosh when the handle comes in” or “calmer music, and make it shorter”.</p> : null}
                 {thread.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={editor.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
+                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} upgrade={it.upgrade} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
                     const open = it.rows.filter((r) => !r.undone).length;
                     return (
                         <div key={i} className="stack gap-8">
@@ -239,6 +243,7 @@ export function CardAskPanel({ ask, disabled }: { ask: CardAskState; disabled: s
                             {it.animating && !it.drawing ? <div className={`${editor.typing} ${styles.drawing}`}><span className="spinner" />Bringing the background to life… a minute or two</div> : null}
                             {open > 1 ? <button type="button" className={`link ${styles.undoAll}`} onClick={() => undoChange(i, 'all')}>Undo all {countWord(open)}</button> : null}
                             {it.notes.map((n) => <div key={n} className={editor.msgNote}><Icon name="info" />{n}</div>)}
+                            {it.upgrade ? <UpgradeNote role="alert">{it.upgrade}</UpgradeNote> : null}
                         </div>
                     );
                 })}

@@ -1,14 +1,14 @@
 // src/lib/session.ts
 //
 // Who is signed in and what they have, once per request: the user, how they
-// sign in, and their plan. Layouts gate on it; pages read it for the sidebar,
-// Settings and the plan banners. Demo mode (lib/demo.ts) answers with fixtures.
+// sign in, and their plan. Layouts need a viewer; pages read the plan for the
+// sidebar, Settings, the Free plan's limits and the upgrade prompts. Demo mode (lib/demo.ts) answers with fixtures.
 
 import 'server-only';
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { DEMO_USER, isDemo } from '@/lib/demo';
-import { getPlan, type Plan } from '@/lib/subscription';
+import { getPlan, isPro, type Plan } from '@/lib/subscription';
 
 export type Provider = 'apple' | 'google' | 'email';
 
@@ -45,3 +45,6 @@ export const getViewerPlan = cache(async (): Promise<Plan | null> => {
     const viewer = await getViewer();
     return viewer ? getPlan(viewer.id) : null;
 });
+
+/** Whether the signed-in user has Pro (a paid subscription); Free otherwise, and while the plan can't be checked. */
+export const getViewerPro = cache(async (): Promise<boolean> => isPro(await getViewerPlan()));

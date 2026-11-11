@@ -29,6 +29,7 @@
 // It is suspended with the recording while the tab is hidden, so the card's
 // scheduled sounds wait too.
 
+import { BackendCallError, isUpgrade, type BackendError } from '@/lib/backend';
 import { presentSounds, soundLevelOf } from '@/lib/reel/autosound';
 import { cardAudio } from '@/lib/reel/end-card';
 import { cardDesign, clipLength, drawFrame, loadImages, reelLength, type RenderDraft, type RenderProfile } from '@/lib/reel/render';
@@ -380,7 +381,9 @@ export interface ServerJob {
  * with this same renderer, and stored in reel-exports there: MP4 whatever the
  * browser, faster than real time, and the tab may sit in the background.
  * Closing the tab or cancelling stops it. The answer streams in NDJSON:
- * stages, progress over the frames, then the stored path or an error.
+ * stages, progress over the frames, then the stored path or an error. A Free
+ * account whose one export is used gets a plain 429 before anything streams;
+ * that throws a BackendCallError whose `upgrade` is true.
  */
 export function renderOnServer(o: {
     reelId: string;
@@ -397,7 +400,8 @@ export function renderOnServer(o: {
             body: JSON.stringify({ reelId: o.reelId, draft: { read: o.draft.read, doc: o.draft.doc, clipDuration: o.draft.clipDuration }, profile: o.profile, clipUrl: o.clipUrl }),
         }).catch((e: unknown) => { throw abort.signal.aborted ? new Cancelled() : e; });
         if (!res.ok || !res.body) {
-            const body = (await res.json().catch(() => null)) as { error?: string } | null;
+            const body = (await res.json().catch(() => null)) as BackendError | null;
+            if (isUpgrade(res.status, body)) throw new BackendCallError(res.status, body!);
             throw new Error(body?.error ?? `The render didn’t start (${res.status}).`);
         }
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

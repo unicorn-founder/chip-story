@@ -9,6 +9,7 @@
 import Link from 'next/link';
 import { getViewer } from '@/lib/session';
 import { isEnabled } from '@/lib/flags';
+import { isUpgradeMessage } from '@/lib/backend';
 import { listReels } from '@/lib/data/reels';
 import { listEvents } from '@/lib/data/events';
 import { pickLiveEvent, stackStats, type EventWithSnapshots } from '@/lib/events';
@@ -51,6 +52,7 @@ function queueItem(r: ReelDraft, eventName: string | undefined, now: number): Qu
         unsure: r.read ? unsure(r.read).length : 0,
         stale: r.status === 'uploading' && now - new Date(r.updatedAt).getTime() > 3_600_000,
         hasClip: !!r.clipPath,
+        limited: r.status === 'failed' && isUpgradeMessage(r.readError),
     };
 }
 

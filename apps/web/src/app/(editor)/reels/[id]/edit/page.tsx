@@ -12,7 +12,7 @@ import { notFound } from 'next/navigation';
 import { getReel, signedUrl } from '@/lib/data/reels';
 import { getProfile, listKits } from '@/lib/data/profile';
 import { designFor } from '@/lib/reel/end-card';
-import { getViewer } from '@/lib/session';
+import { getViewer, getViewerPro } from '@/lib/session';
 import { isDemo } from '@/lib/demo';
 import { Editor, type EditorProfile } from '@/components/editor/Editor';
 
@@ -24,7 +24,7 @@ export async function generateMetadata(props: PageProps<'/reels/[id]/edit'>): Pr
 
 export default async function EditPage(props: PageProps<'/reels/[id]/edit'>) {
     const { id } = await props.params;
-    const [draft, profile, viewer, kits] = await Promise.all([getReel(id), getProfile(), getViewer(), listKits()]);
+    const [draft, profile, viewer, kits, pro] = await Promise.all([getReel(id), getProfile(), getViewer(), listKits(), getViewerPro()]);
     if (!draft || !viewer) notFound();
     // Long enough for an editing session; the editor asks for a fresh one if the clip stops loading.
     const clipUrl = await signedUrl('hand-clips', draft.clipPath, 6 * 3600);
@@ -37,5 +37,5 @@ export default async function EditPage(props: PageProps<'/reels/[id]/edit'>) {
         avatarUrl: profile.avatarUrl, endCardDesign: profile.endCardDesign, kit: kit ? { id: kit.id, pieces: kit.pieces } : null,
         density: profile.density, sounds: profile.sounds,
     };
-    return <Editor draft={draft} profile={p} kits={kits} clipUrl={clipUrl} viewerId={viewer.id} demo={isDemo()} />;
+    return <Editor draft={draft} profile={p} kits={kits} clipUrl={clipUrl} viewerId={viewer.id} demo={isDemo()} pro={pro} />;
 }

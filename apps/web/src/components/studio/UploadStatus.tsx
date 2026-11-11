@@ -10,6 +10,7 @@
 import Link from 'next/link';
 import { Banner } from '@/components/ui/primitives';
 import { Icon } from '@/components/ui/Icon';
+import { GoProLink } from '@/components/ui/Upgrade';
 import { fire, SHELL_EVENTS } from '@/components/shell/events';
 import { cancel, dismiss, dismissNotice, reread, retry, type Notice, type UploadJob } from './upload-store';
 import styles from './Uploader.module.css';
@@ -107,7 +108,8 @@ export function JobRow({ job }: { job: UploadJob }) {
             </div>
             {showPct && bar != null ? <span className={`num ${styles.pct}`}>{pct(bar)}</span> : null}
             {job.phase === 'interrupted' ? <button type="button" className="btn btn-secondary btn-s" onClick={() => retry(job.key)}>Try now</button> : null}
-            {job.phase === 'failed' && job.draftId && job.outcome ? <button type="button" className="btn btn-secondary btn-s" onClick={() => { dismiss(job.key); reread(job.draftId!, job.name); }}>Try again</button> : null}
+            {job.phase === 'failed' && job.outcome?.upgrade ? <GoProLink className="btn btn-primary btn-s" /> : null}
+            {job.phase === 'failed' && job.draftId && job.outcome && !job.outcome.upgrade ? <button type="button" className="btn btn-secondary btn-s" onClick={() => { dismiss(job.key); reread(job.draftId!, job.name); }}>Try again</button> : null}
             {(job.phase === 'done' || job.phase === 'failed') && open ? <Link href={open} className="btn btn-secondary btn-s" onClick={() => dismiss(job.key)}>Open</Link> : null}
             <button
                 type="button"

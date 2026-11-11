@@ -25,7 +25,11 @@ const ACCEPT = 'video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm
 
 type Drag = { count: number; photos: boolean };
 
-export function Uploader({ events }: { events: { id: string; name: string }[] }) {
+export function Uploader({ events, free = false }: {
+    events: { id: string; name: string }[];
+    /** The Free plan: a drop checks the hand reads left before anything uploads. */
+    free?: boolean;
+}) {
     const router = useRouter();
     const pathname = usePathname();
     const toast = useToast();
@@ -74,7 +78,7 @@ export function Uploader({ events }: { events: { id: string; name: string }[] })
             depth = 0;
             setDrag(null);
             const files = Array.from(e.dataTransfer?.files ?? []);
-            if (files.length) void addFiles(files, { eventId, countHref });
+            if (files.length) void addFiles(files, { eventId, countHref, free });
         };
         window.addEventListener('dragenter', enter);
         window.addEventListener('dragover', over);
@@ -86,7 +90,7 @@ export function Uploader({ events }: { events: { id: string; name: string }[] })
             window.removeEventListener('dragleave', leave);
             window.removeEventListener('drop', drop);
         };
-    }, [eventId, countHref]);
+    }, [eventId, countHref, free]);
 
     // A row changed on the server (a reel started, a read landed): show it on the page.
     const seen = useRef(uploads.changes);
@@ -132,7 +136,7 @@ export function Uploader({ events }: { events: { id: string; name: string }[] })
                 onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
-                    if (files.length) void addFiles(files, { eventId, countHref });
+                    if (files.length) void addFiles(files, { eventId, countHref, free });
                 }}
             />
 

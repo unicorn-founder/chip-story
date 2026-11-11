@@ -38,7 +38,7 @@ function copyFor(plan: Plan | null, first: string): { overline: string; title: s
     if (plan?.status === 'active') {
         return { overline: 'You’re in', title: `Welcome to Pro, ${first}`, body: `${plan.name} is on — here and in the iPhone app.` };
     }
-    return { overline: 'Almost there', title: `Thanks, ${first}`, body: 'Pro is switching on — it can take a minute. If the studio asks you to subscribe, give it a moment and try again.' };
+    return { overline: 'Almost there', title: `Thanks, ${first}`, body: 'Pro is switching on — it can take a minute. If the studio still shows Free, give it a moment and refresh.' };
 }
 
 export default async function WelcomePage() {

@@ -22,6 +22,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import Link from 'next/link';
+import { CHECKOUT } from '@/components/ui/Upgrade';
 import { Icon } from '@/components/ui/Icon';
 import type { Kit } from '@/lib/data/profile';
 import { DEFAULT_STYLE, HOOK_FONTS, PRESETS, SWATCHES, isHex, normalizeStyle, withAlpha, type HookFont, type ReelStyle } from '@/lib/reel/style';
@@ -100,7 +101,7 @@ export function useMyStyles() {
 
 // ── The panel ─────────────────────────────────────────────────────────
 
-export function StylePanel({ doc, kits, kit, density, profile, disabled, onDoc, onBegin, onEnd, onPickKit, onAddPiece }: {
+export function StylePanel({ doc, kits, kit, density, profile, disabled, pro, onDoc, onBegin, onEnd, onPickKit, onAddPiece }: {
     doc: ReelDoc;
     /** The creator's style kits (lib/data/profile.ts listKits). */
     kits: Kit[];
@@ -110,6 +111,8 @@ export function StylePanel({ doc, kits, kit, density, profile, disabled, onDoc, 
     density: number;
     profile: { primary: string; secondary: string };
     disabled: boolean;
+    /** Pro (paid): on Free, making a new kit is Pro's (the presets and existing kits stay). */
+    pro: boolean;
     onDoc: (fn: (d: ReelDoc) => ReelDoc) => void;
     onBegin: () => void;
     onEnd: () => void;
@@ -138,7 +141,7 @@ export function StylePanel({ doc, kits, kit, density, profile, disabled, onDoc, 
             </div>
 
             {tab === 'kit' ? (
-                <KitTab doc={doc} kits={kits} kit={kit} density={density} style={style} disabled={disabled} onDoc={onDoc} onBegin={onBegin} onEnd={onEnd} onPickKit={onPickKit} onAddPiece={onAddPiece} />
+                <KitTab doc={doc} kits={kits} kit={kit} density={density} style={style} disabled={disabled} pro={pro} onDoc={onDoc} onBegin={onBegin} onEnd={onEnd} onPickKit={onPickKit} onAddPiece={onAddPiece} />
             ) : tab === 'presets' ? (
                 <PresetsTab doc={doc} style={style} brand={brandStyle(profile)} disabled={disabled} onDoc={onDoc} />
             ) : tab === 'hook' ? (
@@ -188,8 +191,8 @@ function kitArt(k: Kit): string | null {
     return k.pieces.mascot ?? k.pieces.nameplate ?? k.pieces.board ?? k.pieces.endcard ?? Object.values(k.pieces)[0] ?? null;
 }
 
-function KitTab({ doc, kits, kit, density, style, disabled, onDoc, onBegin, onEnd, onPickKit, onAddPiece }: {
-    doc: ReelDoc; kits: Kit[]; kit: KitDef | null; density: number; style: ReelStyle; disabled: boolean;
+function KitTab({ doc, kits, kit, density, style, disabled, pro, onDoc, onBegin, onEnd, onPickKit, onAddPiece }: {
+    doc: ReelDoc; kits: Kit[]; kit: KitDef | null; density: number; style: ReelStyle; disabled: boolean; pro: boolean;
     onDoc: (fn: (d: ReelDoc) => ReelDoc) => void; onBegin: () => void; onEnd: () => void;
     onPickKit: (id: string | null) => void; onAddPiece: (choice: KitPieceChoice) => void;
 }) {
@@ -230,7 +233,9 @@ function KitTab({ doc, kits, kit, density, style, disabled, onDoc, onBegin, onEn
                     );
                 })}
             </div>
-            <Link href="/brand" className={`link ${card.createStyle}`}><Icon name="plus" />Make a new kit in Brand kit</Link>
+            {pro
+                ? <Link href="/brand" className={`link ${card.createStyle}`}><Icon name="plus" />Make a new kit in Brand kit</Link>
+                : <Link href={CHECKOUT} className={`link ${card.createStyle}`}><Icon name="lock" />New style kits come with Pro</Link>}
             {missing ? <p className={styles.warnLine}><Icon name="alert" />This reel’s kit isn’t in your kits any more. Pick another, or No kit.</p> : null}
 
             {kit ? (

@@ -8,6 +8,11 @@
 //
 // Clips upload one at a time (the next starts once the previous one's read is
 // under way); reads run side by side.
+//
+// On the Free plan, a drop first asks how many hand reads are left (the
+// backend's usage, lib/usage.ts): with none, the clips aren't uploaded and a
+// notice offers Pro instead. A read the backend turns down anyway (the limit
+// reached mid-drop) fails with Go Pro on its row.
 
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/browser';
@@ -15,6 +20,7 @@ import {
     MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MIN_CLIP_SECONDS, UploadInterrupted, clipType, isAbort, probeClip, readClip, rereadDraft,
     type ClipInfo, type ReadOutcome, type ReadProgress, type ReadStep, type TemplateHook,
 } from '@/lib/reel/read-pipeline';
+import { fetchUsage, forgetUsage, left } from '@/lib/usage';
 
 export interface UploadJob {
     key: string;
@@ -59,6 +65,8 @@ export interface UploadContext {
     eventId: string | null;
     /** Where "Count chips" goes for a dropped photo, when there is a tournament to count into. */
     countHref: string | null;
+    /** The Free plan: check the reads left before uploading. */
+    free?: boolean;
 }
 
 let state: UploadState = { jobs: [], notices: [], inline: 0, changes: 0, finished: null };
@@ -133,6 +141,14 @@ function takeTemplate(): TemplateHook | null {
 
 /** Checks each file and queues the clips; the rest get a notice saying why not. */
 export async function addFiles(files: File[], ctx: UploadContext) {
+    // Pro and demo never ask (ctx.free is false); an unanswered check lets the clips through and the backend decides.
+    if (ctx.free && files.some((f) => !f.type.startsWith('image/'))) {
+        const usage = await fetchUsage();
+        if (usage?.plan === 'free' && left(usage.limits.reel) === 0) {
+            notify({ kind: 'info', title: 'Your free hand reads are used', body: 'Go Pro for unlimited reads. Clips you already uploaded still open in the editor.', action: { label: 'Go Pro', href: '/checkout' } });
+            return;
+        }
+    }
     const template = takeTemplate();
     let first = true;
     await Promise.all(files.map(async (file) => {
@@ -235,6 +251,7 @@ function run(key: string): Promise<void> {
             if (listed) {
                 const solo = !state.jobs.some((x) => x.key !== key && (x.phase === 'waiting' || x.phase === 'working'));
                 patch(key, { phase: outcome.status === 'failed' ? 'failed' : 'done', outcome, error: outcome.error ?? null });
+                forgetUsage();
                 set({ finished: { key, draftId: outcome.draftId, name: listed.name, outcome, solo, at: Date.now() } });
             }
             work.delete(key);

@@ -8,23 +8,30 @@
 // reel as it is when the answer lands, each change listed with its own Undo.
 // Questions come back with choices to tap; suggestions sit under the input.
 // What the web can't do yet is said in the thread, never pretended. Running
-// out of asks (429) shows the allowance message from BackendCallError; any
-// other failure offers Try again, which sends the same message once more.
+// out of asks (429) shows the allowance message from BackendCallError — on the
+// Free plan with Go Pro instead of a dead end; any other failure offers Try
+// again, which sends the same message once more.
 // Always open in the editor's right-hand column: the whole of it, or its
 // bottom half while something is selected (Editor.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackendCallError } from '@/lib/backend';
 import { Icon } from '@/components/ui/Icon';
+import { UpgradeNote } from '@/components/ui/Upgrade';
 import { applyReelOps, askReel, type Change, type ChatProfile, type ChatTurn, type ReelLooks, type ReelState } from '@/lib/reel/chat';
 import styles from './editor.module.css';
 
 export type ThreadItem =
     | { kind: 'user'; text: string }
     | { kind: 'reply'; text: string; headline?: string; choices: string[]; suggestions: string[]; changes: (Change & { undone: boolean })[]; skipped: string[]; problems: string[] }
-    | { kind: 'error'; text: string; retry: boolean };
+    | { kind: 'error'; text: string; retry: boolean; upgrade?: boolean };
 
 export type Thread = ThreadItem[];
+
+/** A failed message for the thread: the server's words, Try again when it could work, Go Pro when the Free plan ran out. */
+export function errorItem(e: unknown, fallback = 'Couldn’t reach Ask. Check your connection.'): { kind: 'error'; text: string; retry: boolean; upgrade: boolean } {
+    return { kind: 'error', text: e instanceof BackendCallError ? e.message : fallback, retry: canRetry(e), upgrade: e instanceof BackendCallError && e.upgrade };
+}
 
 /** Whether sending the same message again could work: not when out of asks, signed out or refused as malformed. */
 export function canRetry(e: unknown): boolean {
@@ -78,7 +85,7 @@ export function useAsk({ state, duration, profile, looks, onApply, onUndo }: {
                 problems: applied && !good ? applied.problems : res.problems,
             }]);
         } catch (e) {
-            setThread((xs) => [...xs, { kind: 'error', text: e instanceof BackendCallError ? e.message : 'Couldn’t reach Ask. Check your connection.', retry: canRetry(e) }]);
+            setThread((xs) => [...xs, errorItem(e)]);
         } finally {
             setPending(false);
         }
@@ -132,7 +139,7 @@ export function AskPanel({ ask, disabled }: { ask: Ask; disabled: string | null 
                 {!thread.length ? <p className="body-s">Try “make the hook shorter”, “the river was the K♣” or “add a WIN stamp on the river”.</p> : null}
                 {thread.map((it, i) => {
                     if (it.kind === 'user') return <div key={i} className={styles.msgUser}>{it.text}</div>;
-                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
+                    if (it.kind === 'error') return <ErrorRow key={i} text={it.text} upgrade={it.upgrade} onRetry={it.retry && i === thread.length - 1 ? retry : null} busy={pending || !!disabled} />;
                     const open = it.changes.filter((c) => !c.undone).length;
                     return (
                         <div key={i} className="stack gap-8">
@@ -177,8 +184,9 @@ export function AskPanel({ ask, disabled }: { ask: Ask; disabled: string | null 
     );
 }
 
-/** A message that failed, with Try again while it's the last thing in the thread. */
-export function ErrorRow({ text, onRetry, busy }: { text: string; onRetry: (() => void) | null; busy: boolean }) {
+/** A message that failed, with Try again while it's the last thing in the thread; a Free limit offers Go Pro instead. */
+export function ErrorRow({ text, onRetry, busy, upgrade }: { text: string; onRetry: (() => void) | null; busy: boolean; upgrade?: boolean }) {
+    if (upgrade) return <UpgradeNote role="alert">{text}</UpgradeNote>;
     return (
         <div className={styles.msgError} role="alert">
             <Icon name="alert-circle" />

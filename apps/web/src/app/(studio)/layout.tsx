@@ -1,18 +1,20 @@
 // src/app/(studio)/layout.tsx
 //
 // Everything with the Studio sidebar. Signed-out visitors were already sent to
-// /login by the proxy; this adds the plan gate (no Pro → /checkout), builds the
-// sidebar's plan card and the bell's notifications, and mounts the pieces every
-// Studio page shares: the uploader (drop a clip anywhere) and ⌘K search.
+// /login by the proxy. Everyone signed in gets in: without Pro it's the Free
+// plan (lib/subscription.ts isPro — and a plan that couldn't be checked counts
+// as Free, so a RevenueCat outage locks nobody out). This builds the sidebar's
+// plan card and the bell's notifications, and mounts the pieces every Studio
+// page shares: the uploader (drop a clip anywhere) and ⌘K search.
 
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { getViewer, getViewerPlan } from '@/lib/session';
 import { allFlags } from '@/lib/flags';
-import { daysUntil, type Plan } from '@/lib/subscription';
+import { daysUntil, isPro, type Plan } from '@/lib/subscription';
 import { listReels } from '@/lib/data/reels';
 import { listEvents } from '@/lib/data/events';
-import { Sidebar } from '@/components/shell/Sidebar';
+import { Sidebar, type SidebarPlan } from '@/components/shell/Sidebar';
 import { Topbar } from '@/components/shell/Topbar';
 import { CommandPalette } from '@/components/shell/CommandPalette';
 import { SessionWatcher } from '@/components/shell/SessionWatcher';
@@ -20,7 +22,9 @@ import { OfflineBanner } from '@/components/shell/OfflineBanner';
 import { Uploader } from '@/components/studio/Uploader';
 import type { Note } from '@/components/shell/Notifications';
 
-function planCard(plan: Plan): { title: string; detail: string; warn: boolean } {
+function planCard(plan: Plan): SidebarPlan {
+    if (plan.status === 'error') return { title: 'Free for now', detail: 'We couldn’t check your plan. If you have Pro, it shows up in a minute.', warn: true, free: true };
+    if (!isPro(plan)) return { title: 'Free · 1 reel to try', detail: 'Export one reel free, with the watermark.', warn: false, free: true };
     const end = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
     if (plan.billingIssue) return { title: 'Payment problem', detail: 'We couldn’t renew Pro. Update your card to keep it.', warn: true };
     if (plan.trial) {
@@ -50,8 +54,6 @@ export default async function StudioLayout({ children }: { children: ReactNode }
     const viewer = await getViewer();
     if (!viewer) redirect('/login');
     const plan = (await getViewerPlan())!;
-    if (plan.status === 'error') redirect('/checkout?error=check_failed');
-    if (plan.status !== 'active') redirect('/checkout');
 
     const flags = allFlags();
     const [{ reels }, events] = await Promise.all([listReels({ limit: 40 }), listEvents()]);
@@ -63,7 +65,7 @@ export default async function StudioLayout({ children }: { children: ReactNode }
                 <Topbar notes={notesFrom(plan, reels)} />
                 {children}
             </main>
-            <Uploader events={events.filter((e) => !e.result).map((e) => ({ id: e.id, name: e.name }))} />
+            <Uploader events={events.filter((e) => !e.result).map((e) => ({ id: e.id, name: e.name }))} free={!isPro(plan)} />
             <CommandPalette
                 reels={reels.map((r) => ({ id: r.id, title: r.title, detail: r.status === 'ready' ? 'Reel' : 'Draft' }))}
                 events={events.map((e) => ({ id: e.id, name: e.name, detail: [e.location, e.date].filter(Boolean).join(' · ') }))}

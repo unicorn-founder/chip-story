@@ -10,7 +10,12 @@
 // The web counts only a subscription someone paid for (web checkout, App Store
 // or Play). The free lifetime grant every new account gets for the phone while
 // it's free there (supabase/app/functions/grant-launch-pro, a RevenueCat
-// promotional entitlement) does not open the studio: on the web, Pro is paid.
+// promotional entitlement) does not count: on the web, Pro is paid.
+//
+// Everyone signed in gets into the studio. Without a paid subscription that's
+// the Free plan ('inactive'): one free export with the watermark, a couple of
+// reads, and the limits the backend enforces (apps/backend, x-pc-client: web);
+// the web shows them (lib/usage.ts) and offers Pro (/checkout).
 
 import 'server-only';
 import { cache } from 'react';
@@ -103,6 +108,16 @@ export const getPlan = cache(async (userId: string): Promise<Plan> => {
         return { ...INACTIVE, status: 'error' };
     }
 });
+
+/**
+ * Whether the UI treats this plan as Pro. 'error' (RevenueCat couldn't be
+ * asked) is Free here, so an outage never locks anyone out: they get in and
+ * see Free, the backend still applies whatever it knows, and Pro shows again
+ * once the check goes through (getPlan keeps an answer for a minute).
+ */
+export function isPro(plan: Plan | null | undefined): boolean {
+    return plan?.status === 'active';
+}
 
 export async function getSubscriptionStatus(userId: string): Promise<SubscriptionStatus> {
     return (await getPlan(userId)).status;

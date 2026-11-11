@@ -10,6 +10,7 @@
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { PlayingCard } from '@/components/ui/primitives';
+import { GoProLink } from '@/components/ui/Upgrade';
 import type { ReelStatus } from '@/lib/reel/types';
 import { reread, useUploads, type UploadJob } from './upload-store';
 import styles from './Home.module.css';
@@ -26,6 +27,8 @@ export interface QueueItem {
     /** An upload no tab has touched for an hour: it isn't coming. */
     stale: boolean;
     hasClip: boolean;
+    /** The read was turned down because the Free plan's reads are used: Go Pro, or open it and tell us the hand. */
+    limited?: boolean;
 }
 
 function livePill(job: UploadJob) {
@@ -42,7 +45,7 @@ function pill(item: QueueItem) {
         case 'reading': return <span className="badge">Reading…</span>;
         case 'needs_check': return <span className="badge amber">{item.unsure ? `Check ${item.unsure} card${item.unsure === 1 ? '' : 's'}` : 'Check the cards'}</span>;
         case 'ready': return <span className="badge positive"><Icon name="check" /> Ready</span>;
-        case 'failed': return <span className="badge negative">Couldn’t read</span>;
+        case 'failed': return item.limited ? <span className="badge amber">Free reads used</span> : <span className="badge negative">Couldn’t read</span>;
     }
 }
 
@@ -66,8 +69,9 @@ export function QueueRow({ item }: { item: QueueItem }) {
             ) : null}
             {job ? livePill(job) : pill(item)}
             {!job && (item.status === 'needs_check' || item.status === 'ready') ? <Link href={href} className="btn btn-secondary btn-s">Check</Link> : null}
-            {!job && item.status === 'failed' && item.hasClip ? <button type="button" className="btn btn-secondary btn-s" onClick={() => reread(item.id, item.title)}>Try again</button> : null}
-            {!job && item.status === 'failed' && !item.hasClip ? <Link href={href} className="btn btn-secondary btn-s">Open</Link> : null}
+            {!job && item.status === 'failed' && item.limited ? <><GoProLink className="btn btn-primary btn-s" /><Link href={href} className="btn btn-secondary btn-s">Open</Link></> : null}
+            {!job && item.status === 'failed' && !item.limited && item.hasClip ? <button type="button" className="btn btn-secondary btn-s" onClick={() => reread(item.id, item.title)}>Try again</button> : null}
+            {!job && item.status === 'failed' && !item.limited && !item.hasClip ? <Link href={href} className="btn btn-secondary btn-s">Open</Link> : null}
         </li>
     );
 }

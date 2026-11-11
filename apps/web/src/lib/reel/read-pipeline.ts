@@ -68,6 +68,8 @@ export interface ReadOutcome {
     /** Cards the read wasn't sure of. */
     unsure: number;
     error?: string;
+    /** The read was turned down because the Free plan's reads are used (the backend's 429 with upgrade). */
+    upgrade?: boolean;
 }
 
 /** A hook a template asked for: `prefer` picks the read's own idea that contains it, `hook` is the fallback line. */
@@ -374,6 +376,7 @@ async function readMosaic(draft: DraftCtx, mosaic: { url: string; fps: number; f
             if (got.result) return await finish(draft, got.result);
             if (got.failed) return await fail(draft, got.failed);
             // The server answered with a refusal (signed out, out of reads): nothing to collect.
+            if (e instanceof BackendCallError && e.upgrade) return { ...await fail(draft, e.message), upgrade: true };
             if (e instanceof BackendCallError) return await fail(draft, e.status === 401 ? 'You’re signed out. Sign in again, then try again.' : e.message);
             onStep('collecting');
             return await collect(draft, since, got.heard);

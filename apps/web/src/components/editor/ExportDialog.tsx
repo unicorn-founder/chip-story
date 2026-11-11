@@ -10,6 +10,10 @@
 // editing") and the top bar's Export shows the progress. The file goes to
 // reel-exports (the backend stores it itself), the row gets export_path and
 // exported_at, and the Ready page opens with the download. A failure keeps the reel and every edit and gives a report id.
+//
+// The Free plan gets one export, with the watermark: the dialog says so before
+// it starts, and once it's used (the backend's usage, asked each time the
+// dialog opens, or the render's own 429) Export gives way to Go Pro.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -20,6 +24,9 @@ import { cardDesign, drawFrame, onImageLoad, reelLength, type RenderDraft } from
 import { cardAudio } from '@/lib/reel/end-card';
 import { ALL_ZONE_PLATFORMS, hitText, platformList } from '@/lib/reel/platforms';
 import { markExported } from '@/app/(editor)/actions';
+import { BackendCallError } from '@/lib/backend';
+import { forgetUsage, usedUp, useUsage } from '@/lib/usage';
+import { GoProLink, UpgradeNote, UpgradePanel } from '@/components/ui/Upgrade';
 import { Cancelled, probeSound, renderOnServer, renderReel, sizeMb } from './export';
 import { layerName, type SafeIssue } from './safe';
 import { targetLabel, type CardTarget } from './HandPanel';
@@ -32,13 +39,15 @@ const STAGE_NAME: Record<Stage, string> = { prepare: 'preparing', encode: 'encod
 
 interface Failure { id: string; at: number; percent: number; stage: Stage; message: string }
 
-export function ExportDialog({ open, onClose, reelId, title, demo, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
+export function ExportDialog({ open, onClose, reelId, title, demo, pro, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
     open: boolean;
     onClose: () => void;
     reelId: string;
     viewerId: string;
     title: string;
     demo: boolean;
+    /** Pro (paid); false is the Free plan and its one export. */
+    pro: boolean;
     online: boolean;
     draft: RenderDraft;
     profile: EditorProfile;
@@ -64,6 +73,12 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
     const job = useRef<{ cancel: () => void } | null>(null);
     const progress = useRef({ percent: 0, stage: 'prepare' as Stage });
     const total = reelLength(draft, draft.clipDuration ?? 20, profile);
+    // The Free plan's one export: asked again each time the dialog opens. The backend has the last word either way.
+    const usage = useUsage(!pro && !demo, open);
+    const free = !pro && !demo && usage?.plan !== 'pro';
+    /** The render was turned down because the free export is used: the backend's words. */
+    const [limitHit, setLimitHit] = useState<string | null>(null);
+    const spent = limitHit != null || (free && usedUp(usage, 'export'));
 
     // Whether the clip has sound, once per clip, when the dialog first opens.
     useEffect(() => {
@@ -87,6 +102,7 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
 
     const start = async () => {
         if (!online) { toast({ kind: 'error', message: 'You’re offline. Export waits until you’re back.' }); return; }
+        if (spent) return;
         // Demo mode renders in this tab. Sound can only start from a click, so its audio graph is made here, before anything async: the clip's sound and the end card's music both go through it.
         const audio = demo && typeof AudioContext !== 'undefined' ? new AudioContext() : null;
         const snapshot = { draft, profile, title };
@@ -111,6 +127,7 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
                 const j = renderOnServer({ reelId, draft: snapshot.draft, profile: snapshot.profile, clipUrl, onProgress: report, onStage: enter });
                 job.current = j;
                 const { path } = await j.done;
+                if (!pro) forgetUsage();
                 enter('save');
                 const res = await markExported(reelId, path, null);
                 if (!res.ok) throw new Error(res.error);
@@ -131,6 +148,8 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
             }
         } catch (e) {
             if (e instanceof Cancelled) { setPhase('check'); return; }
+            // Out of free exports: not a failure, the way to Pro.
+            if (e instanceof BackendCallError && e.upgrade) { forgetUsage(); setLimitHit(e.message); setPhase('check'); return; }
             console.error('[web] export failed', e);
             const at = Date.now();
             setFailure({ id: `render-${(at % 0xffffff).toString(16).padStart(6, '0')}`, at, percent: progress.current.percent, stage: progress.current.stage, message: e instanceof Error ? e.message : 'Something went wrong.' });
@@ -165,8 +184,16 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
             </div>
             <div className={styles.exportBody}>
                 <Thumb draft={draft} profile={profile} player={player} total={total} />
-                {phase === 'check' ? (
+                {phase === 'check' && spent ? (
                     <div className="stack gap-16 grow">
+                        <UpgradePanel title="Your free reel is used">
+                            {limitHit ?? 'Free comes with one exported reel. Go Pro to export this one, and every reel after it, without the watermark.'}
+                        </UpgradePanel>
+                        <span className="body-s">Your edits stay. Keep working on this reel; it exports as soon as you’re on Pro.</span>
+                    </div>
+                ) : phase === 'check' ? (
+                    <div className="stack gap-16 grow">
+                        {free ? <UpgradeNote>Your free reel — exported with the Poker Creator watermark.</UpgradeNote> : null}
                         <div className="stack gap-8">
                             <span className={styles.exportLabel}>Quality</span>
                             <div className="row gap-10">
@@ -250,7 +277,13 @@ export function ExportDialog({ open, onClose, reelId, title, demo, online, draft
                 ) : null}
             </div>
             <div className="dialog-foot">
-                {phase === 'check' ? (
+                {phase === 'check' && spent ? (
+                    <>
+                        <span className="grow" />
+                        <button type="button" className="btn btn-secondary" onClick={close}>Not now</button>
+                        <GoProLink className="btn btn-primary">Go Pro</GoProLink>
+                    </>
+                ) : phase === 'check' ? (
                     <>
                         <span className="body-s grow">{demo ? `Renders in real time — about ${clock(total)}. Keep this tab open.` : 'Renders as MP4, faster than the reel runs. Keep this tab open.'}</span>
                         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>

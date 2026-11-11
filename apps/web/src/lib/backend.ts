@@ -12,7 +12,11 @@ export function backendUrl(): string {
     return (process.env.BACKEND_URL?.trim() || DEFAULT_BACKEND).replace(/\/+$/, '');
 }
 
-export type BackendError = { error: string; limit?: number; used?: number; resetsAt?: string };
+export type BackendError = { error: string; limit?: number; used?: number; resetsAt?: string | null; upgrade?: boolean; plan?: 'free' | 'pro' };
+
+/** Ends every limit message that Pro would lift; isUpgradeMessage tells one from other errors once only the text is left (a reel's read_error). */
+export const UPGRADE_HINT = 'Go Pro for unlimited.';
+export const isUpgradeMessage = (text: string | null | undefined) => !!text && text.endsWith(UPGRADE_HINT);
 
 /** POSTs JSON through the proxy and returns the JSON answer, or throws with the server's message. */
 export async function callBackend<T>(route: string, body: unknown): Promise<T> {
@@ -26,11 +30,26 @@ export class BackendCallError extends Error {
     constructor(public status: number, public body: BackendError) {
         super(status === 429 ? limitMessage(body) : body?.error || `Request failed (${status})`);
     }
+
+    /** A Free account over one of its limits (the backend's 429 with `upgrade: true`): Pro lifts it. */
+    get upgrade(): boolean {
+        return isUpgrade(this.status, this.body);
+    }
 }
 
-function limitMessage(b: BackendError): string {
-    const when = b.resetsAt ? new Date(b.resetsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'soon';
-    return `You’ve used all ${b.limit ?? ''} for now. More from ${when}.`.replace('  ', ' ');
+/** Whether a response is the Free plan's "over the limit": 429 with `upgrade: true`. */
+export function isUpgrade(status: number, body: BackendError | null | undefined): boolean {
+    return status === 429 && body?.upgrade === true;
+}
+
+/** The words for a 429. A Free account's names what it ran out of, when it comes back if it does, and that Pro lifts it. */
+export function limitMessage(b: BackendError): string {
+    const when = b.resetsAt ? new Date(b.resetsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
+    if (b.upgrade) {
+        const what = b.error?.trim().replace(/\.$/, '') || 'That’s the Free plan’s limit';
+        return `${what}.${when ? ` More on ${when}.` : ''} ${UPGRADE_HINT}`;
+    }
+    return `You’ve used all ${b.limit ?? ''} for now. More from ${when ?? 'soon'}.`.replace('  ', ' ');
 }
 
 /** POSTs JSON through the proxy and calls `onEvent` for every NDJSON line as it arrives. */

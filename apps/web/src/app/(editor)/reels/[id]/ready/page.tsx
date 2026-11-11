@@ -10,6 +10,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getReel, signedUrl } from '@/lib/data/reels';
 import { getProfile } from '@/lib/data/profile';
 import { createClient } from '@/lib/supabase/server';
+import { getViewerPro } from '@/lib/session';
 import { isDemo } from '@/lib/demo';
 import { reelLength } from '@/lib/reel/render';
 import { ReadyView } from '@/components/editor/ReadyView';
@@ -40,7 +41,7 @@ export default async function ReadyPage(props: PageProps<'/reels/[id]/ready'>) {
         ]);
     }
 
-    const profile = await getProfile();
+    const [profile, pro] = await Promise.all([getProfile(), getViewerPro()]);
 
     return (
         <ReadyView
@@ -51,9 +52,10 @@ export default async function ReadyPage(props: PageProps<'/reels/[id]/ready'>) {
             format={ext === 'webm' ? 'WebM' : 'MP4'}
             duration={reelLength(draft, draft.clipDuration ?? 20, profile)}
             size={size}
-            watermark={draft.doc.watermark}
+            watermark={pro ? draft.doc.watermark : true}
             featureOk={draft.doc.featureOk ?? false}
             demo={isDemo()}
+            pro={pro}
         />
     );
 }

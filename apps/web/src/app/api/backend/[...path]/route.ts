@@ -8,6 +8,8 @@
 //
 // Only the routes the web app uses are allowed through. Every one of them
 // checks the token itself and meters its own usage (apps/backend lib/usage.ts).
+// Every call says it comes from the web (x-pc-client: web): the backend holds a
+// Free web account to the web's Free limits, and answers `usage` with them.
 
 import { type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -17,7 +19,7 @@ export const runtime = 'nodejs';
 // A read takes up to a few minutes; the stream has to stay open that long.
 export const maxDuration = 300;
 
-const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render']);
+const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage']);
 
 export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend/[...path]'>) {
     const { path } = await ctx.params;
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend
 
     const upstream = await fetch(`${backendUrl()}/api/${route}${request.nextUrl.search}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, 'x-pc-client': 'web' },
         body: await request.text(),
         signal: request.signal,
     }).catch((e: unknown) => e as Error);
