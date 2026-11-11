@@ -1,5 +1,6 @@
 // src/app/layout.tsx — marketing site shell (chipsstory.com).
 
+import { Analytics } from '@vercel/analytics/next';
 import type { Metadata, Viewport } from 'next';
 import { Geist_Mono, Schibsted_Grotesk } from 'next/font/google';
 import Script from 'next/script';
@@ -50,6 +51,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <body>
                 <Script id="theme" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
                 {children}
+                {/* Vercel Web Analytics: visitors and page views, no cookies. Only
+                    reports from Vercel deployments; a no-op in dev. */}
+                <Analytics />
             </body>
         </html>
     );

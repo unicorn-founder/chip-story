@@ -177,6 +177,21 @@ export default function Page() {
             </P>
           </Section>
 
+          {/* ── Website visits ── */}
+          <Section title="Website visits" id="website-visits">
+            <P>
+              When you visit this website, we count visits and page views with <strong style={{ color: COLORS.white }}>Vercel
+              Web Analytics</strong>. It sets no cookies and stores nothing on your device. It records the page you
+              opened, the site that linked you here, your browser, operating system, device type and country.
+              Visitors are told apart by a hash of the request that is discarded after 24 hours; it is not linked
+              to you, and your IP address is not stored.
+            </P>
+            <P>
+              We use these numbers only to see how many people visit and which pages they read. The legal basis is
+              our legitimate interest in understanding how the site is used (Art. 6(1)(f) GDPR).
+            </P>
+          </Section>
+
           {/* ── 3. Why We Collect Your Data ── */}
           <Section title="3. Why We Collect Your Data">
             <UL items={[
@@ -291,6 +306,11 @@ export default function Page() {
                 anonymous usage events only. Mixpanel does not receive your name, email, chip photos, or
                 stack counts. Privacy policy:{" "}
                 <a href="https://mixpanel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">mixpanel.com/legal/privacy-policy</a>
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>Vercel</strong> (website hosting &amp; visit statistics)
+                — serves this website and counts visits without cookies (see Website visits). Privacy policy:{" "}
+                <a href="https://vercel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">vercel.com/legal/privacy-policy</a>
               </>,
             ]} />
           </Section>
