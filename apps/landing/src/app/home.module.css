@@ -918,6 +918,44 @@
 
 /* ── Steps ───────────────────────────────────────────────────────── */
 
+/* The problem: what stands between the table and the post (Problem). */
+.pains {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--border-strong);
+}
+
+.pains li {
+    padding: 28px 28px 8px 0;
+}
+
+.pains li + li {
+    padding-left: 28px;
+    border-left: 1px solid var(--border);
+}
+
+.pains h3 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.375rem;
+    letter-spacing: -0.02em;
+}
+
+.pains p {
+    margin-top: 10px;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    color: var(--text-2);
+}
+
+.painsTurn {
+    margin: 36px 0 28px;
+    color: var(--text);
+}
+
 .steps {
     margin: 0;
     padding: 0;
@@ -1101,6 +1139,20 @@
 
     .featureWide .featureBody h3 {
         font-size: 2rem;
+    }
+
+    .pains {
+        grid-template-columns: 1fr;
+    }
+
+    .pains li,
+    .pains li + li {
+        padding: 24px 0 8px;
+        border-left: 0;
+    }
+
+    .pains li + li {
+        border-top: 1px solid var(--border);
     }
 
     .steps {

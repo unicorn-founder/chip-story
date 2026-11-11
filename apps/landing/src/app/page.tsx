@@ -100,14 +100,15 @@ function Hero() {
         <section className={styles.hero}>
             <div className={`${styles.wrap} ${styles.heroGrid}`}>
                 <div className={styles.heroCopy}>
-                    <Overline>The creator studio for every poker player</Overline>
+                    <Overline>For poker players who want to post</Overline>
                     <h1 className={styles.display}>
-                        Every hand, <em>ready to post.</em>
+                        Post the hand <em>while it’s still live.</em>
                     </h1>
                     <p className={styles.lede}>
-                        Good poker content used to mean hours of editing. Now it takes your phone and a break:
-                        film the all-in, and PokerCreator.ai turns it into a Reel with a hook, hand graphics and the
-                        full runout. No editing skills, no crew. Anyone can be a poker creator.
+                        You just played the hand of the night. Turning it into a post means hours in an editing app
+                        you never had time to learn and typing in every card, and by the time it’s done the moment
+                        has passed. PokerCreator.ai does the editing: film the all-in and get a Reel with a hook, hand
+                        graphics and the full runout, ready before the break is over.
                     </p>
                     <div className={styles.heroForm}>
                         <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'hero' }}>
@@ -261,27 +262,42 @@ function Stacks() {
 }
 
 function Problem() {
+    const pains = [
+        ['Editing eats your evening', 'A 30-second clip turns into hours of cutting, captions and graphics. After a long session at the table, that’s the last thing you want to do.'],
+        ['The tools take ages to learn', 'Editing apps, keyframes, overlays, an equity calculator on the side: it takes weeks before your posts look the way you want, and most players give up first.'],
+        ['Hands go stale fast', 'Your feed moves on in hours. A deep run posted next week is old news; the time to post is on the break, while everyone still cares.'],
+    ];
     const rows = [
+        ['Weeks learning an editing app before your first post', 'Your first Reel in minutes, no editing skills needed'],
         ['Hours in an editing app for a 30-second clip', 'A finished Reel before the break is over'],
         ['Typing the hole cards, the board and the pot in by hand', 'Read from your clip; you just check them'],
         ['Working out the equity on a calculator', 'The equity on every street, built in'],
         ['Building the graphics yourself, or paying someone to', 'Hand overlays and runouts that look right first time'],
         ['A wrong board in your comments', 'Cards and counts checked before anything is posted'],
-        ['Posting once in a while, when there’s time', 'Posting every break, while it’s still live'],
+        ['Posting the next day, when the moment has passed', 'Posting on the break, while it’s still live'],
     ];
     return (
         <section id="why" className={`${styles.section} ${styles.sectionTint}`}>
             <div className={styles.wrap}>
                 <div className={`${styles.sectionHead} ${styles.reveal}`}>
-                    <Overline>Why so few players post</Overline>
-                    <h2 className={styles.h2}>Everyone has hands worth posting. <em>Almost no one has time to edit them.</em></h2>
+                    <Overline>The problem</Overline>
+                    <h2 className={styles.h2}>Posting your hands <em>shouldn’t be a second job.</em></h2>
                     <p className={styles.sectionLede}>
-                        You don’t need a qualification to be a poker creator, just your phone and the all-in. What
-                        stopped most players was the work: cutting the clip, typing in the cards, working out the
-                        equity, building the graphics. PokerCreator.ai does that part, so posting takes minutes
-                        instead of an evening.
+                        Most players who want to be on social media already have the hands worth posting. What stops
+                        them is everything between the table and the post.
                     </p>
                 </div>
+                <ul className={styles.pains}>
+                    {pains.map(([title, body]) => (
+                        <li key={title} className={styles.reveal}>
+                            <h3>{title}</h3>
+                            <p>{body}</p>
+                        </li>
+                    ))}
+                </ul>
+                <p className={`${styles.sectionLede} ${styles.painsTurn} ${styles.reveal}`}>
+                    PokerCreator.ai does that part, so posting takes minutes instead of an evening.
+                </p>
                 <div className={`${styles.compare} ${styles.reveal}`} role="table" aria-label="Posting poker content, until now and with PokerCreator.ai">
                     <div className={styles.compareHead} role="row">
                         <span role="columnheader">Until now</span>
