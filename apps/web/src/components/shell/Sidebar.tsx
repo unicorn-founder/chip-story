@@ -12,6 +12,7 @@
 // once when the sidebar mounts) and goes to /checkout.
 
 import Link from 'next/link';
+import { track } from '@/lib/analytics';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Wordmark } from '@/components/ui/primitives';
@@ -70,7 +71,7 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 ))}
             </nav>
             <div className="grow" />
-            <Link href={free ? CHECKOUT : '/settings#plan'} className="plan-card" style={card.warn ? { background: 'var(--amber-soft)' } : undefined}>
+            <Link href={free ? CHECKOUT : '/settings#plan'} onClick={free ? () => track('Go Pro Click', { from: 'sidebar' }) : undefined} className="plan-card" style={card.warn ? { background: 'var(--amber-soft)' } : undefined}>
                 <span className="name" style={card.warn ? { color: 'var(--amber)' } : undefined}><Icon name={card.warn ? 'alert' : 'sparkles'} /> {card.title}</span>
                 <p>{card.detail}</p>
                 {free ? <span className="btn btn-primary btn-s" style={{ marginTop: 6, alignSelf: 'flex-start' }}><Icon name="sparkles" /> Go Pro</span> : null}

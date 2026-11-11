@@ -13,6 +13,7 @@
 // carry it), and one line under Download offers Pro.
 
 import Link from 'next/link';
+import { track } from '@/lib/analytics';
 import { useState } from 'react';
 import { Switch, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
@@ -114,7 +115,7 @@ export function ReadyView(p: {
                         )}
                     </div>
                     {p.demo ? <span className="body-s">Demo mode has no export to download.</span> : null}
-                    {!p.pro ? <p className="body-s"><Link href={CHECKOUT} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for unlimited reels without the watermark.</p> : null}
+                    {!p.pro ? <p className="body-s"><Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'ready page' })} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for unlimited reels without the watermark.</p> : null}
                 </div>
             </main>
         </div>

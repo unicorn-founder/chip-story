@@ -10,16 +10,35 @@
 // checks the token itself and meters its own usage (apps/backend lib/usage.ts).
 // Every call says it comes from the web (x-pc-client: web): the backend holds a
 // Free web account to the web's Free limits, and answers `usage` with them.
+//
+// Each call also counts as a studio event (lib/analytics.ts) with how it went.
+// A streamed answer (a read, an export) counts as "ok" once the backend takes
+// it on; it can still fail in the stream.
 
 import { type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { backendUrl } from '@/lib/backend';
+import { trackServer } from '@/lib/analytics-server';
+import type { CallResult } from '@/lib/analytics';
 
 export const runtime = 'nodejs';
 // A read takes up to a few minutes; the stream has to stay open that long.
 export const maxDuration = 300;
 
 const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage']);
+
+function trackCall(route: string, result: CallResult, request: Request) {
+    switch (route) {
+        case 'runout/read': return trackServer('Hand Read', { result }, request);
+        case 'reel/render': return trackServer('Reel Export', { result }, request);
+        case 'hand/chat': return trackServer('Ask Sent', { result, where: 'reel' }, request);
+        case 'brand/chat': return trackServer('Ask Sent', { result, where: 'end card' }, request);
+        case 'hand/image': return trackServer('Drawing Made', { result, kind: 'picture' }, request);
+        case 'hand/animate': return trackServer('Drawing Made', { result, kind: 'animation' }, request);
+        case 'kits': return trackServer('Style Created', { result }, request);
+        case 'chips/scan': return trackServer('Stack Scanned', { result }, request);
+    }
+}
 
 export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend/[...path]'>) {
     const { path } = await ctx.params;
@@ -41,8 +60,10 @@ export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend
 
     if (upstream instanceof Error) {
         console.error(`[backend proxy] ${route}:`, upstream);
+        if (!request.signal.aborted) trackCall(route, 'error', request);
         return Response.json({ error: 'Couldn’t reach the server. Try again in a moment.' }, { status: 502 });
     }
+    trackCall(route, upstream.ok ? 'ok' : upstream.status === 429 ? 'limit' : 'error', request);
     return new Response(upstream.body, {
         status: upstream.status,
         headers: { 'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json', 'Cache-Control': 'no-store' },

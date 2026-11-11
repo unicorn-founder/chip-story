@@ -1,6 +1,6 @@
 // src/app/layout.tsx
 //
-// Root layout: fonts, metadata, toasts. Signed-out pages (sign in, sign up,
+// Root layout: fonts, metadata, toasts, page views (components/Analytics.tsx). Signed-out pages (sign in, sign up,
 // checkout) render straight in here; the Studio shell is app/(studio)/layout.tsx
 // and the editor's is app/(editor)/layout.tsx.
 
@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Geist_Mono, Schibsted_Grotesk } from 'next/font/google';
 import { ToastProvider } from '@/components/ui/client';
+import { Analytics } from '@/components/Analytics';
 import './globals.css';
 
 const sans = Schibsted_Grotesk({ subsets: ['latin'], display: 'swap', variable: '--font-sans' });
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <html lang="en" className={`${sans.variable} ${mono.variable}`}>
             <body>
                 <ToastProvider>{children}</ToastProvider>
+                <Analytics />
             </body>
         </html>
     );

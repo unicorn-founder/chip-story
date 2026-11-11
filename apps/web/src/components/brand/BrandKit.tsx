@@ -10,6 +10,7 @@
 // one the default the moment it is.
 
 import Link from 'next/link';
+import { track } from '@/lib/analytics';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import type { CreatorProfile, Kit } from '@/lib/data/profile';
 import type { RenderProfile } from '@/lib/reel/render';
@@ -299,7 +300,7 @@ export function BrandKit({ userId, fallbackInitial, profile, kits: initialKits, 
                                     <span className={left ? 'badge solid' : 'badge'}>{left ? `${left} of ${allowance} left` : `More on ${resetsOn}`}</span>
                                 </button>
                             ) : (
-                                <Link href={CHECKOUT} className={s.createTile}>
+                                <Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'brand kit' })} className={s.createTile}>
                                     <Icon name="sparkles" />
                                     <b>Create a style</b>
                                     <span>Describe a look, we draw the whole set</span>

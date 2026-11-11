@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Banner } from '@/components/ui/primitives';
+import { track } from '@/lib/analytics';
 import s from './checkout.module.css';
 
 type PlanId = 'yearly' | 'monthly';
@@ -179,6 +180,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                     aria-busy={pending}
                     onClick={(e) => {
                         if (!href || pending) return e.preventDefault();
+                        track('Checkout Started', { plan, trial: !!trial });
                         setPending(true);
                     }}
                 >

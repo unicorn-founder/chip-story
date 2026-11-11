@@ -8,9 +8,10 @@
 // shows them in place; elsewhere the uploader's floating panel does.
 
 import Link from 'next/link';
+import { track } from '@/lib/analytics';
 import { Banner } from '@/components/ui/primitives';
 import { Icon } from '@/components/ui/Icon';
-import { GoProLink } from '@/components/ui/Upgrade';
+import { CHECKOUT, GoProLink } from '@/components/ui/Upgrade';
 import { fire, SHELL_EVENTS } from '@/components/shell/events';
 import { cancel, dismiss, dismissNotice, reread, retry, type Notice, type UploadJob } from './upload-store';
 import styles from './Uploader.module.css';
@@ -48,7 +49,7 @@ export function NoticeBanner({ notice }: { notice: Notice }) {
             title={notice.title}
             action={
                 <span className="row gap-4">
-                    {a && 'href' in a ? <Link href={a.href} className="btn btn-secondary btn-s" onClick={() => dismissNotice(notice.key)}>{a.label}</Link> : null}
+                    {a && 'href' in a ? <Link href={a.href} className="btn btn-secondary btn-s" onClick={() => { if (a.href === CHECKOUT) track('Go Pro Click', { from: 'read limit' }); dismissNotice(notice.key); }}>{a.label}</Link> : null}
                     {a && 'choose' in a ? <button type="button" className="btn btn-secondary btn-s" onClick={() => { dismissNotice(notice.key); fire(SHELL_EVENTS.upload); }}>{a.label}</button> : null}
                     <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => dismissNotice(notice.key)}><Icon name="x" /></button>
                 </span>
@@ -108,7 +109,7 @@ export function JobRow({ job }: { job: UploadJob }) {
             </div>
             {showPct && bar != null ? <span className={`num ${styles.pct}`}>{pct(bar)}</span> : null}
             {job.phase === 'interrupted' ? <button type="button" className="btn btn-secondary btn-s" onClick={() => retry(job.key)}>Try now</button> : null}
-            {job.phase === 'failed' && job.outcome?.upgrade ? <GoProLink className="btn btn-primary btn-s" /> : null}
+            {job.phase === 'failed' && job.outcome?.upgrade ? <GoProLink className="btn btn-primary btn-s" from="read limit" /> : null}
             {job.phase === 'failed' && job.draftId && job.outcome && !job.outcome.upgrade ? <button type="button" className="btn btn-secondary btn-s" onClick={() => { dismiss(job.key); reread(job.draftId!, job.name); }}>Try again</button> : null}
             {(job.phase === 'done' || job.phase === 'failed') && open ? <Link href={open} className="btn btn-secondary btn-s" onClick={() => dismiss(job.key)}>Open</Link> : null}
             <button

@@ -180,16 +180,25 @@ export default function Page() {
           {/* ── Website visits ── */}
           <Section title="Website visits" id="website-visits">
             <P>
-              When you visit this website, we count visits and page views with <strong style={{ color: COLORS.white }}>Vercel
-              Web Analytics</strong>. It sets no cookies and stores nothing on your device. It records the page you
-              opened, the site that linked you here, your browser, operating system, device type and country,
-              and a few actions on the site: joining the waitlist (not your email), clicking a &ldquo;Join the
-              waitlist&rdquo; button, and opening the developer docs or portal. Visitors are told apart by a hash of the request that is discarded after 24 hours; it is not linked
-              to you, and your IP address is not stored.
+              When you visit this website or the PokerCreator.ai studio in your browser (app.pokercreator.ai), we
+              count visits and page views with <strong style={{ color: COLORS.white }}>Vercel Web Analytics</strong>.
+              It sets no cookies and stores nothing on your device. It records the page you opened (without any
+              query string or reel, event or account id in its address), the site that linked you here, your
+              browser, operating system, device type and country.
             </P>
             <P>
-              We use these numbers only to see how many people visit and which pages they read. The legal basis is
-              our legitimate interest in understanding how the site is used (Art. 6(1)(f) GDPR).
+              It also counts a few actions. On this website: clicking a &ldquo;Try it free&rdquo; button, and opening
+              the developer docs or portal. In the studio: creating an account (and whether with email, Apple or
+              Google), reading a hand, exporting a reel, asking for a change, making a drawing or a style kit,
+              scanning a stack, whether each of these worked or hit the Free plan&rsquo;s limit, clicking
+              &ldquo;Go Pro&rdquo; (and where), starting checkout (the plan, and whether with a free trial) and
+              subscribing. These counts never include your name, email, account id, clips, hands or reels.
+            </P>
+            <P>
+              Visitors are told apart by a hash of the request that is discarded after 24 hours; it is not linked
+              to you or your account, and your IP address is not stored. We use these numbers only to see how many
+              people visit, which pages they read and which parts of the studio they use. The legal basis is our
+              legitimate interest in understanding how the site and the studio are used (Art. 6(1)(f) GDPR).
             </P>
           </Section>
 
@@ -324,7 +333,7 @@ export default function Page() {
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Vercel</strong> (website hosting &amp; visit statistics)
-                — serves this website and counts visits without cookies (see Website visits). Privacy policy:{" "}
+                — serves this website and the web studio, and counts visits without cookies (see Website visits). Privacy policy:{" "}
                 <a href="https://vercel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">vercel.com/legal/privacy-policy</a>
               </>,
             ]} />

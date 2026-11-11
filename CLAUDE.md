@@ -30,9 +30,11 @@ own `package.json` and deploys separately.
 `apps/backend/` is the only one with heavy dependencies (sharp, Roboflow, the AI
 SDK). `apps/landing/`, `apps/portal/` and `apps/web/` carry nothing beyond Next and Supabase —
 keep it that way; the split exists so the marketing site does not drag an image
-stack behind it. The one exception is `@vercel/analytics` in `apps/landing/`
-(visitor counts, no dependencies of its own; disclosed under "Website visits" in
-the privacy policy).
+stack behind it. The one exception is `@vercel/analytics` in `apps/landing/` and
+`apps/web/` (visitor counts and custom events, no dependencies of its own;
+disclosed under "Website visits" in the privacy policy, which lists every
+studio event, so add new ones there). The studio's events are one typed list in
+`apps/web/src/lib/analytics.ts`.
 
 ## Two Supabase projects — the thing that bites
 

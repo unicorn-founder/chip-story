@@ -18,6 +18,7 @@ import { getViewer, getViewerPlan } from '@/lib/session';
 import { daysUntil, type Plan } from '@/lib/subscription';
 import { Icon } from '@/components/ui/Icon';
 import { FlowHeader } from '@/components/auth/FlowHeader';
+import { TrackSubscribed } from './TrackSubscribed';
 import s from './welcome.module.css';
 
 export const metadata: Metadata = { title: 'Welcome to Pro' };
@@ -47,6 +48,7 @@ export default async function WelcomePage() {
     return (
         <div className={s.page}>
             <FlowHeader current={4} email={viewer.email} />
+            {plan?.status === 'active' ? <TrackSubscribed plan={plan.period ?? 'other'} trial={plan.trial} /> : null}
             <main className={s.main}>
                 <span className={s.burst}><Icon name="sparkles" /></span>
                 <span className="overline" style={{ marginTop: 6 }}>{copy.overline}</span>

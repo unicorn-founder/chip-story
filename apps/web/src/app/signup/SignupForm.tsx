@@ -16,6 +16,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/browser';
 import { rememberNextPath } from '@/lib/next-cookie';
+import { track } from '@/lib/analytics';
 import { Banner } from '@/components/ui/primitives';
 import { FormHead } from '@/components/auth/AuthSplit';
 import { Field, describedBy } from '@/components/auth/Field';
@@ -63,6 +64,8 @@ export function SignupForm({ next, initialError }: { next: string; initialError:
                 router.push(`/auth/check-email?email=${encodeURIComponent(address)}`);
                 return;
             } else {
+                // Signed in already (confirmation off): /auth/callback never sees this one.
+                track('Sign Up', { method: 'email' });
                 router.replace(next);
                 router.refresh();
                 return;

@@ -22,6 +22,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import Link from 'next/link';
+import { track } from '@/lib/analytics';
 import { CHECKOUT } from '@/components/ui/Upgrade';
 import { Icon } from '@/components/ui/Icon';
 import type { Kit } from '@/lib/data/profile';
@@ -235,7 +236,7 @@ function KitTab({ doc, kits, kit, density, style, disabled, pro, onDoc, onBegin,
             </div>
             {pro
                 ? <Link href="/brand" className={`link ${card.createStyle}`}><Icon name="plus" />Make a new kit in Brand kit</Link>
-                : <Link href={CHECKOUT} className={`link ${card.createStyle}`}><Icon name="lock" />New style kits come with Pro</Link>}
+                : <Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'style panel' })} className={`link ${card.createStyle}`}><Icon name="lock" />New style kits come with Pro</Link>}
             {missing ? <p className={styles.warnLine}><Icon name="alert" />This reel’s kit isn’t in your kits any more. Pick another, or No kit.</p> : null}
 
             {kit ? (
