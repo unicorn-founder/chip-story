@@ -76,5 +76,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
     // Everything except Next internals and static assets.
-    matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|ico|webp)$).*)'],
+    // The built-in music and sounds (/audio) are public files: the backend's MP4
+    // export fetches them signed out, and a redirect to /login came back as the sound.
+    matcher: ['/((?!_next/static|_next/image|favicon.ico|audio/|.*\\.(?:png|jpg|jpeg|svg|ico|webp|m4a|mp3|wav)$).*)'],
 };

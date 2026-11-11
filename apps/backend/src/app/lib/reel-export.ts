@@ -36,6 +36,8 @@ export const MAX_SECONDS = 180;
 const WEB_ORIGIN = (process.env.WEB_ORIGIN ?? 'https://app.pokercreator.ai').replace(/\/+$/, '');
 
 export type ExportStage = 'prepare' | 'encode' | 'save';
+/** Where a render is, for the route's heartbeat: a render killed outright (out of memory, out of time) can't say so itself. */
+export interface ExportStatus { step: string; frame: number; frames: number }
 export class ExportRefused extends Error {}
 /** A step of the render that failed, named, so the dialog and the logs say which (`step: detail`). */
 export class ExportFailed extends Error {
@@ -112,8 +114,10 @@ export function ourUrl(src: string): string | null {
 }
 
 async function download(url: string, to: string, signal: AbortSignal): Promise<string> {
-    const res = await fetch(url, { signal });
+    // No redirects: a signed-out page that bounces to /login would otherwise come back as the file.
+    const res = await fetch(url, { signal, redirect: 'manual' });
     if (!res.ok) throw new Error(`${res.status} for ${url.split('?')[0]}`);
+    if (/text\/html/i.test(res.headers.get('content-type') ?? '')) throw new Error(`a web page, not a file, at ${url.split('?')[0]}`);
     await writeFile(to, Buffer.from(await res.arrayBuffer()));
     return to;
 }
@@ -144,7 +148,7 @@ class FrameReader {
         this.canvas = c;
         this.ctx = c.getContext('2d');
         this.proc = spawn(bin, [
-            '-v', 'error', ...(loop ? ['-stream_loop', '-1'] : []), '-i', file, '-an',
+            '-v', 'error', '-threads', '2', ...(loop ? ['-stream_loop', '-1'] : []), '-i', file, '-an',
             '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`,
             '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
         ], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -244,11 +248,12 @@ provideClipSource((uri) => {
  * replacing an earlier export in either format. `onStage` and `onProgress`
  * (0–1 over the frames) say how far it is; `signal` stops it.
  */
-export async function exportReel(o: ExportInput, onStage: (s: ExportStage) => void, onProgress: (f: number) => void, signal: AbortSignal): Promise<{ path: string; seconds: number; bytes: number }> {
+export async function exportReel(o: ExportInput, onStage: (s: ExportStage) => void, onProgress: (f: number) => void, signal: AbortSignal, status?: ExportStatus): Promise<{ path: string; seconds: number; bytes: number }> {
     const dir = await mkdtemp(join(tmpdir(), 'reel-'));
     try {
-        const { file, seconds } = await renderReel(o, dir, onStage, onProgress, signal);
+        const { file, seconds } = await renderReel(o, dir, onStage, onProgress, signal, status);
         onStage('save');
+        if (status) status.step = 'upload';
         const body = await readFile(file);
         const path = `${o.userId}/${o.reelId}.mp4`;
         const storage = getSupabaseAdmin().storage.from('reel-exports');
@@ -263,8 +268,9 @@ export async function exportReel(o: ExportInput, onStage: (s: ExportStage) => vo
 }
 
 /** Renders the reel to `dir`/reel.mp4, using `dir` for the files it downloads; the file and how long the reel runs. */
-export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir: string, onStage: (s: ExportStage) => void, onProgress: (f: number) => void, signal: AbortSignal): Promise<{ file: string; seconds: number }> {
+export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir: string, onStage: (s: ExportStage) => void, onProgress: (f: number) => void, signal: AbortSignal, status: ExportStatus = { step: '', frame: 0, frames: 0 }): Promise<{ file: string; seconds: number }> {
     onStage('prepare');
+    status.step = 'ffmpeg check';
     registerFonts();
     const bin = await ffmpegBin();
     const procs: (ChildProcess | FrameReader)[] = [];
@@ -279,6 +285,7 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             const url = ourUrl(o.clipUrl);
             if (!url) throw new ExportRefused('The clip has to be one of ours.');
             clipFile = await download(url, join(dir, 'clip'), signal);
+            status.step = 'clip probe';
             clipInfo = await probe(bin, clipFile);
             if (clipInfo.seconds == null && !o.draft.clipDuration) throw new ExportFailed('clip unreadable', 'ffmpeg found no duration in it');
         }
@@ -303,8 +310,9 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             await Promise.all(cardAudio(design).map(async (c, i) => {
                 const url = ourUrl(c.src);
                 if (!url) return;
-                const file = await download(url, join(dir, `cue-${i}`), signal).catch(() => null);
-                if (file) cues.push({ file, at: c.at, until: c.until, volume: c.volume, fadeOut: c.fadeOut });
+                const file = await download(url, join(dir, `cue-${i}`), signal).catch((e: unknown) => { console.warn('[reel-export] sound left out:', String(e)); return null; });
+                // One ffmpeg can't read would stop the whole encode; it's left out instead.
+                if (file && (await probe(bin, file)).audio) cues.push({ file, at: c.at, until: c.until, volume: c.volume, fadeOut: c.fadeOut });
             }));
         }
         const bgUrl = design?.bg.video?.uri ? ourUrl(design.bg.video.uri) : null;
@@ -322,7 +330,8 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             ...(clipAudio ? ['-i', clipFile!] : []),
             ...cues.flatMap((c) => ['-i', c.file]),
             ...(sound.parts ? ['-filter_complex', sound.graph, '-map', '0:v', '-map', '[aout]', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] : ['-map', '0:v']),
-            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+            // Two threads and a short lookahead: a function has a couple of CPUs, and each thread holds frames in memory.
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-threads', '2', '-x264-params', 'rc-lookahead=10',
             '-t', total.toFixed(3), '-movflags', '+faststart', outFile,
         ], { stdio: ['pipe', 'ignore', 'pipe'] });
         procs.push(enc);
@@ -330,7 +339,8 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
         enc.stderr!.on('data', (d) => { encErr += d; });
         // Without a listener a failed start would take the whole function down, and the stream would just stop.
         enc.on('error', (e) => { encErr += `\n${e}`; });
-        const encoded = new Promise<number | null>((resolve) => enc.on('close', resolve));
+        let exited: number | null | undefined;
+        const encoded = new Promise<number | null>((resolve) => enc.on('close', (code) => { exited = code; resolve(code); }));
         enc.stdin!.on('error', () => { /* the encoder stopped; its exit code says why */ });
 
         const video = clipFile ? new FrameReader(bin, clipFile, false) : null;
@@ -338,11 +348,15 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
         const canvas = createCanvas(W, H);
         const ctx = canvas.getContext('2d');
         const frames = Math.round(total * FPS);
+        status.frames = frames;
+        status.step = 'first frame';
         onStage('encode');
         let bg: FrameReader | null = null;
         let reported = -1;
         for (let i = 0; i < frames; i++) {
             if (signal.aborted) throw new Error('Cancelled');
+            status.frame = i;
+            if (i === 1) status.step = 'frames';
             const t = i / FPS;
             if (video && t < clip) {
                 await video.showFrame(i);
@@ -355,11 +369,14 @@ export async function renderReel(o: Omit<ExportInput, 'userId' | 'reelId'>, dir:
             }
             drawFrame(ctx as unknown as CanvasRenderingContext2D, { draft: o.draft, profile: o.profile, t, video: (video?.canvas ?? null) as unknown as HTMLVideoElement | null, scale: 1, duration: clip });
             // A copy: the canvas's own pixels change with the next frame, maybe before this one is written.
-            if (!enc.stdin!.write(Buffer.from(canvas.data()))) await new Promise((r) => enc.stdin!.once('drain', r));
+            if (exited !== undefined) throw new ExportFailed('encode', `exit ${exited}: ${encErr}`);
+            // Waits for the encoder to take more — or to have stopped, which a bare 'drain' would wait for forever.
+            if (!enc.stdin!.write(Buffer.from(canvas.data()))) await Promise.race([new Promise((r) => enc.stdin!.once('drain', r)), encoded]);
             const pct = Math.floor((i / frames) * 100);
             if (pct !== reported) { reported = pct; onProgress(i / frames); }
         }
         enc.stdin!.end();
+        status.step = 'finishing the file';
         const code = await encoded;
         if (signal.aborted) throw new Error('Cancelled');
         if (code !== 0) throw new ExportFailed('encode', `exit ${code}: ${encErr}`);

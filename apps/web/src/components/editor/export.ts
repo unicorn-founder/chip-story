@@ -348,6 +348,9 @@ export async function probeSound(src: string): Promise<boolean | null> {
 
 // ── On the server ─────────────────────────────────────────────────────
 
+/** The server's heartbeat: the step, the frame, seconds in, its memory and the machine's, in MB. */
+interface Beat { step: string; frame: number; frames: number; s: number; mb: number; machine: number | null }
+
 export interface ServerJob {
     /** Where the backend stored the MP4 in reel-exports. */
     done: Promise<{ path: string }>;
@@ -381,6 +384,8 @@ export function renderOnServer(o: {
         }
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let rest = '';
+        /** The server's last heartbeat: when it's killed outright (out of memory or time) this is all that says where. */
+        let beat: Beat | null = null;
         for (;;) {
             const { value, done: end } = await reader.read().catch((e: unknown) => { throw abort.signal.aborted ? new Cancelled() : e; });
             if (end) break;
@@ -389,14 +394,17 @@ export function renderOnServer(o: {
             rest = lines.pop() ?? '';
             for (const line of lines) {
                 if (!line.trim()) continue;
-                const m = JSON.parse(line) as { stage?: 'prepare' | 'encode' | 'save'; progress?: number; done?: boolean; path?: string; error?: string };
+                const m = JSON.parse(line) as { stage?: 'prepare' | 'encode' | 'save'; progress?: number; done?: boolean; path?: string; error?: string; beat?: Beat };
                 if (m.error) throw new Error(m.error);
+                if (m.beat) { beat = m.beat; continue; }
                 if (m.stage) o.onStage(m.stage);
                 if (typeof m.progress === 'number') o.onProgress(m.progress);
                 if (m.done && m.path) return { path: m.path };
             }
         }
-        throw abort.signal.aborted ? new Cancelled() : new Error('The render stopped before it finished.');
+        if (abort.signal.aborted) throw new Cancelled();
+        const where = beat ? ` (the server went quiet after ${beat.s} s at ${beat.step}, frame ${beat.frame} of ${beat.frames}, ${beat.mb} MB${beat.machine != null ? ` · ${beat.machine} MB in all` : ''})` : '';
+        throw new Error(`The render stopped before it finished${where}.`);
     })();
     return { done, cancel: () => abort.abort() };
 }

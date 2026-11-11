@@ -5,6 +5,8 @@
 //   POST { reelId, draft, profile, clipUrl }  →  NDJSON, one line each:
 //     { stage: 'prepare' | 'encode' | 'save' }
 //     { progress: 0.42 }                       while encoding
+//     { beat: { step, frame, frames, s, mb } } every second: if the function
+//                                              is killed outright, the last one says where
 //     { done: true, path, seconds, bytes }     stored in reel-exports
 //     { error }                                and the stream ends
 //
@@ -17,14 +19,25 @@
 // Auth: the app's Supabase session, or the eval secret with x-user-id.
 
 import { NextRequest } from 'next/server';
+import { readFileSync } from 'node:fs';
 import { requestUser } from '@/app/lib/user-auth';
-import { ExportFailed, ExportRefused, exportReel, type ExportInput } from '@/app/lib/reel-export';
+import { ExportFailed, ExportRefused, exportReel, type ExportInput, type ExportStatus } from '@/app/lib/reel-export';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 const MAX_BODY = 400_000;
+
+/** Memory in use on the machine, ffmpeg's included, in MB (Linux only; null elsewhere). */
+function machineMb(): number | null {
+    try {
+        const m = readFileSync('/proc/meminfo', 'utf8');
+        const kb = (k: string) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(m)?.[1] ?? NaN);
+        const used = kb('MemTotal') - kb('MemAvailable');
+        return Number.isFinite(used) ? Math.round(used / 1024) : null;
+    } catch { return null; }
+}
 
 export async function POST(req: NextRequest) {
     const userId = await requestUser(req);
@@ -43,12 +56,16 @@ export async function POST(req: NextRequest) {
         async start(controller) {
             let open = true;
             const send = (o: object) => { if (open) { try { controller.enqueue(enc.encode(`${JSON.stringify(o)}\n`)); } catch { open = false; } } };
+            const status: ExportStatus = { step: 'start', frame: 0, frames: 0 };
+            const began = Date.now();
+            const beat = setInterval(() => send({ beat: { ...status, s: Math.round((Date.now() - began) / 1000), mb: Math.round(process.memoryUsage().rss / 1048576), machine: machineMb() } }), 1000);
             try {
                 const out = await exportReel(
                     { userId, reelId, draft, profile, clipUrl },
                     (stage) => send({ stage }),
                     (progress) => send({ progress: Math.round(progress * 1000) / 1000 }),
                     req.signal,
+                    status,
                 );
                 send({ done: true, ...out });
             } catch (e) {
@@ -56,6 +73,7 @@ export async function POST(req: NextRequest) {
                 // A named step goes back too, so a report says what broke without the logs (it carries no secrets: ffmpeg's last words and a /tmp path at most).
                 send({ error: e instanceof ExportRefused ? e.message : `The render stopped (${e instanceof ExportFailed ? e.message : e instanceof Error ? e.message.slice(0, 160) : 'unknown'}). Try again in a moment.` });
             } finally {
+                clearInterval(beat);
                 open = false;
                 try { controller.close(); } catch { /* already closed */ }
             }
