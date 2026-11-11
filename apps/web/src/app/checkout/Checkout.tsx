@@ -22,8 +22,8 @@ export interface CheckoutDates {
 }
 
 const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: string }> = {
-    yearly: { label: 'Yearly', price: '$79.99', per: 'per year', unit: 'year' },
-    monthly: { label: 'Monthly', price: '$9.99', per: 'per month', unit: 'month' },
+    yearly: { label: 'Yearly', price: '$99.99', per: 'per year', unit: 'year' },
+    monthly: { label: 'Monthly', price: '$12.99', per: 'per month', unit: 'month' },
 };
 
 // What Pro adds over the Free plan (one reel to try, with the watermark) first, then the rest of the studio.
@@ -63,7 +63,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
     const trial = plan === 'yearly' ? trialDays : null;
     const week = trial === 7;
     const sub: Record<PlanId, string> = {
-        yearly: trialDays ? `$6.67 a month · first ${days(trialDays)} free` : '$6.67 a month, billed once a year',
+        yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
         monthly: 'Billed every month · cancel any time',
     };
 
@@ -90,7 +90,7 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                             <span className="grow stack gap-4">
                                 <span className="row gap-8">
                                     <span className={s.planName}>{PLANS[id].label}</span>
-                                    {id === 'yearly' ? <span className="badge solid">Save 33%</span> : null}
+                                    {id === 'yearly' ? <span className="badge solid">Save 36%</span> : null}
                                 </span>
                                 <span className="body-s">{sub[id]}</span>
                             </span>
