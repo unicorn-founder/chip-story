@@ -4,8 +4,9 @@
 //
 // Settings → Notifications: what we tell the creator about, by email and on
 // the phone, saved to creator_profiles.notify as { kind: { email, phone } }.
-// A kind with nothing saved uses its default below. Trial and billing
-// reminders are always on, so a charge never surprises anyone; Posting results
+// A kind with nothing saved uses its default below. Trial and billing emails
+// (receipts, renewals, payment problems, sent by RevenueCat for web purchases)
+// are always on and can't be turned off; Posting results
 // only exists once reels can be posted directly (the directPosting flag).
 
 import { useState } from 'react';
@@ -19,7 +20,7 @@ const KINDS = [
     { id: 'ready', title: 'Your reel is ready', detail: 'When a render or a read finishes', fallback: { email: true, phone: true } },
     { id: 'check', title: 'A card needs a check', detail: 'When the read wasn’t sure', fallback: { email: true, phone: true } },
     { id: 'posting', title: 'Posting results', detail: 'Sent, posted, or a platform said no', fallback: { email: false, phone: true } },
-    { id: 'billing', title: 'Trial and billing', detail: 'Reminders before you’re charged · always on, so a charge never surprises you', fallback: { email: true, phone: true }, locked: true },
+    { id: 'billing', title: 'Trial and billing', detail: 'Receipts, renewals and payment problems, by email · always on', fallback: { email: true, phone: true }, locked: true },
     { id: 'tips', title: 'Tips and product news', detail: 'Now and then, never more than monthly', fallback: { email: false, phone: false } },
 ];
 

@@ -18,8 +18,6 @@ export interface CheckoutDates {
     /** When the trial ends and the first charge happens, e.g. "Nov 17, 2026". */
     trialEnd: string;
     trialEndShort: string;
-    /** Two days before, when the reminder goes out. */
-    remindShort: string;
     renew: Record<PlanId, string>;
 }
 
@@ -123,15 +121,15 @@ export function Checkout({ trialDays, trialUsed, links, dates }: {
                         </li>
                         <li>
                             <span className={s.tlDot} data-on />
-                            <span className="overline muted">{dates.remindShort}</span>
-                            <strong>We remind you</strong>
-                            <span className="body-s">An email two days before</span>
+                            <span className="overline muted">Until {dates.trialEndShort}</span>
+                            <strong>Cancel any time</strong>
+                            <span className="body-s">In Settings, and you pay nothing</span>
                         </li>
                         <li>
                             <span className={s.tlDot} />
                             <span className="overline muted">{dates.trialEndShort}</span>
                             <strong>You’re billed {p.price}</strong>
-                            <span className="body-s">Cancel before then: $0</span>
+                            <span className="body-s">Unless you cancelled before</span>
                         </li>
                     </ol>
                 ) : null}

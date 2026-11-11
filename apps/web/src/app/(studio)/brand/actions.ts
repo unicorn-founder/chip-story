@@ -80,7 +80,7 @@ export async function saveProfile(patch: ProfilePatch): Promise<SaveResult> {
             const v = patch.notify?.[kind];
             if (v) notify[kind] = { email: !!v.email, phone: !!v.phone };
         }
-        // Trial and billing reminders can't be turned off.
+        // Trial and billing emails can't be turned off.
         notify.billing = { email: true, phone: true };
         row.notify = notify;
     }

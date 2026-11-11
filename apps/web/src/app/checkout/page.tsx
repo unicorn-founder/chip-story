@@ -32,12 +32,11 @@ function datesFrom(trial: number | null): CheckoutDates {
     const now = new Date();
     const day = 86_400_000;
     const trialEnd = new Date(now.getTime() + (trial ?? 0) * day);
-    const remind = new Date(trialEnd.getTime() - 2 * day);
     const inYear = new Date(now);
     inYear.setFullYear(now.getFullYear() + 1);
     const inMonth = new Date(now);
     inMonth.setMonth(now.getMonth() + 1);
-    return { trialEnd: fmt(trialEnd), trialEndShort: fmt(trialEnd, false), remindShort: fmt(remind, false), renew: { yearly: fmt(inYear), monthly: fmt(inMonth) } };
+    return { trialEnd: fmt(trialEnd), trialEndShort: fmt(trialEnd, false), renew: { yearly: fmt(inYear), monthly: fmt(inMonth) } };
 }
 
 export default async function CheckoutPage({ searchParams }: PageProps<'/checkout'>) {
