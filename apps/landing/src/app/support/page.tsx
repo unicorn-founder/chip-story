@@ -1,7 +1,10 @@
 "use client"
 
-import { useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { SiteFooter, SiteNav } from "../../components/chrome";
+import { sendSupportMessage, type SupportState } from "./actions";
+
+const initial: SupportState = { status: "idle", message: "" };
 
 // The site tokens (globals.css), so these pages follow light and dark mode.
 const COLORS = {
@@ -90,7 +93,7 @@ export default function SupportPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [state, send, pending] = useActionState(sendSupportMessage, initial);
 
   const faqs = [
     {
@@ -245,8 +248,9 @@ export default function SupportPage() {
             Can't find what you're looking for? Send us a message.
           </p>
 
-          {submitted ? (
+          {state.status === "sent" ? (
             <div
+              role="status"
               style={{
                 padding: "20px 24px",
                 borderRadius: 12,
@@ -257,13 +261,27 @@ export default function SupportPage() {
                 fontSize: "0.95rem",
               }}
             >
-              Message sent! We'll get back to you within 24 hours.
+              {state.message}
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            // Submitted by hand rather than through `action`, so a failed send
+            // does not reset the form and throw away what was typed.
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                startTransition(() => send(data));
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 14 }}
+            >
               <div style={{ display: "flex", gap: 14 }}>
                 <input
                   type="text"
+                  name="name"
+                  aria-label="Your name"
+                  autoComplete="name"
+                  required
+                  maxLength={200}
                   placeholder="Your name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -277,6 +295,11 @@ export default function SupportPage() {
                 />
                 <input
                   type="email"
+                  name="email"
+                  aria-label="Your email"
+                  autoComplete="email"
+                  required
+                  maxLength={320}
                   placeholder="Your email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -290,6 +313,10 @@ export default function SupportPage() {
                 />
               </div>
               <textarea
+                name="message"
+                aria-label="Your message"
+                required
+                maxLength={5000}
                 placeholder="Describe your issue or question..."
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
@@ -306,12 +333,22 @@ export default function SupportPage() {
                   minHeight: 120,
                 }}
               />
+              {/* A field people can't see: only bots fill it in. */}
+              <input
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                style={{ position: "absolute", left: -9999, width: 1, height: 1, opacity: 0 }}
+              />
+              {state.status === "error" && (
+                <p role="alert" style={{ fontSize: "0.875rem", color: "#d93a2b" }}>
+                  {state.message}
+                </p>
+              )}
               <button
-                onClick={() => {
-                  if (name && email.includes("@") && message) {
-                    setSubmitted(true);
-                  }
-                }}
+                type="submit"
+                disabled={pending}
                 style={{
                   padding: "14px 32px",
                   borderRadius: 50,
@@ -320,16 +357,17 @@ export default function SupportPage() {
                   color: "var(--on-accent)",
                   fontWeight: 600,
                   fontSize: "0.95rem",
-                  cursor: "pointer",
+                  cursor: pending ? "default" : "pointer",
+                  opacity: pending ? 0.7 : 1,
                   fontFamily: "inherit",
                   boxShadow: `0 4px 24px ${COLORS.greenGlow}`,
                   alignSelf: "flex-start",
                   transition: "transform 0.3s",
                 }}
               >
-                Send Message
+                {pending ? "Sending…" : "Send Message"}
               </button>
-            </div>
+            </form>
           )}
         </div>
 

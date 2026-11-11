@@ -193,6 +193,20 @@ export default function Page() {
             </P>
           </Section>
 
+          {/* ── Support messages ── */}
+          <Section title="Support messages" id="support-messages">
+            <P>
+              If you send us a message with the form on the support page, we store your <strong style={{ color: COLORS.white }}>name,
+              email address</strong>, your message and when you sent it. We use them only to answer you and to handle
+              any follow-up, and we don&apos;t share or sell them.
+            </P>
+            <P>
+              The legal basis is our legitimate interest in answering your request (Art. 6(1)(f) GDPR). Messages are
+              stored in Supabase (see Section 6). We keep a message only as long as we need it to deal with your
+              request; you can ask us to delete it sooner by emailing the address below.
+            </P>
+          </Section>
+
           {/* ── 3. Why We Collect Your Data ── */}
           <Section title="3. Why We Collect Your Data">
             <UL items={[
