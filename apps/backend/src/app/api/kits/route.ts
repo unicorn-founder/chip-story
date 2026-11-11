@@ -15,6 +15,7 @@
 import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { requestUser } from '@/app/lib/user-auth';
+import { planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 import { buildKit } from '@/app/lib/kits/build';
 import { pushToUser } from '@/app/lib/push';
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
     if (prompt.length < 3) return Response.json({ error: 'Describe the look you want.' }, { status: 400 });
     if (prompt.length > MAX_PROMPT) return Response.json({ error: `Keep it under ${MAX_PROMPT} characters.` }, { status: 400 });
 
-    const use = await takeUsage(userId, 'style');
+    const use = await takeUsage(userId, 'style', await planOf(req, userId));
     if (!use.ok) return limitResponse(use, 'new styles this month');
 
     const { data, error } = await getSupabaseAdmin().from('reel_kits').insert({

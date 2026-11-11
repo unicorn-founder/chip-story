@@ -31,7 +31,9 @@
 //
 // A signed-in user's read is recorded in ai_usage (kind 'reel') as it starts
 // and its gateway cost filled in when it ends, failed reads included; a 429
-// only if LIMIT_REELS_PER_MONTH sets a limit. Eval-key reads aren't recorded.
+// once the plan's limit is reached (app/lib/usage.ts: Free gets FREE_READS per
+// account; Pro none unless LIMIT_REELS_PER_MONTH sets one). Eval-key reads
+// aren't recorded.
 
 import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
@@ -39,6 +41,7 @@ import { evalAuthed } from '@/app/lib/eval-auth';
 import { newReadUsage, readRunout } from '@/app/lib/runout/read-runout';
 import { runoutMulti, CardCode } from '@/app/lib/runout/equity';
 import { pushToUser } from '@/app/lib/push';
+import { planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 
 export const runtime = 'nodejs';
@@ -144,7 +147,7 @@ export async function POST(req: NextRequest) {
     const lang: PushLang = PUSH_LANGS.includes(body.lang) ? body.lang : 'en';
 
     // Bookkeeping never stops a read: if usage can't be recorded, it's logged and the read goes ahead.
-    const use = userId ? await takeUsage(userId, 'reel').catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
+    const use = userId ? await takeUsage(userId, 'reel', await planOf(req, userId)).catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
     if (use && !use.ok) return limitResponse(use, 'hand reels this month');
     const usage = newReadUsage();
 

@@ -30,3 +30,26 @@ the sound, and the file goes to `reel-exports`. The renderer in
 edit the web files, then run `npm run sync:renderer` here (`npm run check:renderer`
 fails if the copy is stale). The native binaries and fonts reach the function only
 through `outputFileTracingIncludes` in `next.config.ts`.
+
+## Plans and usage limits
+
+Every AI route and the MP4 export take a use from `ai_usage` (`src/app/lib/usage.ts`)
+against the caller's plan (`src/app/lib/plan.ts`). The web studio's server proxy
+sends `x-pc-client: web`; anything without it is the phone. Pro is a paid
+RevenueCat subscription on either client; on the phone the `chips_story_pro`
+entitlement from any source (the free launch grant included) is Pro too.
+Everyone else is Free: 2 hand reads and 1 export per account ever (watermarked),
+15 Ask messages a day, 2 drawings ever, no new styles. A free user's 429 carries
+`upgrade: true`; `POST /api/usage` returns the plan and what's left.
+
+Env vars:
+
+- `REVENUECAT_SECRET_API_KEY` — **required in production**: a RevenueCat v1 secret
+  key (same as apps/web). Without it, or when RevenueCat is down, everyone is Pro
+  (with a warning in the logs), so a missing key silently lifts the free limits.
+- `FREE_READS` (2), `FREE_EXPORTS` (1), `FREE_ASKS_PER_DAY` (15), `FREE_DRAWINGS`
+  (2), `FREE_STYLES` (0) — the Free limits.
+- `LIMIT_STYLES_PER_MONTH` (3), `LIMIT_DRAWINGS_PER_MONTH` (30), `LIMIT_ASKS_PER_DAY`
+  (200), `LIMIT_REELS_PER_MONTH` (none) — the Pro limits; exports are unlimited.
+
+The `export` kind needs `supabase/app/migrations/20261111150000_ai_usage_export_kind.sql`.

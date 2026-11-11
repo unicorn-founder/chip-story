@@ -16,11 +16,19 @@
 // web app records the stored path on the draft itself (markExported).
 // Closing the request stops the render.
 //
+// Before it starts the render takes one `export` use for the caller's plan and
+// client (app/lib/usage.ts, app/lib/plan.ts): out of free exports, it answers a
+// 429 JSON with `upgrade: true` instead of the stream. A free user's reel always
+// carries the watermark, whatever the draft says. A render that fails or is
+// stopped gives its use back.
+//
 // Auth: the app's Supabase session, or the eval secret with x-user-id.
 
 import { NextRequest } from 'next/server';
 import { readFileSync } from 'node:fs';
 import { requestUser } from '@/app/lib/user-auth';
+import { planOf } from '@/app/lib/plan';
+import { limitResponse, refundUsage, takeUsage } from '@/app/lib/usage';
 import { ExportFailed, ExportRefused, exportReel, type ExportInput, type ExportStatus } from '@/app/lib/reel-export';
 
 export const runtime = 'nodejs';
@@ -51,6 +59,12 @@ export async function POST(req: NextRequest) {
     if (!draft?.doc || !Array.isArray(draft.doc.layers) || !profile) return Response.json({ error: 'draft and profile are required.' }, { status: 400 });
     const clipUrl = typeof body.clipUrl === 'string' ? body.clipUrl : null;
 
+    const plan = await planOf(req, userId);
+    // Bookkeeping never stops an export: if usage can't be recorded, it's logged and the render goes ahead (watermarked when free).
+    const use = await takeUsage(userId, 'export', plan).catch((e) => { console.error('[reel/render] could not record usage', e); return null; });
+    if (use && !use.ok) return limitResponse(use, 'exports');
+    if (plan === 'free') draft.doc.watermark = true;
+
     const enc = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -70,6 +84,8 @@ export async function POST(req: NextRequest) {
                 send({ done: true, ...out });
             } catch (e) {
                 if (!req.signal.aborted) console.error('[reel/render]', e);
+                // A reel that never got made doesn't use up an export.
+                if (use?.ok) await refundUsage(use.id);
                 // A named step goes back too, so a report says what broke without the logs (it carries no secrets: ffmpeg's last words and a /tmp path at most).
                 send({ error: e instanceof ExportRefused ? e.message : `The render stopped (${e instanceof ExportFailed ? e.message : e instanceof Error ? e.message.slice(0, 160) : 'unknown'}). Try again in a moment.` });
             } finally {
