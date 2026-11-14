@@ -2,7 +2,7 @@
 //
 // First run for a signed-out user. The root layout routes here whenever there
 // is no session and no subscription; this screen hands over itself, to the
-// paywall at the end of the flow (sign-up on TestFlight, which skips it) or to
+// paywall at the end of the flow or to
 // sign-in (returning players, from Welcome).
 //
 // The flow is Figma "Onboarding v4 — Poker Creator AI", the TestFlight beta cut:
@@ -41,7 +41,6 @@ import { colorsName } from '@/lib/photo-colors';
 import { requestReminderPermission } from '@/services/trial';
 import { analytics } from '@/services/mixpanel';
 import { purchasesAvailable } from '@/services/purchases';
-import { isTestFlight } from '@/modules/testflight';
 import { t as i18n } from '@/lib/i18n';
 
 const copy = i18n.account.onboarding;
@@ -179,9 +178,8 @@ function OnboardingScreen() {
         void saveOnboardingAnswers(answers);
         void analytics.track('onboarding_completed', { blockers: answers.blockers, games: answers.games, platform: answers.platform, has_handle: !!answers.handle });
         markFreshFromOnboarding();
-        // Without a RevenueCat key (development) there is no paywall to show,
-        // and TestFlight builds skip it.
-        router.push(purchasesAvailable && !isTestFlight ? '/paywall' : { pathname: '/login', params: { mode: 'signup' } });
+        // Without a RevenueCat key (development) there is no paywall to show.
+        router.push(purchasesAvailable ? '/paywall' : { pathname: '/login', params: { mode: 'signup' } });
     }
 
     const shell = {

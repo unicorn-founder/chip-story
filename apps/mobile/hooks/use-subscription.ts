@@ -3,7 +3,6 @@ import Purchases, { type CustomerInfo } from 'react-native-purchases';
 import {
     hasActiveSubscription, identifyAnonymousPurchaser, identifyPurchaser, purchasesAvailable,
 } from '@/services/purchases';
-import { isTestFlight } from '@/modules/testflight';
 
 export type SubscriptionStatus = 'loading' | 'active' | 'inactive';
 
@@ -24,7 +23,7 @@ export function useSubscription(userId: string | null, authReady: boolean): Subs
     const [state, setState] = useState<{ key: string; status: SubscriptionStatus } | null>(null);
 
     useEffect(() => {
-        if (!authReady || !purchasesAvailable || isTestFlight) return;
+        if (!authReady || !purchasesAvailable) return;
 
         let cancelled = false;
         const apply = (info: CustomerInfo) => {
@@ -50,9 +49,9 @@ export function useSubscription(userId: string | null, authReady: boolean): Subs
     }, [userId, authReady, key]);
 
     if (!authReady) return 'loading';
-    // TestFlight testers get the app without the paywall once signed in; a
-    // signed-out tester still goes through onboarding to sign-up.
-    if (isTestFlight) return userId ? 'active' : 'inactive';
+    // TestFlight gets the paywall like the App Store: App Review installs carry the same
+    // sandbox receipt, so an exception for testers hid the subscriptions from Apple's
+    // reviewers. Testers get Pro as a RevenueCat promotional entitlement instead.
     // No RevenueCat key: development skips the paywall once signed in, but a
     // signed-out user still goes through onboarding.
     if (!purchasesAvailable) return userId && __DEV__ ? 'active' : 'inactive';
