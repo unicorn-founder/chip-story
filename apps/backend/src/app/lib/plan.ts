@@ -6,9 +6,9 @@
 //
 // The two clients count it differently. The web studio counts only a
 // subscription someone paid for — the same rule as apps/web/src/lib/subscription.ts.
-// The phone stays free for now: every account gets a lifetime RevenueCat
-// promotional entitlement at sign-up (supabase/app/functions/grant-launch-pro),
-// and the phone honours the entitlement from any source. The web's server-side
+// The phone honours the entitlement from any source, including the lifetime
+// RevenueCat promotional grant accounts made before 2026-11-14 got at sign-up
+// (supabase/app/functions/grant-launch-pro; new accounts no longer get it). The web's server-side
 // proxy says which client it is with `x-pc-client: web`; anything else is the
 // phone.
 //

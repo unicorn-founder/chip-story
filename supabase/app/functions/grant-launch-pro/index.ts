@@ -7,8 +7,9 @@
 // 2026-11-04; this covers everyone who signs up after that.
 //
 // Called by the `grant_launch_pro_on_signup` trigger on auth.users (see the
-// migration of the same name) with `{ "user_id": "<uuid>" }`. Drop that trigger
-// once the products are approved; already-granted users keep Pro.
+// migration of the same name) with `{ "user_id": "<uuid>" }`. Retired on
+// 2026-11-14 (20261114120000_drop_grant_launch_pro_on_signup): nothing calls it
+// now, and already-granted users keep Pro.
 //
 // There is no shared secret. The function only acts on a user that exists and
 // was created in the last 15 minutes, so a caller can do nothing beyond what

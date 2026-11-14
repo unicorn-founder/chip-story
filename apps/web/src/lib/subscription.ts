@@ -8,9 +8,9 @@
 // on the web and in the app".
 //
 // The web counts only a subscription someone paid for (web checkout, App Store
-// or Play). The free lifetime grant every new account gets for the phone while
-// it's free there (supabase/app/functions/grant-launch-pro, a RevenueCat
-// promotional entitlement) does not count: on the web, Pro is paid.
+// or Play). The free lifetime grant accounts made before 2026-11-14 got for the
+// phone (supabase/app/functions/grant-launch-pro, a RevenueCat promotional
+// entitlement) does not count: on the web, Pro is paid.
 //
 // Everyone signed in gets into the studio. Without a paid subscription that's
 // the Free plan ('inactive'): one free export with the watermark, a couple of
