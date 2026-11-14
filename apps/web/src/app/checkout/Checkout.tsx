@@ -31,7 +31,7 @@ export interface CheckoutDates {
 
 const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: string }> = {
     yearly: { label: 'Yearly', price: '$99.99', per: 'per year', unit: 'year' },
-    monthly: { label: 'Monthly', price: '$12.99', per: 'per month', unit: 'month' },
+    monthly: { label: 'Monthly', price: '$14.99', per: 'per month', unit: 'month' },
 };
 
 // What Pro adds over the Free plan (one reel to try, with the watermark) first, then the rest of the studio.
@@ -68,13 +68,12 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
 
     const p = PLANS[plan];
     const href = links[plan];
-    // Only Yearly comes with the free trial, on the web as in the App Store (the
-    // RevenueCat product poker_creator_pro_monthly has none): Monthly is paid today.
-    const trial = plan === 'yearly' ? trialDays : null;
+    // Both plans come with the same free trial, on the web as in the App Store.
+    const trial = trialDays;
     const week = trial === 7;
     const sub: Record<PlanId, string> = {
         yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
-        monthly: 'Billed every month · cancel any time',
+        monthly: trialDays ? `Billed every month · first ${days(trialDays)} free` : 'Billed every month · cancel any time',
     };
 
     const label = trial
@@ -123,7 +122,7 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                             <span className="grow stack gap-4">
                                 <span className="row gap-8">
                                     <span className={s.planName}>{PLANS[id].label}</span>
-                                    {id === 'yearly' ? <span className="badge solid">Save 36%</span> : null}
+                                    {id === 'yearly' ? <span className="badge solid">Save 44%</span> : null}
                                 </span>
                                 <span className="body-s">{sub[id]}</span>
                             </span>

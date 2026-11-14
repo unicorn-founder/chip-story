@@ -23,10 +23,9 @@ import { TrackedLink } from '../components/tracked-link';
 import { SIGN_UP_URL } from '../components/links';
 import styles from './home.module.css';
 
-// The web's prices (RevenueCat Web Billing), where the site's buttons lead; the
-// iPhone app's will be a little higher ($14.99 / $119.99), to cover the App
-// Store's cut. The app is still in App Store review, so the page doesn't quote them.
-const PRO_MONTHLY = '$12.99';
+// Pro's prices, the same on the web (RevenueCat Web Billing, where the site's
+// buttons lead) and in the iPhone app, each with a 7-day free trial.
+const PRO_MONTHLY = '$14.99';
 const PRO_YEARLY = '$99.99';
 const PRO_YEARLY_PER_MONTH = '$8.33';
 
@@ -409,7 +408,7 @@ function Pricing() {
                     <Overline>Pricing</Overline>
                     <h2 className={styles.h2}>One plan. <em>Everything unlocked.</em></h2>
                     <p className={styles.sectionLede}>
-                        PokerCreator.ai Pro is the whole studio. Pay monthly, or yearly and save over a third.
+                        PokerCreator.ai Pro is the whole studio. Try it free for 7 days, then pay monthly, or yearly and save over 40%.
                     </p>
                 </div>
 
@@ -417,7 +416,7 @@ function Pricing() {
                     <article className={`${styles.price} ${styles.reveal}`}>
                         <span className={styles.kicker}>Pro · Monthly</span>
                         <p className={styles.amount}>{PRO_MONTHLY}<span>/ month</span></p>
-                        <p className={styles.priceNote}>Cancel any time.</p>
+                        <p className={styles.priceNote}>7 days free, then cancel any time.</p>
                         <ul className={styles.priceList}>
                             {pro.map(f => <li key={f}>{f}</li>)}
                             <li className={styles.priceSoon}>AI hook and caption ideas <Soon /></li>
@@ -425,9 +424,9 @@ function Pricing() {
                     </article>
 
                     <article className={`${styles.price} ${styles.priceBest} ${styles.reveal}`}>
-                        <span className={styles.kicker}>Pro · Yearly <span className={styles.badge}>Save 36%</span></span>
+                        <span className={styles.kicker}>Pro · Yearly <span className={styles.badge}>Save 44%</span></span>
                         <p className={styles.amount}>{PRO_YEARLY}<span>/ year</span></p>
-                        <p className={styles.priceNote}>{PRO_YEARLY_PER_MONTH} a month, billed once a year.</p>
+                        <p className={styles.priceNote}>7 days free, then {PRO_YEARLY_PER_MONTH} a month, billed once a year.</p>
                         <ul className={styles.priceList}>
                             {pro.map(f => <li key={f}>{f}</li>)}
                             <li className={styles.priceSoon}>AI hook and caption ideas <Soon /></li>
@@ -452,7 +451,7 @@ function Faq() {
     const faqs = [
         ['Who is PokerCreator.ai for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
         ['Do I need editing skills?', 'No. You capture, check the hand and pick the story. The formats are designed for you; making it yours is optional.'],
-        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included. The iPhone app is in review with Apple and comes later.`],
+        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included and a 7-day free trial on both. The iPhone app is in review with Apple and comes later.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
         ['When can I get it?', 'Now, in your browser. Sign up at app.pokercreator.ai and your first reel is free.'],

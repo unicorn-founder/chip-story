@@ -119,7 +119,9 @@ function Paywall() {
                         if (hasActiveSubscription(customerInfo)) {
                             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                             void analytics.track('subscription_purchased', { product_id: storeTransaction.productIdentifier });
-                            void scheduleTrialReminder(customerInfo, stage.offering.annual?.product.priceString);
+                            // Both plans can start with a trial: the reminder quotes the one that was bought.
+                            const bought = stage.offering.availablePackages.find((p) => p.product.identifier === storeTransaction.productIdentifier);
+                            void scheduleTrialReminder(customerInfo, (bought ?? stage.offering.annual)?.product.priceString);
                         } else {
                             // Paid but the product is not attached to the entitlement in RevenueCat.
                             Alert.alert(copy.notActivatedTitle, copy.notActivatedBody);
