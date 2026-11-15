@@ -40,6 +40,7 @@ import { Icon } from '@/components/cs/icon';
 import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
+import { CheckReadSheet } from '@/components/hand/check-read';
 import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
 import { CreateKitSheet } from '@/components/hand/create-kit-sheet';
 import { applyOps } from '@/lib/hand/chat';
@@ -226,6 +227,8 @@ function HandEditor() {
     /** The creator profile sheet: asked before the first export, or opened from End card. */
     const [creatorOpen, setCreatorOpen] = useState(false);
     const [chatOpen, setChatOpen] = useState(false);
+    /** Check the read in a sheet: the Cards tool, once there's a read to check against. */
+    const [checkOpen, setCheckOpen] = useState(false);
     const [createKitOpen, setCreateKitOpen] = useState(false);
     /** A kit started from this reel (Style's New, or the chat): picked for it once it's drawn. */
     const [pendingKit, setPendingKit] = useState<string | null>(null);
@@ -1091,6 +1094,8 @@ function HandEditor() {
         if (key === 'variant' && sel?.kind === 'runout') return patchLayer(sel.id, { variant: sel.variant === 'strip' ? 'card' : 'strip', place: DEFAULT_LAYOUT[sel.variant === 'strip' ? 'card' : 'strip'] } as Partial<RunoutLayer>);
         if (key === 'delete-stamp') { edit((x) => ({ ...x, stamp: 'none' })); setSelected(null); return; }
         if (key === 'outro-off') { edit((x) => ({ ...x, outro: false })); setSelected(null); if (time > end) seek(end); return; }
+        // Cards checks them against the clip's frames; a hand with no read (filled in by hand) keeps the drawer.
+        if (key === 'cards' && draft.read.result) { setPlaying(false); setCheckOpen(true); return; }
         if (key === 'cards' || key === 'overlay' || key === 'stamp' || key === 'audio' || key === 'photo') openPanel(key);
     }
 
@@ -1473,6 +1478,8 @@ function HandEditor() {
                 onKitStarted={setPendingKit}
                 onClose={() => setChatOpen(false)}
             />
+
+            <CheckReadSheet visible={checkOpen} onClose={() => setCheckOpen(false)} apply={edit} />
 
             <CardPickerSheet
                 visible={!!slot}
