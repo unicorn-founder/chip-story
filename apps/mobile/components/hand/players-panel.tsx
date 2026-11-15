@@ -1,28 +1,27 @@
-// app/hand/players.tsx
+// components/hand/players-panel.tsx
 //
-// Hand reel — players & blinds (Figma 65:2896), step 2 of 3 for a hand with
-// betting: blinds and level, you and the opponent(s) with stacks in chips and
-// big blinds, prefilled from the live event when there is one. "Add a player"
-// makes it multiway. "Clip starts on the flop" comes from the reader; with it
-// on, preflop action is optional and the pot already in the middle can be
-// typed instead.
+// Hand reel — players & blinds (Figma 65:2896), the Players tab of the
+// editor's hand sheet (components/hand/hand-sheet): blinds and level, you and
+// the opponent(s) with stacks in chips and big blinds, prefilled from the live
+// event when there is one. "Add a player" makes it multiway. "Clip starts on
+// the flop" comes from the reader; with it on, preflop action is optional and
+// the pot already in the middle can be typed instead. Its button goes on to
+// the Action tab once a stack is known: replaying the betting needs one.
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { radius, type Palette } from '@/constants/design';
-import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
+import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Badge, Button, IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
-import { Card, Divider, NavBar, SheetGrabber, StatePanel } from '@/components/cs/layout';
+import { Card, Divider, SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { ChipsInput } from '@/components/hand/chips-input';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { formatBB, formatChips } from '@/lib/hand/hand';
-import { HAND_ROUTES } from '@/lib/hand/routes';
 import { prefillFromLive } from '@/lib/hand/live';
 import {
     initials, setSlot, slotCard, slotTitle, updateHandDraft, useHandDraft, usedCards,
@@ -32,19 +31,12 @@ import { t as tr } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
 import { playerName } from '@/lib/i18n/hand/names';
 
-export default function HandPlayersRoute() {
-    return (
-        <AppThemeProvider>
-            <HandPlayers />
-        </AppThemeProvider>
-    );
-}
-
 const chipsText = (n: number | null) => (n ? formatChips(n) : '—');
 
-function HandPlayers() {
-    const router = useRouter();
-    const { then } = useLocalSearchParams<{ then?: string }>();
+export function PlayersPanel({ onNext }: {
+    /** On to the Action tab. */
+    onNext: () => void;
+}) {
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -58,20 +50,12 @@ function HandPlayers() {
         if (id) void prefillFromLive(id);
     }, [id]);
 
-    if (!d) {
-        return (
-            <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title={tr.hand.noHand} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
-            </View>
-        );
-    }
+    if (!d) return null;
 
     const bb = d.blinds.bigBlind;
-    // Opened from the editor: nothing here is required. The Action tool sends
-    // the user here first when no stack is known, since replaying the betting
-    // needs one (anyone else's unknown stack covers it; lib/hand/timeline).
-    const toBetting = then === 'betting';
-    const ready = !toBetting || d.players.some((p) => (p.stack ?? 0) > 0);
+    // The betting is replayed from the stacks, so it waits for one (anyone
+    // else's unknown stack covers it; lib/hand/timeline).
+    const ready = d.players.some((p) => (p.stack ?? 0) > 0);
     const update = (fn: Parameters<typeof updateHandDraft>[0]) => updateHandDraft(fn, d.id);
     const setPlayer = (seat: number, patch: Partial<HandPlayer>) =>
         update((x) => ({ ...x, players: x.players.map((p, i) => (i === seat ? { ...p, ...patch } : p)) }));
@@ -87,8 +71,7 @@ function HandPlayers() {
     }
 
     return (
-        <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title={tr.hand.title} onBack={() => router.back()} />
+        <View style={s.container}>
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 120 }]} keyboardShouldPersistTaps="handled">
                 <View style={{ gap: 8 }}>
                     <Text style={t.displayM}>{tr.hand.players.title}</Text>
@@ -175,9 +158,7 @@ function HandPlayers() {
             </ScrollView>
 
             <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
-                {toBetting
-                    ? <Button label={ready ? tr.hand.players.nextBetting : tr.hand.players.addBlindsStacks} onPress={() => router.replace(HAND_ROUTES.betting)} disabled={!ready} />
-                    : <Button label={tr.common.done} onPress={() => router.back()} />}
+                <Button label={ready ? tr.hand.players.nextBetting : tr.hand.players.addBlindsStacks} onPress={onNext} disabled={!ready} />
             </View>
 
             <PlayerSheet

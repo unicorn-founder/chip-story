@@ -42,6 +42,7 @@ import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { CardPickerSheet } from '@/components/hand/card-picker-sheet';
 import { CheckReadSheet } from '@/components/hand/check-read';
 import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
+import { HandSheet, type HandSheetTab } from '@/components/hand/hand-sheet';
 import { CreateKitSheet } from '@/components/hand/create-kit-sheet';
 import { applyOps } from '@/lib/hand/chat';
 import { ReadySheet } from '@/components/hand/ready-sheet';
@@ -71,7 +72,7 @@ import { GifSheet } from '@/components/editor/sheets';
 import { TextComposer } from '@/components/editor/text-composer';
 import type { ReelStyle } from '@/lib/hand/style';
 import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, useEditorColors } from '@/components/editor/chrome';
-import { HAND_ROUTES, PLAYERS_THEN_BETTING } from '@/lib/hand/routes';
+import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, kitPieceLayer, withAutoEdit, withAutoSounds, type KitPieceChoice } from '@/lib/hand/autoedit';
@@ -229,6 +230,8 @@ function HandEditor() {
     const [chatOpen, setChatOpen] = useState(false);
     /** Check the read in a sheet: the Cards tool, once there's a read to check against. */
     const [checkOpen, setCheckOpen] = useState(false);
+    /** The players and betting sheet (the Action tool), on the tab it shows; null when closed. */
+    const [handSheet, setHandSheet] = useState<HandSheetTab | null>(null);
     const [createKitOpen, setCreateKitOpen] = useState(false);
     /** A kit started from this reel (Style's New, or the chat): picked for it once it's drawn. */
     const [pendingKit, setPendingKit] = useState<string | null>(null);
@@ -260,6 +263,8 @@ function HandEditor() {
     const exportStopped = useRef(false);
     const future = useRef<HandDraft[]>([]);
     const dragStart = useRef<HandDraft | null>(null);
+    /** The draft when the hand sheet opened: what it changes is one undo step. */
+    const sheetStart = useRef<HandDraft | null>(null);
     const [, setTick] = useState(0);
     const canvas = useRef<View>(null);
     const duration = d?.clip.duration ?? 0;
@@ -563,6 +568,15 @@ function HandEditor() {
         seek(at);
     }
 
+    /** Makes everything since `before` one undo step; nothing when nothing changed. */
+    function stepFrom(before: HandDraft | null) {
+        if (before && before !== getHandDraft()) {
+            past.current = [...past.current.slice(-(HISTORY - 1)), before];
+            future.current = [];
+            setTick((n) => n + 1);
+        }
+    }
+
     /** Brackets a drag (timeline nudge, trim, style slider): whatever changed becomes one undo step. */
     function recordDrag(on: boolean) {
         setTimelineDrag(on);
@@ -570,11 +584,7 @@ function HandEditor() {
         // A scrub changes nothing; a nudge becomes one undo step.
         const before = dragStart.current;
         dragStart.current = null;
-        if (before && before !== getHandDraft()) {
-            past.current = [...past.current.slice(-(HISTORY - 1)), before];
-            future.current = [];
-            setTick((n) => n + 1);
-        }
+        stepFrom(before);
     }
 
     function onSpan(key: string, from: number, to: number, edge: SpanEdge) {
@@ -1025,15 +1035,28 @@ function HandEditor() {
         demo.current = setTimeout(() => setPlaying(false), 1200);
     }
 
-    function goToAction() {
-        router.push(draft.actions.length || hasStacks(draft) ? HAND_ROUTES.betting : PLAYERS_THEN_BETTING);
+    /**
+     * The Action tool: players and betting in one sheet. It opens on the
+     * betting once there is some or a stack to replay it from, on the players
+     * otherwise; every field typed in it adds up to one undo step.
+     */
+    function openHandSheet() {
+        sheetStart.current = getHandDraft();
+        setPlaying(false);
+        setHandSheet(draft.actions.length || hasStacks(draft) ? 'action' : 'players');
+    }
+
+    function closeHandSheet() {
+        setHandSheet(null);
+        const before = sheetStart.current;
+        sheetStart.current = null;
+        stepFrom(before);
     }
 
     const names = tr.hand.editor.tools;
     const tools: ToolItem[] = [
         { key: 'cards', label: unsure ? names.cardsN(unsure) : names.cards, icon: 'spade', active: panel === 'cards', disabled: reading },
         { key: 'action', label: names.action, icon: 'zap', disabled: reading },
-        { key: 'players', label: tr.hand.editor.players, icon: 'users', disabled: reading },
         { key: 'auto', label: names.auto, icon: 'wand', disabled: reading },
         { key: 'safe', label: issues.length ? names.safeN(issues.length) : names.safe, icon: issues.length ? 'alert' : 'shield', active: panel === 'safe' },
         { key: 'text', label: names.text, icon: 'type' },
@@ -1070,8 +1093,7 @@ function HandEditor() {
 
     function onTool(key: string) {
         void Haptics.selectionAsync();
-        if (key === 'action') return goToAction();
-        if (key === 'players') return router.push(HAND_ROUTES.players);
+        if (key === 'action') return openHandSheet();
         if (key === 'auto') return autoLayout();
         // The end card editor once there's a profile; the profile sheet first otherwise.
         if (key === 'endcard') { if (creator?.handle) { setPlaying(false); router.push('/end-card' as Href); return; } return openCreator('edit'); }
@@ -1480,6 +1502,8 @@ function HandEditor() {
             />
 
             <CheckReadSheet visible={checkOpen} onClose={() => setCheckOpen(false)} apply={edit} />
+
+            <HandSheet visible={!!handSheet} tab={handSheet ?? 'action'} onTab={setHandSheet} onClose={closeHandSheet} />
 
             <CardPickerSheet
                 visible={!!slot}

@@ -13,8 +13,6 @@ export const HAND_ROUTES = {
     reading: '/hand/reading' as Href,
     review: '/hand/review' as Href,
     fix: '/hand/fix' as Href,
-    players: '/hand/players' as Href,
-    betting: '/hand/betting' as Href,
     editor: '/hand/editor' as Href,
 };
 
@@ -27,11 +25,8 @@ export function nextAfterCards(d: HandDraft): Href {
     return afterCardsFixed();
 }
 
-/** Straight to the editor: stacks, blinds and the betting are its Players and
- *  Action tools, never steps in the way of a first reel. */
+/** Straight to the editor: stacks, blinds and the betting are its Action tool
+ *  (components/hand/hand-sheet), never steps in the way of a first reel. */
 export function afterCardsFixed(): Href {
     return HAND_ROUTES.editor;
 }
-
-/** The Players screen opened from the editor's Action tool: it carries on to the betting. */
-export const PLAYERS_THEN_BETTING = '/hand/players?then=betting' as Href;

@@ -1,42 +1,34 @@
-// app/hand/betting.tsx
+// components/hand/betting-panel.tsx
 //
-// Hand reel — add the betting (Figma 65:2998), step 3 of 3: street tabs, the
-// board and the pot going in and out, the street's actions with the moment
-// each happens in the clip, and the composer — who is next to act, Check / Bet
-// / All-in / Fold (Call / Raise when facing a bet), the amount with ½ · ⅔ ·
-// Pot sizes, and the time. Everything is replayed through hand.ts on each
-// change; tap a row to edit or delete it.
+// Hand reel — add the betting (Figma 65:2998), the Action tab of the editor's
+// hand sheet (components/hand/hand-sheet): street tabs, the board and the pot
+// going in and out, the street's actions with the moment each happens in the
+// clip, and the composer — who is next to act, Check / Bet / All-in / Fold
+// (Call / Raise when facing a bet), the amount with ½ · ⅔ · Pot sizes, and the
+// time. Everything is replayed through hand.ts on each change; tap a row to
+// edit or delete it. With no stack known yet it points to the Players tab
+// first: the reel replays the betting from the stacks.
 
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { radius, type Palette } from '@/constants/design';
-import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
+import { useStyles, useTheme } from '@/hooks/use-theme';
 import { Button, IconButton } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
-import { Card, NavBar, Pill, SectionLabel, StatePanel } from '@/components/cs/layout';
+import { Card, Pill, SectionLabel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { ChipsInput } from '@/components/hand/chips-input';
 import { frameAt } from '@/components/hand/reel-preview';
 import { formatBB, formatChips, type Action, type ActionType, type Street } from '@/lib/hand/hand';
 import { insertAction, openStreet, removeAction, replaceAction, streetView, type StreetView } from '@/lib/hand/betting';
-import { HAND_ROUTES } from '@/lib/hand/routes';
-import { BOARD_AT, STREETS, clock, clockTenths } from '@/lib/hand/timeline';
+import { BOARD_AT, STREETS, clock, clockTenths, hasStacks } from '@/lib/hand/timeline';
 import { initials, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
 import { formatNumber, t as tr } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
 import { playerName } from '@/lib/i18n/hand/names';
-
-export default function HandBettingRoute() {
-    return (
-        <AppThemeProvider>
-            <HandBetting />
-        </AppThemeProvider>
-    );
-}
 
 const STREET_NAME: Record<Street, string> = {
     get preflop() { return poker.preflop; }, get flop() { return poker.flop; }, get turn() { return poker.turn; }, get river() { return poker.river; },
@@ -65,8 +57,12 @@ function describe(a: Action, name: string): string {
     }
 }
 
-function HandBetting() {
-    const router = useRouter();
+export function BettingPanel({ onDone, onPlayers }: {
+    /** The hand is told: back to the editor. */
+    onDone: () => void;
+    /** To the Players tab, for the stacks the betting is replayed from. */
+    onPlayers: () => void;
+}) {
     const insets = useSafeAreaInsets();
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -79,13 +75,7 @@ function HandBetting() {
     const [time, setTime] = useState<number | null>(null);
     const [amountKey, setAmountKey] = useState(0);
 
-    if (!d) {
-        return (
-            <View style={[s.container, { justifyContent: 'center' }]}>
-                <StatePanel title={tr.hand.noHand} actionLabel={tr.hand.pickClip} onAction={() => router.replace(HAND_ROUTES.pick)} />
-            </View>
-        );
-    }
+    if (!d) return null;
 
     const bb = d.blinds.bigBlind || 1;
     const current: Street = street ?? openStreet(d);
@@ -138,14 +128,19 @@ function HandBetting() {
     const preview = frameAt(d.frames, at);
 
     return (
-        <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar
-                title={tr.hand.betting.title}
-                onBack={() => router.back()}
-                right={<Pressable onPress={() => router.dismissTo(HAND_ROUTES.editor)} hitSlop={10}><Text style={[t.labelM, { color: c.accentInk }]}>{d.actions.length ? tr.common.done : tr.common.skip}</Text></Pressable>}
-            />
+        <View style={s.container}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
                 <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+                    {!hasStacks(d) ? (
+                        <Pressable onPress={onPlayers} style={({ pressed }) => [s.stacks, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+                            <Icon name="users" size={18} color={c.amber} />
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={t.labelL}>{tr.hand.players.addBlindsStacks}</Text>
+                                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.players.body}</Text>
+                            </View>
+                            <Icon name="chevron-right" size={18} color={c.textTertiary} />
+                        </Pressable>
+                    ) : null}
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                         {STREETS.map((st) => (
                             <Pill key={st} label={STREET_NAME[st]} selected={st === current} onPress={() => { setStreet(st); reset(); }} />
@@ -282,7 +277,7 @@ function HandBetting() {
                     <View style={[s.composer, { paddingBottom: insets.bottom + 12 }]}>
                         <Button
                             label={nextStreet && !view.handOver ? tr.hand.betting.nextStreet(nextStreet) : tr.hand.makeReel}
-                            onPress={() => (nextStreet && !view.handOver ? setStreet(nextStreet) : router.dismissTo(HAND_ROUTES.editor))}
+                            onPress={() => (nextStreet && !view.handOver ? setStreet(nextStreet) : onDone())}
                         />
                     </View>
                 )}
@@ -295,6 +290,10 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14 },
+    stacks: {
+        flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14,
+        borderRadius: radius.lg, backgroundColor: c.amberSoft, borderWidth: 1, borderColor: c.amber,
+    },
     row: {
         flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12,
         borderRadius: radius.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle,
