@@ -644,7 +644,7 @@ export const it: HandMessages = {
         send: 'Invia',
         undo: 'Annulla',
         undone: 'Annullato',
-        seeIt: 'Guarda',
+        seeIt: 'Guarda ora',
         backToChat: 'Torna alla chat',
         thinking: 'Ci sto pensando…',
         failed: 'Nessuna risposta dalla chat. Riprova.',

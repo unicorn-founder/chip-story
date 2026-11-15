@@ -207,6 +207,13 @@ export const es: AccountMessages = {
         manage: 'Gestionar',
         account: 'Cuenta',
         signingOut: 'Cerrando sesión…',
+        username: 'Nombre de usuario',
+        usernameNotSet: 'Sin definir',
+        usernameTitle: 'Tu nombre de usuario',
+        usernameBody: 'Cómo te llama Poker Creator, por ejemplo en Live. Se queda en la app y nunca sale en un reel.',
+        usernamePlaceholder: 'Tu nombre',
+        usernameFailedTitle: 'No se pudo guardar',
+        usernameFailedBody: 'Inténtalo de nuevo en un momento.',
     },
 
     creator: {

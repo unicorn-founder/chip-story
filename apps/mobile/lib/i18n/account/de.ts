@@ -207,6 +207,13 @@ export const de: AccountMessages = {
         manage: 'Verwalten',
         account: 'Konto',
         signingOut: 'Wird abgemeldet…',
+        username: 'Benutzername',
+        usernameNotSet: 'Nicht festgelegt',
+        usernameTitle: 'Dein Benutzername',
+        usernameBody: 'So nennt dich Poker Creator, etwa auf Live. Er bleibt in der App und kommt nie auf ein Reel.',
+        usernamePlaceholder: 'Dein Name',
+        usernameFailedTitle: 'Speichern fehlgeschlagen',
+        usernameFailedBody: 'Versuch es gleich noch mal.',
     },
 
     creator: {

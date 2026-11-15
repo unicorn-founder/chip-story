@@ -26,7 +26,7 @@ import { ChipStackRow, StatePanel, abbreviate, formatNumber } from '@/components
 import { FilterPills, Segmented } from '@/components/cs/segmented';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/custom-tab-bar';
 import { AmbientGlow } from '@/components/live/ambient-glow';
-import { ProfileButton, useAccountEmail } from '@/components/live/profile-button';
+import { ProfileButton, useAccountEmail, useAccountUsername } from '@/components/live/profile-button';
 import { StackAreaChart } from '@/components/live/stack-area-chart';
 import { Timeline } from '@/components/timeline/timeline';
 import { TIMELINE_FILTERS, buildTimeline, filterTimeline, timelineCounts, type TimelineFilter } from '@/components/timeline/build';
@@ -318,14 +318,17 @@ function NothingRunning({ last, refresh }: { last: EventWithSnapshots | null; re
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const email = useAccountEmail();
-    const name = email ? email.split('@')[0].split(/[._-]/)[0] : '';
+    // The username set in Profile; until there is one, a guess from the email.
+    const username = useAccountUsername();
+    const guess = email ? email.split('@')[0].split(/[._-]/)[0] : '';
+    const name = username ?? (guess ? `${guess[0].toUpperCase()}${guess.slice(1)}` : '');
     return (
         <View style={s.container}>
             <AmbientGlow strength={0.7} />
             <ScrollView contentContainerStyle={{ paddingTop: insets.top + 6, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom, gap: 12 }} refreshControl={refresh}>
                 <View style={s.header}>
                     <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={t.titleM}>{name ? `${greeting()}, ${name[0].toUpperCase()}${name.slice(1)}` : greeting()}</Text>
+                        <Text style={t.titleM} numberOfLines={1}>{name ? `${greeting()}, ${name}` : greeting()}</Text>
                         <Text style={[t.caption, { color: c.textTertiary }]}>{i18n.events.live.noEventRunning}</Text>
                     </View>
                     <ProfileButton />

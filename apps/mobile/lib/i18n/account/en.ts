@@ -239,6 +239,14 @@ export const en = {
         manage: 'Manage',
         account: 'Account',
         signingOut: 'Signing out…',
+        /** Profile → Username: what Live greets you by; never on a reel (that's the @handle). */
+        username: 'Username',
+        usernameNotSet: 'Not set',
+        usernameTitle: 'Your username',
+        usernameBody: 'What Poker Creator calls you, like on Live. It stays in the app and never goes on a reel.',
+        usernamePlaceholder: 'Your name',
+        usernameFailedTitle: 'Couldn’t save it',
+        usernameFailedBody: 'Try again in a moment.',
     },
 
     /** Profile → Your brand. */

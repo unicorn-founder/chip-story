@@ -304,7 +304,7 @@ export function SeeIt({ onPress }: { onPress: () => void }) {
     const s = useStyles(makeStyles);
     return (
         <Pressable onPress={onPress} hitSlop={6} accessibilityRole="button" style={({ pressed }) => [s.seeIt, pressed && { opacity: 0.7 }]}>
-            <Icon name="eye" size={14} color={c.onAccent} />
+            <Icon name="play" size={14} color={c.onAccent} />
             <Text style={[s.undoText, { color: c.onAccent }]}>{tr.hand.chat.seeIt}</Text>
         </Pressable>
     );

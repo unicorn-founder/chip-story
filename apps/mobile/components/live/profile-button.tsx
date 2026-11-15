@@ -27,6 +27,38 @@ export function useAccountEmail(): string | null {
     return email;
 }
 
+/** The longest username Profile takes. */
+export const USERNAME_MAX = 30;
+
+/** A username as stored: trimmed, inner runs of spaces as one, at most USERNAME_MAX characters; null when nothing is left. */
+export function cleanUsername(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const s = raw.trim().replace(/\s+/g, ' ').slice(0, USERNAME_MAX).trim();
+    return s || null;
+}
+
+/**
+ * The username the user set in Profile (the account's user_metadata.username),
+ * or null when there is none. Follows a change at once: saving it updates the
+ * session, which every screen using this hears.
+ */
+export function useAccountUsername(): string | null {
+    const [name, setName] = useState<string | null>(null);
+    useEffect(() => {
+        if (SCREENSHOT_MODE) return;
+        void supabase.auth.getUser().then(({ data }) => setName(cleanUsername(data.user?.user_metadata?.username)));
+        const { data } = supabase.auth.onAuthStateChange((_event, session) => setName(cleanUsername(session?.user.user_metadata?.username)));
+        return () => data.subscription.unsubscribe();
+    }, []);
+    return name;
+}
+
+/** Saves the username to the account; null or blank removes it. Throws when the server says no. */
+export async function saveUsername(raw: string | null): Promise<void> {
+    const { error } = await supabase.auth.updateUser({ data: { username: cleanUsername(raw) } });
+    if (error) throw error;
+}
+
 export const initialsOf = (email: string | null) => (email ? email.slice(0, 2).toUpperCase() : '');
 
 export function GradientAvatar({ email, size }: { email: string | null; size: number }) {

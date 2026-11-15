@@ -3,11 +3,13 @@
 // Profile (Figma "v2 · Profile"), opened from the avatar on Live: who you are,
 // your lifetime net, ROI and events, then your brand (the @handle, colours and
 // end card every hand reel is signed with), appearance, subscription, legal
-// and account. Only reachable with an active subscription — the root layout
+// and account. Account starts with the username: what Live greets you by,
+// kept on the account (user_metadata.username) so it follows you to other
+// devices; unlike the @handle it never goes on a reel. Only reachable with an active subscription — the root layout
 // routes everyone else to the paywall — so it always shows Pro.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -21,12 +23,14 @@ import { openSubscriptionManagement } from '@/services/purchases';
 import { confirmDeleteAccount } from '@/services/account';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { fetchEventsWithSnapshots, lifetimeStats, money, type LifetimeStats } from '@/services/events';
-import { type Palette } from '@/constants/design';
+import { font, radius, type Palette } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme, type ThemePreference } from '@/hooks/use-theme';
 import { Icon, type IconName } from '@/components/cs/icon';
 import { Segmented } from '@/components/cs/segmented';
+import { Button } from '@/components/cs/controls';
+import { SheetModal } from '@/components/cs/sheet-modal';
 import { AmbientGlow } from '@/components/live/ambient-glow';
-import { GradientAvatar, useAccountEmail } from '@/components/live/profile-button';
+import { GradientAvatar, USERNAME_MAX, saveUsername, useAccountEmail, useAccountUsername } from '@/components/live/profile-button';
 import { Avatar } from '@/components/hand/reel-overlay';
 import { endCardOf } from '@/components/hand/end-card';
 import { useCreator } from '@/lib/hand/creator';
@@ -65,6 +69,8 @@ function Profile() {
     const { c, t, preference, setPreference } = useTheme();
     const s = useStyles(makeStyles);
     const email = useAccountEmail();
+    const username = useAccountUsername();
+    const [usernameOpen, setUsernameOpen] = useState(false);
     const creator = useCreator();
     const [stats, setStats] = useState<LifetimeStats | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
@@ -133,9 +139,9 @@ function Profile() {
                     <View style={s.avatarShadow}>
                         {creator?.avatar ? <Avatar uri={creator.avatar} handle={creator.handle} size={84} /> : <GradientAvatar email={email} size={84} />}
                     </View>
-                    <Text style={t.titleL} numberOfLines={1}>{creator ? `@${creator.handle}` : email ?? ' '}</Text>
+                    <Text style={t.titleL} numberOfLines={1}>{creator ? `@${creator.handle}` : username ?? email ?? ' '}</Text>
                     <View style={s.row}>
-                        {creator && email ? <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{email}</Text> : null}
+                        {(creator || username) && email ? <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{email}</Text> : null}
                         <View style={[s.pro, { backgroundColor: c.accentSoft }]}><Text style={[t.caption, { color: c.accentInk }]}>PRO</Text></View>
                     </View>
                 </View>
@@ -199,6 +205,7 @@ function Profile() {
                     </Group>
 
                     <Group title={copy.account}>
+                        <Row icon="user" label={copy.username} detail={username ?? copy.usernameNotSet} onPress={() => setUsernameOpen(true)} />
                         <Row icon="shield" label={i18n.account.shared.privacy} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
                         <Row icon="file-text" label={i18n.account.shared.terms} onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
                         <Row icon="log-out" label={loggingOut ? copy.signingOut : i18n.common.signOut} onPress={handleLogout} destructive />
@@ -208,7 +215,62 @@ function Profile() {
 
                 <Text style={[t.numS, s.version]}>Poker Creator {Constants.expoConfig?.version ?? ''}</Text>
             </ScrollView>
+
+            <UsernameSheet visible={usernameOpen} current={username} onClose={() => setUsernameOpen(false)} />
         </View>
+    );
+}
+
+/** Profile → Username: one field, saved to the account; emptied, the greeting goes back to the email. */
+function UsernameSheet({ visible, current, onClose }: { visible: boolean; current: string | null; onClose: () => void }) {
+    const { c, t } = useTheme();
+    const s = useStyles(makeStyles);
+    const insets = useSafeAreaInsets();
+    const [value, setValue] = useState(current ?? '');
+    const [saving, setSaving] = useState(false);
+    // Each time it opens, it starts from what's saved.
+    useEffect(() => { if (visible) setValue(current ?? ''); }, [visible, current]);
+
+    async function save() {
+        setSaving(true);
+        try {
+            await saveUsername(value);
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            onClose();
+        } catch {
+            Alert.alert(copy.usernameFailedTitle, copy.usernameFailedBody);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    return (
+        <SheetModal visible={visible} onClose={onClose} avoidKeyboard>
+            <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+                <View style={s.grabber} />
+                <View style={{ gap: 4 }}>
+                    <Text style={t.titleM}>{copy.usernameTitle}</Text>
+                    <Text style={[t.bodyS, { color: c.textSecondary }]}>{copy.usernameBody}</Text>
+                </View>
+                <TextInput
+                    value={value}
+                    onChangeText={setValue}
+                    placeholder={copy.usernamePlaceholder}
+                    placeholderTextColor={c.textTertiary}
+                    selectionColor={c.accentInk}
+                    maxLength={USERNAME_MAX}
+                    autoFocus
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    autoComplete="nickname"
+                    textContentType="nickname"
+                    returnKeyType="done"
+                    onSubmitEditing={() => void save()}
+                    style={[s.field, { color: c.text }]}
+                />
+                <Button label={i18n.common.save} onPress={() => void save()} loading={saving} disabled={saving} />
+            </View>
+        </SheetModal>
     );
 }
 
@@ -279,6 +341,15 @@ function Row({ icon, label, detail, onPress, destructive = false, leading }: {
 
 const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
+    sheet: {
+        gap: 16, paddingHorizontal: 20, paddingTop: 10, backgroundColor: c.surface,
+        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderWidth: 1, borderColor: c.borderSubtle,
+    },
+    grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: c.borderStrong },
+    field: {
+        height: 54, paddingHorizontal: 16, borderRadius: radius.md, backgroundColor: c.canvas,
+        borderWidth: 1, borderColor: c.borderStrong, fontFamily: font.sansMedium, fontSize: 17,
+    },
     back: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
     identity: { alignItems: 'center', gap: 8, paddingTop: 4, paddingBottom: 22, paddingHorizontal: 20 },
     avatarShadow: { borderRadius: 42, shadowColor: c.accent, shadowOpacity: 0.35, shadowRadius: 28, shadowOffset: { width: 0, height: 10 }, marginBottom: 4 },

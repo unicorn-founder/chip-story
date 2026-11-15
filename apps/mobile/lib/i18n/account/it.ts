@@ -207,6 +207,13 @@ export const it: AccountMessages = {
         manage: 'Gestisci',
         account: 'Account',
         signingOut: 'Uscita in corso…',
+        username: 'Nome utente',
+        usernameNotSet: 'Non impostato',
+        usernameTitle: 'Il tuo nome utente',
+        usernameBody: 'Come ti chiama Poker Creator, per esempio su Live. Resta nell’app e non finisce mai su un reel.',
+        usernamePlaceholder: 'Il tuo nome',
+        usernameFailedTitle: 'Salvataggio non riuscito',
+        usernameFailedBody: 'Riprova tra un attimo.',
     },
 
     creator: {

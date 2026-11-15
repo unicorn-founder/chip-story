@@ -648,7 +648,7 @@ export const fr: HandMessages = {
         send: 'Envoyer',
         undo: 'Annuler',
         undone: 'Annulé',
-        seeIt: 'Voir',
+        seeIt: 'Voir maintenant',
         backToChat: 'Retour au chat',
         thinking: 'Je réfléchis…',
         failed: 'Pas de réponse du chat. Réessaie.',

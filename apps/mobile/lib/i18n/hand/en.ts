@@ -677,7 +677,7 @@ export const en = {
         send: 'Send',
         undo: 'Undo',
         undone: 'Undone',
-        seeIt: 'See it',
+        seeIt: 'Watch now',
         backToChat: 'Back to chat',
         thinking: 'Working it out…',
         failed: 'No answer from the chat. Try again.',

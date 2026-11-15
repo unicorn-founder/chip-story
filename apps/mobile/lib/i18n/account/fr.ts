@@ -209,6 +209,13 @@ export const fr: AccountMessages = {
         manage: 'Gérer',
         account: 'Compte',
         signingOut: 'Déconnexion…',
+        username: 'Nom d’utilisateur',
+        usernameNotSet: 'Non défini',
+        usernameTitle: 'Ton nom d’utilisateur',
+        usernameBody: 'Le nom que Poker Creator te donne, par exemple sur Live. Il reste dans l’app et n’apparaît jamais sur un reel.',
+        usernamePlaceholder: 'Ton nom',
+        usernameFailedTitle: 'Enregistrement impossible',
+        usernameFailedBody: 'Réessaie dans un instant.',
     },
 
     creator: {
