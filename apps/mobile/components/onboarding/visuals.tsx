@@ -272,10 +272,13 @@ function Hint({ icon, text }: { icon: IconName; text: string }) {
     );
 }
 
-// A real hand from our own account (hand-clips and reel-exports, draft 81e7c997…):
-// the phone clip as filmed, and the reel the web studio exported from it, both cut
-// to the same 12.4 s (11.0–23.4 s: flop to the river and the win, no faces) at
-// 432×768 without sound, so the two loop in step.
+// A real hand from our own account (hand-clips and reel_drafts, 81e7c997…): the
+// phone clip as filmed, and its reel in the default look, rendered on 2026-11-15 by
+// the backend exporter (lib/reel-export renderReel, with the style kit the draft
+// has since been put in taken off by applyKit) because the stored export from
+// 2026-11-11 predates its suit font. Both are cut to the same 12.4 s (11.0–23.4 s:
+// flop to the river and the win, no faces) at 432×768 without sound, so the two
+// loop in step.
 const EXAMPLE_CLIP = require('../../assets/video/onboarding-clip-before.mp4');
 const EXAMPLE_REEL = require('../../assets/video/onboarding-clip-after.mp4');
 
