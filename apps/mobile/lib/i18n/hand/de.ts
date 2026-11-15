@@ -89,7 +89,7 @@ export const de: HandMessages = {
     review: {
         watch: 'Clip ansehen',
         title: 'Analyse prüfen',
-        tapToJump: 'Tippe auf einen Moment oder einen Frame, um im Clip dorthin zu springen.',
+        tapToJump: 'Tippe auf einen Moment oder einen Frame, um im Clip dorthin zu springen. Tippe auf eine Karte, um sie zu ändern.',
         stillReading: 'Wird noch gelesen. Was gefunden wird, erscheint hier, sobald es fertig ist; die analysierten Frames siehst du schon unten.',
         failed: 'Das Lesen ist nicht fertig geworden. Den Clip und die analysierten Frames siehst du unten.',
         found: 'Was erkannt wurde',
@@ -100,6 +100,11 @@ export const de: HandMessages = {
         inEnglish: 'auf Englisch',
         frames: (n) => `Alle ${n} analysierten Frames`,
         frameAt: (frame, at) => `Frame ${frame} · ${at}`,
+        play: 'Abspielen',
+        pause: 'Pausieren',
+        frameBack: 'Ein Frame zurück',
+        frameForward: 'Ein Frame vor',
+        pickFromFrame: (at) => `Der Clip steht bei ${at}, wo diese Karte zu sehen ist. Geh einen Frame vor oder zurück, wenn sie schwer zu lesen ist.`,
     },
 
     fix: {

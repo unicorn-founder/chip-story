@@ -98,7 +98,7 @@ export const en = {
         /** "Check the read" (app/hand/review.tsx): the clip with the frames the read went by. */
         watch: 'Watch the clip',
         title: 'Check the read',
-        tapToJump: 'Tap a moment or a frame to jump the clip there.',
+        tapToJump: 'Tap a moment or a frame to jump the clip there. Tap a card to change it.',
         stillReading: 'Still reading. What it finds shows up here when it’s done; the frames it’s looking at are below.',
         failed: 'The read didn’t finish. The clip and the frames it looked at are below.',
         found: 'What the read found',
@@ -111,6 +111,12 @@ export const en = {
         inEnglish: 'in English',
         frames: (n: number) => `All ${n} frames it looked at`,
         frameAt: (frame: number, at: string) => `Frame ${frame} · ${at}`,
+        play: 'Play',
+        pause: 'Pause',
+        frameBack: 'One frame back',
+        frameForward: 'One frame forward',
+        /** Under the card picker's title: the clip shows the card at `at`. */
+        pickFromFrame: (at: string) => `The clip is at ${at}, where this card is seen. Step a frame either way if it’s hard to read.`,
     },
 
     fix: {

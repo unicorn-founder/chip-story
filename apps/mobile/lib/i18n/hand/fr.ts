@@ -92,7 +92,7 @@ export const fr: HandMessages = {
     review: {
         watch: 'Voir le clip',
         title: 'Vérifier la lecture',
-        tapToJump: 'Touche un moment ou une image pour aller à cet endroit du clip.',
+        tapToJump: 'Touche un moment ou une image pour aller à cet endroit du clip. Touche une carte pour la changer.',
         stillReading: 'Lecture en cours. Ce qu’elle trouve s’affichera ici à la fin\u202F; les images analysées sont déjà en dessous.',
         failed: 'La lecture n’a pas abouti. Le clip et les images analysées sont en dessous.',
         found: 'Ce que la lecture a trouvé',
@@ -103,6 +103,11 @@ export const fr: HandMessages = {
         inEnglish: 'en anglais',
         frames: (n) => `Les ${n} images analysées`,
         frameAt: (frame, at) => `Image ${frame} · ${at}`,
+        play: 'Lire',
+        pause: 'Pause',
+        frameBack: 'Une image en arrière',
+        frameForward: 'Une image en avant',
+        pickFromFrame: (at) => `Le clip est à ${at}, là où on voit cette carte. Avance ou recule d’une image si elle est difficile à lire.`,
     },
 
     fix: {

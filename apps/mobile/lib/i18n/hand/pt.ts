@@ -88,7 +88,7 @@ export const pt: HandMessages = {
     review: {
         watch: 'Ver o clipe',
         title: 'Conferir a leitura',
-        tapToJump: 'Toque num momento ou num quadro para pular para esse ponto do clipe.',
+        tapToJump: 'Toque num momento ou num quadro para pular para esse ponto do clipe. Toque numa carta para trocá-la.',
         stillReading: 'Ainda lendo. O que for encontrado aparece aqui quando terminar; os quadros analisados já estão abaixo.',
         failed: 'A leitura não terminou. O clipe e os quadros analisados estão abaixo.',
         found: 'O que a leitura encontrou',
@@ -99,6 +99,11 @@ export const pt: HandMessages = {
         inEnglish: 'em inglês',
         frames: (n) => `Todos os ${n} quadros analisados`,
         frameAt: (frame, at) => `Quadro ${frame} · ${at}`,
+        play: 'Reproduzir',
+        pause: 'Pausar',
+        frameBack: 'Um quadro para trás',
+        frameForward: 'Um quadro para frente',
+        pickFromFrame: (at) => `O clipe está em ${at}, onde dá para ver esta carta. Avance ou volte um quadro se estiver difícil de ler.`,
     },
 
     fix: {

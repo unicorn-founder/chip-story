@@ -88,7 +88,7 @@ export const es: HandMessages = {
     review: {
         watch: 'Ver el clip',
         title: 'Revisar la lectura',
-        tapToJump: 'Toca un momento o un fotograma para saltar a ese punto del clip.',
+        tapToJump: 'Toca un momento o un fotograma para saltar a ese punto del clip. Toca una carta para cambiarla.',
         stillReading: 'Todavía leyendo. Lo que encuentre aparecerá aquí cuando termine; abajo ya están los fotogramas que analiza.',
         failed: 'La lectura no terminó. Abajo tienes el clip y los fotogramas que analizó.',
         found: 'Lo que encontró la lectura',
@@ -99,6 +99,11 @@ export const es: HandMessages = {
         inEnglish: 'en inglés',
         frames: (n) => `Los ${n} fotogramas analizados`,
         frameAt: (frame, at) => `Fotograma ${frame} · ${at}`,
+        play: 'Reproducir',
+        pause: 'Pausar',
+        frameBack: 'Un fotograma atrás',
+        frameForward: 'Un fotograma adelante',
+        pickFromFrame: (at) => `El clip está en ${at}, donde se ve esta carta. Avanza o retrocede un fotograma si cuesta leerla.`,
     },
 
     fix: {

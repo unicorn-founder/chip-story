@@ -3,7 +3,9 @@
 // The 52-card picker (Figma "Hand — card picker", 62:1451): one row per suit,
 // ace to deuce, cards already placed elsewhere greyed out. Tapping a card picks
 // it; the button commits and moves to the next slot the caller queued, so
-// "Fill in 3 cards" is three picks and three taps.
+// "Fill in 3 cards" is three picks and three taps. CardPickerPanel is the same
+// picker without the sheet, for a screen that docks it under what the user is
+// checking the card against (app/hand/review.tsx) and mustn't dim it.
 
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -36,14 +38,15 @@ export function CardPickerSheet({ visible, title, subtitle = tr.hand.cardPicker.
     return (
         <SheetModal visible={visible} onClose={onClose}>
             {/* Keyed by slot so the selection resets for each card. */}
-            <Sheet key={title} title={title} subtitle={subtitle} initial={initial} used={used} nextLabel={nextLabel} onPick={onPick} onClose={onClose} extra={extra} />
+            <CardPickerPanel key={title} title={title} subtitle={subtitle} initial={initial} used={used} nextLabel={nextLabel} onPick={onPick} onClose={onClose} extra={extra} />
         </SheetModal>
     );
 }
 
-function Sheet({ title, subtitle, initial, used, nextLabel, onPick, onClose, extra }: {
-    title: string; subtitle: string; initial: CardCode | null; used: Set<CardCode>; nextLabel: string;
-    onPick: (card: CardCode) => void; onClose: () => void; extra?: React.ReactNode;
+/** The picker itself. Key it by slot so the selection resets for each card. `docked`: on the screen rather than in a sheet (no grabber). */
+export function CardPickerPanel({ title, subtitle = tr.hand.cardPicker.subtitle, initial, used, nextLabel, onPick, onClose, extra, docked = false }: {
+    title: string; subtitle?: string; initial: CardCode | null; used: Set<CardCode>; nextLabel: string;
+    onPick: (card: CardCode) => void; onClose: () => void; extra?: React.ReactNode; docked?: boolean;
 }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -54,8 +57,8 @@ function Sheet({ title, subtitle, initial, used, nextLabel, onPick, onClose, ext
     const cell = Math.floor((width - 32 - gap * 12) / 13);
 
     return (
-        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-            <SheetGrabber />
+        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }, docked && s.docked]}>
+            {docked ? null : <SheetGrabber />}
             <View style={s.head}>
                 <View style={{ flex: 1, gap: 2 }}>
                     <Text style={t.titleL}>{title}</Text>
@@ -109,6 +112,7 @@ const makeStyles = (c: Palette) => StyleSheet.create({
         backgroundColor: c.raised, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
         paddingTop: 10, paddingHorizontal: 16, gap: 14,
     },
+    docked: { paddingTop: 6, borderWidth: 1, borderBottomWidth: 0, borderColor: c.borderSubtle },
     head: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
     cell: { borderRadius: 4, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: c.borderStrong },
     rank: { fontSize: 11, lineHeight: 12, fontWeight: '600' },
