@@ -18,9 +18,20 @@
 
 import { Linking, Platform } from 'react-native';
 import Purchases, { type CustomerInfo } from 'react-native-purchases';
+import { isTestFlight } from '@/modules/testflight';
 
 // Must match the entitlement's identifier (lookup key) in RevenueCat exactly.
 export const ENTITLEMENT_ID = 'chips_story_pro';
+
+// TestFlight testers skip the paywall while 1.0.6 (11) is in App Review: the
+// builds after it go to testers only until Apple answers. App Review installs
+// carry the same sandbox receipt as TestFlight ones, so set this to false in
+// the build that goes to App Review, or Apple's reviewers never see the
+// subscriptions.
+const TESTFLIGHT_SKIPS_PAYWALL = true;
+
+/** True when this build lets a user past the paywall without Pro: TestFlight, while the switch above is on. */
+export const paywallSkipped = TESTFLIGHT_SKIPS_PAYWALL && isTestFlight;
 
 const API_KEY = Platform.select({
     ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY,
