@@ -33,7 +33,8 @@
 // and its gateway cost filled in when it ends, failed reads included; a 429
 // once the plan's limit is reached (app/lib/usage.ts: Free gets FREE_READS per
 // account; Pro none unless LIMIT_REELS_PER_MONTH sets one). Eval-key reads
-// aren't recorded.
+// aren't recorded. A read the user cancels (/api/runout/cancel) stops within a
+// couple of seconds, gets its use back and sends no push (app/lib/runout/cancel).
 
 import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
@@ -42,7 +43,8 @@ import { newReadUsage, readRunout } from '@/app/lib/runout/read-runout';
 import { runoutMulti, CardCode } from '@/app/lib/runout/equity';
 import { pushToUser } from '@/app/lib/push';
 import { planOf } from '@/app/lib/plan';
-import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
+import { costUsage, limitResponse, refundUsage, takeUsage } from '@/app/lib/usage';
+import { ReadCancelled, wasCancelled, watchCancel } from '@/app/lib/runout/cancel';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -153,12 +155,14 @@ export async function POST(req: NextRequest) {
 
     // When the read is done, tell the user's devices: by then the app may be
     // suspended or closed. Runs after the response, which ends early when the
-    // app goes away mid-read; it waits for the outcome either way.
-    let settle: (ok: boolean) => void = () => {};
-    const outcome = new Promise<boolean>((resolve) => { settle = resolve; });
+    // app goes away mid-read; it waits for the outcome either way. A cancelled
+    // read (null) tells nobody.
+    let settle: (ok: boolean | null) => void = () => {};
+    const outcome = new Promise<boolean | null>((resolve) => { settle = resolve; });
     if (body.notify === true && userId && jobId) {
         after(async () => {
             const ok = await outcome;
+            if (ok === null) return;
             await pushToUser(userId, { ...PUSH[lang][ok ? 'ready' : 'failed'], data: { url: '/hand/reading', draftId: jobId } });
         });
     }
@@ -174,9 +178,15 @@ export async function POST(req: NextRequest) {
                 try { controller.enqueue(encoder.encode(JSON.stringify(o) + '\n')); } catch { open = false; }
             };
             const close = () => { if (open) { open = false; try { controller.close(); } catch { /* already closed */ } } };
-            // Started: the app may never get an answer to this request (suspended while waiting).
-            await keep(jobId, userId, {});
+            const stop = new AbortController();
+            let unwatch = () => {};
+            let cancelled = false;
             try {
+                // Cancelled before it got here: the cancel can overtake the request.
+                if (jobId && await wasCancelled(jobId)) throw new ReadCancelled();
+                // Started: the app may never get an answer to this request (suspended while waiting).
+                await keep(jobId, userId, {});
+                if (jobId && userId) unwatch = watchCancel(jobId, stop);
                 if (!mosaicUrl) throw new Error('mosaicUrl is required.');
                 if (!(fps > 0 && fps <= 30)) throw new Error('fps must be between 0 and 30.');
                 if (!Number.isInteger(cols) || cols < 1) throw new Error('cols must be a positive integer.');
@@ -196,7 +206,8 @@ export async function POST(req: NextRequest) {
                     effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : undefined,
                     verifyCrops: typeof body.verifyCrops === 'boolean' ? body.verifyCrops : undefined,
                     usage,
-                } : { usage };
+                    signal: stop.signal,
+                } : { usage, signal: stop.signal };
                 const read = await readRunout(mosaic, { fps, cols, frameCount }, (phase, detail) => {
                     if (phase === 'overview') send({ phase: 'overview', frames: detail?.frames });
                     if (phase === 'zoom') send({ phase: 'zoom', crops: detail?.crops });
@@ -227,11 +238,20 @@ export async function POST(req: NextRequest) {
                 }
 
                 const result = { phase: 'result', ...read, equity };
+                // Cancelled as it finished: the mark stays, the result is dropped.
+                if (stop.signal.aborted) throw new ReadCancelled();
                 await keep(jobId, userId, { result });
                 send(result);
                 close();
                 settle(true);
             } catch (e) {
+                if (e instanceof ReadCancelled || stop.signal.aborted) {
+                    // The row keeps its cancelled mark; the app has stopped listening.
+                    cancelled = true;
+                    close();
+                    settle(null);
+                    return;
+                }
                 console.error('[runout/read]', e);
                 const message = e instanceof Error ? e.message : 'Unknown error';
                 await keep(jobId, userId, { error: message });
@@ -239,7 +259,8 @@ export async function POST(req: NextRequest) {
                 close();
                 settle(false);
             } finally {
-                if (use?.ok) await costUsage(use.id, usage.costUsd);
+                unwatch();
+                if (use?.ok) await (cancelled ? refundUsage(use.id) : costUsage(use.id, usage.costUsd));
             }
         },
         // The app went away mid-read: stop streaming, keep reading.

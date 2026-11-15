@@ -73,6 +73,8 @@ export interface ReadOptions {
     verifyCrops?: boolean;
     /** The caller's tally, so a read that fails after some calls still says what it spent. */
     usage?: ReadUsage;
+    /** Stops the read (the app's Cancel, app/api/runout/cancel): the call in flight is aborted and no further call is made. */
+    signal?: AbortSignal;
 }
 
 /** Verify on crops of the board and each hand instead of whole frames. Whole
@@ -336,15 +338,17 @@ async function framesContent(frames: number[], spec: MosaicSpec, tile: (i: numbe
     ]);
 }
 
-async function ask<T>(schema: z.ZodType<T>, content: Part[], usage: RunoutRead['usage'], model: string, effort?: Effort): Promise<T> {
+async function ask<T>(schema: z.ZodType<T>, content: Part[], usage: RunoutRead['usage'], model: string, effort?: Effort, signal?: AbortSignal): Promise<T> {
     let lastError: unknown;
     const deadline = Date.now() + CALL_TIMEOUT_MS * 1.6;
     for (let attempt = 1; attempt <= 2; attempt++) {
+        signal?.throwIfAborted();
         const remaining = deadline - Date.now();
         if (remaining < 10_000) break;
+        const timeout = AbortSignal.timeout(Math.min(CALL_TIMEOUT_MS, remaining));
         try {
             const res = await generateText({
-                abortSignal: AbortSignal.timeout(Math.min(CALL_TIMEOUT_MS, remaining)),
+                abortSignal: signal ? AbortSignal.any([timeout, signal]) : timeout,
                 model,
                 messages: [{ role: 'user', content }],
                 output: Output.object({ schema }),
@@ -359,6 +363,8 @@ async function ask<T>(schema: z.ZodType<T>, content: Part[], usage: RunoutRead['
             m.outputTokens += res.usage.outputTokens ?? 0;
             return res.output;
         } catch (e) {
+            // Stopped on purpose: no second attempt.
+            if (signal?.aborted) throw signal.reason;
             lastError = e;
             console.warn(`[runout] model call attempt ${attempt} failed`, e instanceof Error ? e.message.slice(0, 120) : e);
         }
@@ -565,7 +571,7 @@ ${RULES}
         },
         ...(await framesContent(ovFrames, spec, (i) => tile(i, OVERVIEW_WIDTH))),
         { type: 'text', text: 'Report the hole cards (and any further face-up hands), the board, the first face-up frame of each street and of each hand, and the clearest frames.' },
-    ], usage, overviewModel, effort);
+    ], usage, overviewModel, effort, opts.signal);
     onPhase?.('overview', { frames: ovFrames.length, overview });
 
     // ── Pass 2: verify at full resolution ───────────────────────────────────
@@ -616,7 +622,7 @@ ${RULES}
             `.trim(),
         },
         ...(cropped ? cropped.parts : await framesContent([...vFrames.keys()], spec, (i) => tile(i))),
-    ], usage, model, effort);
+    ], usage, model, effort, opts.signal);
     if (cropped) {
         // Board boxes on a crop come back in the crop's own coordinates.
         for (const b of verify.boardBoxes) {
@@ -661,7 +667,7 @@ ${RULES}
                 { type: 'text' as const, text: `Crop of frame ${boxes[k].frame} (t=${(boxes[k].frame / spec.fps).toFixed(2)}s), ${boxes[k].cards} board card${boxes[k].cards === 1 ? '' : 's'} face up:` },
                 { type: 'image' as const, image: img.toString('base64'), mediaType: 'image/jpeg' as const },
             ]),
-        ], usage, zoomModel, effort);
+        ], usage, zoomModel, effort, opts.signal);
         onPhase?.('zoom', { crops: boxes.length });
     }
 
