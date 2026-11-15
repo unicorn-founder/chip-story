@@ -122,6 +122,8 @@ export const it: ReelMessages = {
         sessionExpired: 'La sessione è scaduta. Accedi di nuovo per leggere il clip.',
         signInAgain: 'Accedi di nuovo per leggere il clip.',
         answered: (status) => `Il lettore ha risposto ${status}.`,
+        freeReadsUsed: (limit) => (limit === 1 ? 'Hai usato il tuo clip gratuito. Con Pro ne leggi quanti vuoi.' : `Hai usato i tuoi ${limit} clip gratuiti. Con Pro ne leggi quanti vuoi.`),
+        readsUsed: (limit) => `Hai letto i ${limit} clip di questo mese. Altri dal giorno 1.`,
         uploadFailed: (message) => `Caricamento non riuscito: ${message}`,
         readyTitle: 'Il tuo reel della mano è pronto',
         readyBody: 'Le carte sono state lette. Controllale e pubblicalo.',

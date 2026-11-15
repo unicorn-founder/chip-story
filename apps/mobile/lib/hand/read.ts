@@ -13,7 +13,8 @@
 // notification (lib/push.ts) if this device registered for them; otherwise a
 // read that finishes while the app is still alive in the background posts a
 // local notification. Both are in the app's language: the request carries it
-// (`lang`) for the server's push. Errors the server sends are shown as sent.
+// (`lang`) for the server's push. Errors the server sends are shown as sent,
+// except a plan's limit (a 429), which the app words itself in its language.
 //
 // The reading screen's X stops a read for good (cancelRead): the work on the
 // phone stops at its next step, the stream is dropped, the draft goes, and the
@@ -342,6 +343,12 @@ async function postStream(path: string, body: unknown, token: string | undefined
         signal,
     });
     if (res.status === 401) throw refused(t.reel.read.signInAgain);
+    if (res.status === 429) {
+        // The plan's reads are used. The server's own words are English only, so say it here from its numbers.
+        const body = await res.json().catch(() => null) as { limit?: unknown; plan?: unknown } | null;
+        const limit = typeof body?.limit === 'number' ? body.limit : null;
+        if (limit !== null) throw refused(body?.plan === 'free' ? t.reel.read.freeReadsUsed(limit) : t.reel.read.readsUsed(limit));
+    }
     if (!res.ok) throw refused(t.reel.read.answered(res.status));
     onOpen();
     const reader = res.body!.getReader();

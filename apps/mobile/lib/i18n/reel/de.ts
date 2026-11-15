@@ -122,6 +122,8 @@ export const de: ReelMessages = {
         sessionExpired: 'Deine Sitzung ist abgelaufen. Melde dich neu an, um den Clip zu lesen.',
         signInAgain: 'Melde dich neu an, um den Clip zu lesen.',
         answered: (status) => `Der Kartenleser hat mit ${status} geantwortet.`,
+        freeReadsUsed: (limit) => (limit === 1 ? 'Dein kostenloser Clip ist aufgebraucht. Mit Pro liest du so viele, wie du willst.' : `Deine ${limit} kostenlosen Clips sind aufgebraucht. Mit Pro liest du so viele, wie du willst.`),
+        readsUsed: (limit) => `Du hast diesen Monat schon ${limit} Clips lesen lassen. Am 1. geht es weiter.`,
         uploadFailed: (message) => `Upload fehlgeschlagen: ${message}`,
         readyTitle: 'Dein Hand-Reel ist fertig',
         readyBody: 'Die Karten sind gelesen. Prüf sie und poste es.',
