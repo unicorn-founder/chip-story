@@ -32,6 +32,12 @@
             "runtimeExecutable": "sh",
             "runtimeArgs": ["-c", "cd apps/web && WEB_DEMO=1 NEXT_DIST_DIR=.next-demo npx next dev --port 3004"],
             "port": 3004
+        },
+        {
+            "name": "mobile-screenshots",
+            "runtimeExecutable": "sh",
+            "runtimeArgs": ["-c", "cd apps/mobile && EXPO_PUBLIC_SCREENSHOT_MODE=1 npx expo start --port 8082"],
+            "port": 8082
         }
     ]
 }

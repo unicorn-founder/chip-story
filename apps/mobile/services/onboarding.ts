@@ -3,16 +3,13 @@
 // What the onboarding learns about a player, and the little bit of state that
 // carries a new user from onboarding through the paywall and sign-up.
 //
-// Answers are asked before there is an account, so they live on the device
-// first. Once the user signs in they are sent to analytics (once per user). The
-// games answer and the currency (from the phone's region, not asked) keep
-// pre-filling new events; the handle and photo go to the creator profile
-// (lib/hand/creator.ts) as soon as the user confirms them.
+// Onboarding v5 asks nothing, so all it keeps is the currency of the phone's
+// region, which pre-fills new events. It is stored before there is an account,
+// on the device, and sent to analytics once the user signs in (once per user).
 
 import { NativeModules, Platform as RNPlatform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { analytics } from '@/services/mixpanel';
-import type { Platform } from '@/services/profile-photo';
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'CAD', 'AUD', 'JPY'] as const;
 export type Currency = (typeof CURRENCIES)[number];
@@ -21,17 +18,7 @@ export const CURRENCY_SYMBOL: Record<Currency, string> = {
     USD: '$', EUR: '€', GBP: '£', CHF: 'Fr', CAD: 'C$', AUD: 'A$', JPY: '¥',
 };
 
-export type GameType = 'tournaments' | 'cash' | 'home';
-/** "What stops you posting?" */
-export type Blocker = 'editing' | 'details' | 'ideas' | 'busy';
-
 export type OnboardingAnswers = {
-    blockers: Blocker[];
-    games: GameType[];
-    /** Where they post; null for "I don't post yet". */
-    platform: Platform | null;
-    /** Without the @; empty for "I don't post yet". */
-    handle: string;
     currency: Currency;
 };
 
@@ -52,7 +39,7 @@ export function regionCurrency(): Currency {
     return EURO_REGIONS.has(region) ? 'EUR' : REGION_CURRENCY[region] ?? 'USD';
 }
 
-export const DEFAULT_ANSWERS: OnboardingAnswers = { blockers: [], games: [], platform: null, handle: '', currency: 'USD' };
+export const DEFAULT_ANSWERS: OnboardingAnswers = { currency: 'USD' };
 
 const ANSWERS_KEY = 'onboarding_answers_v1';
 const syncedKey = (userId: string) => `onboarding_answers_synced_${userId}`;
@@ -80,13 +67,7 @@ export async function syncOnboardingAnswers(userId: string): Promise<void> {
         if (await AsyncStorage.getItem(syncedKey(userId))) return;
         const answers = await getOnboardingAnswers();
         if (!answers) return;
-        await analytics.track('onboarding_answers', {
-            blockers: answers.blockers,
-            games: answers.games,
-            platform: answers.platform,
-            has_handle: !!answers.handle,
-            currency: answers.currency,
-        });
+        await analytics.track('onboarding_answers', { currency: answers.currency });
         await AsyncStorage.setItem(syncedKey(userId), '1');
     } catch (e) {
         console.warn('[onboarding] Could not sync answers:', e);

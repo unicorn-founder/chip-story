@@ -7,7 +7,7 @@
 // Screens can then be captured on a device without tapping:
 //
 //   First run
-//   chipstory://onboarding?step=formats      any onboarding step (see STEPS), with sample answers
+//   chipstory://onboarding?step=snap         any onboarding step (see STEPS); the reminder step with a sample trial
 //   chipstory://login?mode=signup
 //   chipstory://login?mode=signup&after=purchase   sign-up after subscribing without an account
 //   chipstory://paywall?stage=intro           trial explainer (needs a store trial)
@@ -27,7 +27,7 @@
 //   chipstory://event-chart-share?id=demo-wsop
 //   chipstory://add-event
 //
-// Onboarding steps opened this way show sample answers so the selected states
-// and the personalised summary are filled in.
+// An onboarding step opened this way assumes a 7-day trial, so the reminder
+// step is there to open.
 
 export const SCREENSHOT_MODE = process.env.EXPO_PUBLIC_SCREENSHOT_MODE === '1';

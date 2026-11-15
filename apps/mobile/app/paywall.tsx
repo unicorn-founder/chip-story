@@ -29,7 +29,7 @@ import { configureAnonymousPurchaser, hasActiveSubscription } from '@/services/p
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { confirmDeleteAccount } from '@/services/account';
 import { isFreshFromOnboarding } from '@/services/onboarding';
-import { requestReminderPermission, scheduleTrialReminder, trialOffer, type TrialOffer } from '@/services/trial';
+import { scheduleTrialReminder, trialOffer, type TrialOffer } from '@/services/trial';
 import { radius, type Palette, type TypeScale } from '@/constants/design';
 import { AppThemeProvider, useStyles, useTheme } from '@/hooks/use-theme';
 import { Button, IconButton } from '@/components/cs/controls';
@@ -93,11 +93,6 @@ function Paywall() {
         void analytics.track('paywall_viewed');
     }, [load]);
 
-    async function continueFromIntro(offering: PurchasesOffering, trial: TrialOffer) {
-        const granted = await requestReminderPermission();
-        void analytics.track('trial_reminder_permission', { granted });
-        setStage({ kind: 'paywall', offering, trial });
-    }
 
     return (
         <View style={styles.container}>
@@ -108,7 +103,7 @@ function Paywall() {
             {stage.kind === 'error' && <PlansError onRetry={load} />}
 
             {stage.kind === 'trial-intro' && (
-                <TrialIntro trial={stage.trial} onContinue={() => continueFromIntro(stage.offering, stage.trial)} />
+                <TrialIntro trial={stage.trial} onContinue={() => setStage({ kind: 'paywall', offering: stage.offering, trial: stage.trial })} />
             )}
 
             {stage.kind === 'paywall' && (
@@ -174,15 +169,14 @@ function Paywall() {
 
 // ---------------------------------------------------------------- trial explainer
 
-function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () => Promise<void> }) {
+// The trial reminder is asked for at the end of onboarding, not here.
+function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () => void }) {
     const { c, t } = useTheme();
     const styles = useStyles(makeStyles);
     const insets = useSafeAreaInsets();
-    const [busy, setBusy] = useState(false);
     const tc = copy.trial;
     const steps: { icon: IconName; when: string; whenColor: string; title: string; body: string; fill: string; iconColor: string; ring?: string }[] = [
         { icon: 'unlock', when: tc.today, whenColor: c.accentInk, title: tc.todayTitle, body: tc.todayBody, fill: c.accent, iconColor: c.onAccent },
-        { icon: 'bell', when: tc.day(trial.reminderDay), whenColor: c.amber, title: tc.reminderTitle, body: tc.reminderBody, fill: c.raised, iconColor: c.amber, ring: c.amber },
         { icon: 'star', when: tc.day(trial.days), whenColor: c.textTertiary, title: tc.billedTitle(trial.priceString), body: tc.billedBody, fill: c.raised, iconColor: c.text, ring: c.borderStrong },
     ];
     return (
@@ -200,7 +194,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
                             <View style={[styles.node, { backgroundColor: s.fill }, s.ring && { borderWidth: 1, borderColor: s.ring }]}>
                                 <Icon name={s.icon} size={22} color={s.iconColor} />
                             </View>
-                            {i < steps.length - 1 && <View style={[styles.rail, { backgroundColor: i === 0 ? c.accent : c.amber }]} />}
+                            {i < steps.length - 1 && <View style={[styles.rail, { backgroundColor: c.accent }]} />}
                         </View>
                         <View style={{ flex: 1, gap: 4, paddingTop: 2, paddingBottom: 18 }}>
                             <Text style={[t.overline, { color: s.whenColor }]}>{s.when}</Text>
@@ -209,6 +203,10 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
                         </View>
                     </View>
                 ))}
+                <View style={styles.nothingToday}>
+                    <Icon name="shield" size={18} color={c.positive} />
+                    <Text style={t.labelM}>{tc.nothingToday}</Text>
+                </View>
             </View>
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: 24, gap: 12, alignItems: 'center' }}>
@@ -218,15 +216,7 @@ function TrialIntro({ trial, onContinue }: { trial: TrialOffer; onContinue: () =
                     <Text style={t.displayM}>{tc.perYear(trial.priceString)}</Text>
                     <Text style={[t.bodyS, { color: c.textSecondary, textAlign: 'center' }]}>{tc.terms(trial.days, STORE_NAME)}</Text>
                 </View>
-                <Button
-                    label={tc.cta}
-                    icon="bell"
-                    loading={busy}
-                    onPress={async () => {
-                        setBusy(true);
-                        await onContinue();
-                    }}
-                />
+                <Button label={tc.cta} onPress={onContinue} />
             </View>
         </View>
     );
@@ -322,6 +312,10 @@ const makeStyles = (c: Palette, _t: TypeScale) => StyleSheet.create({
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
     node: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
     rail: { width: 2, flex: 1, minHeight: 28, borderRadius: 1, opacity: 0.5 },
+    nothingToday: {
+        flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, paddingVertical: 12, paddingHorizontal: 14,
+        borderRadius: radius.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle,
+    },
     errorCard: {
         alignSelf: 'stretch', alignItems: 'center', gap: 12, paddingVertical: 22, paddingHorizontal: 20,
         borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderStrong,

@@ -6,9 +6,6 @@
 // Subscription wording (renewal, billing, cancelling) is App Review copy: keep
 // it exact in every language. Prices arrive already localised from the store.
 
-/** "a, b and c" */
-const list = (items: string[]) => (items.length < 2 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
-
 export const en = {
     /** Words more than one screen here uses. */
     shared: {
@@ -25,85 +22,36 @@ export const en = {
             /** The headline's two lines; the second is greyed. */
             titleStart: 'Every tournament,\n',
             titleEnd: 'ready to post.',
-            body: 'Hand reels, stack updates, recaps and vlogs from the phone in your pocket. AI does the editing; you keep playing.',
+            body: 'AI turns your clips and chip photos into hand reels, stack updates and recaps. You keep playing; AI does the editing.',
             start: 'Get started',
             haveAccount: 'I already have an account',
         },
-        problem: {
-            overline: 'The problem',
-            title: 'Great moments.\nNone of them posted.',
-            body: 'The double-up, the cooler, the deep run. By the time you’re home the hand has gone cold, and the clip is buried in your camera roll.',
+        time: {
+            overline: 'Why so few players post',
+            title: 'Great hands.\nNo time to edit them.',
+            body: 'Cutting the clip, typing in the cards, working out the equity, building the graphics. That’s an evening, for a 30-second Reel.',
         },
-        blockers: {
-            overline: '1 of 3 · What stops you',
-            title: 'What stops you\nposting?',
-            body: 'Pick all that apply. We’ll show you how each one goes away.',
-            editing: { title: 'Editing takes too long', subtitle: 'Cutting, captions, graphics' },
-            details: { title: 'Getting the details right', subtitle: 'Cards, chip counts, the equity' },
-            ideas: { title: 'Not sure what to post', subtitle: 'What’s worth sharing from a day' },
-            busy: { title: 'I’m busy playing', subtitle: 'No time between levels' },
+        example: {
+            overline: 'AI makes it look good',
+            title: 'Boring clip in.\nGreat reel out.',
+            body: 'Film the hand like you always do. AI adds the cards, the equity, captions and music. Here’s one of ours.',
         },
-        insight: {
-            overline: 'Good news',
-            title: 'That’s the part\nwe do for you.',
-            /** Each blocker as the sentence below lists it. */
-            said: {
-                editing: 'editing',
-                details: 'getting the details right',
-                ideas: 'not knowing what to post',
-                busy: 'having no time while you play',
-            },
-            body: (said: string[]) => `You said ${list(said)}. Poker Creator AI reads the cards, counts the chips and cuts the post. You check it and share.`,
-        },
-        formats: {
-            overline: 'What you can make',
-            title: 'Every kind of\npoker post.',
-            body: 'From a 20-second all-in to the story of the whole day. Pick a format; the app knows what goes in it.',
-        },
-        read: {
-            overline: 'AI does the poker part',
-            title: 'We read the cards\nand count the chips.',
-            body: 'AI reads the hands, the board and the equity from your clip, and counts every chip from one photo. You just check.',
+        snap: {
+            overline: 'At every break',
+            title: 'Snap your stack\nat every break.',
+            body: 'One photo and AI counts every chip. Do it each break and you have a record of your stack, and a post ready to go.',
         },
         timeline: {
             overline: 'Live events',
-            title: 'Your tournament\nbuilds itself.',
-            body: 'Every hand, stack and photo lands on the event’s timeline as you play. At the end of the day, it’s a recap in one tap.',
+            title: 'Your tournament\nin a timeline.',
+            body: 'Every break snapshot and hand lands here as you play. That’s the basis for your recap: at the end of the day, AI cuts it into one post.',
         },
-        games: {
-            overline: '2 of 3 · Your game',
-            title: 'What do you play?',
-            body: 'Pick all that apply. We set up your events to match.',
-            tournaments: { title: 'Tournaments', subtitle: 'Live events, from local to the WSOP' },
-            cash: { title: 'Cash games', subtitle: 'Sessions at the casino or card room' },
-            home: { title: 'Home games', subtitle: 'Friends, your chips, your rules' },
-        },
-        handle: {
-            overline: '3 of 3 · Your channel',
-            title: 'Where can people\nfind you?',
-            body: 'Pick where you post and enter your handle. We grab your profile photo and take your colours from it.',
-            noHandle: 'I don’t post yet',
-            label: (platform: string) => `Your ${platform} handle`,
-            placeholder: 'yourname',
-            privacy: 'We only look up your public profile photo. We never post for you.',
-        },
-        confirm: {
-            yes: 'Yes, that’s me',
-            pickPhoto: 'Pick a photo',
-            changePhoto: 'Change photo',
-            useDefault: 'Use the default look',
-            foundOverline: 'Found you',
-            foundTitle: 'Is this you?',
-            foundBody: 'We sign your posts with this and give them a look from the colours in your photo. Change it any time in Your brand.',
-            missingOverline: 'Almost there',
-            missingTitle: 'Add your photo',
-            missingBody: (platform: string) => `We couldn’t get your photo from ${platform}. Pick it from your camera roll and we’ll take your colours from it.`,
-        },
-        notifications: {
-            cta: 'Turn on notifications',
-            overline: 'One last thing',
-            title: 'Get a ping when\nit’s ready to post.',
-            body: 'Hand reels finish in the background. Put your phone away and play; we’ll tell you when they’re ready to post.',
+        /** Only shown when the store offers a free trial; `days` is its length (services/trial.ts). */
+        reminder: {
+            overline: 'Before you start',
+            title: 'We’ll remind you\nbefore your trial ends.',
+            body: (days: number) => `Your first ${days} days are free. Two days before the trial ends, we send you a ping, so you can cancel in time if Pro isn’t for you.`,
+            cta: 'Remind me',
         },
     },
 
@@ -115,81 +63,50 @@ export const en = {
         caption: '32% preflop. Then the river 😮‍💨',
         currentStack: 'CURRENT STACK',
         pills: ['Hand reels', 'Stack updates', 'Recaps', 'Vlogs'],
-        // The problem: last night's moments.
-        lastNight: 'LAST NIGHT · KING’S RESORT',
-        moments: (n: number) => (n === 1 ? '1 MOMENT' : `${n} MOMENTS`),
-        level: (n: number) => `LEVEL ${n}`,
-        break: 'BREAK',
-        doubledWith: 'Doubled up with A-5',
-        riverBeat: '93% to 0% on the river',
-        stackAt: (stack: string) => `Stack at ${stack}, 61 BB`,
-        finalTwo: 'Final two tables',
-        notPosted: 'Not posted',
-        cameraRoll: (n: number) => `${n} clips sitting in your camera roll`,
-        posted: (n: number) => `${n} POSTED`,
-        // The insight: each blocker crossed out, and what replaces it.
-        fixes: { editing: 'Auto edit', details: 'AI reads cards and chips', ideas: 'Ready-made formats', busy: 'Built as you play' },
-        timeToPost: 'TIME TO MAKE ONE POST',
+        // Great hands, no time to edit them.
+        timeToPost: 'TIME TO POST ONE HAND',
         inEditingApp: 'In an editing app',
         editingTime: '2 h+',
-        editingSteps: 'Cut · type in cards and counts · graphics',
+        editingSteps: 'Cut · type the cards · equity calculator · graphics',
         withApp: 'With Poker Creator AI',
         appTime: '2 min',
-        appSteps: 'Film or snap · check · post',
-        // Formats.
-        shortHook: '93% … the river',
-        /** A recap's finishing place and field. */
-        place: '23rd',
-        ofField: 'of 412',
-        dayOneClip: 'DAY 1 · 3:40',
-        finalTable: 'Final table!',
-        tiles: {
-            reels: { title: 'Hand reels', from: 'FROM A CLIP' },
-            stacks: { title: 'Stack updates', from: 'FROM ONE PHOTO' },
-            recaps: { title: 'Tournament recaps', from: 'FROM YOUR DAY' },
-            vlogs: { title: 'Vlogs', from: 'FROM YOUR CLIPS' },
-            posters: { title: 'Chart posters', from: 'FROM YOUR COUNTS' },
-            stories: { title: 'Stories', from: 'FROM ANY MOMENT' },
-        },
-        soon: 'SOON',
-        // We read the cards and count the chips.
-        readTitle: 'All-in, Rozvadov',
-        readMeta: '0:48 · READ IN 41 S',
-        readTag: 'Read',
-        hands: 'Hands',
-        versus: 'vs',
-        equity: 'Your equity',
-        stackTitle: 'Stack at the break',
+        appSteps: 'Film · AI reads the cards · post',
+        // Boring clip in, great reel out.
+        yourClip: 'Your clip',
+        rawClip: 'NO CARDS · NO EQUITY',
+        ourExample: 'Our example',
+        finishedReel: 'CARDS · EQUITY · MUSIC',
+        readNote: 'AI reads the hand from the video: both players’ cards, the board, the equity on every street. You just check.',
+        // Snap your stack at every break.
+        breakAt: (n: number, time: string) => `Break ${n} · ${time}`,
         stackMeta: '5 STACKS · 34 CHIPS',
         counted: 'Counted',
         chips: 'Chips',
         yourStack: 'Your stack',
-        flagNote: 'Not sure about a card or a chip? We flag it, and you fix it in a tap.',
+        breakN: (n: number) => `BREAK ${n}`,
+        security: 'Chip security: a time-stamped photo of every stack, in case chips go missing or a count is disputed.',
+        social: 'Social: every snapshot is a stack update, ready to post to your story.',
         // The event timeline.
         event: 'WSOP CIRCUIT · DAY 1',
         live: 'LIVE',
+        level: (n: number) => `LEVEL ${n}`,
+        break: 'BREAK',
         handReel: 'Hand reel',
         doubledUp: 'Doubled up',
         stackUpdate: 'Stack update',
         photo: 'Photo',
         featureTable: 'The feature table',
         note: 'Note',
+        finalTwo: 'Final two tables',
         dayRecap: 'Day 1 recap',
         dayVlog: 'Day 1 vlog',
+        /** A recap's finishing place and field. */
+        place: '23rd',
+        ofField: 'of 412',
         ready: 'READY',
-        // Is this you?
-        lookingFor: (handle: string, platform: string) => `Looking for @${handle} on ${platform}…`,
-        lookFromPhoto: 'YOUR LOOK, FROM YOUR PHOTO',
-        noColours: 'NO CLEAR COLOURS IN IT, SO THE DEFAULT LOOK',
-        untilThen: 'UNTIL THEN, THE DEFAULT LOOK',
-        hookDoubled: 'Doubled up 🔥',
-        photoColoursBody: 'The main colours in your photo, on your plates, captions and end card.',
-        defaultBody: 'Violet and white. Add a photo with some colour and its colours replace these.',
-        // The lock screen, as the phone writes its date.
-        lockDate: 'Saturday 8 November',
+        soon: 'SOON',
+        // The lock screen with the trial reminder.
         now: 'now',
-        notificationTitle: 'Your hand reel is ready 🎬',
-        notificationBody: 'The all-in from Rozvadov is cut, with the runout. Tap to post.',
     },
 
     login: {
@@ -246,20 +163,19 @@ export const en = {
         /** The free-trial explainer. `days` is always 3 or more (services/trial.ts). */
         trial: {
             overline: 'Before you start',
-            title: 'How your\nplan works.',
-            titleAccent: 'plan works.',
+            title: 'How your free\ntrial works.',
+            titleAccent: 'trial works.',
             summary: (days: number) => `An auto-renewing yearly subscription. The first ${days} days are free.`,
             today: 'Today',
-            todayTitle: 'Full access, right away',
-            todayBody: 'Photo counts, event tracking and story sharing — all unlocked.',
+            todayTitle: 'Everything unlocked',
+            todayBody: 'Post from your next session: hand reels, stack updates and recaps.',
             day: (n: number) => `Day ${n}`,
-            reminderTitle: 'We’ll remind you',
-            reminderBody: 'A notification two days before your trial ends.',
             billedTitle: (price: string) => `You’re billed ${price}/year`,
             billedBody: 'Renews automatically every year until you cancel. Cancel before this day and you won’t be charged.',
             perYear: (price: string) => `${price}/year`,
             terms: (days: number, store: string) => `Free for ${days} days, then billed automatically each year until you cancel. Cancel any time in your ${store} account settings.`,
-            cta: 'Remind me & continue',
+            nothingToday: 'Nothing to pay today',
+            cta: 'See the plans',
         },
         /** The account sheet for a signed-in user without a subscription. */
         sheet: {
@@ -279,17 +195,17 @@ export const en = {
         failedBody: 'Could not delete account. Please contact support@chipsstory.com',
     },
 
+    /** Right after subscribing: "Got a video already?" (app/trial-started.tsx). */
     trialStarted: {
         trialStarted: 'Trial started',
-        title: 'You’re in. Let’s log\nyour first event.',
-        titleAccent: 'first event.',
+        title: 'Got a video\nalready?',
+        body: 'Start with what you have. You can do the other any time.',
+        haveClip: { title: 'Yes, I have a clip', subtitle: 'Pick it from your camera roll. AI turns it into a hand reel now.' },
+        notYet: { title: 'Not yet', subtitle: 'Start your event and snap your first stack at the next break.' },
         /** `ends` and `remind` are short dates, e.g. "Dec 9". */
         trialWithReminder: (ends: string, remind: string) => `Your trial runs until ${ends}. We’ll remind you on ${remind} — two days before it ends.`,
         trial: (ends: string) => `Your trial runs until ${ends}. Cancel any time before then in Settings.`,
         active: 'Your subscription is active and everything is unlocked.',
-        readyFromSetup: 'Ready from your setup',
-        createEvent: 'Create first event',
-        explore: 'Explore first',
     },
 
     /** The local notification two days before the trial ends (services/trial.ts). */
