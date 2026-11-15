@@ -3,7 +3,8 @@
 // The pictures inside each onboarding step (Figma "Onboarding v5 — shorter,
 // from the cofounder notes", page "Onboarding v3 — Poker Creator (draft)", row
 // at y=4600), drawn in code so they follow the light/dark theme and scale with the screen.
-// Each takes the width it should fill. The phone-screen mockups inside them
+// The exception is step 3's before and after, which plays real video. Each takes the
+// width it should fill. The phone-screen mockups inside them
 // (reels, posters, the lock screen) stay dark in both themes, as on the site.
 // The demo posts speak the app's language; the people and places in them keep
 // their names.
@@ -12,6 +13,7 @@ import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import Svg, { Path } from 'react-native-svg';
 import { chipColor, font } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
@@ -270,12 +272,34 @@ function Hint({ icon, text }: { icon: IconName; text: string }) {
     );
 }
 
-/** The raw clip next to the reel AI makes of it. */
+// A real hand from our own account (hand-clips and reel-exports, draft 81e7c997…):
+// the phone clip as filmed, and the reel the web studio exported from it, both cut
+// to the same 12.4 s (11.0–23.4 s: flop to the river and the win, no faces) at
+// 432×768 without sound, so the two loop in step.
+const EXAMPLE_CLIP = require('../../assets/video/onboarding-clip-before.mp4');
+const EXAMPLE_REEL = require('../../assets/video/onboarding-clip-after.mp4');
+
+/** A silent loop that leaves whatever the phone is playing alone. */
+function Loop({ source, w, h }: { source: number; w: number; h: number }) {
+    const player = useVideoPlayer(source, (p) => {
+        p.loop = true;
+        p.muted = true;
+        p.audioMixingMode = 'mixWithOthers';
+        p.play();
+    });
+    return (
+        <View style={{ width: w, height: h, borderRadius: 16, overflow: 'hidden', backgroundColor: DARK[1] }}>
+            <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} pointerEvents="none" />
+        </View>
+    );
+}
+
+/** The raw clip next to the reel made of it, playing side by side. */
 export function ExampleVisual({ width }: { width: number }) {
     const { c, t } = useTheme();
     const arrowW = 28;
-    const reelW = Math.min((width - arrowW) / 2, 150);
-    const h = reelW * (REEL.h / REEL.w);
+    const w = Math.min((width - arrowW) / 2, 150);
+    const h = w * (16 / 9);
     const label = (title: string, sub: string) => (
         <View style={{ alignItems: 'center', gap: 4, marginTop: 10 }}>
             <Text style={[t.labelM, { color: c.textSecondary }]}>{title}</Text>
@@ -286,16 +310,14 @@ export function ExampleVisual({ width }: { width: number }) {
         <View style={{ gap: 14 }}>
             <View style={[styles.row, { justifyContent: 'center' }]}>
                 <View style={{ alignItems: 'center' }}>
-                    <Thumb w={h * (9 / 16)} h={h} style={{ borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
-                        <Icon name="play" size={20} color="#FFFFFF" />
-                    </Thumb>
+                    <Loop source={EXAMPLE_CLIP} w={w} h={h} />
                     {label(copy.yourClip, copy.rawClip)}
                 </View>
                 <View style={{ width: arrowW, height: h, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={[t.labelL, { color: c.textTertiary }]}>→</Text>
                 </View>
                 <View style={{ alignItems: 'center' }}>
-                    <Scaled base={REEL} width={reelW}><ReelMock /></Scaled>
+                    <Loop source={EXAMPLE_REEL} w={w} h={h} />
                     {label(copy.ourExample, copy.finishedReel)}
                 </View>
             </View>
