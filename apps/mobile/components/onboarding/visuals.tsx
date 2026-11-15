@@ -82,13 +82,6 @@ function Thumb({ w, h, photo, dim = 0, children, style }: { w: number | `${numbe
     );
 }
 
-function PlayButton({ size = 26 }: { size?: number }) {
-    return (
-        <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="play" size={size * 0.45} color="#11142A" />
-        </View>
-    );
-}
 
 /** Lays out a mock built at `base` size, scaled to `width`. */
 function Scaled({ base, width, children, style }: { base: { w: number; h: number }; width: number; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -395,17 +388,16 @@ export function TimelineVisual() {
         ['image', copy.photo, `${copy.level(9)} · 17:20`, copy.featureTable],
         ['notebook', copy.note, `${copy.level(16)} · 22:10`, copy.finalTwo],
     ];
-    const made = (title: string, preview: React.ReactNode, soon?: boolean) => (
+    // What the day turns into: only what the first subscription makes (no vlogs yet).
+    const made = (title: string, preview: React.ReactNode) => (
         <View style={{ flex: 1, padding: 8, paddingBottom: 10, gap: 7, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle }}>
             {preview}
             <View style={[styles.between, { paddingLeft: 2 }]}>
-                <Text style={[t.labelM, { fontFamily: font.sansSemiBold, fontSize: 14 }]}>{title}</Text>
-                {soon ? <Mono color={c.amber} size={10}>{copy.soon}</Mono> : (
-                    <View style={[styles.row, { gap: 3 }]}>
-                        <Icon name="check" size={12} color={c.positive} />
-                        <Mono color={c.positive} size={10}>{copy.ready}</Mono>
-                    </View>
-                )}
+                <Text style={[t.labelM, { fontFamily: font.sansSemiBold, fontSize: 14 }]} numberOfLines={1}>{title}</Text>
+                <View style={[styles.row, { gap: 3 }]}>
+                    <Icon name="check" size={12} color={c.positive} />
+                    <Mono color={c.positive} size={10}>{copy.ready}</Mono>
+                </View>
             </View>
         </View>
     );
@@ -445,12 +437,14 @@ export function TimelineVisual() {
                         </View>
                     </Thumb>
                 ))}
-                {made(copy.dayVlog, (
-                    <Thumb w="100%" h={62} photo dim={0.45}>
-                        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><PlayButton /></View>
-                        <Text style={{ position: 'absolute', left: 7, bottom: 5, fontFamily: font.monoMedium, fontSize: 9, color: '#FFFFFF' }}>3:40</Text>
+                {made(i18n.editor.templates.chart, (
+                    <Thumb w="100%" h={62}>
+                        <Text style={{ position: 'absolute', left: 8, top: 6, fontFamily: font.monoMedium, fontSize: 11, color: '#FFFFFF' }}>{formatNumber(68200)}</Text>
+                        <Svg width="100%" height={36} viewBox="0 0 124 36" preserveAspectRatio="none" style={{ position: 'absolute', left: 0, bottom: 4 }}>
+                            <Path d="M4 32 C 16 28, 22 34, 32 24 S 50 26, 60 14 S 84 20, 96 10 S 114 4, 122 2" stroke="#A08CFF" strokeWidth={1.6} fill="none" />
+                        </Svg>
                     </Thumb>
-                ), true)}
+                ))}
             </View>
         </View>
     );

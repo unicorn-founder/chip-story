@@ -62,7 +62,7 @@ export const en = {
         opponent: 'Opponent',
         caption: '32% preflop. Then the river 😮‍💨',
         currentStack: 'CURRENT STACK',
-        pills: ['Hand reels', 'Stack updates', 'Recaps', 'Vlogs'],
+        pills: ['Hand reels', 'Stack updates', 'Recaps'],
         // Great hands, no time to edit them.
         timeToPost: 'TIME TO POST ONE HAND',
         inEditingApp: 'In an editing app',
@@ -99,12 +99,10 @@ export const en = {
         note: 'Note',
         finalTwo: 'Final two tables',
         dayRecap: 'Day 1 recap',
-        dayVlog: 'Day 1 vlog',
         /** A recap's finishing place and field. */
         place: '23rd',
         ofField: 'of 412',
         ready: 'READY',
-        soon: 'SOON',
         // The lock screen with the trial reminder.
         now: 'now',
     },

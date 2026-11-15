@@ -132,7 +132,7 @@ function Hero() {
 }
 
 function MadeFor() {
-    const uses = ['All-in clips', 'Hand stories', 'Tournament vlogs', 'Stack updates', 'Deep runs'];
+    const uses = ['All-in clips', 'Hand stories', 'Tournament timelines', 'Stack updates', 'Deep runs'];
     return (
         <div className={styles.madeFor}>
             <div className={`${styles.wrap} ${styles.madeForInner}`}>
