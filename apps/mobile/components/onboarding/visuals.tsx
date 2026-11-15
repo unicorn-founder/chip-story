@@ -8,8 +8,8 @@
 // The demo posts speak the app's language; the people and places in them keep
 // their names.
 
-import React from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
@@ -198,16 +198,52 @@ export function WelcomeHero({ width, maxHeight }: { width: number; maxHeight: nu
 
 // ---------------------------------------------------------------- 02 great hands, no time
 
+/** How long after the step mounts the bars start: once its slide-in (step-shell.tsx) has settled. */
+const BARS_DELAY = 300;
+
 export function TimeToPost() {
     const { c, t } = useTheme();
-    const bar = (label: string, value: string, fill: number, note: string, accent: boolean) => (
+    const editing = useRef(new Animated.Value(0)).current;
+    const app = useRef(new Animated.Value(0)).current;
+
+    // Both posts start together: ours is done almost at once, the editing app's crawls on.
+    // With Reduce Motion on, the bars are simply full.
+    useEffect(() => {
+        const run = Animated.parallel([
+            Animated.timing(app, { toValue: 1, duration: 450, delay: BARS_DELAY, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
+            Animated.timing(editing, { toValue: 1, duration: 2400, delay: BARS_DELAY, easing: Easing.inOut(Easing.quad), useNativeDriver: false }),
+        ]);
+        let cancelled = false;
+        AccessibilityInfo.isReduceMotionEnabled()
+            .catch(() => false)
+            .then((reduce) => {
+                if (cancelled) return;
+                if (reduce) {
+                    app.setValue(1);
+                    editing.setValue(1);
+                } else {
+                    run.start();
+                }
+            });
+        return () => {
+            cancelled = true;
+            run.stop();
+        };
+    }, [app, editing]);
+
+    const bar = (label: string, value: string, fill: number, progress: Animated.Value, note: string, accent: boolean) => (
         <View style={{ gap: 8 }}>
             <View style={styles.between}>
                 <Text style={t.labelM}>{label}</Text>
                 <Text style={[t.numM, { fontSize: 15, color: accent ? c.accentInk : c.text }]}>{value}</Text>
             </View>
             <View style={{ height: 12, borderRadius: 6, backgroundColor: c.sunken, overflow: 'hidden' }}>
-                <View style={{ width: `${fill * 100}%`, height: 12, borderRadius: 6, backgroundColor: accent ? c.accent : c.textTertiary }} />
+                <Animated.View
+                    style={{
+                        width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${fill * 100}%`] }),
+                        height: 12, borderRadius: 6, backgroundColor: accent ? c.accent : c.textTertiary,
+                    }}
+                />
             </View>
             <Text style={[t.bodyS, { color: c.textTertiary }]}>{note}</Text>
         </View>
@@ -215,8 +251,8 @@ export function TimeToPost() {
     return (
         <Card style={{ gap: 18 }}>
             <Mono color={c.textTertiary}>{copy.timeToPost}</Mono>
-            {bar(copy.inEditingApp, copy.editingTime, 0.98, copy.editingSteps, false)}
-            {bar(copy.withApp, copy.appTime, 0.05, copy.appSteps, true)}
+            {bar(copy.inEditingApp, copy.editingTime, 0.98, editing, copy.editingSteps, false)}
+            {bar(copy.withApp, copy.appTime, 0.05, app, copy.appSteps, true)}
         </Card>
     );
 }
