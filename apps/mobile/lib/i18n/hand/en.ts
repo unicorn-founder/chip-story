@@ -95,26 +95,30 @@ export const en = {
     },
 
     review: {
-        /** "Check the read" (app/hand/review.tsx): the clip with the frames the read went by. */
+        /** "Check the read" (app/hand/review.tsx; Figma 325:3048): the clip, the moments the read found, the cards to check. */
         watch: 'Watch the clip',
         title: 'Check the read',
-        tapToJump: 'Tap a moment or a frame to jump the clip there. Tap a card to change it.',
-        stillReading: 'Still reading. What it finds shows up here when it’s done; the frames it’s looking at are below.',
-        failed: 'The read didn’t finish. The clip and the frames it looked at are below.',
-        found: 'What the read found',
-        unsure: 'Unsure',
-        /** "0:13 · frame 80" */
-        seenAt: (at: string, frame: number) => `${at} · frame ${frame}`,
+        stillReading: 'Still reading. The cards show up here as soon as it’s done.',
+        failed: 'The read didn’t finish, so there are no cards to check. You can still watch the clip.',
+        /** Overlines (set in capitals): when a moment is in the clip. */
+        frame: (n: number) => `Frame ${n}`,
+        dealtAt: (at: string, frame: number) => `Dealt at ${at} · frame ${frame}`,
+        shownAt: (at: string, frame: number) => `Shown at ${at} · frame ${frame}`,
         notSeen: 'Not seen in the clip',
-        notes: 'What the reader noted',
-        /** After the notes' heading in every language but English: the reader writes them in English. */
-        inEnglish: 'in English',
-        frames: (n: number) => `All ${n} frames it looked at`,
-        frameAt: (frame: number, at: string) => `Frame ${frame} · ${at}`,
+        toCheck: (n: number) => `${n} to check`,
+        checked: 'Checked',
+        progress: (done: number, total: number) => `${done} of ${total} cards checked`,
+        tapCard: 'Tap a card\nto change it',
+        /** Under the reader's note in every language but English: it writes in English. */
+        inEnglish: 'In English',
+        next: 'Next card to check',
+        looksRight: 'Looks right',
+        useCard: 'Use this card',
         play: 'Play',
         pause: 'Pause',
         frameBack: 'One frame back',
         frameForward: 'One frame forward',
+        frameAt: (frame: number, at: string) => `Frame ${frame} · ${at}`,
         /** Under the card picker's title: the clip shows the card at `at`. */
         pickFromFrame: (at: string) => `The clip is at ${at}, where this card is seen. Step a frame either way if it’s hard to read.`,
     },

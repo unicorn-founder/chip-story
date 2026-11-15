@@ -1,26 +1,35 @@
 // components/hand/clip-player.tsx
 //
-// The clip on "Check the read" (app/hand/review.tsx), with controls of our own
-// instead of the system player's: tap the picture or the button to play or pause, step one
-// sampled frame back or forward (the frames the read looked at), and a
-// scrubber with a mark at each moment the read found, amber where it was
-// unsure. Dragging or tapping the scrubber seeks; any seek leaves the clip
-// paused, so the frame stays put to be looked at. The player itself is the
-// screen's (expo-video), so the screen can jump the clip too: useClipClock
-// keeps the time both show.
+// The clip on "Check the read" (app/hand/review.tsx; Figma "v3 · Hand — check
+// the read", 325:3048), with controls of our own instead of the system
+// player's. ClipPlayer: the clip fills its card, the frame it's on in a pill at
+// the top, and over a fade at the bottom play or pause, one sampled frame back
+// or forward (the frames the read looked at) and the time. Nothing sits on the
+// middle of the picture: paused, it's a frame to read cards off. FrameScrubber:
+// the frames themselves are the track, with a dot over each moment the read
+// found (green checked, amber not yet) and the playhead on the frame shown;
+// what's still to play is veiled. Dragging or tapping it seeks; any seek leaves
+// the clip paused. The player is the screen's (expo-video), so the screen can
+// jump the clip too: useClipClock keeps the time both show.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path } from 'react-native-svg';
 import { VideoView, type VideoPlayer } from 'expo-video';
 import { font, radius } from '@/constants/design';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { clock } from '@/lib/hand/timeline';
+import { frameUri } from '@/lib/hand/video';
 import { t as tr } from '@/lib/i18n';
 
 const copy = tr.hand.review;
 const INK = '#F3F3FA';
-const DIM = 'rgba(243,243,250,0.6)';
+const NIGHT = '#0C0C16';
+const TRACK_H = 42;
+const DOTS_H = 12;
 
 export interface ClipClock {
     time: number;
@@ -57,92 +66,118 @@ export function useClipClock(player: VideoPlayer, duration: number): ClipClock {
     return { time, playing, seek, toggle };
 }
 
-export function ClipPlayer({ player, clock: c, duration, fps, marks, height }: {
+/** The play glyph, filled (the icon set's is a stroke). */
+function PlayGlyph({ size, color }: { size: number; color: string }) {
+    return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" style={{ marginLeft: size * 0.12 }}>
+            <Path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" fill={color} />
+        </Svg>
+    );
+}
+
+export function ClipPlayer({ player, clock: c, duration, fps, height }: {
     player: VideoPlayer;
     clock: ClipClock;
     duration: number;
     /** The rate the read sampled at: one step is one of its frames. */
     fps: number;
-    marks: { t: number; unsure: boolean }[];
     height: number;
 }) {
-    const { c: color } = useTheme();
-    const step = 1 / (fps || 6);
+    const rate = fps || 6;
+    const step = 1 / rate;
     return (
-        <View style={s.card}>
-            <Pressable onPress={c.toggle} accessibilityRole="button" accessibilityLabel={c.playing ? copy.pause : copy.play} style={{ height }}>
-                {/* No play button over the picture: paused, it's a frame to read cards off. */}
-                <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} allowsVideoFrameAnalysis={false} pointerEvents="none" />
+        <View style={[s.card, { height }]}>
+            <Pressable onPress={c.toggle} accessibilityRole="button" accessibilityLabel={c.playing ? copy.pause : copy.play} style={StyleSheet.absoluteFill}>
+                <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} pointerEvents="none" />
             </Pressable>
-            <View style={s.bar}>
-                <Scrubber time={c.time} duration={duration} marks={marks} accent={color.accent} amber={color.amber} onSeek={c.seek} />
-                <View style={s.row}>
-                    <View style={s.buttons}>
-                        <Pressable onPress={() => c.seek(c.time - step)} hitSlop={8} accessibilityRole="button" accessibilityLabel={copy.frameBack} style={s.small}>
-                            <Icon name="chevron-left" size={20} color={INK} />
-                        </Pressable>
-                        <Pressable onPress={c.toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={c.playing ? copy.pause : copy.play} style={s.small}>
-                            <Icon name={c.playing ? 'pause' : 'play'} size={18} color={INK} />
-                        </Pressable>
-                        <Pressable onPress={() => c.seek(c.time + step)} hitSlop={8} accessibilityRole="button" accessibilityLabel={copy.frameForward} style={s.small}>
-                            <Icon name="chevron-right" size={20} color={INK} />
-                        </Pressable>
-                    </View>
-                    <Text style={s.time}>
-                        {clock(c.time)}<Text style={{ color: DIM }}>{` / ${clock(duration)}`}</Text>
-                    </Text>
+            <View style={s.framePill} pointerEvents="none">
+                <Text style={s.framePillText}>{copy.frame(Math.round(c.time * rate))}</Text>
+            </View>
+            <LinearGradient colors={['rgba(12,12,22,0)', 'rgba(12,12,22,0.82)']} style={s.fade} pointerEvents="none" />
+            <View style={s.controls} pointerEvents="box-none">
+                <View style={s.buttons}>
+                    <Pressable onPress={c.toggle} hitSlop={6} accessibilityRole="button" accessibilityLabel={c.playing ? copy.pause : copy.play} style={({ pressed }) => [s.play, pressed && { opacity: 0.85 }]}>
+                        {c.playing ? <Icon name="pause" size={16} color={NIGHT} /> : <PlayGlyph size={16} color={NIGHT} />}
+                    </Pressable>
+                    <Pressable onPress={() => c.seek(c.time - step)} hitSlop={6} accessibilityRole="button" accessibilityLabel={copy.frameBack} style={({ pressed }) => [s.step, pressed && { opacity: 0.7 }]}>
+                        <Icon name="chevron-left" size={18} color="#FFFFFF" />
+                    </Pressable>
+                    <Pressable onPress={() => c.seek(c.time + step)} hitSlop={6} accessibilityRole="button" accessibilityLabel={copy.frameForward} style={({ pressed }) => [s.step, pressed && { opacity: 0.7 }]}>
+                        <Icon name="chevron-right" size={18} color="#FFFFFF" />
+                    </Pressable>
                 </View>
+                <Text style={s.time}>
+                    {clock(c.time)}<Text style={{ color: 'rgba(243,243,250,0.55)' }}>{` / ${clock(duration)}`}</Text>
+                </Text>
             </View>
         </View>
     );
 }
 
-const TRACK_H = 4;
-const HIT_H = 28;
-
-function Scrubber({ time, duration, marks, accent, amber, onSeek }: {
-    time: number; duration: number; marks: { t: number; unsure: boolean }[]; accent: string; amber: string; onSeek: (t: number) => void;
+export function FrameScrubber({ time, duration, dir, count, marks, onSeek }: {
+    time: number;
+    duration: number;
+    /** The read's sampled frames: the track shows ten of them, spread over the clip. */
+    dir: string;
+    count: number;
+    marks: { t: number; checked: boolean }[];
+    onSeek: (t: number) => void;
 }) {
-    const width = useRef(0);
-    const seekTo = (x: number) => { if (width.current > 0 && duration > 0) onSeek((Math.max(0, Math.min(width.current, x)) / width.current) * duration); };
-    const seekRef = useRef(seekTo);
-    seekRef.current = seekTo;
+    const { c } = useTheme();
+    const [width, setWidth] = useState(0);
+    const widthRef = useRef(0);
+    const seekRef = useRef(onSeek);
+    seekRef.current = onSeek;
+    const seekTo = (x: number) => {
+        const w = widthRef.current;
+        if (w > 0 && duration > 0) seekRef.current((Math.max(0, Math.min(w, x)) / w) * duration);
+    };
     const pan = useRef(PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (e) => seekRef.current(e.nativeEvent.locationX),
-        onPanResponderMove: (e) => seekRef.current(e.nativeEvent.locationX),
+        onPanResponderGrant: (e) => seekTo(e.nativeEvent.locationX),
+        onPanResponderMove: (e) => seekTo(e.nativeEvent.locationX),
     })).current;
-    const at = (t: number) => `${duration > 0 ? Math.max(0, Math.min(1, t / duration)) * 100 : 0}%` as const;
+    const x = (t: number) => (duration > 0 ? Math.max(0, Math.min(1, t / duration)) * width : 0);
+    const shown = Array.from({ length: 10 }, (_, i) => Math.round((i * Math.max(0, count - 1)) / 9));
+    const head = x(time);
     return (
         <View
-            style={{ height: HIT_H, justifyContent: 'center' }}
-            onLayout={(e) => { width.current = e.nativeEvent.layout.width; }}
+            style={{ height: DOTS_H + TRACK_H }}
+            onLayout={(e) => { widthRef.current = e.nativeEvent.layout.width; setWidth(e.nativeEvent.layout.width); }}
             accessibilityRole="adjustable"
             accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time), text: clock(time) }}
             {...pan.panHandlers}
         >
-            <View pointerEvents="none" style={s.track}>
-                <View style={[s.fill, { width: at(time), backgroundColor: accent }]} />
+            <View pointerEvents="none" style={[s.track, { top: DOTS_H }]}>
+                {shown.map((f, i) => <Image key={i} source={{ uri: frameUri(dir, f) }} contentFit="cover" style={{ flex: 1, height: TRACK_H }} />)}
+                <View style={[s.veil, { left: head, backgroundColor: c.canvas }]} />
             </View>
             {marks.map((m, i) => (
-                <View key={i} pointerEvents="none" style={[s.mark, { left: at(m.t), backgroundColor: m.unsure ? amber : INK }]} />
+                <View
+                    key={i}
+                    pointerEvents="none"
+                    style={[s.dot, { left: Math.max(0, Math.min(width - 12, x(m.t) - 6)), backgroundColor: m.checked ? c.positive : c.amber, borderColor: c.canvas }]}
+                />
             ))}
-            <View pointerEvents="none" style={[s.thumb, { left: at(time) }]} />
+            <View pointerEvents="none" style={[s.head, { left: head - 2, borderColor: c.accent }]} />
         </View>
     );
 }
 
 const s = StyleSheet.create({
-    card: { borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#0C0C16' },
-    bar: { paddingHorizontal: 14, paddingBottom: 10, paddingTop: 2, backgroundColor: '#161625' },
-    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    buttons: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    small: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
+    card: { borderRadius: radius.lg + 2, overflow: 'hidden', backgroundColor: NIGHT },
+    framePill: { position: 'absolute', left: 12, top: 12, paddingHorizontal: 9, paddingVertical: 5, borderRadius: radius.full, backgroundColor: 'rgba(12,12,22,0.6)' },
+    framePillText: { fontFamily: font.monoMedium, fontSize: 11, letterSpacing: 0.4, color: INK, textTransform: 'uppercase' },
+    fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
+    controls: { position: 'absolute', left: 14, right: 14, bottom: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    buttons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    play: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+    step: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
     time: { fontFamily: font.monoMedium, fontSize: 13, color: INK },
-    track: { height: TRACK_H, borderRadius: TRACK_H / 2, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' },
-    fill: { height: TRACK_H },
-    mark: { position: 'absolute', top: HIT_H / 2 - 4, width: 8, height: 8, marginLeft: -4, borderRadius: 4, borderWidth: 1.5, borderColor: '#161625' },
-    thumb: { position: 'absolute', top: HIT_H / 2 - 8, width: 16, height: 16, marginLeft: -8, borderRadius: 8, backgroundColor: '#FFFFFF' },
+    track: { position: 'absolute', left: 0, right: 0, height: TRACK_H, borderRadius: 10, overflow: 'hidden', flexDirection: 'row', backgroundColor: '#24244A' },
+    veil: { position: 'absolute', top: 0, bottom: 0, right: 0, opacity: 0.45 },
+    dot: { position: 'absolute', top: -2, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+    head: { position: 'absolute', top: DOTS_H - 4, width: 4, height: TRACK_H + 8, borderRadius: 2, borderWidth: 1.5, backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
 });

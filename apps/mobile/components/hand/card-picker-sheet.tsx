@@ -43,10 +43,14 @@ export function CardPickerSheet({ visible, title, subtitle = tr.hand.cardPicker.
     );
 }
 
-/** The picker itself. Key it by slot so the selection resets for each card. `docked`: on the screen rather than in a sheet (no grabber). */
-export function CardPickerPanel({ title, subtitle = tr.hand.cardPicker.subtitle, initial, used, nextLabel, onPick, onClose, extra, docked = false }: {
+/**
+ * The picker itself. Key it by slot so the selection resets for each card.
+ * `docked`: on the screen rather than in a sheet (no grabber). `slots`: what's
+ * being filled, shown above the grid in place of the "Picked" row.
+ */
+export function CardPickerPanel({ title, subtitle = tr.hand.cardPicker.subtitle, initial, used, nextLabel, onPick, onClose, extra, docked = false, slots }: {
     title: string; subtitle?: string; initial: CardCode | null; used: Set<CardCode>; nextLabel: string;
-    onPick: (card: CardCode) => void; onClose: () => void; extra?: React.ReactNode; docked?: boolean;
+    onPick: (card: CardCode) => void; onClose: () => void; extra?: React.ReactNode; docked?: boolean; slots?: React.ReactNode;
 }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
@@ -66,6 +70,7 @@ export function CardPickerPanel({ title, subtitle = tr.hand.cardPicker.subtitle,
                 </View>
                 <IconButton icon="close" variant="plain" onPress={onClose} accessibilityLabel={tr.common.close} />
             </View>
+            {slots}
             <View style={{ gap: 8 }}>
                 {PICKER_SUITS.map((suit) => (
                     <View key={suit} style={{ flexDirection: 'row', gap }}>
@@ -96,10 +101,12 @@ export function CardPickerPanel({ title, subtitle = tr.hand.cardPicker.subtitle,
                     </View>
                 ))}
             </View>
-            <View style={s.pickedRow}>
-                <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.cardPicker.picked}</Text>
-                <PlayingCard code={picked} size="s" />
-            </View>
+            {slots ? null : (
+                <View style={s.pickedRow}>
+                    <Text style={[t.bodyS, { color: c.textSecondary }]}>{tr.hand.cardPicker.picked}</Text>
+                    <PlayingCard code={picked} size="s" />
+                </View>
+            )}
             {extra}
             <Button label={nextLabel} onPress={() => picked && onPick(picked)} disabled={!picked} />
         </View>

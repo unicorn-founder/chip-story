@@ -17,6 +17,7 @@ export const CARD_SIZES = {
     s: { w: 24, h: 33, rank: 13, suit: 12, r: 4 },
     m: { w: 34, h: 46, rank: 17, suit: 15, r: 6 },
     l: { w: 42, h: 58, rank: 21, suit: 19, r: 7 },
+    xl: { w: 56, h: 78, rank: 28, suit: 25, r: 9 },
 } as const;
 export type CardSize = keyof typeof CARD_SIZES;
 
