@@ -71,6 +71,8 @@ async function send(id: string) {
             set({ state: 'encoding', attempts });
             await FileSystem.makeDirectoryAsync(workDir(id), { intermediates: true });
             await encodeForUpload(d.clip.uri, file);
+            // Called off while it encoded (read.ts cancelRead): nothing goes up.
+            if (!getDraft(id)) return;
             const info = await FileSystem.getInfoAsync(file);
             await saveRow(d, userId, { bytes: info.exists ? info.size : null });
 
@@ -86,6 +88,7 @@ async function send(id: string) {
             // "Already exists": an earlier try landed after all.
             if (res.status >= 300 && !/already exists|duplicate/i.test(res.body)) throw new Error(`Upload failed (${res.status}): ${res.body.slice(0, 200)}`);
         }
+        if (!getDraft(id)) return;
         await saveRow(getDraft(id) ?? d, userId, { status: 'uploaded' });
         set({ state: 'done', attempts });
     } catch (e) {

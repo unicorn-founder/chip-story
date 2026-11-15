@@ -83,6 +83,26 @@ export const fr: HandMessages = {
         whoWasIn: 'qui était dans la main',
         enterMyself: 'Saisir les cartes moi-même',
         leaveRunning: 'Laisser tourner',
+        stopTitle: 'Arrêter la lecture de cette main\u202F?',
+        stopBody: 'La lecture s’arrête et la main est supprimée, avec sa copie du clip.',
+        keepReading: 'Continuer la lecture',
+        stop: 'Arrêter la lecture',
+    },
+
+    review: {
+        watch: 'Voir le clip',
+        title: 'Vérifier la lecture',
+        tapToJump: 'Touche un moment ou une image pour aller à cet endroit du clip.',
+        stillReading: 'Lecture en cours. Ce qu’elle trouve s’affichera ici à la fin\u202F; les images analysées sont déjà en dessous.',
+        failed: 'La lecture n’a pas abouti. Le clip et les images analysées sont en dessous.',
+        found: 'Ce que la lecture a trouvé',
+        unsure: 'Incertain',
+        seenAt: (at, frame) => `${at} · image ${frame}`,
+        notSeen: 'Pas visible dans le clip',
+        notes: 'Ce que l’analyse a noté',
+        inEnglish: 'en anglais',
+        frames: (n) => `Les ${n} images analysées`,
+        frameAt: (frame, at) => `Image ${frame} · ${at}`,
     },
 
     fix: {

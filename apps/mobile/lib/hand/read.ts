@@ -14,6 +14,10 @@
 // read that finishes while the app is still alive in the background posts a
 // local notification. Both are in the app's language: the request carries it
 // (`lang`) for the server's push. Errors the server sends are shown as sent.
+//
+// The reading screen's X stops a read for good (cancelRead): the work on the
+// phone stops at its next step, the stream is dropped, the draft goes, and the
+// server is told (/api/runout/cancel) so its read stops too, without a push.
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetch as expoFetch } from 'expo/fetch';
@@ -23,7 +27,7 @@ import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 import {
-    CLIP_DIR, allDrafts, applyResult, draftRestored, getDraft, newDraft, setHandDraft, updateHandDraft, workDir, type Clip, type RunoutResult,
+    CLIP_DIR, allDrafts, applyResult, deleteDraft, draftRestored, getDraft, newDraft, setHandDraft, updateHandDraft, workDir, type Clip, type RunoutResult,
 } from '@/lib/hand/store';
 import { prefillFromLive } from '@/lib/hand/live';
 import { COLS, analyzeLoudness, buildMosaic, probeDuration, sampleClip } from '@/lib/hand/video';
@@ -32,11 +36,19 @@ import { resumeClipUploads, uploadClip } from '@/lib/hand/clip-upload';
 import { lang, t } from '@/lib/i18n';
 
 const READ_PATH = '/api/runout/read';
+const CANCEL_PATH = '/api/runout/cancel';
 const BUCKET = 'chip-photos';
 
 export { workDir };
 
 const running = new Set<string>();
+/** Reads stopped with cancelRead: whatever step they were at, they go no further. */
+const cancelled = new Set<string>();
+/** The open stream of each read, so a cancel can drop it. */
+const streams = new Map<string, AbortController>();
+
+/** A read to leave alone: cancelled, or its draft deleted. */
+const gone = (id: string) => cancelled.has(id) || !getDraft(id);
 
 /**
  * An error the reader's answer itself raised (signed out, a refusal), as
@@ -103,6 +115,7 @@ async function runRead(id: string) {
             const { fps, count } = await sampleClip(clipUri, duration, dir);
             frames = { dir, fps, count };
             const fs = frames;
+            if (gone(id)) return;
             set((x) => ({ ...x, clip: { ...x.clip, duration }, frames: fs }));
             // The clip's loudness, while the original is at hand: where the players react,
             // which auto sounds keep clear of (lib/hand/autosound). Never holds the read up.
@@ -112,7 +125,9 @@ async function runRead(id: string) {
 
         const mosaic = `${workDir(id)}mosaic.jpg`;
         await buildMosaic(frames.dir, frames.count, mosaic);
+        if (gone(id)) return;
         const mosaicUrl = await upload(mosaic, id);
+        if (gone(id)) return;
         // The clip itself goes up too, once the app has its copy (lib/hand/clip-upload).
         // Started after sampling, so the two don't share the encoder; never awaited.
         void copied.then(() => uploadClip(id));
@@ -123,8 +138,12 @@ async function runRead(id: string) {
         // A holder, not a `let`: TS does not see assignments made inside the callback.
         const got: { result: RunoutResult | null; failed: string | null } = { result: null, failed: null };
         set((x) => ({ ...x, read: { ...x.read, sentAt: Date.now() } }));
+        // Marked sent first, so a cancel from here on tells the server too.
+        if (gone(id)) return;
+        const stream = new AbortController();
+        streams.set(id, stream);
         try {
-            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id, notify, lang }, session?.access_token, () => {
+            await postStream(READ_PATH, { mosaicUrl, fps: frames.fps, cols: COLS, frameCount: frames.count, jobId: id, notify, lang }, session?.access_token, stream.signal, () => {
                 // The server has the read: from here it finishes there even if this stream drops.
                 set((x) => ({ ...x, read: { ...x.read, requestedAt: Date.now(), push: notify } }));
             }, (ev) => {
@@ -134,6 +153,7 @@ async function runRead(id: string) {
                 else if (ev.phase === 'error') got.failed = String(ev.error ?? t.reel.read.failed);
             });
         } catch (e) {
+            if (gone(id)) return;
             if (__DEV__) console.warn('[hand read] the stream ended with an error:', e);
             // The stream can error as it closes, after the result came through: use it.
             if (got.result) { finish(id, got.result); return; }
@@ -145,7 +165,10 @@ async function runRead(id: string) {
             // marks a read it took. collect() says so if it never arrived.
             await collect(id);
             return;
+        } finally {
+            streams.delete(id);
         }
+        if (gone(id)) return;
         if (got.failed) throw new Error(got.failed);
         const r = got.result;
         if (!r) { await collect(id); return; }
@@ -156,12 +179,14 @@ async function runRead(id: string) {
 }
 
 function finish(id: string, r: RunoutResult) {
+    if (gone(id)) return;
     const pushed = !!getDraft(id)?.read.push;
     updateHandDraft((x) => ({ ...applyResult(x, r), read: { step: 'done', frameCount: x.frames?.count, result: r, startedAt: x.read.startedAt } }), id);
     if (!pushed) void notifyIfAway(id, t.reel.read.readyTitle, t.reel.read.readyBody);
 }
 
 function fail(id: string, message: string) {
+    if (gone(id)) return;
     // Set only once the server took the read: one that never reached it sends no push.
     const pushed = !!getDraft(id)?.read.push;
     updateHandDraft((x) => ({ ...x, read: { ...x.read, step: 'error', error: message } }), id);
@@ -261,6 +286,32 @@ export async function askToNotify(): Promise<void> {
     }
 }
 
+/**
+ * Stops a read for good (the reading screen's X, or deleting a draft that's
+ * still reading). The draft goes with its copy of the clip, frames and mosaic,
+ * the stream is dropped and nothing is notified. The server is told so the read
+ * it may have stops too, the use comes back and the clip it may have uploaded is
+ * deleted; when it can't be told (offline, or an older backend), its read
+ * finishes there unseen.
+ */
+export async function cancelRead(id: string): Promise<void> {
+    cancelled.add(id);
+    streams.get(id)?.abort();
+    deleteDraft(id);
+    try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const res = await expoFetch(`${API_BASE_URL}${CANCEL_PATH}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({ jobId: id }),
+        });
+        if (!res.ok && __DEV__) console.warn('[hand read] the server did not take the cancel:', res.status);
+    } catch (e) {
+        if (__DEV__) console.warn('[hand read] could not tell the server to stop the read:', e);
+    }
+}
+
 async function upload(fileUri: string, id: string): Promise<string> {
     const { data: { user } } = await supabase.auth.getUser();
     // Storage only accepts uploads into the user's own folder; a lapsed session would
@@ -283,11 +334,12 @@ async function upload(fileUri: string, id: string): Promise<string> {
 }
 
 /** NDJSON over expo/fetch, the same reader chip-processing uses for /api/chips/scan. */
-async function postStream(path: string, body: unknown, token: string | undefined, onOpen: () => void, onEvent: (ev: Record<string, unknown>) => void) {
+async function postStream(path: string, body: unknown, token: string | undefined, signal: AbortSignal, onOpen: () => void, onEvent: (ev: Record<string, unknown>) => void) {
     const res = await expoFetch(`${API_BASE_URL}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body),
+        signal,
     });
     if (res.status === 401) throw refused(t.reel.read.signInAgain);
     if (!res.ok) throw refused(t.reel.read.answered(res.status));

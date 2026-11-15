@@ -80,6 +80,26 @@ export const de: HandMessages = {
         whoWasIn: 'Wer war dabei?',
         enterMyself: 'Karten selbst eingeben',
         leaveRunning: 'Weiterlaufen lassen',
+        stopTitle: 'Lesen dieser Hand stoppen?',
+        stopBody: 'Das Lesen wird gestoppt und die Hand mit ihrer Kopie des Clips gelöscht.',
+        keepReading: 'Weiterlesen',
+        stop: 'Lesen stoppen',
+    },
+
+    review: {
+        watch: 'Clip ansehen',
+        title: 'Analyse prüfen',
+        tapToJump: 'Tippe auf einen Moment oder einen Frame, um im Clip dorthin zu springen.',
+        stillReading: 'Wird noch gelesen. Was gefunden wird, erscheint hier, sobald es fertig ist; die analysierten Frames siehst du schon unten.',
+        failed: 'Das Lesen ist nicht fertig geworden. Den Clip und die analysierten Frames siehst du unten.',
+        found: 'Was erkannt wurde',
+        unsure: 'Unsicher',
+        seenAt: (at, frame) => `${at} · Frame ${frame}`,
+        notSeen: 'Im Clip nicht zu sehen',
+        notes: 'Was die Analyse notiert hat',
+        inEnglish: 'auf Englisch',
+        frames: (n) => `Alle ${n} analysierten Frames`,
+        frameAt: (frame, at) => `Frame ${frame} · ${at}`,
     },
 
     fix: {

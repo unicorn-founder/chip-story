@@ -35,6 +35,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { GiphyMedia } from '@giphy/react-native-sdk';
 import { font, radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
+import { Button } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
@@ -85,7 +86,7 @@ import {
     type AudioLayer, type BadgeLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
 } from '@/lib/hand/store';
 import type { ActionType } from '@/lib/hand/hand';
-import { REEL_H, REEL_W, analyzeLoudness, extractSound, probeDuration, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
+import { ExportCancelled, REEL_H, REEL_W, analyzeLoudness, cancelComposite, extractSound, probeDuration, type GifOverlay, type OverlayLayer, type SoundMix } from '@/lib/hand/video';
 import { formatNumber, t as tr } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
 import { playerName } from '@/lib/i18n/hand/names';
@@ -252,6 +253,8 @@ function HandEditor() {
     const [guides, setGuides] = useState<Guides | null>(null);
     // Undo/redo over the draft. Drags record one step when they end.
     const past = useRef<HandDraft[]>([]);
+    /** The export popup's Cancel: the capture stops at its next frame, the composite at once (lib/hand/video cancelComposite). */
+    const exportStopped = useRef(false);
     const future = useRef<HandDraft[]>([]);
     const dragStart = useRef<HandDraft | null>(null);
     const [, setTick] = useState(0);
@@ -788,7 +791,9 @@ function HandEditor() {
             ...base, state: stateAt(all, at), stamp: stampAt(at), counting: { states: all, t: at, mode },
             layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
         });
+        const stopped = () => { if (exportStopped.current) throw new ExportCancelled(); };
         try {
+            exportStopped.current = false;
             setPhase({ step: 'render', progress: 0 });
             const dir = await exportDir(cur.id);
             if (still) {
@@ -833,6 +838,7 @@ function HandEditor() {
                     const to = b >= dur ? dur + 1 : b;
                     pngs.push(only ? { uri, from: a, to, fade: { from: only.from, to: Math.min(only.to, dur), ...fadesOf(only, dur) } } : { uri, from: a, to });
                 }
+                stopped();
                 setPhase({ step: 'render', progress: (i + 1) / jobs.length });
             }
             // The end card: once where nothing moves, frame by frame where something does
@@ -848,6 +854,7 @@ function HandEditor() {
                     if (i === 0 && (outro.avatar || outro.art || outroDesign.kitId || outroDesign.extras.some((x) => x.kind === 'image'))) await wait(300);
                     const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
                     outroFrames.push({ uri, from: frames[i].from, to: frames[i].to });
+                    stopped();
                 }
             }
             setJob(null);
@@ -879,6 +886,7 @@ function HandEditor() {
                     if (uri) sounds.push({ uri, at: dur + sd.at, offset: 0, length: Math.max(0.1, cardEnd - sd.at), volume: sd.volume, role: 'fx' });
                 }
             }
+            stopped();
             const out = await compositeAndSave(cur.clip.uri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
                 outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
@@ -895,6 +903,8 @@ function HandEditor() {
             }
             setReady(true);
         } catch (err) {
+            // Cancelled: back to the editor, nothing to say.
+            if (err instanceof ExportCancelled || exportStopped.current) return;
             const message = err instanceof Error ? err.message : tr.common.somethingWentWrong;
             Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, still ? message : `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}`,
                 still ? [{ text: tr.common.ok }] : [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }]);
@@ -1511,6 +1521,11 @@ function HandEditor() {
                         <Text style={t.titleM}>{phase ? PHASE_LABEL[phase.step] : ''}</Text>
                         <View style={[styles.bar, { backgroundColor: c.surface }]}><View style={[styles.barFill, { backgroundColor: c.accent, width: `${Math.round((phase?.progress ?? 0) * 100)}%` }]} /></View>
                         <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.editor.keepOpen}</Text>
+                        <Button
+                            label={tr.common.cancel} variant="secondary" size="sm"
+                            onPress={() => { exportStopped.current = true; cancelComposite(); }}
+                            style={{ alignSelf: 'center', marginTop: 4 }}
+                        />
                     </View>
                 </View>
             </Modal>

@@ -79,6 +79,26 @@ export const pt: HandMessages = {
         whoWasIn: 'quem estava na mão',
         enterMyself: 'Inserir as cartas manualmente',
         leaveRunning: 'Deixar rodando',
+        stopTitle: 'Parar de ler esta mão?',
+        stopBody: 'A leitura para e a mão é apagada, junto com a cópia do clipe.',
+        keepReading: 'Continuar lendo',
+        stop: 'Parar de ler',
+    },
+
+    review: {
+        watch: 'Ver o clipe',
+        title: 'Conferir a leitura',
+        tapToJump: 'Toque num momento ou num quadro para pular para esse ponto do clipe.',
+        stillReading: 'Ainda lendo. O que for encontrado aparece aqui quando terminar; os quadros analisados já estão abaixo.',
+        failed: 'A leitura não terminou. O clipe e os quadros analisados estão abaixo.',
+        found: 'O que a leitura encontrou',
+        unsure: 'Incerta',
+        seenAt: (at, frame) => `${at} · quadro ${frame}`,
+        notSeen: 'Não aparece no clipe',
+        notes: 'O que a análise anotou',
+        inEnglish: 'em inglês',
+        frames: (n) => `Todos os ${n} quadros analisados`,
+        frameAt: (frame, at) => `Quadro ${frame} · ${at}`,
     },
 
     fix: {

@@ -3,12 +3,15 @@
 // Hand reel — reading the cards (Figma 62:1287): progress of the background
 // read as it streams in, and the cards once they are read. "Leave it running"
 // closes the screen without stopping anything — the read lives in
-// lib/hand/read.ts and the draft store, and the editor picks it up. When the
+// lib/hand/read.ts and the draft store, and the editor picks it up. The X
+// stops it instead, after asking: the read is cancelled on the phone and the
+// server and the hand is dropped (read.ts cancelRead). "Watch the clip" opens
+// the clip with the frames the read went by (app/hand/review.tsx). When the
 // read is done this screen moves on: to the card fix-up if anything is
 // missing, else to the players (a bet hand) or straight to the editor.
 
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -21,7 +24,7 @@ import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { HandChatSheet } from '@/components/hand/hand-chat-sheet';
 import { applyOps } from '@/lib/hand/chat';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
-import { askToNotify, startRead } from '@/lib/hand/read';
+import { askToNotify, cancelRead, startRead } from '@/lib/hand/read';
 import { problemSlots, updateHandDraft, useHandDraft, type HandDraft } from '@/lib/hand/store';
 import { clock } from '@/lib/hand/timeline';
 import { frameUri } from '@/lib/hand/video';
@@ -107,6 +110,15 @@ function HandReading() {
     const hero = d.frames ? frameUri(d.frames.dir, Math.floor(d.frames.count / 2)) : d.clip.thumbUri;
     const problems = problemSlots(d).length;
 
+    // While it reads, the X stops it for good (after asking); once it's done or failed, it only closes.
+    const close = () => {
+        if (done || failed) { router.back(); return; }
+        Alert.alert(tr.hand.reading.stopTitle, tr.hand.reading.stopBody, [
+            { text: tr.hand.reading.keepReading, style: 'cancel' },
+            { text: tr.hand.reading.stop, style: 'destructive', onPress: () => { void cancelRead(d.id); router.back(); } },
+        ]);
+    };
+
     const manual = () => {
         // Skip the reader: the user fills every card in by hand.
         updateHandDraft((x) => ({ ...x, kind: 'betting' }));
@@ -119,7 +131,11 @@ function HandReading() {
                 <View style={s.hero}>
                     {hero ? <Image source={{ uri: hero }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.2)' }]} />
-                    <IconButton icon="close" variant="glass" onPress={() => router.back()} accessibilityLabel={tr.common.close} style={{ position: 'absolute', left: 16, top: insets.top + 8 }} />
+                    <IconButton icon="close" variant="glass" onPress={close} accessibilityLabel={tr.common.close} style={{ position: 'absolute', left: 16, top: insets.top + 8 }} />
+                    <Pressable onPress={() => router.push(HAND_ROUTES.review)} accessibilityRole="button" style={({ pressed }) => [s.watch, pressed && { opacity: 0.8 }]}>
+                        <Icon name="play" size={16} color="#FFFFFF" />
+                        <Text style={[t.labelM, { color: '#FFFFFF' }]}>{tr.hand.review.watch}</Text>
+                    </Pressable>
                 </View>
                 <View style={s.body}>
                     <View style={{ gap: 8 }}>
@@ -224,6 +240,10 @@ function CardLine({ label, children }: { label: string; children: React.ReactNod
 const makeStyles = (c: Palette) => StyleSheet.create({
     container: { flex: 1, backgroundColor: c.canvas },
     hero: { height: 300, backgroundColor: c.sunken },
+    watch: {
+        position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 6,
+        paddingVertical: 9, paddingHorizontal: 14, borderRadius: radius.full, backgroundColor: 'rgba(12,12,22,0.62)',
+    },
     body: { paddingHorizontal: 20, paddingTop: 20, gap: 20 },
     cards: { padding: 16, gap: 12, borderRadius: radius.lg },
     chat: { gap: 12, padding: 14, borderRadius: radius.lg, backgroundColor: c.accentSoft, borderWidth: 1, borderColor: `${c.accent}40` },

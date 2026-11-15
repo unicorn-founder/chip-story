@@ -226,6 +226,7 @@ export default function RootLayout() {
                 <Stack.Screen name="hand/pick" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/record" options={{ presentation: 'fullScreenModal', headerShown: false }} />
                 <Stack.Screen name="hand/reading" options={{ presentation: 'card', headerShown: false }} />
+                <Stack.Screen name="hand/review" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/fix" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/players" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/betting" options={{ presentation: 'card', headerShown: false }} />

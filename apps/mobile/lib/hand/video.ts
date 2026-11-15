@@ -21,10 +21,12 @@
 //
 // Arguments go through executeWithArguments, never a joined string, so a path
 // with a space cannot split. Errors a screen shows are in the app's language;
-// ffmpeg's own log stays as it is.
+// ffmpeg's own log stays as it is. The export's Cancel stops the composite's
+// own ffmpeg sessions (cancelComposite) and nothing else: an upload's encode
+// running alongside carries on.
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { FFmpegKit, FFprobeKit, ReturnCode } from 'ffmpeg-kit-react-native';
+import { FFmpegKit, FFprobeKit, ReturnCode, type FFmpegSession } from 'ffmpeg-kit-react-native';
 import { mixGraph, type MixSound } from '@/lib/hand/mix';
 import { t } from '@/lib/i18n';
 
@@ -67,11 +69,46 @@ export function toUri(path: string): string {
 
 async function run(args: string[]): Promise<void> {
     const session = await FFmpegKit.executeWithArguments(args);
+    await check(session);
+}
+
+async function check(session: FFmpegSession): Promise<void> {
     const code = await session.getReturnCode();
     if (!ReturnCode.isSuccess(code)) {
         const logs = await session.getAllLogsAsString();
         throw new Error(`ffmpeg failed: ${(logs ?? '').slice(-600)}`);
     }
+}
+
+/** What a cancelled export throws, so the editor can tell it from a failure and say nothing. */
+export class ExportCancelled extends Error {
+    constructor() { super('The export was cancelled.'); }
+}
+
+/** The composite now running: whether it was cancelled, and its ffmpeg sessions to stop. */
+const compositing = { stopped: false, sessions: new Set<number>() };
+
+/** Stops the composite now running (the export's Cancel). Other ffmpeg work carries on. */
+export function cancelComposite() {
+    compositing.stopped = true;
+    for (const id of compositing.sessions) void FFmpegKit.cancel(id);
+}
+
+/** Whether the composite last started was cancelled: the export checks before it saves to Photos. */
+export const compositeCancelled = () => compositing.stopped;
+
+/** One of the composite's ffmpeg runs, started with its session known so cancelComposite can stop it. */
+async function runCancellable(args: string[]): Promise<void> {
+    if (compositing.stopped) throw new ExportCancelled();
+    const session = await new Promise<FFmpegSession>((resolve, reject) => {
+        FFmpegKit.executeWithArgumentsAsync(args, resolve).then((started) => {
+            compositing.sessions.add(started.getSessionId());
+            if (compositing.stopped) void FFmpegKit.cancel(started.getSessionId());
+        }, reject);
+    });
+    compositing.sessions.delete(session.getSessionId());
+    if (compositing.stopped) throw new ExportCancelled();
+    await check(session);
 }
 
 export async function probeDuration(uri: string): Promise<number> {
@@ -212,6 +249,8 @@ export async function extractSound(videoUri: string, out: string): Promise<numbe
  * MPEG-4 encoder snapshot-detail already ships with.
  */
 export async function composite(clipUri: string, layers: OverlayLayer[], out: string, extras: CompositeExtras): Promise<void> {
+    compositing.stopped = false;
+    compositing.sessions.clear();
     const { gifs, sounds, soundVolume, duration, outro } = extras;
     // The end card's frames as one timed image sequence (an ffconcat list), not an input each:
     // a background that moves the whole time is ~150 frames, more inputs than ffmpeg takes.
@@ -286,9 +325,11 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', total.toFixed(3)];
     const tail = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', toPath(out)];
     try {
-        await run([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
-    } catch {
-        await run([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
+        await runCancellable([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
+    } catch (e) {
+        // Cancelled, not failed: no second try with the other encoder.
+        if (e instanceof ExportCancelled) throw e;
+        await runCancellable([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
     } finally {
         if (sequence) await FileSystem.deleteAsync(sequence, { idempotent: true });
     }

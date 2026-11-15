@@ -4,7 +4,8 @@
 // sheet (62:1451). Amber slots are cards the reader could not read; an amber
 // ring is a card it read but was unsure of. "Fill in N cards" walks through
 // them one pick at a time. A mucked opponent can be marked unknown — the reel
-// then shows only your cards and no equity.
+// then shows only your cards and no equity. "Watch the clip" opens the clip
+// with the frames the read went by (app/hand/review.tsx).
 
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -90,7 +91,11 @@ function HandFix() {
 
     return (
         <View style={[s.container, { paddingTop: insets.top + 4 }]}>
-            <NavBar title={tr.hand.title} onBack={() => router.back()} backIcon="close" />
+            <NavBar
+                title={tr.hand.title} onBack={() => router.back()} backIcon="close"
+                // The clip with the frames the read went by, to see which card it got wrong and why.
+                right={<Button label={tr.hand.review.watch} icon="play" variant="secondary" size="sm" onPress={() => router.push(HAND_ROUTES.review)} />}
+            />
             <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 150 }]}>
                 <View style={s.warn}><Icon name="alert" size={24} color={c.amber} /></View>
                 <View style={{ gap: 8 }}>

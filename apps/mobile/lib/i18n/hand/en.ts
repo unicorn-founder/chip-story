@@ -88,6 +88,29 @@ export const en = {
         whoWasIn: 'who was in the hand',
         enterMyself: 'Enter the cards myself',
         leaveRunning: 'Leave it running',
+        stopTitle: 'Stop reading this hand?',
+        stopBody: 'The read stops and the hand is deleted, with its copy of the clip.',
+        keepReading: 'Keep reading',
+        stop: 'Stop reading',
+    },
+
+    review: {
+        /** "Check the read" (app/hand/review.tsx): the clip with the frames the read went by. */
+        watch: 'Watch the clip',
+        title: 'Check the read',
+        tapToJump: 'Tap a moment or a frame to jump the clip there.',
+        stillReading: 'Still reading. What it finds shows up here when it’s done; the frames it’s looking at are below.',
+        failed: 'The read didn’t finish. The clip and the frames it looked at are below.',
+        found: 'What the read found',
+        unsure: 'Unsure',
+        /** "0:13 · frame 80" */
+        seenAt: (at: string, frame: number) => `${at} · frame ${frame}`,
+        notSeen: 'Not seen in the clip',
+        notes: 'What the reader noted',
+        /** After the notes' heading in every language but English: the reader writes them in English. */
+        inEnglish: 'in English',
+        frames: (n: number) => `All ${n} frames it looked at`,
+        frameAt: (frame: number, at: string) => `Frame ${frame} · ${at}`,
     },
 
     fix: {

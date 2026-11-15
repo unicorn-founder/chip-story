@@ -18,6 +18,7 @@ import { SectionLabel } from '@/components/cs/layout';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
 import { deleteDraft, layersOf, openDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
 import { frameUri } from '@/lib/hand/video';
+import { cancelRead } from '@/lib/hand/read';
 import { formatDate, formatTime, t } from '@/lib/i18n';
 
 function when(ms: number | undefined): string {
@@ -36,12 +37,13 @@ export function openHandDraft(router: ReturnType<typeof useRouter>, d: HandDraft
     router.push(reading ? HAND_ROUTES.reading : d.layers ? HAND_ROUTES.editor : nextAfterCards(d));
 }
 
-/** Long-press on a draft: delete it with its copy of the clip, after asking. */
+/** Long-press on a draft: delete it with its copy of the clip, after asking. One still reading has its read stopped too. */
 export function confirmDeleteHandDraft(d: HandDraft) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const reading = d.read.step !== 'done' && d.read.step !== 'error';
     Alert.alert(t.hand.drafts.deleteTitle, t.hand.drafts.deleteBody, [
         { text: t.common.cancel, style: 'cancel' },
-        { text: t.common.delete, style: 'destructive', onPress: () => deleteDraft(d.id) },
+        { text: t.common.delete, style: 'destructive', onPress: () => (reading ? void cancelRead(d.id) : deleteDraft(d.id)) },
     ]);
 }
 

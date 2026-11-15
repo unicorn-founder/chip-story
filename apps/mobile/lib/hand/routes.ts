@@ -11,6 +11,7 @@ export const HAND_ROUTES = {
     pick: '/hand/pick' as Href,
     record: '/hand/record' as Href,
     reading: '/hand/reading' as Href,
+    review: '/hand/review' as Href,
     fix: '/hand/fix' as Href,
     players: '/hand/players' as Href,
     betting: '/hand/betting' as Href,

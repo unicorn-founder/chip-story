@@ -9,7 +9,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import { workDir } from '@/lib/hand/read';
-import { composite, posterFrame, toUri, type CompositeExtras, type OverlayLayer } from '@/lib/hand/video';
+import { ExportCancelled, composite, compositeCancelled, posterFrame, toUri, type CompositeExtras, type OverlayLayer } from '@/lib/hand/video';
 import { t } from '@/lib/i18n';
 
 export interface ExportedReel {
@@ -34,6 +34,8 @@ export async function compositeAndSave(clipUri: string, layers: OverlayLayer[], 
     onPhase('compose');
     const out = toUri(`${dir}reel-${Date.now()}.mp4`);
     await composite(clipUri, layers, out, extras);
+    // Cancelled as the composite finished: nothing goes to Photos.
+    if (compositeCancelled()) throw new ExportCancelled();
     if (toPhotos) {
         onPhase('save');
         await saveToPhotos(out);

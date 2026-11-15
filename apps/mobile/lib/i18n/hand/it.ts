@@ -79,6 +79,26 @@ export const it: HandMessages = {
         whoWasIn: 'chi era nella mano',
         enterMyself: 'Inserisci le carte a mano',
         leaveRunning: 'Lascia in background',
+        stopTitle: 'Interrompere la lettura di questa mano?',
+        stopBody: 'La lettura si ferma e la mano viene eliminata, con la sua copia della clip.',
+        keepReading: 'Continua a leggere',
+        stop: 'Interrompi la lettura',
+    },
+
+    review: {
+        watch: 'Guarda la clip',
+        title: 'Controlla la lettura',
+        tapToJump: 'Tocca un momento o un fotogramma per saltare a quel punto della clip.',
+        stillReading: 'Lettura in corso. Quello che trova comparirà qui alla fine; i fotogrammi analizzati sono già qui sotto.',
+        failed: 'La lettura non è finita. Qui sotto trovi la clip e i fotogrammi analizzati.',
+        found: 'Cosa ha trovato la lettura',
+        unsure: 'Incerta',
+        seenAt: (at, frame) => `${at} · fotogramma ${frame}`,
+        notSeen: 'Non si vede nella clip',
+        notes: 'Cosa ha annotato l’analisi',
+        inEnglish: 'in inglese',
+        frames: (n) => `Tutti i ${n} fotogrammi analizzati`,
+        frameAt: (frame, at) => `Fotogramma ${frame} · ${at}`,
     },
 
     fix: {
