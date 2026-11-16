@@ -122,7 +122,7 @@ export const pt: ReelMessages = {
         sessionExpired: 'Sua sessão expirou. Entre de novo para ler o clipe.',
         signInAgain: 'Entre de novo para ler o clipe.',
         answered: (status) => `O leitor respondeu ${status}.`,
-        freeReadsUsed: (limit) => (limit === 1 ? 'Você já usou seu clipe grátis. Com o Pro, leia quantos quiser.' : `Você já usou seus ${limit} clipes grátis. Com o Pro, leia quantos quiser.`),
+        freeReadsUsed: (limit) => (limit === 1 ? 'Você já usou seu clipe grátis. Com o Pro, leia mais todo mês.' : `Você já usou seus ${limit} clipes grátis. Com o Pro, leia mais todo mês.`),
         readsUsed: (limit) => `Você já leu os ${limit} clipes deste mês. Tem mais no dia 1.`,
         uploadFailed: (message) => `Falha no envio: ${message}`,
         readyTitle: 'Seu reel da mão está pronto',

@@ -20,7 +20,7 @@ import { track } from '@/lib/analytics';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Wordmark } from '@/components/ui/primitives';
-import { CHECKOUT } from '@/components/ui/Upgrade';
+import { CHECKOUT, PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import { signOut } from '@/app/auth/actions';
 import { usedUp, useUsage } from '@/lib/usage';
 import { fire, SHELL_EVENTS } from './events';
@@ -73,7 +73,7 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
     const current = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
     const free = !!plan.free;
     const usage = useUsage(free);
-    const card = free && !plan.warn && usedUp(usage, 'export') ? { ...plan, title: 'Free · reel used', detail: 'Go Pro for unlimited reels without the watermark.' } : plan;
+    const card = free && !plan.warn && usedUp(usage, 'export') ? { ...plan, title: 'Free · reel used', detail: `Go Pro for ${PRO_REELS_PER_MONTH} reels a month without the watermark.` } : plan;
 
     return (
         <>

@@ -15,8 +15,10 @@ export function backendUrl(): string {
 export type BackendError = { error: string; limit?: number; used?: number; resetsAt?: string | null; upgrade?: boolean; plan?: 'free' | 'pro' };
 
 /** Ends every limit message that Pro would lift; isUpgradeMessage tells one from other errors once only the text is left (a reel's read_error). */
-export const UPGRADE_HINT = 'Go Pro for unlimited.';
-export const isUpgradeMessage = (text: string | null | undefined) => !!text && text.endsWith(UPGRADE_HINT);
+export const UPGRADE_HINT = 'Go Pro for more.';
+/** What the hint said before Pro had a reel cap, still at the end of older reels' read_error. */
+const OLD_UPGRADE_HINT = 'Go Pro for unlimited.';
+export const isUpgradeMessage = (text: string | null | undefined) => !!text && (text.endsWith(UPGRADE_HINT) || text.endsWith(OLD_UPGRADE_HINT));
 
 /** POSTs JSON through the proxy and returns the JSON answer, or throws with the server's message. */
 export async function callBackend<T>(route: string, body: unknown): Promise<T> {
@@ -42,14 +44,15 @@ export function isUpgrade(status: number, body: BackendError | null | undefined)
     return status === 429 && body?.upgrade === true;
 }
 
-/** The words for a 429. A Free account's names what it ran out of, when it comes back if it does, and that Pro lifts it. */
+/**
+ * The words for a 429: what ran out and when it comes back if it does. A Free
+ * account's ends with UPGRADE_HINT in place of the backend's own Go Pro line.
+ */
 export function limitMessage(b: BackendError): string {
-    const when = b.resetsAt ? new Date(b.resetsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
-    if (b.upgrade) {
-        const what = b.error?.trim().replace(/\.$/, '') || 'That’s the Free plan’s limit';
-        return `${what}.${when ? ` More on ${when}.` : ''} ${UPGRADE_HINT}`;
-    }
-    return `You’ve used all ${b.limit ?? ''} for now. More from ${when ?? 'soon'}.`.replace('  ', ' ');
+    const when = b.resetsAt ? new Date(b.resetsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null;
+    const what = b.error?.trim().replace(/\s*Go Pro\b.*$/, '').replace(/\.$/, '');
+    if (b.upgrade) return `${what || 'That’s the Free plan’s limit'}.${when ? ` More on ${when}.` : ''} ${UPGRADE_HINT}`;
+    return `${what || `You’ve used all ${b.limit ?? ''}`.trim()}.${when ? ` More on ${when}.` : ''}`;
 }
 
 /** POSTs JSON through the proxy and calls `onEvent` for every NDJSON line as it arrives. */

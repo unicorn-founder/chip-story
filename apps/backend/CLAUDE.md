@@ -50,6 +50,8 @@ Env vars:
 - `FREE_READS` (2), `FREE_EXPORTS` (1), `FREE_ASKS_PER_DAY` (15), `FREE_DRAWINGS`
   (2), `FREE_STYLES` (0) — the Free limits.
 - `LIMIT_STYLES_PER_MONTH` (3), `LIMIT_DRAWINGS_PER_MONTH` (30), `LIMIT_ASKS_PER_DAY`
-  (200), `LIMIT_REELS_PER_MONTH` (none) — the Pro limits; exports are unlimited.
+  (200), `LIMIT_REELS_PER_MONTH` (20) — the Pro limits; exports are unlimited.
+  The web shows the reel cap as `PRO_REELS_PER_MONTH` in
+  `apps/web/src/components/ui/Upgrade.tsx`; change both together.
 
 The `export` kind needs `supabase/app/migrations/20261111150000_ai_usage_export_kind.sql`.

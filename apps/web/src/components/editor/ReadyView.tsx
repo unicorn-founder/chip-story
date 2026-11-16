@@ -23,7 +23,7 @@ import { Switch, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
 import { clock } from '@/lib/reel/hand';
 import { saveDocFlags } from '@/app/(editor)/actions';
-import { CHECKOUT, ProLock } from '@/components/ui/Upgrade';
+import { CHECKOUT, PRO_REELS_PER_MONTH, ProLock } from '@/components/ui/Upgrade';
 import type { InAppBrowser } from '@/lib/in-app-browser';
 import { SaveVideo } from './SaveVideo';
 import styles from './ready.module.css';
@@ -126,7 +126,7 @@ export function ReadyView(p: {
                         />
                     </div>
                     {p.demo ? <span className="body-s">Demo mode has no export to download.</span> : null}
-                    {!p.pro ? <p className="body-s"><Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'ready page' })} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for unlimited reels without the watermark.</p> : null}
+                    {!p.pro ? <p className="body-s"><Link href={CHECKOUT} onClick={() => track('Go Pro Click', { from: 'ready page' })} className="link" style={{ fontSize: 14 }}>Go Pro</Link> for {PRO_REELS_PER_MONTH} reels a month without the watermark.</p> : null}
                 </div>
             </main>
         </div>

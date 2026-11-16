@@ -32,7 +32,7 @@
 // A signed-in user's read is recorded in ai_usage (kind 'reel') as it starts
 // and its gateway cost filled in when it ends, failed reads included; a 429
 // once the plan's limit is reached (app/lib/usage.ts: Free gets FREE_READS per
-// account; Pro none unless LIMIT_REELS_PER_MONTH sets one). Eval-key reads
+// account; Pro LIMIT_REELS_PER_MONTH, 20 a month). Eval-key reads
 // aren't recorded. A read the user cancels (/api/runout/cancel) stops within a
 // couple of seconds, gets its use back and sends no push (app/lib/runout/cancel).
 

@@ -146,7 +146,7 @@ export const en = {
         signInAgain: 'Sign in again to read the clip.',
         answered: (status: number) => `The reader answered ${status}.`,
         /** A 429 from the read: the plan's hand reads are used (backend app/lib/usage.ts). Free has them once per account; Pro, when it has a limit, per month. */
-        freeReadsUsed: (limit: number) => (limit === 1 ? 'You’ve used your free hand read. Go Pro to read as many as you like.' : `You’ve used your ${limit} free hand reads. Go Pro to read as many as you like.`),
+        freeReadsUsed: (limit: number) => (limit === 1 ? 'You’ve used your free hand read. Go Pro to read more every month.' : `You’ve used your ${limit} free hand reads. Go Pro to read more every month.`),
         readsUsed: (limit: number) => `You’ve read this month’s ${limit} clips. More on the 1st.`,
         uploadFailed: (message: string) => `Upload failed: ${message}`,
         readyTitle: 'Your hand reel is ready',

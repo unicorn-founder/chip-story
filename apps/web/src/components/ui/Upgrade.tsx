@@ -14,8 +14,11 @@ import s from './Upgrade.module.css';
 
 export const CHECKOUT = '/checkout';
 
+/** Hand reels (reads) a month on Pro, for the copy. The backend's LIMIT_REELS_PER_MONTH sets and enforces it; change both together. */
+export const PRO_REELS_PER_MONTH = 20;
+
 /** What Pro adds over Free on the web, for the export dialog's panel and Settings. */
-export const PRO_POINTS = ['Unlimited reels and exports, no watermark', 'Unlimited hand reads and Ask', 'New style kits, drawings and animated backgrounds'];
+export const PRO_POINTS = [`${PRO_REELS_PER_MONTH} hand reels a month, no watermark`, 'Export as often as you like, and Ask as much as you like', 'New style kits, drawings and animated backgrounds'];
 
 /** `from` names the place in the Go Pro Click event (the page comes with it). */
 export function GoProLink({ className = 'btn btn-primary btn-s', children = 'Go Pro', from = 'button' }: { className?: string; children?: ReactNode; from?: string }) {

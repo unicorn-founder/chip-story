@@ -122,7 +122,7 @@ export const es: ReelMessages = {
         sessionExpired: 'Tu sesión caducó. Vuelve a iniciar sesión para leer el clip.',
         signInAgain: 'Vuelve a iniciar sesión para leer el clip.',
         answered: (status) => `El lector respondió ${status}.`,
-        freeReadsUsed: (limit) => (limit === 1 ? 'Ya usaste tu clip gratis. Con Pro lees todos los que quieras.' : `Ya usaste tus ${limit} clips gratis. Con Pro lees todos los que quieras.`),
+        freeReadsUsed: (limit) => (limit === 1 ? 'Ya usaste tu clip gratis. Con Pro lees más cada mes.' : `Ya usaste tus ${limit} clips gratis. Con Pro lees más cada mes.`),
         readsUsed: (limit) => `Ya leíste los ${limit} clips de este mes. El día 1 hay más.`,
         uploadFailed: (message) => `Error al subir: ${message}`,
         readyTitle: 'Tu reel de la mano está listo',

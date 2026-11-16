@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Banner } from '@/components/ui/primitives';
+import { PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import { track } from '@/lib/analytics';
 import { IN_APP_NAME, type InAppInfo } from '@/lib/in-app-browser';
 import { InAppNotice } from '@/components/auth/InAppNotice';
@@ -36,8 +37,8 @@ const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: s
 
 // What Pro adds over the Free plan (one reel to try, with the watermark) first, then the rest of the studio.
 const FEATURES = [
-    'Unlimited reels: 9:16 exports for TikTok, Reels and Shorts, no watermark',
-    'Unlimited hand reads, and Ask as much as you like',
+    `${PRO_REELS_PER_MONTH} hand reels a month: 9:16 exports for TikTok, Reels and Shorts, no watermark`,
+    'Export each reel as often as you like, and Ask as much as you like',
     'New style kits, drawn backgrounds and animated end cards',
     'Stack counts from one photo, any chip set',
     'Tournament timelines, stack stories and chart posters',

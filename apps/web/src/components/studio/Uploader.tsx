@@ -25,10 +25,8 @@ const ACCEPT = 'video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm
 
 type Drag = { count: number; photos: boolean };
 
-export function Uploader({ events, free = false }: {
+export function Uploader({ events }: {
     events: { id: string; name: string }[];
-    /** The Free plan: a drop checks the hand reads left before anything uploads. */
-    free?: boolean;
 }) {
     const router = useRouter();
     const pathname = usePathname();
@@ -78,7 +76,7 @@ export function Uploader({ events, free = false }: {
             depth = 0;
             setDrag(null);
             const files = Array.from(e.dataTransfer?.files ?? []);
-            if (files.length) void addFiles(files, { eventId, countHref, free });
+            if (files.length) void addFiles(files, { eventId, countHref });
         };
         window.addEventListener('dragenter', enter);
         window.addEventListener('dragover', over);
@@ -90,7 +88,7 @@ export function Uploader({ events, free = false }: {
             window.removeEventListener('dragleave', leave);
             window.removeEventListener('drop', drop);
         };
-    }, [eventId, countHref, free]);
+    }, [eventId, countHref]);
 
     // A row changed on the server (a reel started, a read landed): show it on the page.
     const seen = useRef(uploads.changes);
@@ -136,7 +134,7 @@ export function Uploader({ events, free = false }: {
                 onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
-                    if (files.length) void addFiles(files, { eventId, countHref, free });
+                    if (files.length) void addFiles(files, { eventId, countHref });
                 }}
             />
 

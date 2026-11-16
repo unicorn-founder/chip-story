@@ -9,10 +9,11 @@
 // Clips upload one at a time (the next starts once the previous one's read is
 // under way); reads run side by side.
 //
-// On the Free plan, a drop first asks how many hand reads are left (the
-// backend's usage, lib/usage.ts): with none, the clips aren't uploaded and a
-// notice offers Pro instead. A read the backend turns down anyway (the limit
-// reached mid-drop) fails with Go Pro on its row.
+// A drop first asks how many hand reads are left (the backend's usage,
+// lib/usage.ts): with none, the clips aren't uploaded and a notice says why,
+// offering Pro on the Free plan and the 1st of next month on Pro. A read the
+// backend turns down anyway (the limit reached mid-drop) fails on its row,
+// with Go Pro on the Free plan.
 
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/browser';
@@ -21,6 +22,7 @@ import {
     type ClipInfo, type ReadOutcome, type ReadProgress, type ReadStep, type TemplateHook,
 } from '@/lib/reel/read-pipeline';
 import { fetchUsage, forgetUsage, left } from '@/lib/usage';
+import { CHECKOUT, PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 
 export interface UploadJob {
     key: string;
@@ -65,8 +67,6 @@ export interface UploadContext {
     eventId: string | null;
     /** Where "Count chips" goes for a dropped photo, when there is a tournament to count into. */
     countHref: string | null;
-    /** The Free plan: check the reads left before uploading. */
-    free?: boolean;
 }
 
 let state: UploadState = { jobs: [], notices: [], inline: 0, changes: 0, finished: null };
@@ -116,6 +116,12 @@ export function dismissNotice(key: string) {
 }
 
 const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`;
+
+/** "Dec 1": when a monthly limit starts again (the backend counts months in UTC). */
+function nextMonth(): string {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 // ---- Templates -------------------------------------------------------------------
@@ -141,11 +147,16 @@ function takeTemplate(): TemplateHook | null {
 
 /** Checks each file and queues the clips; the rest get a notice saying why not. */
 export async function addFiles(files: File[], ctx: UploadContext) {
-    // Pro and demo never ask (ctx.free is false); an unanswered check lets the clips through and the backend decides.
-    if (ctx.free && files.some((f) => !f.type.startsWith('image/'))) {
+    // Free and Pro both have a reel cap; an unanswered check (demo mode, a backend outage) lets the clips through and the backend decides.
+    if (files.some((f) => !f.type.startsWith('image/'))) {
         const usage = await fetchUsage();
-        if (usage?.plan === 'free' && left(usage.limits.reel) === 0) {
-            notify({ kind: 'info', title: 'Your free hand reads are used', body: 'Go Pro for unlimited reads. Clips you already uploaded still open in the editor.', action: { label: 'Go Pro', href: '/checkout' } });
+        const reel = usage?.limits.reel;
+        if (usage && reel && left(reel) === 0) {
+            if (usage.plan === 'free') {
+                notify({ kind: 'info', title: 'Your free hand reads are used', body: `Go Pro for ${PRO_REELS_PER_MONTH} hand reels a month. Clips you already uploaded still open in the editor.`, action: { label: 'Go Pro', href: CHECKOUT } });
+            } else {
+                notify({ kind: 'info', title: `You’ve used this month’s ${reel.limit} hand reels`, body: `More on ${nextMonth()}. Clips you already uploaded still open in the editor.` });
+            }
             return;
         }
     }

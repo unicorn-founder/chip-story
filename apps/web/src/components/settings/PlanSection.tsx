@@ -7,14 +7,16 @@
 // management link — with no link, the controls show but are off.
 //
 // On the Free plan (no paid subscription, or one we couldn't check) it lists
-// the Free limits with what's used (FreeLimits, from the backend) and Go Pro.
+// the Free limits with what's used (FreeLimits, from the backend) and Go Pro;
+// on Pro, the month's hand reels (ProReels).
 
 import type { ReactNode } from 'react';
 import { daysUntil, isPro, type Plan } from '@/lib/subscription';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Banner } from '@/components/ui/primitives';
-import { GoProLink } from '@/components/ui/Upgrade';
+import { GoProLink, PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import { FreeLimits } from './FreeLimits';
+import { ProReels } from './ProReels';
 import s from './Settings.module.css';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -59,7 +61,7 @@ function FreePlan({ unchecked }: { unchecked: boolean }) {
             </div>
             <FreeLimits />
             <div className={s.footRow}>
-                <p>Pro: unlimited reels and exports without the watermark, unlimited reads and Ask, new style kits and drawings. Cancel any time.</p>
+                <p>Pro: {PRO_REELS_PER_MONTH} hand reels a month without the watermark, exports as often as you like, Ask, new style kits and drawings. Cancel any time.</p>
                 <GoProLink className="btn btn-secondary btn-s">See Pro</GoProLink>
             </div>
         </section>
@@ -108,6 +110,7 @@ export function PlanSection({ plan }: { plan: Plan }) {
                 </div>
                 {!promo ? <Manage url={url} className="btn btn-secondary btn-s">Switch plan</Manage> : null}
             </div>
+            <ProReels />
 
             {!promo ? (
                 <>

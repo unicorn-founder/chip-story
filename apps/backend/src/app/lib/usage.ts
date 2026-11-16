@@ -7,7 +7,7 @@
 //   style      LIMIT_STYLES_PER_MONTH (3) a month       FREE_STYLES (0) ever
 //   drawing    LIMIT_DRAWINGS_PER_MONTH (30) a month    FREE_DRAWINGS (2) ever
 //   ask        LIMIT_ASKS_PER_DAY (200) a day           FREE_ASKS_PER_DAY (15) a day
-//   reel       LIMIT_REELS_PER_MONTH (none) a month     FREE_READS (2) ever
+//   reel       LIMIT_REELS_PER_MONTH (20) a month       FREE_READS (2) ever
 //   export     none                                     FREE_EXPORTS (1) ever
 //
 // `reel` is a hand reel read (/api/runout/read); `export` an MP4 render
@@ -36,7 +36,8 @@ const LIMITS: Record<Plan, Record<UsageKind, { n: number; per: UsageWindow }>> =
         style: { n: limit(process.env.LIMIT_STYLES_PER_MONTH, 3), per: 'month' },
         drawing: { n: limit(process.env.LIMIT_DRAWINGS_PER_MONTH, 30), per: 'month' },
         ask: { n: limit(process.env.LIMIT_ASKS_PER_DAY, 200), per: 'day' },
-        reel: { n: limit(process.env.LIMIT_REELS_PER_MONTH, Infinity), per: 'month' },
+        // Reads are most of a Pro subscriber's AI cost (~$0.20 each), so they are capped; the web says 20 (PRO_REELS_PER_MONTH).
+        reel: { n: limit(process.env.LIMIT_REELS_PER_MONTH, 20), per: 'month' },
         export: { n: Infinity, per: 'month' },
     },
     free: {
@@ -113,8 +114,12 @@ export async function usageSummary(userId: string, plan: Plan): Promise<Record<U
 /** What a free user is told when a kind runs out. */
 function freeMessage(r: Extract<UsageResult, { ok: false }>): string {
     switch (r.kind) {
-        case 'export': return r.limit === 1 ? 'Your free reel is used. Go Pro for unlimited reels.' : `Your ${r.limit} free reels are used. Go Pro for unlimited reels.`;
-        case 'reel': return r.limit === 1 ? 'Your free hand read is used. Go Pro for unlimited reads.' : `Your ${r.limit} free hand reads are used. Go Pro for unlimited reads.`;
+        case 'export': return r.limit === 1 ? 'Your free reel is used. Go Pro to export as often as you like.' : `Your ${r.limit} free reels are used. Go Pro to export as often as you like.`;
+        case 'reel': {
+            const pro = LIMITS.pro.reel.n;
+            const offer = Number.isFinite(pro) ? `Go Pro for ${pro} hand reels a month.` : 'Go Pro to read more.';
+            return r.limit === 1 ? `Your free hand read is used. ${offer}` : `Your ${r.limit} free hand reads are used. ${offer}`;
+        }
         case 'ask': return `You’ve used today’s ${r.limit} free messages. Go Pro for more, or come back tomorrow.`;
         case 'drawing': return r.limit === 1 ? 'Your free drawing is used. Go Pro to keep drawing.' : `Your ${r.limit} free drawings are used. Go Pro to keep drawing.`;
         case 'style': return r.limit === 0 ? 'New styles come with Pro.' : `Your ${r.limit} free styles are used. Go Pro for more styles.`;
@@ -130,5 +135,5 @@ export function limitResponse(r: Extract<UsageResult, { ok: false }>, what: stri
     if (r.plan === 'free') {
         return Response.json({ error: freeMessage(r), limit: r.limit, used: r.used, resetsAt: r.resetsAt, upgrade: true, plan: 'free' }, { status: 429 });
     }
-    return Response.json({ error: `You’ve used your ${r.limit} ${what} for now.`, limit: r.limit, used: r.used, resetsAt: r.resetsAt }, { status: 429 });
+    return Response.json({ error: `You’ve used your ${r.limit} ${what}.`, limit: r.limit, used: r.used, resetsAt: r.resetsAt }, { status: 429 });
 }
