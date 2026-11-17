@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: November 2026</p>
+          }}>Last updated: 17 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -138,9 +138,17 @@ export default function Page() {
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Hand reel videos</strong> — the video clips you pick or
-                record to make a hand reel. When a hand is read, sampled frames of the clip and a copy of the clip
-                itself, reduced to 1080p, are uploaded to our private storage. A clip can show other people at the
-                table, and what they say.
+                record to make a hand reel. When a hand is read, a copy of the clip (reduced to 1080p on the phone)
+                is uploaded to our private storage, along with a few frames sampled from it (see Section 6). A clip
+                can show other people at the table, and what they say.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>Hand reels and your brand kit</strong>{" "}— so your account
+                shows the same work in the app and in the PokerCreator.ai studio (app.pokercreator.ai), we store:
+                each hand reel you make, with everything on it (the cards, players&apos; names and stacks, captions,
+                hooks, text, and the photos, GIFs and sounds you add); the reels you export; your creator profile
+                and brand kit (handle, profile picture, colours, call to action, and your end card with its
+                pictures, art and music); and the reel styles you save.
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Chip stack data</strong> — the denomination counts you
@@ -220,7 +228,7 @@ export default function Page() {
           <Section title="3. Why We Collect Your Data">
             <UL items={[
               "To provide the core service: storing your chip counts and displaying your tournament progression.",
-              "To sync your data securely across your devices via your account.",
+              "To sync your data securely across your devices, and between the app and the PokerCreator.ai studio, via your account.",
               "To improve the app experience based on anonymised usage patterns.",
               "To develop and improve AI-powered chip counting — see Section 4 for full details and your opt-out rights.",
               "To read the hands in your hand reel videos, read them again when our reader improves, and see what you filmed when you ask us for help.",
@@ -282,7 +290,7 @@ export default function Page() {
               "Full account deletion: available via Settings → Account → Delete Account (see Section 9).",
             ]} />
             <P>
-              <strong style={{ color: COLORS.white }}>Featuring your hands in our marketing.</strong> When a
+              <strong style={{ color: COLORS.white }}>Featuring your hands in our marketing.</strong>{" "}When a
               hand reel is ready to post, the app shows a switch, &ldquo;Let Poker Creator feature this
               hand&rdquo;. It is on unless you have turned it off in Profile. While it is on, we may use that
               clip and the reel you made from it in our own marketing (our social media accounts, website,
@@ -301,9 +309,26 @@ export default function Page() {
               in transit (TLS 1.2+) and at rest (AES-256).
             </P>
             <P>
-              Photos and videos are kept in Supabase Storage in the same region. Hand reel videos are stored
-              privately: only you, through the app, and our team can reach them. We keep them until you delete
-              your account.
+              Photos, videos and other files are kept in Supabase Storage in the same region, in one of two ways:
+            </P>
+            <UL items={[
+              <>
+                <strong style={{ color: COLORS.white }}>Private.</strong> Hand reel clips and the reels you
+                export. Only you, through the app or the studio, and our team can reach them.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>At a public address.</strong>{" "}
+                Chip stack photos, the frames sampled from a clip to read the hand, the photos, GIFs and sounds you add to a reel, your
+                profile picture, and your end card&apos;s pictures, art and music. Each address contains a long
+                random part and is not listed anywhere, but anyone who has the address can open the file. Only
+                add pictures and sounds you are happy for others to see.
+              </>,
+            ]} />
+            <P>
+              We keep your hand reels, exports, brand kit and saved styles while you have an account. When you
+              delete a reel, it disappears from the app and the studio, but we keep its record, its clip and the
+              files on it until you delete your account; its exported video may be kept too. A deleted style is
+              kept the same way. Deleting your account removes all of it (see Section 9).
             </P>
           </Section>
 
@@ -371,7 +396,8 @@ export default function Page() {
             <P>
               Alternatively, you can request deletion by emailing{" "}
               <a href={`mailto:${PRIVACY_EMAIL}`} style={{ color: COLORS.greenLight }}>{PRIVACY_EMAIL}</a>.
-              Chip stack photos and hand reel videos are deleted alongside your account. Anonymised, aggregated data that has
+              Chip stack photos, hand reel videos, your hand reels and their exports, your brand kit, your saved
+              styles and every file you uploaded for them are deleted alongside your account. Anonymised, aggregated data that has
               already been incorporated into AI model training may be retained, as it is no longer
               personally identifiable.
             </P>
@@ -382,7 +408,8 @@ export default function Page() {
             <P>
               Waitlist emails are kept until you ask us to remove them or we close the waitlist after launch.
               We retain your personal data for as long as your account is active. Upon account deletion,
-              all personal data, chip stack photos and hand reel videos are permanently deleted within 30 days. Aggregated,
+              all personal data, chip stack photos, hand reel videos, hand reels, exported reels, your brand kit
+              and the files you uploaded for them are permanently deleted within 30 days. Aggregated,
               anonymised data derived from your data (e.g., trained model weights) may be retained
               indefinitely as it cannot be traced back to you.
             </P>
