@@ -329,6 +329,13 @@ export const en = {
         brandTitle: 'Your brand',
         signBody: 'Your @handle goes in the corner of every reel, and each one ends on your end card. Set it once — you can change it any time in Profile → Your brand.',
         brandBody: 'Your @handle, colours and end card go on every reel. You can also change them in Profile → Your brand.',
+        /** The first sync, when this phone and the web have different brands (components/sync/brand-clash-sheet). */
+        clashTitle: 'Which brand should we keep?',
+        clashBody: 'This phone and Poker Creator on the web have different brands. Pick one for your reels on both. The other stays saved on this phone.',
+        clashPhone: 'On this phone',
+        clashWeb: 'On the web',
+        keepPhone: 'Keep this phone’s',
+        keepWeb: 'Keep the web’s',
         endOnCard: 'End this reel on the card',
         saveExport: 'Save and export',
         /** The form. */

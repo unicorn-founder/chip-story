@@ -3,6 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import 'react-native-reanimated';
 
 import { useFonts } from 'expo-font';
@@ -23,6 +24,8 @@ import * as Notifications from 'expo-notifications';
 import { HandReadBanner } from '@/components/hand/read-banner';
 import { resumeReads } from '@/lib/hand/read';
 import { draftRestored, openDraft } from '@/lib/hand/store';
+import { syncBrand } from '@/lib/sync/brand';
+import { BrandClashSheet } from '@/components/sync/brand-clash-sheet';
 
 // Hold the native splash until auth has resolved and we are on the screen we
 // will stay on. Left to auto-hide, it dropped on the first JS frame — which
@@ -136,6 +139,14 @@ export default function RootLayout() {
         if (userId) void syncOnboardingAnswers(userId);
     }, [userId]);
 
+    // The brand and saved styles, shared with the web studio: on sign-in and whenever the app comes back.
+    useEffect(() => {
+        if (!inApp || SCREENSHOT_MODE) return;
+        void syncBrand();
+        const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void syncBrand(); });
+        return () => sub.remove();
+    }, [inApp, userId]);
+
     if (isLoading || !fontsReady) return null;
 
     return (
@@ -231,6 +242,7 @@ export default function RootLayout() {
                 <Stack.Screen name="hand/editor" options={{ presentation: 'card', headerShown: false, gestureEnabled: false }} />
             </Stack>
             {user ? <HandReadBanner /> : null}
+            {inApp && !SCREENSHOT_MODE ? <BrandClashSheet /> : null}
         </ThemeProvider>
     );
 }

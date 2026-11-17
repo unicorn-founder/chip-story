@@ -6,8 +6,10 @@
 // plain JSON, so built-in presets, a user's saved styles and (later) styles
 // synced or shared through the backend are all the same shape.
 //
-// Saved styles live on the phone (AsyncStorage). The style applied or saved
-// last becomes the default for the next reel.
+// Saved styles live on the phone (AsyncStorage) and in the account's
+// reel_styles rows, shared with the web studio: lib/sync/brand.ts pushes the
+// saves and deletes noted here and pulls the web's. The style applied or saved
+// last becomes the default for the next reel, on this phone only.
 
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -142,21 +144,39 @@ export function normalizeHex(s: string): string {
 
 const MINE_KEY = 'reel_styles_v1';
 const DEFAULT_KEY = 'reel_style_default_v1';
+const SYNC_KEY = 'reel_styles_sync_v1';
+
+/**
+ * Where the saved styles stand against reel_styles (lib/sync/brand.ts): saves
+ * and deletes not pushed yet, by id; the newest updated_at pulled; and whose
+ * account that was.
+ */
+export interface StylesSync { pending: Record<string, 'save' | 'delete'>; pulledAt: string | null; userId: string | null }
 
 let mine: ReelStyle[] = [];
 let preferred: ReelStyle = DEFAULT_STYLE;
+let sync: StylesSync = { pending: {}, pulledAt: null, userId: null };
 const listeners = new Set<() => void>();
+const editListeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-void AsyncStorage.multiGet([MINE_KEY, DEFAULT_KEY]).then(([[, m], [, d]]) => {
+export const stylesRestored: Promise<void> = AsyncStorage.multiGet([MINE_KEY, DEFAULT_KEY, SYNC_KEY]).then(([[, m], [, d], [, st]]) => {
     if (m) mine = (JSON.parse(m) as ReelStyle[]).map(normalizeStyle);
     if (d) preferred = normalizeStyle(JSON.parse(d) as ReelStyle);
+    if (st) sync = { ...sync, ...(JSON.parse(st) as Partial<StylesSync>) };
+    // Styles saved before sync were never pushed.
+    else sync = { ...sync, pending: Object.fromEntries(mine.map((x) => [x.id, 'save' as const])) };
     emit();
 }).catch(() => {});
 
 const persist = () => {
     void AsyncStorage.multiSet([[MINE_KEY, JSON.stringify(mine)], [DEFAULT_KEY, JSON.stringify(preferred)]]).catch(() => {});
 };
+
+function edited(id: string, what: 'save' | 'delete') {
+    setStylesSync({ pending: { ...sync.pending, [id]: what } });
+    editListeners.forEach((l) => l());
+}
 
 /** The style new reels start with: whatever was applied or saved last. */
 export function preferredStyle(): ReelStyle {
@@ -177,6 +197,7 @@ export function saveMyStyle(style: ReelStyle, name: string): ReelStyle {
     preferred = saved;
     persist();
     emit();
+    edited(saved.id, 'save');
     return saved;
 }
 
@@ -185,6 +206,32 @@ export function deleteMyStyle(id: string) {
     if (preferred.id === id) preferred = DEFAULT_STYLE;
     persist();
     emit();
+    edited(id, 'delete');
+}
+
+/** The account's styles as pulled by lib/sync/brand.ts: these replace or remove the phone's by id, not pushed back. */
+export function applySyncedStyles(changed: ReelStyle[], deleted: string[]) {
+    if (!changed.length && !deleted.length) return;
+    const gone = new Set(deleted);
+    const next = mine.filter((x) => !gone.has(x.id)).map((x) => changed.find((c) => c.id === x.id) ?? x);
+    mine = [...next, ...changed.filter((c) => !next.some((x) => x.id === c.id))].map(normalizeStyle);
+    persist();
+    emit();
+}
+
+export function stylesSync(): StylesSync {
+    return sync;
+}
+
+export function setStylesSync(patch: Partial<StylesSync>) {
+    sync = { ...sync, ...patch };
+    void AsyncStorage.setItem(SYNC_KEY, JSON.stringify(sync)).catch(() => {});
+}
+
+/** Calls `fn` after every save or delete made on the phone (not after a pull). */
+export function onStylesEdited(fn: () => void): () => void {
+    editListeners.add(fn);
+    return () => { editListeners.delete(fn); };
 }
 
 const snapshot = () => mine;

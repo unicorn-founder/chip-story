@@ -9,7 +9,8 @@
 //            kit-layout.ts applyKit lays it out in the kit's art) or in no kit
 //            (the style); add a kit's pieces at the playhead; How busy.
 //   Presets  the five built-in styles, the creator's brand colours (no style
-//            of its own), and styles saved in this browser ("mine:" ids).
+//            of its own), and the creator's saved styles ("mine:" ids,
+//            my-styles.ts; the phone shows the same ones).
 //   Hook     font, capitals, text and box colour, the box's and the whole
 //            hook's opacity.
 //   Overlay  the plates' and runout's background, opacities, colours, corners.
@@ -20,7 +21,7 @@
 // step; a slider is one however long it's dragged. The kit tiles follow the
 // end card's Style panel (components/endcard/CardPanels.tsx).
 
-import { useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { track } from '@/lib/analytics';
 import { CHECKOUT } from '@/components/ui/Upgrade';
@@ -32,6 +33,7 @@ import { kitPieceList, type KitPieceChoice } from '@/lib/reel/kit-layout';
 import type { KitDef } from '@/lib/reel/kit';
 import type { ReelDoc } from '@/lib/reel/types';
 import { Slider } from './AudioPanel';
+import { deleteMyStyle, saveMyStyle, useMyStyles } from './my-styles';
 import styles from './editor.module.css';
 import card from '@/components/endcard/endcard.module.css';
 
@@ -63,41 +65,6 @@ export function brandStyle(p: { primary: string; secondary: string }): ReelStyle
         overlay: { ...DEFAULT_STYLE.overlay, bg: '#0C0C16', opacity: 0.86, text: '#FFFFFF', muted: '#9D9DA8', accent: p.primary },
         stamp: { ...DEFAULT_STYLE.stamp, bg: p.secondary },
     };
-}
-
-// ── Saved styles, in this browser ─────────────────────────────────────
-
-const KEY = 'pc.reel.styles';
-const listeners = new Set<() => void>();
-let raw: string | null | undefined;
-
-function snapshot(): string | null {
-    if (raw === undefined) {
-        try { raw = localStorage.getItem(KEY); } catch { raw = null; }
-    }
-    return raw;
-}
-function subscribe(fn: () => void) {
-    listeners.add(fn);
-    return () => { listeners.delete(fn); };
-}
-function writeMine(list: ReelStyle[]) {
-    raw = JSON.stringify(list);
-    try { localStorage.setItem(KEY, raw); } catch { /* private mode: this visit only */ }
-    for (const fn of listeners) fn();
-}
-function parseMine(s: string | null): ReelStyle[] {
-    if (!s) return [];
-    try {
-        const list = JSON.parse(s) as unknown;
-        return Array.isArray(list) ? list.filter((x): x is ReelStyle => !!x && typeof x === 'object' && typeof (x as ReelStyle).id === 'string' && (x as ReelStyle).id.startsWith('mine:')).map(normalizeStyle) : [];
-    } catch { return []; }
-}
-
-/** The styles saved in this browser, and the way to change them. */
-export function useMyStyles() {
-    const s = useSyncExternalStore(subscribe, snapshot, () => null);
-    return useMemo(() => parseMine(s), [s]);
 }
 
 // ── The panel ─────────────────────────────────────────────────────────
@@ -293,7 +260,7 @@ function PresetsTab({ doc, style, brand, disabled, onDoc }: {
         const n = name.trim();
         if (!n) return;
         const saved: ReelStyle = { ...style, id: `mine:${Date.now().toString(36)}`, name: n.slice(0, 24) };
-        writeMine([...mine, saved]);
+        saveMyStyle(saved);
         onDoc((d) => ({ ...d, style: saved }));
         setName('');
     };
@@ -311,7 +278,7 @@ function PresetsTab({ doc, style, brand, disabled, onDoc }: {
             <div className={styles.presetGrid}>
                 {tile(brand, !doc.style, () => onDoc((d) => ({ ...d, style: undefined })))}
                 {PRESETS.map((p) => tile(p, doc.style?.id === p.id, () => onDoc((d) => ({ ...d, style: p }))))}
-                {mine.map((p) => tile(p, doc.style?.id === p.id, () => onDoc((d) => ({ ...d, style: p })), () => writeMine(mine.filter((x) => x.id !== p.id))))}
+                {mine.map((p) => tile(p, doc.style?.id === p.id, () => onDoc((d) => ({ ...d, style: p })), () => deleteMyStyle(p.id)))}
             </div>
             <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>Save this look</h3>
@@ -319,7 +286,7 @@ function PresetsTab({ doc, style, brand, disabled, onDoc }: {
                     <input className="input" value={name} maxLength={24} placeholder="My stream look" onChange={(e) => setName(e.target.value)} aria-label="Style name" />
                     <button type="submit" className="btn btn-secondary btn-s" disabled={!name.trim()}>Save</button>
                 </form>
-                <span className="body-s">Saved styles live in this browser. Changing this reel’s look never changes a saved one.</span>
+                <span className="body-s">Saved styles show in the app on your phone too. Changing this reel’s look never changes a saved one.</span>
             </section>
         </>
     );

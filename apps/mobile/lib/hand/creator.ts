@@ -8,7 +8,10 @@
 // The first export asks only once — "Not now" is remembered too.
 //
 // Kept on the phone (AsyncStorage); the avatar is a square JPEG copied into
-// the app's documents, since a Photos file may not be readable later.
+// the app's documents, since a Photos file may not be readable later. It is
+// also the account's creator_profiles row, shared with the web studio:
+// lib/sync/brand.ts pushes every change made here and pulls the web's, so this
+// file only notes when the profile was last changed on the phone.
 
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -77,17 +80,30 @@ export function brandOf(c: CreatorProfile | null, style: ReelStyle): { primary: 
 
 const KEY = 'creator_profile_v1';
 const ASKED_KEY = 'creator_profile_asked_v1';
+const SYNC_KEY = 'creator_profile_sync_v1';
 const AVATAR_DIR = `${FileSystem.documentDirectory}creator/`;
+
+/**
+ * Where the profile stands against the account's row (lib/sync/brand.ts):
+ * the row's updated_at when the two last matched, when the phone's copy was
+ * last changed and not pushed yet, and whose account it was matched with.
+ */
+export interface CreatorSync { syncedAt: string | null; dirtyAt: number | null; userId: string | null }
 
 let profile: CreatorProfile | null = null;
 let asked = false;
+let sync: CreatorSync = { syncedAt: null, dirtyAt: null, userId: null };
 const listeners = new Set<() => void>();
+const editListeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export const creatorRestored: Promise<void> = AsyncStorage.multiGet([KEY, ASKED_KEY]).then(([[, p], [, a]]) => {
+export const creatorRestored: Promise<void> = AsyncStorage.multiGet([KEY, ASKED_KEY, SYNC_KEY]).then(([[, p], [, a], [, st]]) => {
     // The avatar is a file in the app's container, which moves on every update.
     if (p) profile = normalize(JSON.parse(rebaseFiles(p)) as CreatorProfile);
     asked = a === '1';
+    if (st) sync = { ...sync, ...(JSON.parse(st) as Partial<CreatorSync>) };
+    // A profile from before sync was never pushed.
+    else if (p) sync = { ...sync, dirtyAt: Date.now() };
     emit();
 }).catch(() => {});
 
@@ -100,12 +116,39 @@ export function creatorAsked(): boolean {
     return asked || !!profile;
 }
 
-export function setCreator(next: CreatorProfile | null) {
+function keep(next: CreatorProfile | null) {
     profile = next ? normalize({ ...next, handle: cleanHandle(next.handle) }) : null;
     asked = true;
     void AsyncStorage.multiSet([[KEY, JSON.stringify(profile)], [ASKED_KEY, '1']]).catch(() => {});
     if (!profile) void AsyncStorage.removeItem(KEY).catch(() => {});
     emit();
+}
+
+/** A change made on the phone: kept, and pushed to the account's row. */
+export function setCreator(next: CreatorProfile | null) {
+    keep(next);
+    setCreatorSync({ dirtyAt: Date.now() });
+    editListeners.forEach((l) => l());
+}
+
+/** The account's row as pulled by lib/sync/brand.ts: kept, not pushed back. */
+export function applySyncedCreator(next: CreatorProfile | null) {
+    keep(next);
+}
+
+export function creatorSync(): CreatorSync {
+    return sync;
+}
+
+export function setCreatorSync(patch: Partial<CreatorSync>) {
+    sync = { ...sync, ...patch };
+    void AsyncStorage.setItem(SYNC_KEY, JSON.stringify(sync)).catch(() => {});
+}
+
+/** Calls `fn` after every change made on the phone (not after a pull). */
+export function onCreatorEdited(fn: () => void): () => void {
+    editListeners.add(fn);
+    return () => { editListeners.delete(fn); };
 }
 
 /** "Not now": no profile, and no asking again on the next export. */

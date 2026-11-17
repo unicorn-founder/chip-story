@@ -121,7 +121,7 @@ export interface ReelState { doc: ReelDoc; read: ReadResult | null }
 
 /**
  * What the chat's look operations can reach: the creator's ready style kits,
- * the styles saved in this browser (the presets are always there), and the
+ * the creator's saved styles (the presets are always there), and the
  * creator's default How busy and Sounds level.
  */
 export interface ReelLooks {

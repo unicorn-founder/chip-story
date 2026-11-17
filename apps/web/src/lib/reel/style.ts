@@ -9,7 +9,7 @@
 // hook, the player plates, the runout strip, the action chips and the stamp;
 // a style kit (ReelDoc.kitId) draws those in its art instead.
 //
-// Saved styles ("mine:" ids) live in this browser (components/editor/StylePanel).
+// Saved styles ("mine:" ids) live in reel_styles, shared with the phone (components/editor/my-styles.ts).
 
 export type HookFont = 'grotesk' | 'serif' | 'mono' | 'marker' | 'bold';
 

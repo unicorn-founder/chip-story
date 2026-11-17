@@ -50,6 +50,20 @@ The landing page (`apps/landing`) was redesigned on 2026-11-03 for the rebrand t
   the overlay of generated hand reels (the sample reel on the site still shows
   "Chips Story").
 
+## In flight: sync between the phone and the web studio
+
+The same account sees the same brand kit, saved styles and (next) hand reels on
+both, with Supabase as the source of truth. Step 1 is in: the migration
+`supabase/app/migrations/20261117120000_sync.sql` (apply by hand; until then the
+web keeps saved styles in the browser and the phone skips them), the web's saved
+styles in `reel_styles` (`apps/web/src/components/editor/my-styles.ts`), and the
+phone's profile and styles syncing through `apps/mobile/lib/sync/brand.ts`
+(ships in the build after 11). Next: the reel library (phone drafts and exports
+in `reel_drafts` / `reel-exports`), then cross-editing converters between the
+two reel formats. Agreed choices: full two-way sync, the phone uploads every
+export, deleting a reel keeps its clip, and a brand that differs on the first
+sync is asked about in the app.
+
 ## Open: one subscription across web and app
 
 Web checkout (RevenueCat Web Billing) is built and half set up: the Poker Creator
