@@ -14,6 +14,7 @@
 
 import { createClient, getUser } from '@/lib/supabase/server';
 import { isDemo } from '@/lib/demo';
+import { getReel } from '@/lib/data/reels';
 import { checkDesign } from '@/lib/reel/end-card-check';
 import type { EndCardDesign } from '@/lib/reel/end-card';
 import type { ReelDoc } from '@/lib/reel/types';
@@ -48,11 +49,12 @@ export async function saveEndCard(input: { scope: 'every' | 'reel'; reelId?: str
     if (!checked.ok) return { ok: false, error: checked.error };
 
     const supabase = await createClient();
-    const { data: row, error: readError } = await supabase.from('reel_drafts').select('doc').eq('id', id).maybeSingle();
-    if (readError || !row) return { ok: false, error: 'This reel is gone, or isn’t yours.' };
-    const doc: ReelDoc = { ...(row.doc as ReelDoc), endCardDesign: checked.design };
-    // Only a reel in the web's model: a phone reel's doc is the phone's (lib/reel/from-mobile.ts).
-    const { data, error } = await supabase.from('reel_drafts').update({ doc, updated_at: new Date().toISOString(), updated_by: 'web' }).eq('id', id).eq('doc_format', 'web-1').select('id');
+    // The reel as the web edits it: a phone reel converted (lib/reel/from-mobile.ts), which this save makes the web's.
+    const draft = await getReel(id);
+    if (!draft) return { ok: false, error: 'This reel is gone, or isn’t yours.' };
+    const doc: ReelDoc = { ...draft.doc, endCardDesign: checked.design };
+    const adopt = draft.origin === 'phone' ? { doc_format: 'web-1', read: draft.read } : {};
+    const { data, error } = await supabase.from('reel_drafts').update({ doc, ...adopt, updated_at: new Date().toISOString(), updated_by: 'web' }).eq('id', id).select('id');
     if (error || !data?.length) {
         if (error) console.error('[web] save reel end card failed', error);
         return { ok: false, error: 'Couldn’t save the card on this reel. Try again.' };

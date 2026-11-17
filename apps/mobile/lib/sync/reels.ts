@@ -17,8 +17,9 @@
 // Pull: every row changed since the last pull. A phone draft from elsewhere
 // (another phone, or this one after a reinstall) becomes a draft here, its
 // clip downloaded from hand-clips when it's first opened (prepareDraft). A
-// reel made on the web is listed too, with origin 'web': the phone can't edit
-// the web's model yet, so opening one offers its export.
+// reel in the web's model is converted (lib/sync/from-web.ts) and is edited
+// like any other; saving it here makes the row the phone's again. Only a clip
+// the phone can't play keeps a web reel listed but not editable (origin 'web').
 //
 // Exports: each export is uploaded to reel-exports (uploadExport), and the
 // draft remembers where, so the web library shows it as exported.
@@ -33,6 +34,8 @@ import {
     type HandDraft, type ReelLayer, type RunoutResult,
 } from '@/lib/hand/store';
 import { toLocal, toRemote } from '@/lib/sync/media';
+import { layerSig, webToPhone } from '@/lib/sync/from-web';
+import { uploadClip } from '@/lib/hand/clip-upload';
 
 const KEY = 'reel_sync_v1';
 const CLIPS = 'hand-clips';
@@ -50,7 +53,17 @@ type Row = {
  * with, the newest updated_at pulled, the revision last seen of each row, and
  * the drafts changed or deleted here and not pushed yet.
  */
-interface ReelSync { userId: string | null; pulledAt: string | null; known: Record<string, number>; dirty: Record<string, 'save' | 'delete'> }
+interface ReelSync {
+    userId: string | null; pulledAt: string | null; known: Record<string, number>; dirty: Record<string, 'save' | 'delete'>;
+    /** Drafts whose clip has been seen in hand-clips: only those rows name it. */
+    clipOk?: Record<string, true>;
+    /**
+     * Each row's content (title, event, doc) as last pushed or pulled, fingerprinted:
+     * a conflict over a draft whose content still matches had no edits here (a
+     * clip upload finishing isn't one), so the other side simply wins.
+     */
+    synced?: Record<string, string>;
+}
 
 let state: ReelSync = { userId: null, pulledAt: null, known: {}, dirty: {} };
 const restored: Promise<void> = AsyncStorage.getItem(KEY).then((v) => { if (v) state = { ...state, ...(JSON.parse(v) as Partial<ReelSync>) }; }).catch(() => {});
@@ -97,7 +110,8 @@ async function toRow(d: HandDraft, userId: string) {
         title: titleOf(d),
         status: d.read.step === 'error' ? 'failed' : problemSlots(d).length ? 'needs_check' : 'ready',
         event_id: d.event?.id ?? null,
-        clip_path: uploaded ? `${userId}/${d.id}.mp4` : remoteClip ?? null,
+        // A clip from elsewhere (a web reel's .mov) keeps its own path.
+        clip_path: remoteClip ?? (uploaded ? `${userId}/${d.id}.mp4` : null),
         clip_duration_s: d.clip.duration > 0 ? d.clip.duration : null,
         read: d.read.result ?? null,
         read_error: d.read.error ?? null,
@@ -139,7 +153,24 @@ async function fromPhoneRow(row: Row, local: HandDraft | null, events: Events): 
     };
 }
 
-/** A web reel as a draft the phone can list: its cards from the read, its hook, where its export is. */
+/** Where a pulled draft's clip lives on this phone: the file it has, else where its download goes. */
+async function clipFileFor(row: Row, local: HandDraft | null): Promise<string> {
+    if (local && local.clip.uri.startsWith(CLIP_DIR) && (await exists(local.clip.uri))) return local.clip.uri;
+    const ext = /\.(\w+)$/.exec(row.clip_path ?? '')?.[1]?.toLowerCase() ?? 'mp4';
+    return `${CLIP_DIR}${row.id}.${ext}`;
+}
+
+/**
+ * A web reel as a phone draft (lib/sync/from-web.ts), editable here. A clip the
+ * phone can't play (WebM on iOS) leaves it listed only, its export to watch.
+ */
+async function webDraft(row: Row, local: HandDraft | null, events: Events): Promise<HandDraft> {
+    if (Platform.OS === 'ios' && /\.webm$/i.test(row.clip_path ?? '')) return fromWebRow(row, events);
+    const d = webToPhone(row, local, await clipFileFor(row, local));
+    return { ...d, event: eventOf(row, local?.event ?? d.event, events) };
+}
+
+/** A web reel the phone can only list: its cards from the read, its hook, where its export is. */
 function fromWebRow(row: Row, events: Events): HandDraft {
     const read = (row.read ?? null) as RunoutResult | null;
     const base = newDraft(row.id, { uri: '', duration: Number(row.clip_duration_s ?? 0) });
@@ -161,6 +192,9 @@ function fromWebRow(row: Row, events: Events): HandDraft {
 
 // ── Push ──────────────────────────────────────────────────────────────
 
+const contentSig = (r: { title: string; event_id: string | null; doc: unknown }) => layerSig({ title: r.title, event: r.event_id, doc: r.doc });
+const markSynced = (id: string, sig: string) => setState({ synced: { ...state.synced, [id]: sig } });
+
 async function pushOne(id: string, what: 'save' | 'delete', userId: string): Promise<boolean> {
     if (what === 'delete') {
         if (state.known[id] !== undefined) {
@@ -175,28 +209,70 @@ async function pushOne(id: string, what: 'save' | 'delete', userId: string): Pro
     if (!d || d.origin === 'web') return true;
     // A read still running: pushed once it's done (that change notes it again).
     if (busy(d)) return false;
-    const row = await toRow(d, userId);
+    await clipThere(d, userId);
+    const row = await toRow(getDraft(id) ?? d, userId);
     const seen = state.known[id];
     if (seen === undefined) {
         const { data, error } = await supabase.from('reel_drafts').upsert(row, { onConflict: 'id' }).select('revision').single();
         if (error) throw error;
         setState({ known: { ...state.known, [id]: data.revision as number } });
+        markSynced(id, contentSig(row));
         return true;
     }
     const { data, error } = await supabase.from('reel_drafts').update(row).eq('id', id).eq('revision', seen).select('revision');
     if (error) throw error;
     if (data.length) {
         setState({ known: { ...state.known, [id]: data[0].revision as number } });
+        markSynced(id, contentSig(row));
         return true;
     }
     await conflict(d, row, userId);
     return true;
 }
 
+/**
+ * Whether the clip the draft says it uploaded is really in hand-clips. A draft
+ * can say so wrongly (restored from an older install); then its upload state is
+ * cleared and it's uploaded again, and its row names no clip until it is.
+ */
+async function clipThere(d: HandDraft, userId: string): Promise<boolean> {
+    if (d.remoteClip || d.clip.upload?.state !== 'done' || state.clipOk?.[d.id]) return true;
+    const { data: there } = await supabase.storage.from(CLIPS).exists(`${userId}/${d.id}.mp4`);
+    if (there) {
+        setState({ clipOk: { ...state.clipOk, [d.id]: true } });
+        return true;
+    }
+    putSyncedDraft({ ...d, clip: { ...d.clip, upload: undefined } });
+    uploadClip(d.id);
+    return false;
+}
+
+/** Rows this phone pushed before it checked clips: any naming a clip that isn't there names none (no edit, no conflict). */
+async function checkPushedClips(userId: string) {
+    for (const id of Object.keys(state.known)) {
+        const d = getDraft(id);
+        if (!d || d.origin === 'web' || (await clipThere(d, userId))) continue;
+        const { data } = await supabase.from('reel_drafts').update({ clip_path: null }).eq('id', id).eq('clip_path', `${userId}/${id}.mp4`).select('revision');
+        if (data?.length) setState({ known: { ...state.known, [id]: data[0].revision as number } });
+    }
+    setState({ clipOk: state.clipOk ?? {} });
+}
+
 /** The row moved on since this phone last saw it: deleted elsewhere, or saved by another phone. */
 async function conflict(d: HandDraft, row: Awaited<ReturnType<typeof toRow>>, userId: string) {
     const { data: there, error } = await supabase.from('reel_drafts').select(COLUMNS).eq('id', d.id).maybeSingle<Row>();
     if (error) throw error;
+    // Nothing edited here since the last sync (only housekeeping, like a clip upload): the other side wins.
+    if (state.synced?.[d.id] === contentSig(row)) {
+        if (!there || there.deleted_at) {
+            removeSyncedDraft(d.id);
+            const { [d.id]: _gone, ...known } = state.known;
+            setState({ known });
+        } else {
+            await take(there, await eventsFor([there]));
+        }
+        return;
+    }
     // Deleted (or gone) elsewhere while edited here: the edits bring it back.
     if (!there || there.deleted_at) {
         const { data, error: e } = await supabase.from('reel_drafts').upsert(row, { onConflict: 'id' }).select('revision').single();
@@ -237,8 +313,12 @@ async function take(row: Row, events: Events) {
         setState({ known });
         return;
     }
-    putSyncedDraft(row.doc_format === 'mobile-1' ? await fromPhoneRow(row, local, events) : fromWebRow(row, events));
+    putSyncedDraft(row.doc_format === 'mobile-1' ? await fromPhoneRow(row, local, events) : await webDraft(row, local, events));
     setState({ known: { ...state.known, [row.id]: row.revision } });
+    // What this phone would push for it now, so a later conflict can tell whether anything was edited since.
+    const taken = getDraft(row.id);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (taken && taken.origin !== 'web' && session) markSynced(row.id, contentSig(await toRow(taken, session.user.id)));
 }
 
 async function pull() {
@@ -271,6 +351,17 @@ async function run() {
     if (state.userId !== userId) {
         setState({ userId, pulledAt: null, known: {}, dirty: { ...Object.fromEntries(allDrafts().filter((d) => d.origin !== 'web').map((d) => [d.id, 'save' as const])), ...state.dirty } });
     }
+    // Rows pushed before clips were checked: fixed once, so they name only clips that are there.
+    if (!state.clipOk) await checkPushedClips(userId).catch((e) => console.warn('[sync] check clips', e));
+    // Rows synced before content was fingerprinted: as they are now, unless changed here since.
+    if (!state.synced) {
+        const synced: Record<string, string> = {};
+        for (const id of Object.keys(state.known)) {
+            const d = getDraft(id);
+            if (d && d.origin !== 'web' && !state.dirty[id] && !busy(d)) synced[id] = contentSig(await toRow(d, userId).catch(() => ({ title: '', event_id: null, doc: null })));
+        }
+        setState({ synced });
+    }
     for (const [id, what] of Object.entries(state.dirty)) {
         try {
             const done = await pushOne(id, what, userId);
@@ -299,7 +390,10 @@ export function syncReels(): Promise<void> {
 }
 
 let soon: ReturnType<typeof setTimeout> | undefined;
-onDraftEdited((id, deleted) => {
+// One listener even across a development reload of this file: the store outlives it.
+const g = globalThis as { __reelSyncOff?: () => void };
+g.__reelSyncOff?.();
+g.__reelSyncOff = onDraftEdited((id, deleted) => {
     const d = getDraft(id);
     // A web reel is only ever deleted from here.
     if (!deleted && d?.origin === 'web') return;
@@ -323,7 +417,7 @@ export async function prepareDraft(id: string, onDownloading?: () => void): Prom
         onDownloading?.();
         const { data, error } = await supabase.storage.from(CLIPS).createSignedUrl(d.remoteClip, 600);
         if (error || !data) throw error ?? new Error('No clip URL');
-        const file = `${CLIP_DIR}${id}.mp4`;
+        const file = d.clip.uri.startsWith(CLIP_DIR) ? d.clip.uri : `${CLIP_DIR}${id}.mp4`;
         await FileSystem.makeDirectoryAsync(CLIP_DIR, { intermediates: true });
         const res = await FileSystem.downloadAsync(data.signedUrl, file);
         if (res.status !== 200) throw new Error(`Clip download failed (${res.status})`);

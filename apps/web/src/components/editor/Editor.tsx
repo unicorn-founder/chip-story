@@ -236,9 +236,13 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     useReelAudio(player, doc, soundLevel, video);
 
     // ── Autosave ──────────────────────────────────────────────────
+    // A reel made on the phone becomes the web's on its first save (`adopt`), its corrected hand as the read
+    // (lib/reel/from-mobile.ts). `since`: a save is refused if the phone changed the reel after it was opened here.
+    const phone = draft.origin === 'phone';
+    const since = draft.updatedAt;
     const payload = useMemo(() => JSON.stringify(
-        mode !== 'edit' ? { title } : { title, doc, ...(readEdited ? { read, status: effStatus, readError: null } : {}) },
-    ), [mode, title, doc, read, readEdited, effStatus]);
+        mode !== 'edit' ? { title, since } : { title, doc, since, ...(readEdited || phone ? { read, status: effStatus, readError: null } : {}), ...(phone ? { adopt: true } : {}) },
+    ), [mode, title, doc, read, readEdited, effStatus, phone, since]);
     const [savedJson, setSavedJson] = useState(payload);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);

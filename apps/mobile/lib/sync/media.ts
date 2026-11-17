@@ -17,6 +17,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '@/services/supabase';
+import { STUDIO_BASE_URL } from '@/services/config';
 
 const BUCKET = 'chip-photos';
 const KEY = 'synced_media_v1';
@@ -62,10 +63,10 @@ function fileOf(rel: string): string {
 const extOf = (s: string) => /\.([a-z0-9]{2,4})(?:[?#]|$)/i.exec(s)?.[1]?.toLowerCase() ?? 'bin';
 const rand = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** Our own public Storage URL, which is all we download. */
+/** Our own public Storage URL, or one of the web studio's built-in sounds: all we download. */
 function ours(url: string): boolean {
     const base = process.env.EXPO_PUBLIC_SUPABASE_URL?.replace(/\/+$/, '');
-    return !!base && url.startsWith(`${base}/storage/v1/object/public/${BUCKET}/`);
+    return (!!base && url.startsWith(`${base}/storage/v1/object/public/${BUCKET}/`)) || url.startsWith(`${STUDIO_BASE_URL}/audio/`);
 }
 
 /**

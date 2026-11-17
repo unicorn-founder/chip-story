@@ -77,5 +77,9 @@ export const SITE_BASE_URL = hostFrom(
     DEFAULT_SITE_BASE_URL
 );
 
+/** The web studio — the `apps/web` Next.js app. Serves the built-in sounds a web reel plays (/audio/…), which a
+ *  reel made there and edited on the phone downloads. Falls back quietly: nothing else depends on it. */
+export const STUDIO_BASE_URL = (process.env.EXPO_PUBLIC_STUDIO_BASE_URL ?? '').trim().replace(/\/+$/, '') || 'https://app.pokercreator.ai';
+
 export const TERMS_URL = `${SITE_BASE_URL}/terms`;
 export const PRIVACY_URL = `${SITE_BASE_URL}/privacy`;

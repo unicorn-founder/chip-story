@@ -162,6 +162,12 @@ interface Span {
     grow?: Grow;
     /** The part of a style kit's layout this layer is (lib/hand/autoedit.ts); switching kits replaces these. */
     kitPart?: string;
+    /**
+     * Made from a web studio layer (lib/sync/from-web.ts): which one (and any it
+     * absorbed, `with`), and this layer's fingerprint as made, so the web gets its
+     * own layer back when this one wasn't edited here.
+     */
+    peer?: { id: string; sig: string; with?: string[] };
 }
 
 export type TextLook = ReelStyle['hook'];
@@ -358,6 +364,8 @@ export interface HandDraft {
      */
     origin?: 'web';
     web?: { exportPath: string | null };
+    /** Made from a web reel (lib/sync/from-web.ts): what only the web has, kept for the way back (WebBase). */
+    webBase?: unknown;
 }
 
 // Every hand reel is a draft, kept until it's deleted: in memory, on the global

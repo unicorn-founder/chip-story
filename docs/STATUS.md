@@ -52,22 +52,25 @@ The landing page (`apps/landing`) was redesigned on 2026-11-03 for the rebrand t
 
 ## In flight: sync between the phone and the web studio
 
-The same account sees the same brand kit, saved styles and (next) hand reels on
+The same account sees the same brand kit, saved styles and hand reels on
 both, with Supabase as the source of truth. Step 1 is in: the migration
-`supabase/app/migrations/20261117120000_sync.sql` (apply by hand; until then the
+`supabase/app/migrations/20261117120000_sync.sql` (applied; without it the
 web keeps saved styles in the browser and the phone skips them), the web's saved
 styles in `reel_styles` (`apps/web/src/components/editor/my-styles.ts`), and the
 phone's profile and styles syncing through `apps/mobile/lib/sync/brand.ts`
 (ships in the build after 11). Step 3, the reel library: the phone pushes its
 drafts to `reel_drafts` in its own model (`doc_format` 'mobile-1') and its
 exports to `reel-exports` (`apps/mobile/lib/sync/reels.ts`); both apps list
-every reel; deletes are tombstones (`deleted_at`). Each app still edits only
-its own format: a phone reel on the web gets a notice instead of the editor
-(`apps/web/src/lib/reel/from-mobile.ts` lists it from its corrected hand), a web
-reel on the phone offers its export. Next: converting the layers both ways so
-either app can edit any reel. Agreed choices: full two-way sync, the phone uploads every
-export, deleting a reel keeps its clip, and a brand that differs on the first
-sync is asked about in the app.
+every reel; deletes are tombstones (`deleted_at`). Step 4, editing either way:
+each app converts the other's reels (`apps/web/src/lib/reel/from-mobile.ts`,
+`apps/mobile/lib/sync/from-web.ts`) and saving makes the row its own format.
+Converted layers carry a `peer` fingerprint and each side keeps the other's
+base, so an untouched round trip is lossless and only edited layers are laid
+out again. The web refuses a save if the phone changed the reel after it was
+opened; the phone keeps its edits as a copy only when it really edited (a
+content fingerprint, not housekeeping like clip uploads). Agreed choices: full
+two-way sync, the phone uploads every export, deleting a reel keeps its clip,
+and a brand that differs on the first sync is asked about in the app.
 
 ## Open: one subscription across web and app
 

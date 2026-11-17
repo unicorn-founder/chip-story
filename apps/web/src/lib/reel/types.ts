@@ -7,6 +7,7 @@
 
 import type { Platform } from '@/components/ui/primitives';
 import type { EndCardDesign } from './end-card';
+import type { Peer, PhoneBase } from './from-mobile';
 import type { ReelStyle } from './style';
 
 /** Backend card code: rank then suit letter, "As", "Td", "9c". */
@@ -102,6 +103,8 @@ export interface ReelLayer {
         auto?: AutoCue;
         role?: 'fx' | 'voice' | 'music';
     };
+    /** Made from a phone layer (lib/reel/from-mobile.ts): which one, and this layer's fingerprint as made, to tell later whether it was edited. */
+    peer?: Peer;
 }
 
 export type SafeArea = 'tiktok' | 'reels' | 'shorts' | 'off';
@@ -134,6 +137,8 @@ export interface ReelDoc {
     clipVolume?: number;
     /** The clip's loudness in dB every 0.1 s, measured once in the editor; the auto sounds fit their volume to it. */
     loudness?: number[];
+    /** Made from a phone draft (lib/reel/from-mobile.ts): what only the phone has, kept for the way back. */
+    phone?: PhoneBase;
 }
 
 export type ReelStatus = 'uploading' | 'reading' | 'needs_check' | 'ready' | 'failed';

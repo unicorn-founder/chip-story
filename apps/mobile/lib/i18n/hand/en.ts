@@ -368,9 +368,9 @@ export const en = {
         deleteTitle: 'Delete this draft?',
         deleteBody: 'The reel is removed here and on the web. The video stays in Photos.',
         a11y: (hook: string | null, status: string) => `Hand reel draft${hook ? `: ${hook}` : ''}. ${status}. Long-press to delete.`,
-        /** A reel made in the web studio, listed here (lib/sync/reels.ts). */
+        /** A web studio reel whose clip the phone can't play (WebM on iOS), listed but not editable (lib/sync/reels.ts). */
         onWeb: 'Made on the web',
-        webBody: 'Editing web reels on your phone comes in a later update. Open it at app.pokercreator.ai to change it.',
+        webBody: 'This reel’s video can’t play on iPhone. Open it at app.pokercreator.ai to change it.',
         watch: 'Watch the export',
         openFailed: 'Couldn’t open this reel. Check your connection and try again.',
         downloading: 'Getting the clip…',

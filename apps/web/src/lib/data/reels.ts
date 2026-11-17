@@ -5,14 +5,15 @@
 // applied the table doesn't exist: the reads below then report `missing` so a
 // page can say so instead of crashing. Deleted reels stay as tombstones
 // (deleted_at, 20261117120000_sync.sql) so the phone learns of them; they are
-// never shown. Reels made on the phone (doc_format 'mobile-1') are listed
-// from their corrected hand (lib/reel/from-mobile.ts).
+// never shown. Reels saved by the phone (doc_format 'mobile-1') are converted
+// to the web's model as they're read (lib/reel/from-mobile.ts); the editor's
+// first save makes them the web's.
 
 import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 import { DEMO_REELS, isDemo } from '@/lib/demo';
 import { firstDoc } from '@/lib/reel/hand';
-import { phoneDoc, phoneRead } from '@/lib/reel/from-mobile';
+import { phoneToWeb, type PhoneDraft } from '@/lib/reel/from-mobile';
 import type { ReelDoc, ReelDraft } from '@/lib/reel/types';
 
 type Row = Record<string, unknown>;
@@ -20,8 +21,9 @@ type Row = Record<string, unknown>;
 export function rowToDraft(r: Row): ReelDraft {
     const phone = r.doc_format === 'mobile-1';
     const duration = Number(r.clip_duration_s ?? 20);
+    const converted = phone ? phoneToWeb((r.doc ?? {}) as PhoneDraft, r.read as ReelDraft['read'], duration) : null;
     const doc = r.doc as Partial<ReelDoc> | null;
-    const read = phone ? phoneRead((r.doc ?? {}) as Parameters<typeof phoneRead>[0], r.read as ReelDraft['read']) : ((r.read as ReelDraft['read']) ?? null);
+    const read = converted ? converted.read : ((r.read as ReelDraft['read']) ?? null);
     return {
         id: r.id as string,
         ...(phone ? { origin: 'phone' as const } : {}),
@@ -34,7 +36,7 @@ export function rowToDraft(r: Row): ReelDraft {
         clipHeight: (r.clip_height as number | null) ?? null,
         read,
         readError: (r.read_error as string | null) ?? null,
-        doc: phone && read ? phoneDoc((r.doc ?? {}) as Parameters<typeof phoneDoc>[0], read, duration) : doc && doc.v === 1 ? (doc as ReelDoc) : firstDoc(read, duration),
+        doc: converted ? converted.doc : doc && doc.v === 1 ? (doc as ReelDoc) : firstDoc(read, duration),
         captions: (r.captions as ReelDraft['captions']) ?? {},
         exportPath: (r.export_path as string | null) ?? null,
         exportedAt: (r.exported_at as string | null) ?? null,

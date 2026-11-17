@@ -29,8 +29,13 @@ function validDoc(doc: unknown): doc is ReelDoc {
     return !!d && d.v === 1 && Array.isArray(d.layers) && d.layers.length <= 200 && typeof d.endCard === 'boolean' && typeof d.watermark === 'boolean';
 }
 
-/** `webOnly`: a write of the web's own model (the doc, the read), which a reel made on the phone doesn't take yet (lib/reel/from-mobile.ts). */
-async function update(id: string, fields: Record<string, unknown>, webOnly = false): Promise<Saved> {
+/**
+ * `webOnly`: a write of the web's own model (the doc, the read), which a reel
+ * still in the phone's model doesn't take (lib/reel/from-mobile.ts) unless the
+ * save adopts it. `since`: when the editor opened the reel; a save is refused
+ * if the phone has saved it after that, so the phone's edits aren't overwritten.
+ */
+async function update(id: string, fields: Record<string, unknown>, opts: { webOnly?: boolean; since?: string } = {}): Promise<Saved> {
     if (isDemo()) return { ok: false, error: 'Demo mode doesn’t save.' };
     if (!UUID.test(id)) return { ok: false, error: 'Not a reel.' };
     const user = await getUser();
@@ -38,13 +43,18 @@ async function update(id: string, fields: Record<string, unknown>, webOnly = fal
     const at = new Date().toISOString();
     const supabase = await createClient();
     let q = supabase.from('reel_drafts').update({ ...fields, updated_at: at, updated_by: 'web' }).eq('id', id).is('deleted_at', null);
-    if (webOnly) q = q.eq('doc_format', 'web-1');
+    if (opts.webOnly) q = q.eq('doc_format', 'web-1');
+    if (opts.since) q = q.or(`updated_by.is.null,updated_by.eq.web,updated_at.lte."${opts.since}"`);
     const { data, error } = await q.select('id');
     if (error) {
         console.error('[web] save reel failed', error);
         return { ok: false, error: 'Couldn’t save.' };
     }
-    if (!data?.length) return { ok: false, error: 'This reel is gone, or isn’t yours.' };
+    if (!data?.length) {
+        const { data: there } = await supabase.from('reel_drafts').select('updated_by').eq('id', id).is('deleted_at', null).maybeSingle();
+        if (there && there.updated_by !== 'web') return { ok: false, error: 'Changed on your phone since you opened it. Reload to get that version.' };
+        return { ok: false, error: 'This reel is gone, or isn’t yours.' };
+    }
     return { ok: true, at };
 }
 
@@ -53,7 +63,7 @@ async function update(id: string, fields: Record<string, unknown>, webOnly = fal
  * while the read runs, the read pipeline writes `read`, `status` and the doc,
  * so the editor sends only the title then.
  */
-export async function saveReel(id: string, patch: { title?: string; doc?: ReelDoc; read?: ReadResult | null; status?: ReelStatus; readError?: null }): Promise<Saved> {
+export async function saveReel(id: string, patch: { title?: string; doc?: ReelDoc; read?: ReadResult | null; status?: ReelStatus; readError?: null; adopt?: boolean; since?: string }): Promise<Saved> {
     const fields: Record<string, unknown> = {};
     if (patch.title !== undefined) {
         const title = patch.title.trim().slice(0, 120);
@@ -70,7 +80,10 @@ export async function saveReel(id: string, patch: { title?: string; doc?: ReelDo
     }
     if (patch.readError === null) fields.read_error = null;
     if (!Object.keys(fields).length) return { ok: true, at: new Date().toISOString() };
-    return update(id, fields, fields.doc !== undefined || fields.read !== undefined);
+    // A phone reel's first save here makes it the web's (its doc and read are the web's from now on).
+    if (patch.adopt) fields.doc_format = 'web-1';
+    const since = typeof patch.since === 'string' && !Number.isNaN(Date.parse(patch.since)) ? patch.since : undefined;
+    return update(id, fields, { webOnly: !patch.adopt && (fields.doc !== undefined || fields.read !== undefined), since });
 }
 
 /** The row as it is now, while the editor waits for the read; with a signed clip URL once there is a clip. */
@@ -110,5 +123,6 @@ export async function saveDocFlags(id: string, flags: { watermark?: boolean; fea
         ...(typeof flags.watermark === 'boolean' ? { watermark: flags.watermark } : {}),
         ...(typeof flags.featureOk === 'boolean' ? { featureOk: flags.featureOk } : {}),
     };
-    return update(id, { doc });
+    // A phone reel's doc here is the converted one (lib/reel/from-mobile.ts): saving it makes the reel the web's.
+    return update(id, { doc, ...(draft.origin === 'phone' ? { doc_format: 'web-1', read: draft.read } : {}) });
 }

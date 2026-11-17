@@ -276,5 +276,9 @@ function syncSoon() {
     clearTimeout(soon);
     soon = setTimeout(() => void syncBrand(), 1500);
 }
-onCreatorEdited(syncSoon);
-onStylesEdited(syncSoon);
+// One listener each even across a development reload of this file: the stores outlive it.
+const g = globalThis as { __brandSyncOff?: () => void };
+g.__brandSyncOff?.();
+const offCreator = onCreatorEdited(syncSoon);
+const offStyles = onStylesEdited(syncSoon);
+g.__brandSyncOff = () => { offCreator(); offStyles(); };
