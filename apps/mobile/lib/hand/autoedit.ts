@@ -32,7 +32,7 @@ import { autoSounds, withSounds } from '@/lib/hand/autosound';
 import { cardId, handName, type CardCode } from '@/lib/hand/equity';
 import { PHRASES, madeWord, rankWord, reelLang, type ReelLang } from '@/lib/hand/words';
 import { onColor, type ReelStyle } from '@/lib/hand/style';
-import { brandOf, type CreatorProfile } from '@/lib/hand/creator';
+import { brandOf, endsOnCard, signsWithBadge, type CreatorProfile } from '@/lib/hand/creator';
 import { SAFE } from '@/lib/hand/platforms';
 import { poker } from '@/lib/i18n/poker';
 
@@ -130,7 +130,7 @@ export function autoEdit(d: HandDraft, states: OverlayState[], { style, creator,
         } satisfies TextLayer);
     }
 
-    if (creator?.handle) layers.push(badgeLayer(creator, dur));
+    if (signsWithBadge(creator ?? null)) layers.push(badgeLayer(creator!, dur));
 
     const won = finalEquity(states) === 100;
     return { layers, stamp: d.stamp === 'none' && won ? 'win' : d.stamp, hook };
@@ -252,7 +252,7 @@ export function kitLayout(d: HandDraft, states: OverlayState[], kit: Kit, { styl
         if (loser) sticker('lose', loser.seat, PRIORITY.loseSticker);
     }
 
-    if (creator?.handle) layers.push(badgeLayer(creator, dur));
+    if (signsWithBadge(creator ?? null)) layers.push(badgeLayer(creator!, dur));
 
     const won = finalEquity(states) === 100;
     return { layers, stamp: d.stamp === 'none' && won ? 'win' : d.stamp, hook };
@@ -331,7 +331,7 @@ export function withAutoSounds(d: HandDraft, states: OverlayState[], { creator, 
     const resultAt = d.stampSpan?.from ?? resultTime(d) ?? states[states.length - 1]?.t0 ?? dur * 0.8;
     const hook = (d.layers ?? []).some((l) => l.kind === 'text' && l.from < 0.1 && !!d.hook && l.text === d.hook);
     const sounds = autoSounds(d, states, {
-        hook, key: key && { at: key.at, kind: key.kind }, stamp: d.stamp, resultAt, endCard: !!creator && (d.outro ?? true),
+        hook, key: key && { at: key.at, kind: key.kind }, stamp: d.stamp, resultAt, endCard: !!creator && endsOnCard(d.outro, creator),
         kit: kitSounds(kit ?? null),
     });
     return withSounds(d, sounds);

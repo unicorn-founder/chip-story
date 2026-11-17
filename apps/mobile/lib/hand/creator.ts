@@ -49,6 +49,13 @@ export interface CreatorProfile {
     density?: number;
     /** How many sound effects new reels start with, 0..1 (lib/hand/autosound.ts); unset is Balanced. */
     sounds?: number;
+    /**
+     * The web studio's brand kit switches (creator_profiles end_card_on, badge_on), synced
+     * by lib/sync/brand.ts: false, reels end without the card unless one turns it on, and
+     * auto edit places no handle badge. Unset is on.
+     */
+    endCardOn?: boolean;
+    badgeOn?: boolean;
 }
 
 /** The key moment's box when no secondary colour is set. */
@@ -71,6 +78,16 @@ const CTA: Record<ReelLang, string> = {
 /** A profile to fill in: no handle yet, the call to action in the reel's language (the app's). */
 export function newCreator(): CreatorProfile {
     return normalize({ handle: '', cta: CTA[reelLang()] });
+}
+
+/** Whether a reel ends on the end card: its own choice, else the brand's switch (on unless turned off on the web). */
+export function endsOnCard(outro: boolean | undefined, c: CreatorProfile | null): boolean {
+    return outro ?? c?.endCardOn !== false;
+}
+
+/** Whether auto edit signs a reel with the handle badge. */
+export function signsWithBadge(c: CreatorProfile | null): c is CreatorProfile {
+    return !!c?.handle && c.badgeOn !== false;
 }
 
 /** The colours a reel is branded in: the creator's, else the reel style's hook box and orange. */

@@ -79,7 +79,7 @@ import { uploadExport } from '@/lib/sync/reels';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, kitPieceLayer, withAutoEdit, withAutoSounds, type KitPieceChoice } from '@/lib/hand/autoedit';
 import { ensureKitSounds, kitById, useKit, useKits, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
-import { creatorAsked, creatorRestored, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
+import { creatorAsked, creatorRestored, endsOnCard, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
     actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hasStacks, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
@@ -273,7 +273,7 @@ function HandEditor() {
     // the clip for as long as the export holds it, and the preview plays it there.
     // How long the end card runs, as designed in the end card editor (app/end-card.tsx).
     const endDesign = creator ? normalizeDesign(creator.endCard) : null;
-    const hold = d && endDesign && (d.outro ?? true) ? endDesign.duration : 0;
+    const hold = d && endDesign && endsOnCard(d.outro, creator) ? endDesign.duration : 0;
     const total = duration + hold;
     const readDone = d?.read.step === 'done';
     const reading0 = d ? d.read.step !== 'done' && d.read.step !== 'error' : true;
@@ -782,7 +782,7 @@ function HandEditor() {
             }
         }
         const profile = getCreator();
-        const outro = !still && profile && (cur.outro ?? true) ? profile : null;
+        const outro = !still && profile && endsOnCard(cur.outro, profile) ? profile : null;
         const all = buildStates(cur);
         // As busy as the reel is set: what's hidden isn't drawn, what's smaller is captured smaller.
         const ls = presentSounds(presentLayers(layersOf(cur), densityOf(cur)), soundsOf(cur));
@@ -1586,7 +1586,7 @@ function HandEditor() {
                 initial={creator}
                 background={frameAt(draft.frames, Math.max(0, end - 0.05)) ?? draft.clip.thumbUri ?? null}
                 reelStyle={reelStyle}
-                outro={draft.outro ?? true}
+                outro={endsOnCard(draft.outro, creator)}
                 onOutro={(on) => edit((x) => ({ ...x, outro: on }))}
                 onSave={saveCreator}
                 onSkip={() => {

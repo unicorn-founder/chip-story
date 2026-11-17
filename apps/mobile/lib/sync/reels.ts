@@ -198,8 +198,11 @@ const markSynced = (id: string, sig: string) => setState({ synced: { ...state.sy
 async function pushOne(id: string, what: 'save' | 'delete', userId: string): Promise<boolean> {
     if (what === 'delete') {
         if (state.known[id] !== undefined) {
-            const { error } = await supabase.from('reel_drafts').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+            // Its export goes now (the row is purged after 30 days, files never are); the clip stays, as agreed.
+            const { data: row } = await supabase.from('reel_drafts').select('export_path').eq('id', id).maybeSingle();
+            const { error } = await supabase.from('reel_drafts').update({ deleted_at: new Date().toISOString(), export_path: null }).eq('id', id);
             if (error) throw error;
+            if (row?.export_path) await supabase.storage.from(EXPORTS).remove([row.export_path]).catch(() => null);
         }
         const { [id]: _gone, ...known } = state.known;
         setState({ known });
@@ -321,7 +324,25 @@ async function take(row: Row, events: Events) {
     if (taken && taken.origin !== 'web' && session) markSynced(row.id, contentSig(await toRow(taken, session.user.id)));
 }
 
+/** Longer than this since the last pull, and tombstones may have been purged (after 30 days): compare with the live rows. */
+const STALE_MS = 25 * 24 * 3600 * 1000;
+
+/** Drops drafts this phone synced whose rows are gone, not changed here since. */
+async function reconcile() {
+    const { data, error } = await supabase.from('reel_drafts').select('id').is('deleted_at', null).limit(5000);
+    if (error) throw error;
+    const live = new Set((data ?? []).map((r) => r.id as string));
+    const known = { ...state.known };
+    for (const id of Object.keys(state.known)) {
+        if (live.has(id) || state.dirty[id]) continue;
+        removeSyncedDraft(id);
+        delete known[id];
+    }
+    setState({ known });
+}
+
 async function pull() {
+    if (state.pulledAt && Date.now() - Date.parse(state.pulledAt) > STALE_MS) await reconcile();
     let q = supabase.from('reel_drafts').select(COLUMNS).order('updated_at').limit(500);
     if (state.pulledAt) q = q.gt('updated_at', state.pulledAt);
     // The first pull needs no tombstones.

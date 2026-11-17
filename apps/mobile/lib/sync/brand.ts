@@ -34,6 +34,8 @@ import { applySyncedStyles, myStyles, onStylesEdited, setStylesSync, stylesResto
 import { toLocal, toRemote } from '@/lib/sync/media';
 
 const BACKUP_KEY = 'creator_profile_backup_v1';
+/** Longer than this since the last pull, and style tombstones may have been purged (after 30 days). */
+const STALE_MS = 25 * 24 * 3600 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTROS: OutroTemplate[] = ['spotlight', 'black', 'brand', 'gradient', 'card', 'lower', 'poster', 'split', 'neon'];
 
@@ -82,6 +84,9 @@ async function toRow(p: CreatorProfile | null, userId: string): Promise<Record<s
         kit_id: p.kitId && UUID.test(p.kitId) ? p.kitId : null,
         density: p.density ?? 0.5,
         sounds: p.sounds ?? 0.5,
+        // The web's switches, only once the phone has them (it has no switch of its own to change them yet).
+        ...(p.endCardOn !== undefined ? { end_card_on: p.endCardOn } : {}),
+        ...(p.badgeOn !== undefined ? { badge_on: p.badgeOn } : {}),
     };
 }
 
@@ -112,6 +117,8 @@ async function fromRow(row: Row, files: boolean): Promise<CreatorProfile | null>
         kitId: kitId ?? (mine?.kitId && !UUID.test(mine.kitId) ? mine.kitId : null),
         density: typeof row.density === 'number' ? row.density : undefined,
         sounds: typeof row.sounds === 'number' ? row.sounds : undefined,
+        endCardOn: typeof row.end_card_on === 'boolean' ? row.end_card_on : undefined,
+        badgeOn: typeof row.badge_on === 'boolean' ? row.badge_on : undefined,
     };
 }
 
@@ -231,14 +238,20 @@ async function syncStyles(userId: string) {
     for (const id of done) if (left[id] === pending[id]) delete left[id];
     setStylesSync({ pending: left });
 
+    // Not synced for longer than tombstones are kept (30 days): everything again, and what's gone goes here too.
+    const stale = !!stylesSync().pulledAt && Date.now() - Date.parse(stylesSync().pulledAt!) > STALE_MS;
     let q = supabase.from('reel_styles').select('id, style, deleted_at, updated_at').order('updated_at');
-    const since = stylesSync().pulledAt;
+    const since = stale ? null : stylesSync().pulledAt;
     if (since) q = q.gt('updated_at', since);
     const { data, error } = await q;
     if (isMissingTable(error)) return;
     if (error) throw error;
-    if (!data?.length) return;
     const waiting = stylesSync().pending;
+    if (stale) {
+        const there = new Set((data ?? []).filter((r) => !r.deleted_at).map((r) => r.id as string));
+        applySyncedStyles([], myStyles().map((x) => x.id).filter((id) => !there.has(id) && !waiting[id]));
+    }
+    if (!data?.length) return;
     const fresh = data.filter((r) => !waiting[r.id as string]);
     applySyncedStyles(
         fresh.filter((r) => !r.deleted_at).map((r) => ({ ...(r.style as ReelStyle), id: r.id as string })),

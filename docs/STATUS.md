@@ -68,7 +68,10 @@ Converted layers carry a `peer` fingerprint and each side keeps the other's
 base, so an untouched round trip is lossless and only edited layers are laid
 out again. The web refuses a save if the phone changed the reel after it was
 opened; the phone keeps its edits as a copy only when it really edited (a
-content fingerprint, not housekeeping like clip uploads). Agreed choices: full
+content fingerprint, not housekeeping like clip uploads). Tombstones are purged
+after 30 days by a pg_cron job (`20261117180000_purge_sync_tombstones.sql`,
+applied); a phone that hasn't synced for 25 days compares with the live rows. The
+phone honours the web brand kit's end card and badge switches. Agreed choices: full
 two-way sync, the phone uploads every export, deleting a reel keeps its clip,
 and a brand that differs on the first sync is asked about in the app.
 

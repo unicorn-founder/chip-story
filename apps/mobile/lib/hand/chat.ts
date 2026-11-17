@@ -29,7 +29,7 @@ import { densityOf } from '@/lib/hand/density';
 import { soundsOf } from '@/lib/hand/autosound';
 import { allKits, kitById } from '@/lib/hand/kits';
 import { PRESETS, myStyles, preferredStyle } from '@/lib/hand/style';
-import { getCreator } from '@/lib/hand/creator';
+import { endsOnCard, getCreator } from '@/lib/hand/creator';
 import { endCardNow, type EndCardChange } from '@/lib/hand/end-card-chat';
 
 const CHAT_PATH = '/api/hand/chat';
@@ -133,10 +133,10 @@ function reelSummary(d: HandDraft) {
         density: densityOf(d),
         soundLevel: soundsOf(d),
         stamp: d.stamp,
-        outro: d.outro ?? true,
+        outro: endsOnCard(d.outro, getCreator()),
         watermark: d.watermark,
         clipVolume: d.soundVolume ?? 1,
-        endCard: endCardNow(getCreator(), d.outro ?? true),
+        endCard: endCardNow(getCreator(), endsOnCard(d.outro, getCreator())),
     };
 }
 
