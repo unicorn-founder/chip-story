@@ -343,6 +343,21 @@ export interface HandDraft {
     loudness?: number[];
     /** The live event the hand was filmed at; `id` is unset on drafts made before the timeline (matched by name then). */
     event: { id?: string; name: string; location: string | null; meStackAt: string | null } | null;
+    /** The reel's name in the web studio's library; unset, the web names it from the hook (lib/sync/reels.ts). */
+    title?: string;
+    /** The export in Storage (reel-exports), once uploaded (lib/sync/reels.ts uploadExport). */
+    export?: { path: string; at: number };
+    /**
+     * Pulled from the account (lib/sync/reels.ts): the clip in hand-clips this
+     * draft's clip is downloaded from when its file isn't on this phone yet.
+     */
+    remoteClip?: string;
+    /**
+     * A reel made in the web studio, listed here as it is there. The phone
+     * can't edit it yet; its export can be watched (lib/sync/reels.ts).
+     */
+    origin?: 'web';
+    web?: { exportPath: string | null };
 }
 
 // Every hand reel is a draft, kept until it's deleted: in memory, on the global
@@ -355,6 +370,15 @@ const drafts: Record<string, HandDraft> = __DEV__ ? g.__handDrafts ?? {} : {};
 let currentId: string | null = __DEV__ ? g.__handCurrent ?? null : null;
 if (__DEV__) g.__handDrafts = drafts;
 const listeners = new Set<() => void>();
+/** Told the id of every draft changed or deleted on the phone (lib/sync/reels.ts), not of one pulled from the account. */
+const editListeners = new Set<(id: string, deleted: boolean) => void>();
+const edited = (id: string, deleted = false) => editListeners.forEach((l) => l(id, deleted));
+
+/** Calls `fn` with each draft changed or deleted on the phone; not after a pull. */
+export function onDraftEdited(fn: (id: string, deleted: boolean) => void): () => void {
+    editListeners.add(fn);
+    return () => { editListeners.delete(fn); };
+}
 
 const DRAFT_DIR = `${FileSystem.documentDirectory}hand-drafts/`;
 const CURRENT_FILE = `${DRAFT_DIR}current`;
@@ -458,6 +482,7 @@ export function setHandDraft(next: HandDraft | null) {
     if (__DEV__) g.__handCurrent = currentId;
     saveCurrent();
     emit();
+    if (next) edited(next.id);
 }
 
 /** Immutable update of a draft: `id`'s, or the current one. */
@@ -468,6 +493,7 @@ export function updateHandDraft(fn: (d: HandDraft) => HandDraft, id?: string) {
     drafts[d.id] = { ...fn(d), updatedAt: Date.now() };
     save(d.id);
     emit();
+    edited(d.id);
 }
 
 /** Picks a saved draft up again: it becomes the current one. */
@@ -483,6 +509,23 @@ export function openDraft(id: string): HandDraft | null {
 
 /** Deletes a draft with its file, its copy of the clip and its working files. */
 export function deleteDraft(id: string) {
+    removeDraft(id);
+    edited(id, true);
+}
+
+/** A draft as pulled from the account (lib/sync/reels.ts): kept, not pushed back. */
+export function putSyncedDraft(d: HandDraft) {
+    drafts[d.id] = d;
+    save(d.id);
+    emit();
+}
+
+/** A draft deleted elsewhere (lib/sync/reels.ts): gone here too, not pushed back. */
+export function removeSyncedDraft(id: string) {
+    if (drafts[id]) removeDraft(id);
+}
+
+function removeDraft(id: string) {
     const d = drafts[id];
     delete drafts[id];
     clearTimeout(saveTimers.get(id));

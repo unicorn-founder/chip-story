@@ -1,7 +1,8 @@
 // lib/sync/media.ts
 //
 // Files that travel with synced data: the avatar, the end card's art, its own
-// pictures, music and animated background. On the phone the editor, the player
+// pictures, music and animated background, and the photos, GIFs and sounds
+// placed on a hand reel. On the phone the editor, the player
 // and the ffmpeg export all read them as files in the app's documents; in
 // Supabase they are public URLs in chip-photos, as the web keeps them
 // (apps/web components/brand/BrandKit.tsx, components/endcard/upload.ts).
@@ -69,10 +70,10 @@ function ours(url: string): boolean {
 
 /**
  * A file's public URL, uploading it under `{folder}/{userId}/` the first time.
- * `folder` is 'avatars' for the avatar (the web accepts only those) and
- * 'creator' for the rest.
+ * `folder` is 'avatars' for the avatar (the web accepts only those),
+ * 'creator' for the rest of the profile and 'reels' for what's on a reel.
  */
-export async function toRemote<T extends string | null | undefined>(uri: T, folder: 'avatars' | 'creator', userId: string): Promise<T | string> {
+export async function toRemote<T extends string | null | undefined>(uri: T, folder: 'avatars' | 'creator' | 'reels', userId: string): Promise<T | string> {
     if (!uri || !uri.startsWith('file://')) return uri;
     const rel = relOf(uri);
     const known = (await load()).up[rel];

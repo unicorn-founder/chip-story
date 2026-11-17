@@ -247,7 +247,7 @@ async function collect(id: string) {
 export async function resumeReads() {
     await draftRestored;
     for (const d of allDrafts()) {
-        if (running.has(d.id) || d.read.step === 'done' || d.read.step === 'error') continue;
+        if (running.has(d.id) || d.read.step === 'done' || d.read.step === 'error' || d.origin === 'web') continue;
         running.add(d.id);
         void (async () => {
             // Sent but never answered (the app was closed waiting): the server may have it.

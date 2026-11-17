@@ -336,8 +336,13 @@ export const es: HandMessages = {
         title: 'Borradores de reels',
         today: (time) => `Hoy ${time}`,
         deleteTitle: '¿Eliminar este borrador?',
-        deleteBody: 'Se eliminan el reel y su copia del clip. El video se queda en Fotos.',
+        deleteBody: 'El reel se elimina aquí y en la web. El video sigue en Fotos.',
         a11y: (hook, status) => `Borrador de reel${hook ? `: ${hook}` : ''}. ${status}. Mantén pulsado para eliminar.`,
+        onWeb: 'Hecho en la web',
+        webBody: 'Editar en el teléfono los reels de la web llegará en una próxima actualización. Ábrelo en app.pokercreator.ai para cambiarlo.',
+        watch: 'Ver la exportación',
+        openFailed: 'No se pudo abrir este reel. Revisa tu conexión y vuelve a intentarlo.',
+        downloading: 'Descargando el clip…',
     },
 
     library: {

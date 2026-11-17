@@ -337,8 +337,13 @@ export const de: HandMessages = {
         title: 'Hand-Reel-Entwürfe',
         today: (time) => `Heute ${time}`,
         deleteTitle: 'Diesen Entwurf löschen?',
-        deleteBody: 'Das Reel und seine Kopie des Clips werden entfernt. Das Video bleibt in Fotos.',
+        deleteBody: 'Das Reel wird hier und im Web entfernt. Das Video bleibt in Fotos.',
         a11y: (hook, status) => `Hand-Reel-Entwurf${hook ? `: ${hook}` : ''}. ${status}. Lange drücken zum Löschen.`,
+        onWeb: 'Im Web erstellt',
+        webBody: 'Reels aus dem Web auf dem Handy bearbeiten kommt mit einem späteren Update. Öffne es auf app.pokercreator.ai, um es zu ändern.',
+        watch: 'Export ansehen',
+        openFailed: 'Das Reel ließ sich nicht öffnen. Prüf deine Verbindung und versuch es nochmal.',
+        downloading: 'Clip wird geladen…',
     },
 
     library: {

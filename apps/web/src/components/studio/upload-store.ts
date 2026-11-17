@@ -314,7 +314,8 @@ export function cancel(key: string) {
     const before = j.phase === 'waiting' || j.phase === 'interrupted' || (j.phase === 'working' && (j.step === 'uploading' || j.step === 'frames'));
     if (j.phase === 'working' && before && !work.get(key)?.reread) work.get(key)?.controller?.abort();
     if (before && j.draftId && !work.get(key)?.reread) {
-        void createClient().from('reel_drafts').delete().eq('id', j.draftId).then(() => changed(), () => {});
+        // A tombstone, so a phone that already listed it drops it too.
+        void createClient().from('reel_drafts').update({ deleted_at: new Date().toISOString() }).eq('id', j.draftId).then(() => changed(), () => {});
     }
     if (j.phase !== 'working' || before) work.delete(key);
     set({ jobs: state.jobs.filter((x) => x.key !== key) });

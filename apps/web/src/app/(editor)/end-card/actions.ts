@@ -51,7 +51,8 @@ export async function saveEndCard(input: { scope: 'every' | 'reel'; reelId?: str
     const { data: row, error: readError } = await supabase.from('reel_drafts').select('doc').eq('id', id).maybeSingle();
     if (readError || !row) return { ok: false, error: 'This reel is gone, or isn’t yours.' };
     const doc: ReelDoc = { ...(row.doc as ReelDoc), endCardDesign: checked.design };
-    const { data, error } = await supabase.from('reel_drafts').update({ doc, updated_at: new Date().toISOString() }).eq('id', id).select('id');
+    // Only a reel in the web's model: a phone reel's doc is the phone's (lib/reel/from-mobile.ts).
+    const { data, error } = await supabase.from('reel_drafts').update({ doc, updated_at: new Date().toISOString(), updated_by: 'web' }).eq('id', id).eq('doc_format', 'web-1').select('id');
     if (error || !data?.length) {
         if (error) console.error('[web] save reel end card failed', error);
         return { ok: false, error: 'Couldn’t save the card on this reel. Try again.' };

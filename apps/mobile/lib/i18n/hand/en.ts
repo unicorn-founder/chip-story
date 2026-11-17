@@ -366,8 +366,14 @@ export const en = {
         title: 'Hand reel drafts',
         today: (time: string) => `Today ${time}`,
         deleteTitle: 'Delete this draft?',
-        deleteBody: 'The reel and its copy of the clip are removed. The video stays in Photos.',
+        deleteBody: 'The reel is removed here and on the web. The video stays in Photos.',
         a11y: (hook: string | null, status: string) => `Hand reel draft${hook ? `: ${hook}` : ''}. ${status}. Long-press to delete.`,
+        /** A reel made in the web studio, listed here (lib/sync/reels.ts). */
+        onWeb: 'Made on the web',
+        webBody: 'Editing web reels on your phone comes in a later update. Open it at app.pokercreator.ai to change it.',
+        watch: 'Watch the export',
+        openFailed: 'Couldn’t open this reel. Check your connection and try again.',
+        downloading: 'Getting the clip…',
     },
 
     library: {

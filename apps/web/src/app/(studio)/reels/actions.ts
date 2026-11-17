@@ -46,7 +46,7 @@ export async function duplicateReels(reelIds: string[]): Promise<ActionResult> {
     if (!supabase) return { error: 'You’re signed out. Sign in again.' };
     const { data, error } = await supabase
         .from('reel_drafts')
-        .select('title, status, event_id, clip_path, clip_duration_s, clip_width, clip_height, read, read_error, doc, captions')
+        .select('title, status, event_id, clip_path, clip_duration_s, clip_width, clip_height, read, read_error, doc, doc_format, captions')
         .in('id', list);
     if (error) return { error: `Couldn’t copy: ${error.message}` };
     // A reel still being read can't be copied: its read lands on the original's id.
@@ -77,7 +77,8 @@ export async function deleteReels(reelIds: string[]): Promise<ActionResult> {
     const supabase = await signedIn();
     if (!supabase) return { error: 'You’re signed out. Sign in again.' };
     const { data } = await supabase.from('reel_drafts').select('export_path').in('id', list);
-    const { error } = await supabase.from('reel_drafts').delete().in('id', list);
+    // A tombstone, not a delete: the phone learns of it on its next sync and deletes its copy.
+    const { error } = await supabase.from('reel_drafts').update({ deleted_at: new Date().toISOString(), export_path: null }).in('id', list);
     if (error) return { error: `Couldn’t delete: ${error.message}` };
     const exports = (data ?? []).map((r) => r.export_path as string | null).filter((p): p is string => !!p);
     // An export left behind costs storage, not correctness: never fail the delete over it.

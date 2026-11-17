@@ -106,6 +106,8 @@ export default function EventsScreen() {
                 </View>
                 <Button label={i18n.events.eventsTab.addFirst} icon="plus" onPress={() => router.push('/add-event')} />
                 <Button label={i18n.events.eventsTab.addPast} variant="ghost" onPress={() => router.push('/add-event')} />
+                {/* Hand reels need no event: made without one, or on the web (lib/sync/reels.ts). */}
+                <View style={{ paddingTop: 14 }}><HandDraftsRow title={i18n.events.shared.handReels} /></View>
             </ScrollView>
         );
     }

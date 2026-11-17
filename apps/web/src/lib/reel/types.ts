@@ -147,6 +147,8 @@ export interface PostState {
 
 export interface ReelDraft {
     id: string;
+    /** 'phone': made in the app and saved in its own model (lib/reel/from-mobile.ts); the web lists it but can't edit it yet. Unset, made here. */
+    origin?: 'phone';
     title: string;
     status: ReelStatus;
     eventId: string | null;

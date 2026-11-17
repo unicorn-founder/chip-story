@@ -75,6 +75,7 @@ import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, 
 import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
+import { uploadExport } from '@/lib/sync/reels';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, kitPieceLayer, withAutoEdit, withAutoSounds, type KitPieceChoice } from '@/lib/hand/autoedit';
 import { ensureKitSounds, kitById, useKit, useKits, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
@@ -907,6 +908,8 @@ function HandEditor() {
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setExported(out);
+            // Into reel-exports too, so the web library has it (lib/sync/reels.ts).
+            void uploadExport(cur.id, out.uri);
             if (inApp) {
                 Alert.alert(tr.hand.editor.savedTitle, tr.hand.editor.savedBody, [
                     { text: tr.hand.editor.keepEditing, style: 'cancel' },

@@ -4,10 +4,12 @@
 // first, as 9:16 tiles with the hook and where it stands — still reading,
 // couldn't read, or when it was last edited. Tap to pick it up where it was
 // left (the reading screen, the card fix-up or the editor); long-press to
-// delete it with its copy of the clip.
+// delete it with its copy of the clip. Reels synced from the account show here
+// too (lib/sync/reels.ts): a phone draft from elsewhere downloads its clip
+// first, and a reel made on the web offers its export.
 
-import React from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useSyncExternalStore } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -16,7 +18,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
 import { SectionLabel } from '@/components/cs/layout';
 import { HAND_ROUTES, nextAfterCards } from '@/lib/hand/routes';
-import { deleteDraft, layersOf, openDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
+import { deleteDraft, getDraft, layersOf, openDraft, useHandDrafts, type HandDraft } from '@/lib/hand/store';
+import { exportUrl, prepareDraft } from '@/lib/sync/reels';
 import { frameUri } from '@/lib/hand/video';
 import { cancelRead } from '@/lib/hand/read';
 import { formatDate, formatTime, t } from '@/lib/i18n';
@@ -29,12 +32,53 @@ function when(ms: number | undefined): string {
     return formatDate(d, { day: 'numeric', month: 'short' });
 }
 
+// Drafts whose clip is being downloaded before they open.
+const downloading = new Set<string>();
+const downloadListeners = new Set<() => void>();
+let downloadingNow: ReadonlySet<string> = new Set();
+function setDownloading(id: string, on: boolean) {
+    if (on) downloading.add(id); else downloading.delete(id);
+    downloadingNow = new Set(downloading);
+    downloadListeners.forEach((l) => l());
+}
+function useDownloading(): ReadonlySet<string> {
+    return useSyncExternalStore((l) => { downloadListeners.add(l); return () => { downloadListeners.delete(l); }; }, () => downloadingNow, () => downloadingNow);
+}
+
+/** A reel made on the web: the phone can't edit it yet, but its export can be watched. */
+function openWebReel(d: HandDraft) {
+    const path = d.web?.exportPath;
+    const watch = async () => {
+        const url = path ? await exportUrl(path) : null;
+        if (url) void Linking.openURL(url);
+        else Alert.alert(t.hand.drafts.openFailed);
+    };
+    Alert.alert(t.hand.drafts.onWeb, t.hand.drafts.webBody, [
+        ...(path ? [{ text: t.hand.drafts.watch, onPress: () => void watch() }] : []),
+        { text: t.common.ok, style: 'cancel' as const },
+    ]);
+}
+
 /** Picks a draft up where it was left: the reading screen, the card fix-up or the editor. */
 export function openHandDraft(router: ReturnType<typeof useRouter>, d: HandDraft) {
     void Haptics.selectionAsync();
-    openDraft(d.id);
-    const reading = d.read.step !== 'done';
-    router.push(reading ? HAND_ROUTES.reading : d.layers ? HAND_ROUTES.editor : nextAfterCards(d));
+    if (d.origin === 'web') { openWebReel(d); return; }
+    if (downloading.has(d.id)) return;
+    void (async () => {
+        try {
+            await prepareDraft(d.id, () => setDownloading(d.id, true));
+        } catch (e) {
+            console.warn('[drafts] open', d.id, e);
+            Alert.alert(t.hand.drafts.openFailed);
+            return;
+        } finally {
+            setDownloading(d.id, false);
+        }
+        const cur = getDraft(d.id) ?? d;
+        openDraft(cur.id);
+        const reading = cur.read.step !== 'done';
+        router.push(reading ? HAND_ROUTES.reading : cur.layers ? HAND_ROUTES.editor : nextAfterCards(cur));
+    })();
 }
 
 /** Long-press on a draft: delete it with its copy of the clip, after asking. One still reading has its read stopped too. */
@@ -70,11 +114,13 @@ export function HandDraftsRow({ title = t.hand.drafts.title, drafts: only }: { t
 
 function DraftTile({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => void; onLongPress: () => void }) {
     const { c } = useTheme();
+    const fetching = useDownloading().has(d.id);
     const thumb = d.frames ? frameUri(d.frames.dir, Math.floor(d.frames.count / 2)) : d.clip.thumbUri;
     const hook = layersOf(d).find((l) => l.kind === 'text');
     const step = d.read.step;
-    const busy = step !== 'done' && step !== 'error';
-    const status = busy ? t.hand.readingCards : step === 'error' ? t.hand.couldntRead : when(d.updatedAt);
+    const busy = (step !== 'done' && step !== 'error') || fetching;
+    const status = fetching ? t.hand.drafts.downloading : step !== 'done' && step !== 'error' ? t.hand.readingCards : step === 'error' ? t.hand.couldntRead
+        : d.origin === 'web' ? t.hand.drafts.onWeb : when(d.updatedAt);
     return (
         <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 118, gap: 6 }}
             accessibilityRole="button" accessibilityLabel={t.hand.drafts.a11y(hook?.kind === 'text' ? hook.text : null, status)}>

@@ -49,8 +49,8 @@ export function reelMeta(r: ReelDraft, now: number): { text: string; tone: MetaT
         const where = Object.entries(r.posts).filter(([, p]) => p?.status === 'posted' || p?.status === 'sent').map(([k]) => PLATFORM_SHORT[k] ?? k);
         return { text: `Posted · ${where.join(', ')}`, tone: 'muted' };
     }
-    if (state === 'exported') return { text: 'Exported · not posted', tone: 'muted' };
-    return { text: `Draft · edited ${ago(r.updatedAt, now)}`, tone: 'muted' };
+    if (state === 'exported') return { text: r.origin === 'phone' ? 'From your phone · exported' : 'Exported · not posted', tone: 'muted' };
+    return { text: r.origin === 'phone' ? `From your phone · edited ${ago(r.updatedAt, now)}` : `Draft · edited ${ago(r.updatedAt, now)}`, tone: 'muted' };
 }
 
 export function ReelCard({ reel, meta, href, actions, corner, selected }: {

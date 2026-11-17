@@ -58,9 +58,14 @@ both, with Supabase as the source of truth. Step 1 is in: the migration
 web keeps saved styles in the browser and the phone skips them), the web's saved
 styles in `reel_styles` (`apps/web/src/components/editor/my-styles.ts`), and the
 phone's profile and styles syncing through `apps/mobile/lib/sync/brand.ts`
-(ships in the build after 11). Next: the reel library (phone drafts and exports
-in `reel_drafts` / `reel-exports`), then cross-editing converters between the
-two reel formats. Agreed choices: full two-way sync, the phone uploads every
+(ships in the build after 11). Step 3, the reel library: the phone pushes its
+drafts to `reel_drafts` in its own model (`doc_format` 'mobile-1') and its
+exports to `reel-exports` (`apps/mobile/lib/sync/reels.ts`); both apps list
+every reel; deletes are tombstones (`deleted_at`). Each app still edits only
+its own format: a phone reel on the web gets a notice instead of the editor
+(`apps/web/src/lib/reel/from-mobile.ts` lists it from its corrected hand), a web
+reel on the phone offers its export. Next: converting the layers both ways so
+either app can edit any reel. Agreed choices: full two-way sync, the phone uploads every
 export, deleting a reel keeps its clip, and a brand that differs on the first
 sync is asked about in the app.
 

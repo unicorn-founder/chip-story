@@ -336,8 +336,13 @@ export const pt: HandMessages = {
         title: 'Rascunhos de reels',
         today: (time) => `Hoje ${time}`,
         deleteTitle: 'Excluir este rascunho?',
-        deleteBody: 'O reel e a cópia do clipe são removidos. O vídeo continua no Fotos.',
+        deleteBody: 'O reel é removido aqui e na web. O vídeo continua em Fotos.',
         a11y: (hook, status) => `Rascunho de reel${hook ? `: ${hook}` : ''}. ${status}. Toque e segure para excluir.`,
+        onWeb: 'Feito na web',
+        webBody: 'Editar no celular os reels feitos na web chega numa próxima atualização. Abra em app.pokercreator.ai para mudar.',
+        watch: 'Ver o export',
+        openFailed: 'Não deu para abrir este reel. Confira sua conexão e tente de novo.',
+        downloading: 'Baixando o clipe…',
     },
 
     library: {

@@ -25,6 +25,7 @@ import { HandReadBanner } from '@/components/hand/read-banner';
 import { resumeReads } from '@/lib/hand/read';
 import { draftRestored, openDraft } from '@/lib/hand/store';
 import { syncBrand } from '@/lib/sync/brand';
+import { syncReels } from '@/lib/sync/reels';
 import { BrandClashSheet } from '@/components/sync/brand-clash-sheet';
 
 // Hold the native splash until auth has resolved and we are on the screen we
@@ -139,11 +140,12 @@ export default function RootLayout() {
         if (userId) void syncOnboardingAnswers(userId);
     }, [userId]);
 
-    // The brand and saved styles, shared with the web studio: on sign-in and whenever the app comes back.
+    // The brand, saved styles and hand reels, shared with the web studio: on sign-in and whenever the app comes back.
     useEffect(() => {
         if (!inApp || SCREENSHOT_MODE) return;
-        void syncBrand();
-        const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void syncBrand(); });
+        const sync = () => { void syncBrand(); void syncReels(); };
+        sync();
+        const sub = AppState.addEventListener('change', (st) => { if (st === 'active') sync(); });
         return () => sub.remove();
     }, [inApp, userId]);
 

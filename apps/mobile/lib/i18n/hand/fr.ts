@@ -340,8 +340,13 @@ export const fr: HandMessages = {
         title: 'Brouillons de reels',
         today: (time) => `Aujourd’hui ${time}`,
         deleteTitle: 'Supprimer ce brouillon ?',
-        deleteBody: 'Le reel et sa copie du clip sont supprimés. La vidéo reste dans Photos.',
+        deleteBody: 'Le reel est supprimé ici et sur le web. La vidéo reste dans Photos.',
         a11y: (hook, status) => `Brouillon de reel${hook ? ` : ${hook}` : ''}. ${status}. Appui long pour supprimer.`,
+        onWeb: 'Créé sur le web',
+        webBody: 'Modifier sur le téléphone les reels créés sur le web arrivera dans une prochaine mise à jour. Ouvre-le sur app.pokercreator.ai pour le changer.',
+        watch: 'Voir l’export',
+        openFailed: 'Impossible d’ouvrir ce reel. Vérifie ta connexion et réessaie.',
+        downloading: 'Téléchargement du clip…',
     },
 
     library: {

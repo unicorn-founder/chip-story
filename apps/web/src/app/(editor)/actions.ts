@@ -29,14 +29,17 @@ function validDoc(doc: unknown): doc is ReelDoc {
     return !!d && d.v === 1 && Array.isArray(d.layers) && d.layers.length <= 200 && typeof d.endCard === 'boolean' && typeof d.watermark === 'boolean';
 }
 
-async function update(id: string, fields: Record<string, unknown>): Promise<Saved> {
+/** `webOnly`: a write of the web's own model (the doc, the read), which a reel made on the phone doesn't take yet (lib/reel/from-mobile.ts). */
+async function update(id: string, fields: Record<string, unknown>, webOnly = false): Promise<Saved> {
     if (isDemo()) return { ok: false, error: 'Demo mode doesn’t save.' };
     if (!UUID.test(id)) return { ok: false, error: 'Not a reel.' };
     const user = await getUser();
     if (!user) return { ok: false, error: 'You’re signed out. Sign in again to save.' };
     const at = new Date().toISOString();
     const supabase = await createClient();
-    const { data, error } = await supabase.from('reel_drafts').update({ ...fields, updated_at: at }).eq('id', id).select('id');
+    let q = supabase.from('reel_drafts').update({ ...fields, updated_at: at, updated_by: 'web' }).eq('id', id).is('deleted_at', null);
+    if (webOnly) q = q.eq('doc_format', 'web-1');
+    const { data, error } = await q.select('id');
     if (error) {
         console.error('[web] save reel failed', error);
         return { ok: false, error: 'Couldn’t save.' };
@@ -67,7 +70,7 @@ export async function saveReel(id: string, patch: { title?: string; doc?: ReelDo
     }
     if (patch.readError === null) fields.read_error = null;
     if (!Object.keys(fields).length) return { ok: true, at: new Date().toISOString() };
-    return update(id, fields);
+    return update(id, fields, fields.doc !== undefined || fields.read !== undefined);
 }
 
 /** The row as it is now, while the editor waits for the read; with a signed clip URL once there is a clip. */
