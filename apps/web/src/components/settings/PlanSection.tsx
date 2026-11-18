@@ -26,6 +26,7 @@ const STORE: Record<Plan['store'], { where: string; manage: string; icon: IconNa
     app_store: { where: 'Bought in the App Store, so it’s managed there.', manage: 'Manage in the App Store', icon: 'smartphone', title: 'Managed in the App Store', detail: 'Change or cancel it in your Apple ID’s subscriptions. Receipts come from Apple.' },
     play_store: { where: 'Bought in Google Play, so it’s managed there.', manage: 'Manage in Google Play', icon: 'smartphone', title: 'Managed in Google Play', detail: 'Change or cancel it in Google Play’s subscriptions. Receipts come from Google.' },
     promotional: { where: 'On us while we launch. Nothing to pay or manage.', manage: '', icon: 'sparkles', title: '', detail: '' },
+    team: { where: 'A team account. Nothing to pay or manage.', manage: '', icon: 'sparkles', title: '', detail: '' },
     unknown: { where: 'Managed where you bought it.', manage: 'Manage subscription', icon: 'info', title: 'Managed where you bought it', detail: 'Change or cancel it in the store you subscribed in.' },
 };
 
@@ -71,7 +72,7 @@ function FreePlan({ unchecked }: { unchecked: boolean }) {
 export function PlanSection({ plan }: { plan: Plan }) {
     if (!isPro(plan)) return <FreePlan unchecked={plan.status === 'error'} />;
     const store = STORE[plan.store];
-    const promo = plan.store === 'promotional';
+    const promo = plan.store === 'promotional' || plan.store === 'team';
     const url = plan.managementUrl;
     const days = daysUntil(plan.expiresAt);
 
@@ -103,7 +104,7 @@ export function PlanSection({ plan }: { plan: Plan }) {
                 <span className={s.planMark}><Icon name="sparkles" /></span>
                 <div className="grow stack gap-4">
                     <span className={s.planName}>
-                        {promo ? 'Pro · launch offer' : plan.name}
+                        {plan.store === 'team' ? 'Pro · team' : promo ? 'Pro · launch offer' : plan.name}
                         {plan.trial && days != null ? <span className="badge">Free trial · {days} day{days === 1 ? '' : 's'} left</span> : null}
                     </span>
                     <span className="body-s" style={{ color: 'var(--text-2)' }}>{detail}</span>

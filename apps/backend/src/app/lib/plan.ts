@@ -12,6 +12,9 @@
 // proxy says which client it is with `x-pc-client: web`; anything else is the
 // phone.
 //
+// The team is Pro on both clients without paying: user ids in TEAM_PRO_USER_IDS
+// (the same variable apps/web reads).
+//
 // RevenueCat unreachable, or REVENUECAT_SECRET_API_KEY (a v1 secret key) unset:
 // everyone is 'pro', with a warning — an outage must never block a paying user.
 // Eval-key scripts are always 'pro'.
@@ -81,8 +84,14 @@ async function standing(userId: string): Promise<Standing | null> {
     }
 }
 
+/** Whether `userId` is in TEAM_PRO_USER_IDS (Supabase user ids, separated by commas or spaces). */
+export function onTeam(userId: string): boolean {
+    return !!userId && (process.env.TEAM_PRO_USER_IDS ?? '').split(/[\s,]+/).includes(userId);
+}
+
 /** The plan `userId` is on when calling from `client`. Never throws. */
 export async function planFor(userId: string, client: Client): Promise<Plan> {
+    if (onTeam(userId)) return 'pro';
     const s = await standing(userId);
     if (!s) return 'pro';
     if (s.paid) return 'pro';

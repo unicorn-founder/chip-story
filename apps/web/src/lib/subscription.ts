@@ -10,7 +10,9 @@
 // The web counts only a subscription someone paid for (web checkout, App Store
 // or Play). The free lifetime grant accounts made before 2026-11-14 got for the
 // phone (supabase/app/functions/grant-launch-pro, a RevenueCat promotional
-// entitlement) does not count: on the web, Pro is paid.
+// entitlement) does not count: on the web, Pro is paid. The one exception is the
+// team: user ids in TEAM_PRO_USER_IDS are Pro without paying, here and in the
+// backend (apps/backend/src/app/lib/plan.ts reads the same variable).
 //
 // Everyone signed in gets into the studio. Without a paid subscription that's
 // the Free plan ('inactive'): one free export with the watermark, a couple of
@@ -25,7 +27,7 @@ import { isDemo } from './demo';
 export const ENTITLEMENT_ID = 'chips_story_pro';
 
 export type SubscriptionStatus = 'active' | 'inactive' | 'error';
-export type Store = 'web' | 'app_store' | 'play_store' | 'promotional' | 'unknown';
+export type Store = 'web' | 'app_store' | 'play_store' | 'promotional' | 'team' | 'unknown';
 
 export interface Plan {
     status: SubscriptionStatus;
@@ -46,6 +48,12 @@ interface RCEntitlement { expires_date: string | null; grace_period_expires_date
 interface RCSubscription { period_type?: string; store?: string; unsubscribe_detected_at?: string | null; billing_issues_detected_at?: string | null; expires_date?: string | null; grace_period_expires_date?: string | null; refunded_at?: string | null }
 
 const INACTIVE: Plan = { status: 'inactive', name: 'Free', period: null, trial: false, store: 'unknown', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
+const TEAM: Plan = { status: 'active', name: 'Pro', period: null, trial: false, store: 'team', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
+
+/** Whether `userId` is in TEAM_PRO_USER_IDS (Supabase user ids, separated by commas or spaces). */
+export function onTeam(userId: string): boolean {
+    return !!userId && (process.env.TEAM_PRO_USER_IDS ?? '').split(/[\s,]+/).includes(userId);
+}
 
 function storeOf(raw: string | undefined): Store {
     if (raw === 'app_store' || raw === 'mac_app_store') return 'app_store';
@@ -57,6 +65,7 @@ function storeOf(raw: string | undefined): Store {
 
 /** The user's plan, once per request. */
 export const getPlan = cache(async (userId: string): Promise<Plan> => {
+    if (onTeam(userId)) return TEAM;
     const key = process.env.REVENUECAT_SECRET_API_KEY?.trim();
     // Same rule as the mobile app without a RevenueCat key: development lets a
     // signed-in user in (as a yearly trial, so every screen has something to

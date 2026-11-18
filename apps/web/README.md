@@ -143,6 +143,10 @@ Nothing here is set up yet. In order:
    `NEXT_PUBLIC_RC_TRIAL_DAYS`. `BACKEND_URL` defaults to `https://api.chipsstory.com`.
    `MIXPANEL_TOKEN` (the "Chips Story" project token, the same as the backend's)
    sends sign-ins to Mixpanel (`src/lib/mixpanel-server.ts`); unset, nothing is sent.
+   `TEAM_PRO_USER_IDS` (Supabase user ids, separated by commas or spaces) makes
+   those accounts Pro without paying; a RevenueCat grant alone only counts on the
+   phone. Set the same list on the backend, or the studio shows Pro while the
+   backend applies Free limits.
 3. **Domain.** Vercel → the project → Settings → Domains → add
    `app.pokercreator.ai`. At the DNS host for `pokercreator.ai`, add the record
    Vercel shows (a `CNAME` for `app` to Vercel's target).

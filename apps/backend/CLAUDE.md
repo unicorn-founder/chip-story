@@ -47,6 +47,9 @@ Env vars:
 - `REVENUECAT_SECRET_API_KEY` — **required in production**: a RevenueCat v1 secret
   key (same as apps/web). Without it, or when RevenueCat is down, everyone is Pro
   (with a warning in the logs), so a missing key silently lifts the free limits.
+- `TEAM_PRO_USER_IDS` — Supabase user ids (commas or spaces) that are Pro on both
+  clients without paying. Same list as apps/web; a RevenueCat grant alone only
+  counts on the phone.
 - `FREE_READS` (2), `FREE_EXPORTS` (1), `FREE_ASKS_PER_DAY` (15), `FREE_DRAWINGS`
   (2), `FREE_STYLES` (0) — the Free limits.
 - `LIMIT_STYLES_PER_MONTH` (3), `LIMIT_DRAWINGS_PER_MONTH` (30), `LIMIT_ASKS_PER_DAY`
