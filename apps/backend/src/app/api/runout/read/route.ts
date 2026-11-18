@@ -42,7 +42,7 @@ import { evalAuthed } from '@/app/lib/eval-auth';
 import { newReadUsage, readRunout } from '@/app/lib/runout/read-runout';
 import { runoutMulti, CardCode } from '@/app/lib/runout/equity';
 import { pushToUser } from '@/app/lib/push';
-import { planOf } from '@/app/lib/plan';
+import { clientOf, planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, refundUsage, takeUsage } from '@/app/lib/usage';
 import { ReadCancelled, wasCancelled, watchCancel } from '@/app/lib/runout/cancel';
 
@@ -149,7 +149,7 @@ export async function POST(req: NextRequest) {
     const lang: PushLang = PUSH_LANGS.includes(body.lang) ? body.lang : 'en';
 
     // Bookkeeping never stops a read: if usage can't be recorded, it's logged and the read goes ahead.
-    const use = userId ? await takeUsage(userId, 'reel', await planOf(req, userId)).catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
+    const use = userId ? await takeUsage(userId, 'reel', await planOf(req, userId), clientOf(req)).catch((e) => { console.error('[runout/read] could not record usage', e); return null; }) : null;
     if (use && !use.ok) return limitResponse(use, 'hand reels this month');
     const usage = newReadUsage();
 
@@ -181,6 +181,7 @@ export async function POST(req: NextRequest) {
             const stop = new AbortController();
             let unwatch = () => {};
             let cancelled = false;
+            let failed = false;
             try {
                 // Cancelled before it got here: the cancel can overtake the request.
                 if (jobId && await wasCancelled(jobId)) throw new ReadCancelled();
@@ -253,6 +254,7 @@ export async function POST(req: NextRequest) {
                     return;
                 }
                 console.error('[runout/read]', e);
+                failed = true;
                 const message = e instanceof Error ? e.message : 'Unknown error';
                 await keep(jobId, userId, { error: message });
                 send({ phase: 'error', error: message });
@@ -260,7 +262,7 @@ export async function POST(req: NextRequest) {
                 settle(false);
             } finally {
                 unwatch();
-                if (use?.ok) await (cancelled ? refundUsage(use.id) : costUsage(use.id, usage.costUsd));
+                if (use?.ok) await (cancelled ? refundUsage(use.id, 'cancelled') : costUsage(use.id, usage.costUsd, failed ? 'error' : 'ok'));
             }
         },
         // The app went away mid-read: stop streaming, keep reading.

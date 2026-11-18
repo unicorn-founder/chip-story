@@ -10,7 +10,7 @@
 
 import { NextRequest } from 'next/server';
 import { requestUser } from '@/app/lib/user-auth';
-import { planOf } from '@/app/lib/plan';
+import { clientOf, planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 import { liftElement, type Box } from '@/app/lib/end-card-lift';
 import { KitRefused } from '@/app/lib/kits/draw';
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     if (!image?.length || image.length > MAX_BYTES) return Response.json({ error: 'The background is missing or too large.' }, { status: 400 });
     if (Object.values(box).some(Number.isNaN) || box.w < 0.03 || box.h < 0.03) return Response.json({ error: 'Draw a box around what should move.' }, { status: 400 });
 
-    const use = await takeUsage(userId, 'drawing', await planOf(req, userId));
+    const use = await takeUsage(userId, 'drawing', await planOf(req, userId), clientOf(req));
     if (!use.ok) return limitResponse(use, 'drawings this month');
     try {
         const { layer, background, cost } = await liftElement(userId, image, box, label);

@@ -13,7 +13,7 @@
 
 import { NextRequest } from 'next/server';
 import { requestUser } from '@/app/lib/user-auth';
-import { planOf } from '@/app/lib/plan';
+import { clientOf, planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 import { endCardChat, type EndCardNow } from '@/app/lib/end-card-chat';
 import { chatFailure } from '@/app/lib/chat-retry';
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     if (!turns.length || turns.length > MAX_TURNS) return Response.json({ error: `turns must hold 1 to ${MAX_TURNS} messages.` }, { status: 400 });
     if (turns.some((x) => (x.role !== 'user' && x.role !== 'assistant') || typeof x.text !== 'string' || x.text.length > MAX_TEXT)) return Response.json({ error: 'Each turn needs a role and a text.' }, { status: 400 });
 
-    const use = await takeUsage(userId, 'ask', await planOf(req, userId)).catch((e) => { console.error('[brand/chat] could not record usage', e); return null; });
+    const use = await takeUsage(userId, 'ask', await planOf(req, userId), clientOf(req)).catch((e) => { console.error('[brand/chat] could not record usage', e); return null; });
     if (use && !use.ok) return limitResponse(use, 'chat messages today');
     try {
         const { costUsd, ...reply } = await endCardChat(card, turns, typeof body.lang === 'string' ? body.lang : 'en');

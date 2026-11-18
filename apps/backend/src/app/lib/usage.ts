@@ -17,9 +17,14 @@
 // A use is recorded when it starts (an attempt that fails still counts, so a
 // failing prompt can't be retried for free), and its cost is filled in after.
 // The one exception is an export, refunded when the render fails.
+//
+// Mixpanel (app/lib/mixpanel.ts) hears each limit reached (limit_reached) and
+// each use when it ends: EVENT below, with its result and cost. A use that
+// fails without a cost (a drawing that errored) sends nothing.
 
 import { getSupabaseAdmin } from '@/app/lib/supabase';
-import type { Plan } from '@/app/lib/plan';
+import type { Client, Plan } from '@/app/lib/plan';
+import { track } from '@/app/lib/mixpanel';
 
 export type UsageKind = 'style' | 'drawing' | 'ask' | 'reel' | 'export';
 export type UsageWindow = 'month' | 'day' | 'ever';
@@ -71,30 +76,64 @@ async function countUses(userId: string, kind: UsageKind, start: Date | null): P
     return count ?? 0;
 }
 
+/** Each kind's Mixpanel event, sent when a use ends. */
+const EVENT: Record<UsageKind, string> = { reel: 'hand_read', export: 'reel_rendered', ask: 'ask_sent', drawing: 'drawing_made', style: 'style_created' };
+
+/** Uses this instance started and hasn't sent the event for yet: a use starts and ends in one request. */
+const inFlight = new Map<number, { userId: string; kind: UsageKind; plan: Plan; platform?: Client; at: number }>();
+/** A use that never ended (it failed without a cost) is forgotten after this. */
+const FORGET_MS = 15 * 60_000;
+
+/** Sends a use's event and forgets it. */
+function ended(id: number, result: 'ok' | 'error' | 'cancelled', costUsd?: number) {
+    const u = inFlight.get(id);
+    if (!u) return;
+    inFlight.delete(id);
+    track(u.userId, EVENT[u.kind], {
+        result, plan: u.plan, platform: u.platform,
+        cost_usd: costUsd == null ? undefined : Math.round(costUsd * 10_000) / 10_000,
+        seconds: Math.round((Date.now() - u.at) / 1000),
+    });
+}
+
 /**
  * Records one use of `kind` if the user has any left on `plan` (from
- * app/lib/plan.ts `planOf`; Pro when left out, today's limits).
+ * app/lib/plan.ts `planOf`; Pro when left out, today's limits). `platform`
+ * (clientOf) only goes to Mixpanel.
  */
-export async function takeUsage(userId: string, kind: UsageKind, plan: Plan = 'pro'): Promise<UsageResult> {
+export async function takeUsage(userId: string, kind: UsageKind, plan: Plan = 'pro', platform?: Client): Promise<UsageResult> {
     const { n, per } = LIMITS[plan][kind];
     const { start, end } = windowOf(per);
     if (Number.isFinite(n)) {
         const used = await countUses(userId, kind, start);
-        if (used >= n) return { ok: false, kind, plan, limit: n, used, resetsAt: end?.toISOString() ?? null };
+        if (used >= n) {
+            track(userId, 'limit_reached', { kind, plan, platform, limit: n, used });
+            return { ok: false, kind, plan, limit: n, used, resetsAt: end?.toISOString() ?? null };
+        }
     }
     const { data, error: insertError } = await getSupabaseAdmin().from('ai_usage').insert({ user_id: userId, kind }).select('id').single();
     if (insertError || !data) throw new Error(`Could not record usage: ${insertError?.message}`);
+    const now = Date.now();
+    for (const [id, u] of inFlight) if (now - u.at > FORGET_MS) inFlight.delete(id);
+    inFlight.set(data.id as number, { userId, kind, plan, platform, at: now });
     return { ok: true, id: data.id as number };
 }
 
-/** Fills in what a use cost, in dollars. Never throws. */
-export async function costUsage(id: number, costUsd: number): Promise<void> {
+/** Fills in what a use cost, in dollars, as it ends (`result`: how it went). Never throws. */
+export async function costUsage(id: number, costUsd: number, result: 'ok' | 'error' = 'ok'): Promise<void> {
+    ended(id, result, costUsd);
     const { error } = await getSupabaseAdmin().from('ai_usage').update({ cost_usd: costUsd }).eq('id', id);
     if (error) console.error('[usage] could not record cost', error.message);
 }
 
-/** Takes back a use that didn't happen (a failed export). Never throws. */
-export async function refundUsage(id: number): Promise<void> {
+/** Ends a use with nothing to record (an export): only its event. */
+export function finishUsage(id: number): void {
+    ended(id, 'ok');
+}
+
+/** Takes back a use that didn't happen: a failed export, a cancelled read. Never throws. */
+export async function refundUsage(id: number, why: 'error' | 'cancelled'): Promise<void> {
+    ended(id, why);
     const { error } = await getSupabaseAdmin().from('ai_usage').delete().eq('id', id);
     if (error) console.error('[usage] could not refund a use', error.message);
 }

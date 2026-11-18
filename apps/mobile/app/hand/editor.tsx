@@ -93,6 +93,7 @@ import { ExportCancelled, REEL_H, REEL_W, analyzeLoudness, cancelComposite, extr
 import { formatNumber, t as tr } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
 import { playerName } from '@/lib/i18n/hand/names';
+import { analytics } from '@/services/mixpanel';
 
 export default function HandEditorRoute() {
     return (
@@ -806,6 +807,10 @@ function HandEditor() {
             layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
         });
         const stopped = () => { if (exportStopped.current) throw new ExportCancelled(); };
+        // The phone renders on the device, so the backend never hears of these exports.
+        const tracked = (result: 'ok' | 'error' | 'cancelled') => void analytics.track('reel_exported', {
+            result, kind: still ? 'still' : 'video', to: inApp ? 'app' : 'photos', seconds: Math.round(dur),
+        });
         try {
             exportStopped.current = false;
             setPhase({ step: 'render', progress: 0 });
@@ -819,6 +824,7 @@ function HandEditor() {
                 const uri = await captureRef(canvas, { format: 'jpg', quality: 0.92, ...shotSize(), result: 'tmpfile' });
                 setPhase({ step: 'save', progress: 1 });
                 await saveStill(uri);
+                tracked('ok');
                 setExported({ uri, poster: uri });
                 setReady(true);
                 return;
@@ -907,6 +913,7 @@ function HandEditor() {
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            tracked('ok');
             setExported(out);
             // Into reel-exports too, so the web library has it (lib/sync/reels.ts).
             void uploadExport(cur.id, out.uri);
@@ -920,7 +927,8 @@ function HandEditor() {
             setReady(true);
         } catch (err) {
             // Cancelled: back to the editor, nothing to say.
-            if (err instanceof ExportCancelled || exportStopped.current) return;
+            if (err instanceof ExportCancelled || exportStopped.current) { tracked('cancelled'); return; }
+            tracked('error');
             const message = err instanceof Error ? err.message : tr.common.somethingWentWrong;
             Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, still ? message : `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}`,
                 still ? [{ text: tr.common.ok }] : [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }]);

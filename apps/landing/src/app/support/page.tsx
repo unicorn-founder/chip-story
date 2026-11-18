@@ -129,7 +129,7 @@ export default function SupportPage() {
     {
       question: "Is my data shared with anyone?",
       answer:
-        "No. We never sell your data. We only use third-party services (Supabase for storage, Mixpanel for anonymous analytics) to operate the app. See our Privacy Policy for details.",
+        "No. We never sell your data. We only use third-party services (Supabase for storage, Mixpanel for usage analytics) to operate the app. See our Privacy Policy for details.",
     },
   ];
 

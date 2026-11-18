@@ -53,5 +53,8 @@ Env vars:
   (200), `LIMIT_REELS_PER_MONTH` (20) — the Pro limits; exports are unlimited.
   The web shows the reel cap as `PRO_REELS_PER_MONTH` in
   `apps/web/src/components/ui/Upgrade.tsx`; change both together.
+- `MIXPANEL_TOKEN` — the "Chips Story" project token (the app's
+  `EXPO_PUBLIC_MIXPANEL_TOKEN`). Unset, `src/app/lib/mixpanel.ts` sends nothing:
+  no reads, exports, Ask, drawings, styles or limits reach Mixpanel.
 
 The `export` kind needs `supabase/app/migrations/20261111150000_ai_usage_export_kind.sql`.

@@ -1,7 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Session } from '@supabase/supabase-js';
+import { Session, User } from '@supabase/supabase-js';
 import {supabase} from "@/services/supabase";
 import {analytics} from "@/services/mixpanel";
+
+let trackedSignIn: string | null = null;
+
+/**
+ * signed_in, once per user per run, for a sign-in that just happened: Supabase
+ * also reports SIGNED_IN for a session it restores, so only one whose
+ * last_sign_in_at is under two minutes old counts. `new_account`: made in the
+ * last ten minutes.
+ */
+function trackSignIn(user: User) {
+    const at = Date.parse(user.last_sign_in_at ?? '');
+    if (trackedSignIn === user.id || !(Date.now() - at < 120_000)) return;
+    trackedSignIn = user.id;
+    void analytics.track('signed_in', {
+        method: user.app_metadata?.provider ?? 'unknown',
+        new_account: Date.now() - Date.parse(user.created_at) < 600_000,
+    });
+}
 
 export function useAuth() {
     const [session, setSession] = useState<Session | null>(null);
@@ -17,11 +35,7 @@ export function useAuth() {
                 setSession(session);
 
                 if (session?.user) {
-                    void analytics.identify({
-                        id: session.user.id,
-                        email: session.user.email,
-                        name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
-                    });
+                    void analytics.identify({ id: session.user.id });
                 }
             } finally {
                 setIsLoading(false);
@@ -32,15 +46,13 @@ export function useAuth() {
 
         const {
             data: { subscription },
-        } = supabase.auth.onAuthStateChange((_event, session) => {
+        } = supabase.auth.onAuthStateChange((event, session) => {
             setSession(session);
 
             if (session?.user) {
-                void analytics.identify({
-                    id: session.user.id,
-                    email: session.user.email,
-                    name: session.user.user_metadata?.name ?? session.user.user_metadata?.full_name,
-                });
+                const user = session.user;
+                // Identified first, so the sign-in lands on the user's profile.
+                void analytics.identify({ id: user.id }).then(() => { if (event === 'SIGNED_IN') trackSignIn(user); });
             } else {
                 void analytics.reset();
             }

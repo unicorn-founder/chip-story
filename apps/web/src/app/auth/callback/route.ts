@@ -29,6 +29,7 @@ import { createServerClient } from '@supabase/ssr';
 import { safeNextPath } from '@/lib/safe-redirect';
 import { NEXT_COOKIE, clearNextCookie } from '@/lib/next-cookie';
 import { trackServer } from '@/lib/analytics-server';
+import { trackMixpanel } from '@/lib/mixpanel-server';
 import { signUpMethod } from '../sign-up-method';
 
 export const runtime = 'nodejs';
@@ -81,6 +82,8 @@ export async function GET(request: NextRequest) {
 
     const method = data.user ? signUpMethod(data.user) : null;
     if (method) trackServer('Sign Up', { method }, request, request.url);
+    // Every sign-in here, like the phone's signed_in; signUpMethod says it's a new account.
+    if (data.user) trackMixpanel(data.user.id, 'signed_in', { method: data.user.app_metadata?.provider ?? 'unknown', new_account: !!method, platform: 'web' });
 
     return response;
 }

@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: 17 November 2026</p>
+          }}>Last updated: 18 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -159,9 +159,12 @@ export default function Page() {
                 chip color-denomination mappings you configure.
               </>,
               <>
-                <strong style={{ color: COLORS.white }}>Usage analytics</strong> — anonymous interaction data
-                such as screens visited, features used, and session duration, collected via Mixpanel.
-                Your chip photos and stack counts are <em>never</em> sent to Mixpanel.
+                <strong style={{ color: COLORS.white }}>Usage analytics</strong> — what you do in the app and
+                the studio, collected via Mixpanel: for example opening the app, signing in (and how), onboarding
+                steps, starting and reading a hand, exporting a reel, asking for a change, making a drawing or a
+                style kit, reaching a plan&rsquo;s limit, whether each worked, and what it cost us to run. These
+                events are linked to your account id, so the app and the studio count as one person. Your name,
+                email, clips, chip photos, hands and stack counts are <em>never</em> sent to Mixpanel.
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Device information</strong> — device type, operating
@@ -207,6 +210,12 @@ export default function Page() {
               to you or your account, and your IP address is not stored. We use these numbers only to see how many
               people visit, which pages they read and which parts of the studio they use. The legal basis is our
               legitimate interest in understanding how the site and the studio are used (Art. 6(1)(f) GDPR).
+            </P>
+            <P>
+              When you are signed in to the studio, signing in and the actions that run on our servers (reading
+              a hand, exporting a reel, asking for a change, making a drawing or a style kit, reaching a
+              limit) are also sent to Mixpanel from our servers, linked to your account id, as described under
+              Usage analytics. This sets no cookies either, and the legal basis is the same legitimate interest.
             </P>
           </Section>
 
@@ -351,9 +360,9 @@ export default function Page() {
                 data from your Apple or Google account.
               </>,
               <>
-                <strong style={{ color: COLORS.white }}>Mixpanel</strong> (analytics) — receives
-                anonymous usage events only. Mixpanel does not receive your name, email, chip photos, or
-                stack counts. Privacy policy:{" "}
+                <strong style={{ color: COLORS.white }}>Mixpanel</strong> (analytics) — receives usage
+                events from the app and from our servers, linked to your account id (see Usage analytics).
+                Mixpanel does not receive your name, email, clips, chip photos, hands or stack counts. Privacy policy:{" "}
                 <a href="https://mixpanel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">mixpanel.com/legal/privacy-policy</a>
               </>,
               <>

@@ -13,7 +13,7 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { requestUser } from '@/app/lib/user-auth';
-import { planOf } from '@/app/lib/plan';
+import { clientOf, planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 import { drawSounds } from '@/app/lib/kits/build';
 import { SOUNDS, type Brief } from '@/app/lib/kits/prompts';
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!kit || kit.user_id !== userId) return Response.json({ error: 'Not found' }, { status: 404 });
     if (kit.status !== 'ready' || !kit.brief) return Response.json({ error: 'The style isn’t finished yet.' }, { status: 409 });
 
-    const use = await takeUsage(userId, 'drawing', await planOf(req, userId));
+    const use = await takeUsage(userId, 'drawing', await planOf(req, userId), clientOf(req));
     if (!use.ok) return limitResponse(use, 'drawings this month');
     let cost = 0;
     const pieces = kit.pieces as KitPieces;

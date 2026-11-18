@@ -31,15 +31,17 @@ export const analytics = {
         await mixpanel.flush();
     },
 
-    async identify(user: { id: string; email?: string | null; name?: string | null }) {
+    /**
+     * The Supabase user id only: the privacy policy promises Mixpanel never gets a name or email.
+     * Profiles from builds that sent them lose them the next time the user opens the app.
+     */
+    async identify(user: { id: string }) {
         await initAnalytics();
 
         await mixpanel.identify(user.id);
 
-        mixpanel.getPeople().set({
-            $email: user.email ?? undefined,
-            $name: user.name ?? undefined,
-        });
+        mixpanel.getPeople().unset('$email');
+        mixpanel.getPeople().unset('$name');
 
         mixpanel.flush();
     },

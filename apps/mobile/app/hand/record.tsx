@@ -79,7 +79,7 @@ function HandRecord() {
             MediaLibrary.requestPermissionsAsync(true)
                 .then((p) => (p.granted ? MediaLibrary.saveToLibraryAsync(res.uri) : undefined))
                 .catch(() => {});
-            startHand({ uri: res.uri, duration, createdAt: Date.now() });
+            startHand({ uri: res.uri, duration, createdAt: Date.now() }, 'camera');
             router.replace(HAND_ROUTES.reading);
         } catch (e) {
             setStartedAt(null);

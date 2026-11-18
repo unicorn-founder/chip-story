@@ -141,6 +141,8 @@ Nothing here is set up yet. In order:
    set the success URL to `https://app.pokercreator.ai/welcome`; both can be the
    default offering's link with `?package_id=` picking the plan) and optionally
    `NEXT_PUBLIC_RC_TRIAL_DAYS`. `BACKEND_URL` defaults to `https://api.chipsstory.com`.
+   `MIXPANEL_TOKEN` (the "Chips Story" project token, the same as the backend's)
+   sends sign-ins to Mixpanel (`src/lib/mixpanel-server.ts`); unset, nothing is sent.
 3. **Domain.** Vercel → the project → Settings → Domains → add
    `app.pokercreator.ai`. At the DNS host for `pokercreator.ai`, add the record
    Vercel shows (a `CNAME` for `app` to Vercel's target).

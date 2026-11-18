@@ -93,7 +93,7 @@ function HandPick() {
             // iOS appends a `#…` asset token to localUri; the file itself is the part before it.
             const uri = (info.localUri ?? (selected.uri.startsWith('file://') ? selected.uri : null))?.replace(/#.*$/, '') ?? null;
             if (!uri) throw new Error(tr.hand.pick.notOnPhone);
-            startHand({ uri, duration: selected.duration, thumbUri: selected.uri, createdAt: selected.creationTime });
+            startHand({ uri, duration: selected.duration, thumbUri: selected.uri, createdAt: selected.creationTime }, 'library');
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             router.replace(HAND_ROUTES.reading);
         } catch (e) {

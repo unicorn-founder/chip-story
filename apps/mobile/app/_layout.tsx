@@ -16,7 +16,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { palettes } from '@/constants/design';
 import { useAuth } from '@/hooks/use-auth';
 import { useSubscription } from '@/hooks/use-subscription';
-import {initAnalytics} from "@/services/mixpanel";
+import { analytics, initAnalytics } from "@/services/mixpanel";
 import { consumePostPurchaseWelcome, syncOnboardingAnswers } from '@/services/onboarding';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { GiphySDK } from '@giphy/react-native-sdk';
@@ -104,6 +104,16 @@ export default function RootLayout() {
         initAnalytics();
         // A hand read cut off when the app was last suspended or closed.
         void resumeReads();
+        // app_opened: Mixpanel's automatic events are off (services/mixpanel.ts), so this is the
+        // daily-use and retention event. Back from the background counts; back from a system
+        // sheet (Face ID, a permission prompt: inactive, not background) doesn't.
+        void analytics.track('app_opened', { from: 'launch' });
+        let last = AppState.currentState;
+        const sub = AppState.addEventListener('change', (st) => {
+            if (st === 'active' && last === 'background') void analytics.track('app_opened', { from: 'background' });
+            last = st;
+        });
+        return () => sub.remove();
     }, []);
 
     // A tapped "Your hand reel is ready" notification (local or pushed) opens the reel,

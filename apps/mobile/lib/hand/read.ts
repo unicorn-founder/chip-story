@@ -35,6 +35,7 @@ import { COLS, analyzeLoudness, buildMosaic, probeDuration, sampleClip } from '@
 import { pushReady, registerPush } from '@/lib/push';
 import { resumeClipUploads, uploadClip } from '@/lib/hand/clip-upload';
 import { lang, t } from '@/lib/i18n';
+import { analytics } from '@/services/mixpanel';
 
 const READ_PATH = '/api/runout/read';
 const CANCEL_PATH = '/api/runout/cancel';
@@ -369,8 +370,13 @@ async function postStream(path: string, body: unknown, token: string | undefined
     if (tail) onEvent(JSON.parse(tail));
 }
 
-/** Start a new hand reel from a clip: replace the draft, fill from Live, start reading. */
-export function startHand(clip: Clip): string {
+/**
+ * Start a new hand reel from a clip: replace the draft, fill from Live, start
+ * reading. `source`: filmed in the app or picked from Photos, for hand_started
+ * (the read's own outcome is the backend's hand_read).
+ */
+export function startHand(clip: Clip, source: 'camera' | 'library'): string {
+    void analytics.track('hand_started', { source, seconds: Math.round(clip.duration) });
     const id = Crypto.randomUUID();
     setHandDraft(newDraft(id, clip));
     void prefillFromLive(id);

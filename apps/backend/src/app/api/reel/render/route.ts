@@ -27,8 +27,8 @@
 import { NextRequest } from 'next/server';
 import { readFileSync } from 'node:fs';
 import { requestUser } from '@/app/lib/user-auth';
-import { planOf } from '@/app/lib/plan';
-import { limitResponse, refundUsage, takeUsage } from '@/app/lib/usage';
+import { clientOf, planOf } from '@/app/lib/plan';
+import { finishUsage, limitResponse, refundUsage, takeUsage } from '@/app/lib/usage';
 import { ExportFailed, ExportRefused, exportReel, type ExportInput, type ExportStatus } from '@/app/lib/reel-export';
 
 export const runtime = 'nodejs';
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
 
     const plan = await planOf(req, userId);
     // Bookkeeping never stops an export: if usage can't be recorded, it's logged and the render goes ahead (watermarked when free).
-    const use = await takeUsage(userId, 'export', plan).catch((e) => { console.error('[reel/render] could not record usage', e); return null; });
+    const use = await takeUsage(userId, 'export', plan, clientOf(req)).catch((e) => { console.error('[reel/render] could not record usage', e); return null; });
     if (use && !use.ok) return limitResponse(use, 'exports');
     if (plan === 'free') draft.doc.watermark = true;
 
@@ -82,10 +82,11 @@ export async function POST(req: NextRequest) {
                     status,
                 );
                 send({ done: true, ...out });
+                if (use?.ok) finishUsage(use.id);
             } catch (e) {
                 if (!req.signal.aborted) console.error('[reel/render]', e);
                 // A reel that never got made doesn't use up an export.
-                if (use?.ok) await refundUsage(use.id);
+                if (use?.ok) await refundUsage(use.id, 'error');
                 // A named step goes back too, so a report says what broke without the logs (it carries no secrets: ffmpeg's last words and a /tmp path at most).
                 send({ error: e instanceof ExportRefused ? e.message : `The render stopped (${e instanceof ExportFailed ? e.message : e instanceof Error ? e.message.slice(0, 160) : 'unknown'}). Try again in a moment.` });
             } finally {

@@ -21,7 +21,7 @@ import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
 import { handChat, type HandChatDraft, type HandChatTurn } from '@/app/lib/hand-chat';
 import { chatFailure } from '@/app/lib/chat-retry';
-import { planOf } from '@/app/lib/plan';
+import { clientOf, planOf } from '@/app/lib/plan';
 import { costUsage, limitResponse, takeUsage } from '@/app/lib/usage';
 
 export const runtime = 'nodejs';
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     if (typeof input === 'string') return Response.json({ error: input }, { status: 400 });
 
     // Bookkeeping never stops a message: if usage can't be recorded, it's logged and the chat goes ahead.
-    const use = userId ? await takeUsage(userId, 'ask', await planOf(req, userId)).catch((e) => { console.error('[hand/chat] could not record usage', e); return null; }) : null;
+    const use = userId ? await takeUsage(userId, 'ask', await planOf(req, userId), clientOf(req)).catch((e) => { console.error('[hand/chat] could not record usage', e); return null; }) : null;
     if (use && !use.ok) return limitResponse(use, 'chat messages today');
 
     try {
