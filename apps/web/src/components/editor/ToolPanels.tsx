@@ -53,32 +53,69 @@ export function TextPanel({ doc, selected, disabled, onSelect, onAdd }: {
     );
 }
 
+/** The plates and runout drawn without a kit: what the Overlay panel's style choice swaps. */
+const plainOverlay = (l: ReelLayer) => (l.kind === 'players' || l.kind === 'runout') && !l.kitPart;
+
+/**
+ * Two styles, as on the phone: separate (the plates at the top, the board at the
+ * bottom) or the strip (the board and both hands with equity in one row). Switching
+ * keeps the overlay's span on the clip.
+ */
 export function OverlayPanel({ doc, read, clip, disabled, onDoc, onSelect }: {
     doc: ReelDoc; read: ReadResult | null; clip: number; disabled: boolean; onDoc: (fn: (d: ReelDoc) => ReelDoc) => void; onSelect: (id: string | null) => void;
 }) {
-    const has = (kind: ReelLayer['kind']) => doc.layers.some((l) => l.kind === kind);
-    const toggle = (kind: 'players' | 'runout', on: boolean) => {
+    const strip = doc.layers.some((l) => plainOverlay(l) && l.variant === 'strip');
+    const has = (kind: ReelLayer['kind']) => doc.layers.some((l) => l.kind === kind && l.variant !== 'strip');
+    const toggle = (kind: 'players' | 'runout', on: boolean, variant?: 'strip') => {
         if (on) {
-            const layer: ReelLayer = { id: layerId(), kind, from: 0, until: clip };
+            const layer: ReelLayer = { id: layerId(), kind, from: 0, until: clip, ...(variant ? { variant } : {}) };
             onDoc((d) => ({ ...d, layers: [...d.layers, layer] }));
             onSelect(layer.id);
         } else {
-            onDoc((d) => ({ ...d, layers: d.layers.filter((l) => l.kind !== kind) }));
+            onDoc((d) => ({ ...d, layers: d.layers.filter((l) => !(l.kind === kind && (l.variant === 'strip') === !!variant)) }));
             onSelect(null);
         }
     };
+    const setStyle = (to: 'separate' | 'strip') => {
+        if ((to === 'strip') === strip) return;
+        onDoc((d) => {
+            const old = d.layers.filter(plainOverlay);
+            const from = old.length ? Math.min(...old.map((l) => l.from)) : 0;
+            const until = old.length ? Math.max(...old.map((l) => l.until)) : clip;
+            const made: ReelLayer[] = to === 'strip'
+                ? [{ id: layerId(), kind: 'runout', variant: 'strip', from, until }]
+                : [{ id: layerId(), kind: 'players', from, until }, { id: layerId(), kind: 'runout', from, until }];
+            return { ...d, layers: [...d.layers.filter((l) => !plainOverlay(l)), ...made] };
+        });
+        onSelect(null);
+    };
     return (
         <div className={styles.panel}>
-            <Head overline="Overlay" title="The hand on the reel" sub="Plates at the top, the runout at the bottom. Drag either on the reel to move it, or a bar on the timeline to show it for part of the clip." />
+            <Head overline="Overlay" title="The hand on the reel" sub={strip
+                ? 'The board and both hands with equity in one strip. Drag it on the reel to move it, or its bar on the timeline to show it for part of the clip.'
+                : 'Plates at the top, the runout at the bottom. Drag either on the reel to move it, or a bar on the timeline to show it for part of the clip.'} />
+            <div className={styles.chips}>
+                <button type="button" className="pill" aria-pressed={!strip} onClick={() => setStyle('separate')} disabled={disabled || !read}>Separate</button>
+                <button type="button" className="pill" aria-pressed={strip} onClick={() => setStyle('strip')} disabled={disabled || !read}>Strip</button>
+            </div>
             <div className={`card ${styles.toggles}`}>
-                <label className={styles.toggleRow}>
-                    <span className="grow stack"><b>Player plates</b><span>Both hands with equity, the winner lit on the river</span></span>
-                    <Switch checked={has('players')} onChange={(v) => toggle('players', v)} label="Player plates" disabled={disabled || !read} />
-                </label>
-                <label className={styles.toggleRow}>
-                    <span className="grow stack"><b>Runout</b><span>The board, each card as it’s dealt</span></span>
-                    <Switch checked={has('runout')} onChange={(v) => toggle('runout', v)} label="Runout" disabled={disabled || !read} />
-                </label>
+                {strip ? (
+                    <label className={styles.toggleRow}>
+                        <span className="grow stack"><b>Strip</b><span>The board and each hand with its equity, as on the phone</span></span>
+                        <Switch checked onChange={(v) => toggle('runout', v, 'strip')} label="Strip" disabled={disabled || !read} />
+                    </label>
+                ) : (
+                    <>
+                        <label className={styles.toggleRow}>
+                            <span className="grow stack"><b>Player plates</b><span>Both hands with equity, the winner lit on the river</span></span>
+                            <Switch checked={has('players')} onChange={(v) => toggle('players', v)} label="Player plates" disabled={disabled || !read} />
+                        </label>
+                        <label className={styles.toggleRow}>
+                            <span className="grow stack"><b>Runout</b><span>The board, each card as it’s dealt</span></span>
+                            <Switch checked={has('runout')} onChange={(v) => toggle('runout', v)} label="Runout" disabled={disabled || !read} />
+                        </label>
+                    </>
+                )}
             </div>
         </div>
     );

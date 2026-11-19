@@ -12,11 +12,12 @@
 // This turns that into the web's read and ReelDoc; when the web saves, the row
 // becomes 'web-1', and the phone turns it back (apps/mobile lib/sync/from-web.ts).
 //
-// The two editors don't draw the same parts, so a reel is laid out again, not
-// copied: the phone's runout card or strip (both show the hands and the board)
-// is the web's plates and board, its stamp and actions are the web's stamp and
-// action layers, its handle badge is the web profile's. To keep round trips
-// from wearing a reel down:
+// The overlays match one to one where both apps have them: the phone's strip
+// is the web's strip, its separate style (a players layer and the board alone)
+// is the web's plates and board, each where it was or, unmoved, where the web
+// puts it. The phone's card, which only it has, is the web's plates and board.
+// Its stamp and actions are the web's stamp and action layers, its handle badge
+// is the web profile's. To keep round trips from wearing a reel down:
 //
 //   - Each layer made here carries `peer`: the id of the phone layer it came
 //     from and a fingerprint of the layer as made (layerSig). Going back, a
@@ -101,10 +102,22 @@ const withPeer = <T extends object>(l: T, id: string): T & { peer: Peer } => ({ 
 // ── Geometry ──────────────────────────────────────────────────────────
 
 const CW = 360, CH = 640;
-/** Box widths on the phone's canvas at scale 1 (apps/mobile components/hand/reel-overlay PART_W, store MEDIA_W). */
-const PHONE_W = { hook: 312, card: 332, strip: 340, board: 848 / 3, players: 560 / 3, bubble: 540 / 3, media: 150 } as const;
-/** Rough heights at scale 1, for finding a box's centre. */
-const PHONE_H = { hook: 56, card: 200, strip: 64, board: 110, players: 150, bubble: 70 } as const;
+/**
+ * Box widths on the phone's canvas at scale 1 (apps/mobile components/hand/reel-overlay PART_W, store MEDIA_W).
+ * `plates` and `runout` are the separate style's, the web's own at a third (render.ts PLATE, RUNOUT).
+ */
+const PHONE_W = { hook: 312, card: 332, strip: 340, board: 848 / 3, players: 560 / 3, bubble: 540 / 3, media: 150, plates: 804 / 3, runout: 624 / 3 } as const;
+/** Heights at scale 1, for finding a box's centre (rough for the hook, card and kit pieces). */
+const PHONE_H = { hook: 56, card: 200, strip: 64, board: 110, players: 150, bubble: 70, plate: 148 / 3, plateGap: 18 / 3, runout: 194 / 3 } as const;
+/** The multiway strip's extra row of hands (apps/mobile lib/hand/autoedit.ts STRIP_HANDS_ROW). */
+const STRIP_HANDS_ROW = 28;
+/** Where the phone puts the separate style's plates and board (apps/mobile lib/hand/store.ts PLATES_AT, BOARD_AT): the web's own spots. */
+const PHONE_AT = {
+    plates: { x: (CW - PHONE_W.plates) / 2 / CW, y: 250 / 1920 },
+    runout: { x: (CW - PHONE_W.runout) / 2 / CW, y: 0.675 - PHONE_H.runout / 2 / CH },
+};
+const unmoved = (p: Placement, at: { x: number; y: number }) => Math.abs(p.x - at.x) < 1e-3 && Math.abs(p.y - at.y) < 1e-3;
+const platesH = (seats: number) => seats * PHONE_H.plate + (seats - 1) * PHONE_H.plateGap;
 /** The phone's hook type: 28 px on its canvas, so 84 px on the web's frame at scale 1. */
 const HOOK_PX = 84;
 
@@ -149,8 +162,8 @@ const DEFAULT_NAME = /^(You|Opponent|Player \d+)$/;
 
 // ── Layers ────────────────────────────────────────────────────────────
 
-/** One phone layer as the web's: none (the badge), one, or two (the card is plates and a board). */
-function convertLayer(l: PhoneLayer): ReelLayer[] {
+/** One phone layer as the web's: none (the badge), one, or two (the card is plates and a board). `seats`: how many plates. */
+function convertLayer(l: PhoneLayer, seats: number): ReelLayer[] {
     const span = { from: l.from, until: l.to, ...(l.priority != null ? { priority: l.priority } : {}), ...(l.callout ? { callout: true } : {}) };
     const p = l.place ?? { x: 0, y: 0, scale: 1 };
     switch (l.kind) {
@@ -164,13 +177,21 @@ function convertLayer(l: PhoneLayer): ReelLayer[] {
             }];
         }
         case 'runout':
-            if (l.variant === 'board') return [{ id: l.id, kind: 'runout', ...span, ...centre(p, PHONE_W.board, PHONE_H.board), width: r4((PHONE_W.board * p.scale) / CW), kitPart: 'board' }];
-            // The strip and the card show the hands and the board together: the web's plates (where the web
-            // puts them) and board (the strip's where it was).
-            if (l.variant === 'strip') return [{ id: `${l.id}~players`, kind: 'players', ...span }, { id: l.id, kind: 'runout', ...span, y: centre(p, PHONE_W.strip, PHONE_H.strip).y }];
+            if (l.variant === 'board') {
+                if (l.kitPart) return [{ id: l.id, kind: 'runout', ...span, ...centre(p, PHONE_W.board, PHONE_H.board), width: r4((PHONE_W.board * p.scale) / CW), kitPart: 'board' }];
+                // The separate style's board.
+                return [{ id: l.id, kind: 'runout', ...span, ...(unmoved(p, PHONE_AT.runout) ? {} : centre(p, PHONE_W.runout, PHONE_H.runout)) }];
+            }
+            if (l.variant === 'strip') {
+                const h = PHONE_H.strip + (seats > 2 ? STRIP_HANDS_ROW : 0);
+                return [{ id: l.id, kind: 'runout', variant: 'strip', ...span, ...centre(p, PHONE_W.strip, h), width: r4((PHONE_W.strip * p.scale) / CW) }];
+            }
+            // The card shows the hands and the board together: the web's plates and board, where the web puts them.
             return [{ id: `${l.id}~players`, kind: 'players', ...span }, { id: l.id, kind: 'runout', ...span }];
         case 'players':
-            return [{ id: l.id, kind: 'players', ...span, ...centre(p, PHONE_W.players, PHONE_H.players), width: r4((PHONE_W.players * p.scale) / CW), kitPart: 'nameplate' }];
+            if (l.kitPart) return [{ id: l.id, kind: 'players', ...span, ...centre(p, PHONE_W.players, PHONE_H.players), width: r4((PHONE_W.players * p.scale) / CW), kitPart: 'nameplate' }];
+            // The separate style's plates.
+            return [{ id: l.id, kind: 'players', ...span, ...(unmoved(p, PHONE_AT.plates) ? {} : centre(p, PHONE_W.plates, platesH(seats))) }];
         case 'image':
         case 'gif': {
             const aspect = l.aspect && l.aspect > 0 ? l.aspect : 1;
@@ -271,7 +292,7 @@ export function phoneToWeb(doc: PhoneDraft, rawRead: Partial<ReadResult> | null,
             const originals = ids.map((id) => webById.get(id)).filter((w): w is ReelLayer => !!w);
             if (originals.length) { layers.push(...originals); continue; }
         }
-        const made = convertLayer(l);
+        const made = convertLayer(l, Math.max(2, (doc.players ?? []).length));
         if (!made.length) aside.push(l);
         layers.push(...made.map((w) => withPeer(w, l.id)));
     }

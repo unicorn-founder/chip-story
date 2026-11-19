@@ -119,9 +119,22 @@ export interface ReelLayout {
     hook: Placement;
 }
 
-/** Box widths before scaling on the 360-wide canvas (components/hand/reel-overlay's PART_W), and the strip's height. */
-export const BOX = { hook: 312, card: 332, strip: 340, stripH: 64 } as const;
+/**
+ * Box widths before scaling on the 360-wide canvas (components/hand/reel-overlay's PART_W), and
+ * the strip's height. The separate style's plates and board are the web studio's at a third of its
+ * 1080-wide frame (apps/web lib/reel/render.ts PLATE, RUNOUT): one plate per seat, stacked.
+ */
+export const BOX = {
+    hook: 312, card: 332, strip: 340, stripH: 64,
+    plates: 804 / 3, plateH: 148 / 3, plateGap: 18 / 3, board: 624 / 3, boardH: 194 / 3,
+} as const;
 const CW = 360, CH = 640;
+
+/** The separate style's plates stacked from this height, its board centred on that one: where the web draws them. */
+const PLATES_TOP = 250 / 1920, BOARD_CY = 0.675;
+/** Where the separate style's plates and board go until moved, as on the web. */
+export const PLATES_AT: Placement = { x: (CW - BOX.plates) / 2 / CW, y: PLATES_TOP, scale: 1 };
+export const BOARD_AT: Placement = { x: (CW - BOX.board) / 2 / CW, y: BOARD_CY - BOX.boardH / 2 / CH, scale: 1 };
 
 /** The scale at which a box `w` wide fits across the safe area (lib/hand/platforms). */
 export const fitSafe = (w: number, want = 1) => Math.min(want, ((SAFE.right - SAFE.left) * CW) / w);

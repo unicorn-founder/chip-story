@@ -15,6 +15,8 @@ import { t } from '@/lib/i18n';
 export const CARD_SIZES = {
     xs: { w: 16, h: 22, rank: 10, suit: 9, r: 3 },
     s: { w: 24, h: 33, rank: 13, suit: 12, r: 4 },
+    /** A player plate's cards in the separate style (the web's 84 × 116 at a third). */
+    sm: { w: 28, h: 39, rank: 15, suit: 13, r: 5 },
     m: { w: 34, h: 46, rank: 17, suit: 15, r: 6 },
     l: { w: 42, h: 58, rank: 21, suit: 19, r: 7 },
     xl: { w: 56, h: 78, rank: 28, suit: 25, r: 9 },

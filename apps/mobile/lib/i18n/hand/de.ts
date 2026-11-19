@@ -24,6 +24,7 @@ export const de: HandMessages = {
     next: (what) => `Weiter: ${what}`,
     card: 'Karte',
     strip: 'Leiste',
+    separate: 'Getrennt',
 
     pick: {
         title: 'Welche Hand?',

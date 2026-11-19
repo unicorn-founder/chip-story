@@ -27,6 +27,7 @@ export const fr: HandMessages = {
     next: (what) => `Suivant : ${what}`,
     card: 'Encart',
     strip: 'Bandeau',
+    separate: 'Séparé',
 
     pick: {
         title: 'Quelle main ?',

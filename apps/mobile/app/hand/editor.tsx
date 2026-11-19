@@ -84,7 +84,7 @@ import {
     actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hasStacks, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
 import {
-    DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
+    BOARD_AT, DEFAULT_LAYOUT, MAX_FADE, MEDIA_W, MIN_SPAN, PLATES_AT, fadesOf, hasFade, getHandDraft, isVisual, layersOf, newLayerId, problemSlots, setSlot, shownAt, slotCard, slotTitle,
     stampSpanOf, styleOf, updateHandDraft, useHandDraft, usedCards, withDefaultReveals,
     type AudioLayer, type BadgeLayer, type HandDraft, type Placement, type ReelLayer, type RunoutLayer, type Slot, type StampKind, type TextLayer, type TextLook, type VisualLayer,
 } from '@/lib/hand/store';
@@ -166,6 +166,12 @@ function visibleAt(layers: ReelLayer[], t: number, gifs = true): VisualLayer[] {
 function stampFrom(d: HandDraft, states: OverlayState[]): number {
     return resultTime(d) ?? states[states.length - 1]?.t0 ?? (d.clip.duration || 1) * 0.8;
 }
+
+/** A runout overlay's styles: one card, one strip, or separate (the players' plates and the board, as the web draws them). */
+type RunoutStyle = 'card' | 'strip' | 'separate';
+
+/** The style the style button goes to next: card, strip, separate, card. */
+const nextStyle = (l: RunoutLayer): RunoutStyle => (l.variant === 'card' ? 'strip' : l.variant === 'strip' ? 'separate' : 'card');
 
 function layerLabel(l: ReelLayer): string {
     if (l.kind === 'text') return l.text;
@@ -525,10 +531,11 @@ function HandEditor() {
     function patchLayer(lid: string, patch: Partial<ReelLayer>, live = false) {
         setLayers((ls) => ls.map((l) => (l.id === lid ? { ...l, ...patch } as ReelLayer : l)), live);
     }
-    /** Adds a layer on top (or, for a sound, at the end) and selects it. */
-    function addLayer(l: ReelLayer) {
+    /** Adds layers on top (or, for a sound, at the end), in one step, and selects the last. */
+    function addLayer(...added: ReelLayer[]) {
+        const l = added[added.length - 1];
         void Haptics.selectionAsync();
-        setLayers((ls) => [...ls, l]);
+        setLayers((ls) => [...ls, ...added]);
         setPanel(null);
         setSelected(l.id);
         if (!shownAt(l, time)) seek(l.from);
@@ -647,8 +654,8 @@ function HandEditor() {
     function resetPlace(l: VisualLayer) {
         // A style kit's pieces have no default spot of their own: Auto layout puts them back.
         if (l.kitPart && l.kind !== 'text') return;
-        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? DEFAULT_LAYOUT[l.variant === 'board' ? 'strip' : l.variant]
-            : l.kind === 'badge' ? BADGE_PLACE : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
+        const place = l.kind === 'text' ? DEFAULT_LAYOUT.hook : l.kind === 'runout' ? (l.variant === 'board' ? BOARD_AT : DEFAULT_LAYOUT[l.variant])
+            : l.kind === 'players' ? PLATES_AT : l.kind === 'badge' ? BADGE_PLACE : { x: (CANVAS_W - MEDIA_W) / 2 / CANVAS_W, y: 0.35, scale: 1 };
         patchLayer(l.id, { place });
     }
 
@@ -682,8 +689,30 @@ function HandEditor() {
         setWriting(null);
     }
 
-    function addRunout(variant: 'card' | 'strip') {
-        addLayer({ id: newLayerId(), kind: 'runout', variant, place: DEFAULT_LAYOUT[variant], ...newSpan() });
+    /** A runout overlay at the playhead: the card or the strip as one layer; separate as the players' plates and the board, where the web puts them. */
+    function addRunout(style: RunoutStyle) {
+        if (style !== 'separate') { addLayer({ id: newLayerId(), kind: 'runout', variant: style, place: DEFAULT_LAYOUT[style], ...newSpan() }); return; }
+        const span = newSpan();
+        addLayer({ id: newLayerId(), kind: 'players', place: PLATES_AT, ...span }, { id: newLayerId(), kind: 'runout', variant: 'board', place: BOARD_AT, ...span });
+    }
+
+    /**
+     * The style button on a runout overlay: card, then strip, then separate. Going
+     * separate, the overlay becomes the board and plates come in for as long (unless
+     * some already show then); leaving it, the plates showing with the board go,
+     * since the card and the strip carry the hands.
+     */
+    function switchStyle(l: RunoutLayer) {
+        const to = nextStyle(l);
+        const overlaps = (x: ReelLayer) => x.kind === 'players' && !x.kitPart && x.from < l.to && x.to > l.from;
+        if (to === 'separate') {
+            setLayers((ls) => ls.flatMap((x): ReelLayer[] => (x.id !== l.id ? [x] : [
+                ...(ls.some(overlaps) ? [] : [{ id: newLayerId(), kind: 'players' as const, place: PLATES_AT, from: l.from, to: l.to }]),
+                { ...l, variant: 'board', place: BOARD_AT },
+            ])));
+            return;
+        }
+        setLayers((ls) => ls.filter((x) => !(l.variant === 'board' && overlaps(x))).map((x) => (x.id === l.id ? { ...l, variant: to, place: DEFAULT_LAYOUT[to] } : x)));
     }
 
     function addImage(kind: 'image' | 'gif', uri: string, aspect: number) {
@@ -1090,7 +1119,7 @@ function HandEditor() {
         if (l.kind === 'audio') return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...spanTools, del];
         const fade: ToolItem = { key: 'fade', label: names.fade, icon: 'fade', active: hasFade(l) };
         if (l.kind === 'text') return [{ key: 'edit-text', label: tr.common.edit, icon: 'pencil' }, { key: 'style-text', label: names.style, icon: 'palette' }, fade, ...spanTools, fwd, reset, del];
-        if (l.kind === 'runout') return [{ key: 'style-overlay', label: names.style, icon: 'palette' }, { key: 'variant', label: l.variant === 'strip' ? tr.hand.card : tr.hand.strip, icon: 'layers' }, fade, ...spanTools, fwd, reset, del];
+        if (l.kind === 'runout') return [{ key: 'style-overlay', label: names.style, icon: 'palette' }, { key: 'variant', label: tr.hand[nextStyle(l)], icon: 'layers' }, fade, ...spanTools, fwd, reset, del];
         return [fade, ...spanTools, fwd, reset, del];
     };
     const fixedTools: Record<string, ToolItem[]> = {
@@ -1124,7 +1153,7 @@ function HandEditor() {
         if (key === 'forward') return forward();
         if (key === 'delete' && sel) return remove(sel.id);
         if (key === 'reset' && sel && isVisual(sel)) return resetPlace(sel);
-        if (key === 'variant' && sel?.kind === 'runout') return patchLayer(sel.id, { variant: sel.variant === 'strip' ? 'card' : 'strip', place: DEFAULT_LAYOUT[sel.variant === 'strip' ? 'card' : 'strip'] } as Partial<RunoutLayer>);
+        if (key === 'variant' && sel?.kind === 'runout') return switchStyle(sel);
         if (key === 'delete-stamp') { edit((x) => ({ ...x, stamp: 'none' })); setSelected(null); return; }
         if (key === 'outro-off') { edit((x) => ({ ...x, outro: false })); setSelected(null); if (time > end) seek(end); return; }
         // Cards checks them against the clip's frames; a hand with no read (filled in by hand) keeps the drawer.
@@ -1616,7 +1645,7 @@ function HandPanel({
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
     slotView: (s: Slot) => React.ReactNode; onUnknown: (seat: number) => void;
-    onRunout: (variant: 'card' | 'strip') => void;
+    onRunout: (style: RunoutStyle) => void;
     onStamp: (k: StampKind) => void;
     soundVolume: number;
     volume: number; volumeLabel: string; onVolume: (v: number, live: boolean) => void; onSlide: (on: boolean) => void;
@@ -1666,6 +1695,7 @@ function HandPanel({
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roundRow}>
                         <RoundTool icon="layers" label={tr.hand.card} on={false} onPress={() => onRunout('card')} />
                         <RoundTool icon="minus" label={tr.hand.strip} on={false} onPress={() => onRunout('strip')} />
+                        <RoundTool icon="users" label={tr.hand.separate} on={false} onPress={() => onRunout('separate')} />
                     </ScrollView>
                     <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.overlayHint}</Text>
                 </View>

@@ -78,7 +78,7 @@ export function onTouchTap(e: React.PointerEvent<HTMLElement>, onTap: (ev: Point
     el.addEventListener('pointercancel', done);
 }
 
-const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · strip', stamp: 'Stamp', action: 'Action', image: 'Picture', audio: 'Sound' };
+const BAR_LABEL: Record<ReelLayer['kind'], string> = { text: 'Text', players: 'Players · plates', runout: 'Runout · board', stamp: 'Stamp', action: 'Action', image: 'Picture', audio: 'Sound' };
 
 export function Timeline({ player, doc, read, clip, total, clipUrl, mode, selected, group = [], soundLevel = 1, onSelect, onTiming, onSoundTrim, onClipSound, onBegin, onEnd, onSplit, onDuplicate, onDelete, onUndo, onRedo, canUndo, canRedo }: {
     player: Player;
@@ -151,7 +151,7 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     const heard = useMemo(() => new Set(presentSounds(live, soundLevel).filter((l) => l.kind === 'audio').map((l) => l.id)), [live, soundLevel]);
     const names = useMemo(() => (read ? seats(read, doc.players).map((s) => s.label) : []), [read, doc.players]);
     const barText = (l: ReelLayer) => (l.kind === 'action' ? actionLabel(l, names) : l.kind === 'text' || l.kind === 'stamp' ? l.text || BAR_LABEL[l.kind]
-        : l.kind === 'audio' ? `${l.sound?.auto ? 'Auto · ' : ''}${l.sound?.name ?? BAR_LABEL.audio}` : BAR_LABEL[l.kind]);
+        : l.kind === 'audio' ? `${l.sound?.auto ? 'Auto · ' : ''}${l.sound?.name ?? BAR_LABEL.audio}` : l.kind === 'runout' && l.variant === 'strip' ? 'Strip · board and hands' : BAR_LABEL[l.kind]);
 
     const markers = useMemo(() => streetStops(read, doc.endCard, clip), [read, doc.endCard, clip]);
 

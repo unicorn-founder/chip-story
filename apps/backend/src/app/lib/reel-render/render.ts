@@ -315,7 +315,9 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
         boxes = drawLayers(ctx, e, densityOf(o.draft.doc, o.profile.density), t, o.keep ?? null);
         if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(e), f);
     }
-    if (o.draft.doc.watermark) drawWatermark(ctx, f);
+    // A strip on screen carries the brand itself, as on the phone.
+    const stripOn = o.t < clip && !!o.draft.read && o.draft.doc.layers.some((l) => l.kind === 'runout' && l.variant === 'strip' && o.t >= l.from && o.t < l.until);
+    if (o.draft.doc.watermark && !stripOn) drawWatermark(ctx, f);
     if (o.safeArea && o.safeArea !== 'off') drawSafeArea(ctx, o.safeArea, boxes, f);
     ctx.restore();
     return boxes;
@@ -368,7 +370,7 @@ function restRect(ctx: Ctx | null, l: ReelLayer, e: Env): Rect | null {
     const art = pieceArt(l, kit);
     switch (l.kind) {
         case 'players': return draft.read ? (art ? kitPlatesRect(l, kit, draft.read) : playersRect(draft.read, l)) : null;
-        case 'runout': return draft.read ? (art ? kitRect(l, pieceAspect(kit, 'board', ASPECT.board), KIT_W.board, RUNOUT.cy) : runoutRect(l)) : null;
+        case 'runout': return draft.read ? (art ? kitRect(l, pieceAspect(kit, 'board', ASPECT.board), KIT_W.board, RUNOUT.cy) : l.variant === 'strip' ? stripRect(draft.read, l, draft.doc.watermark) : runoutRect(l)) : null;
         case 'text': {
             if (art) return kitRect(l, pieceAspect(kit, l.kitPart as BubbleKind, ASPECT.bubble), KIT_W.bubble, 0.42);
             if (!ctx) return null;
@@ -412,7 +414,10 @@ function paintLayer(ctx: Ctx, l: ReelLayer, e: Env, t: number): Rect | null {
     const { draft, look, f, still } = e;
     const art = pieceArt(l, e.kit);
     if (l.kind === 'players' && draft.read) return art ? drawKitPlates(ctx, l, e, t, art) : drawPlayers(ctx, draft.read, l, t, look, f, draft.doc.players);
-    if (l.kind === 'runout' && draft.read) return art ? drawKitBoard(ctx, l, e, t, art) : drawRunout(ctx, draft.read, l, t, look);
+    if (l.kind === 'runout' && draft.read) {
+        if (art) return drawKitBoard(ctx, l, e, t, art);
+        return l.variant === 'strip' ? drawStrip(ctx, draft.read, l, t, look, f, draft.doc.players, draft.doc.watermark) : drawRunout(ctx, draft.read, l, t, look);
+    }
     if (l.kind === 'text') return art ? drawBubble(ctx, l, l.text ?? '', e, t, art) : drawText(ctx, l, t, look, f, still);
     if (l.kind === 'stamp') return drawStamp(ctx, l, t, look, f, still);
     if (l.kind === 'action') {
@@ -500,6 +505,16 @@ function drawCard(ctx: Ctx, card: string | null, x: number, y: number, w: number
 
 // ── Player plates ─────────────────────────────────────────────────────
 
+/**
+ * The order the plates and the strip list the seats in, as the phone does
+ * (apps/mobile lib/hand/timeline.ts): opponents first, the filmer last.
+ * Indices into seats().
+ */
+function plateOrder(read: ReadResult, n: number): number[] {
+    const all = Array.from({ length: n }, (_, i) => i);
+    return read.hero ? [...all.slice(1), 0] : all;
+}
+
 // Below Instagram's header (the tallest top bar, 220 px) and its margin.
 const PLATE = { x: 138, w: 804, h: 148, gap: 18, top: 250, r: 30, cardW: 84, cardH: 116 };
 
@@ -539,8 +554,9 @@ function drawPlayers(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, look: 
 
     ctx.save();
     ctx.globalAlpha *= look.alpha;
-    list.forEach((seat, i) => {
-        const x = rect.x, y = rect.y + i * (PLATE.h + PLATE.gap);
+    plateOrder(read, list.length).forEach((i, row) => {
+        const seat = list[i];
+        const x = rect.x, y = rect.y + row * (PLATE.h + PLATE.gap);
         ctx.beginPath();
         ctx.roundRect(x, y, PLATE.w, PLATE.h, look.radius);
         ctx.fillStyle = look.plate;
@@ -629,6 +645,121 @@ function drawRunout(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, look: L
 function flipAt(read: ReadResult, i: number, card: string | null, t: number): number {
     const at = read.reveals[REVEAL_OF[i]]?.t;
     return card && at != null && t >= at ? easeOut((t - at) / 0.28) : 1;
+}
+
+// ── The strip ─────────────────────────────────────────────────────────
+//
+// The phone's runout strip (apps/mobile components/hand/reel-overlay.tsx Strip),
+// a runout layer with variant 'strip': the brand on top, then the board and each
+// hand with its equity on one row; a multiway pot puts the hands on a row under
+// the board. Laid out in the phone's canvas points, scaled by the layer's width,
+// so a strip looks the same in both apps. It sits where the phone's goes until
+// moved: across the safe area, on its lower edge.
+
+/** The strip in phone points: its width, its height with the brand, the brand line, and the multiway hands row. */
+const STRIP = { w: 340, h: 64, head: 19, handsRow: 28 };
+/**
+ * The phone's default strip (apps/mobile lib/hand/store.ts DEFAULT_LAYOUT.strip) as a width and a
+ * centre: across the phone's safe area and on its lower edge. Its numbers, not this app's safeFor,
+ * whose safe area differs a little, so a strip made here sits where one made there does.
+ */
+const STRIP_AT = { width: 0.7852, cx: 0.4259, cy: 0.6959 };
+
+function stripRect(read: ReadResult, l: Pick<ReelLayer, 'x' | 'y' | 'width'>, head: boolean): Rect {
+    const k = ((l.width ?? STRIP_AT.width) * W) / STRIP.w;
+    const w = STRIP.w * k, h = (STRIP.h - (head ? 0 : STRIP.head) + (plateCount(read) > 2 ? STRIP.handsRow : 0)) * k;
+    return { x: (l.x ?? STRIP_AT.cx) * W - w / 2, y: (l.y ?? STRIP_AT.cy) * H - h / 2, w, h };
+}
+
+/** The four-pointed sparkle the brand line starts with. */
+function sparkle(ctx: Ctx, cx: number, cy: number, r: number, color: string) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r);
+    ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+    ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+    ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+    ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+    ctx.fillStyle = color;
+    ctx.fill();
+}
+
+function drawStrip(ctx: Ctx, read: ReadResult, l: ReelLayer, t: number, look: Look, f: Fonts, names: string[] | undefined, head: boolean): Rect {
+    const rect = stripRect(read, l, head);
+    const k = rect.w / STRIP.w;
+    const list = seats(read, names);
+    const { street, pct, best } = equities(read, t, list.length);
+    const board = boardAt(read, street);
+    const multi = list.length > 2;
+    const card = { w: 16 * k, h: 22 * k, gap: 2 * k };
+    const handCards = 2 * card.w + card.gap;
+    ctx.save();
+    ctx.globalAlpha *= look.alpha;
+    ctx.beginPath();
+    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, Math.min(look.radius / 1.5, 16) * k);
+    ctx.fillStyle = look.plate;
+    ctx.fill();
+    ctx.lineWidth = k;
+    ctx.strokeStyle = look.text.startsWith('#') ? alpha(look.text, 0.12) : 'rgba(255, 255, 255, 0.12)';
+    ctx.stroke();
+
+    const left = rect.x + 9 * k, right = rect.x + rect.w - 9 * k;
+    let y = rect.y + 7 * k;
+    if (head) {
+        const cy = y + 6.5 * k;
+        sparkle(ctx, left + 5.5 * k, cy, 5.5 * k, look.accent);
+        ctx.font = font(600, 10.5 * k, f.sans);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = look.text;
+        ctx.fillText('PokerCreator.ai', left + 16.5 * k, cy);
+        y += STRIP.head * k;
+    }
+    const drawBoard = (x0: number, top: number) => board.forEach((c, i) => {
+        drawCard(ctx, c, x0 + i * (card.w + card.gap), top, card.w, card.h, f, { flip: flipAt(read, i, c, t), look });
+    });
+    if (multi) {
+        drawBoard(left, y);
+        y += card.h + 6 * k;
+    }
+
+    // Each hand: its cards, then its equity over its name; the row spreads them out like the phone's.
+    const rowH = 28 * k, cy = y + rowH / 2;
+    const label = (i: number) => {
+        ctx.font = font(400, 8.5 * k, f.sans);
+        return fit(ctx, list[i].label, 52 * k);
+    };
+    const cols = list.map((_, i) => {
+        ctx.font = font(500, 13 * k, f.mono);
+        const eq = ctx.measureText(pct[i] != null ? `${Math.round(pct[i]!)}%` : '—').width;
+        const nm = (ctx.font = font(400, 8.5 * k, f.sans), ctx.measureText(label(i)).width);
+        return Math.max(30 * k, eq, nm);
+    });
+    const order = plateOrder(read, list.length);
+    const widths = [...(multi ? [] : [5 * card.w + 4 * card.gap]), ...order.map((i) => handCards + 5 * k + cols[i])];
+    const gap = widths.length > 1 ? (right - left - widths.reduce((a, b) => a + b, 0)) / (widths.length - 1) : 0;
+    let x = left;
+    if (!multi) {
+        drawBoard(x, cy - card.h / 2);
+        x += widths[0] + gap;
+    }
+    plateOrder(read, list.length).forEach((i) => {
+        const seat = list[i], p = pct[i];
+        ctx.save();
+        if (p === 0) ctx.globalAlpha *= 0.4;
+        seat.cards.slice(0, 2).forEach((c, j) => drawCard(ctx, c, x + j * (card.w + card.gap), cy - card.h / 2, card.w, card.h, f, { look }));
+        const tx = x + handCards + 5 * k;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = font(500, 13 * k, f.mono);
+        ctx.fillStyle = p != null && p === best && best > 0 ? look.win : look.text;
+        ctx.fillText(p != null ? `${Math.round(p)}%` : '—', tx, cy + 1 * k);
+        ctx.fillStyle = look.muted;
+        ctx.fillText((ctx.font = font(400, 8.5 * k, f.sans), label(i)), tx, cy + 11 * k);
+        ctx.restore();
+        x += cols[i] + handCards + 5 * k + gap;
+    });
+    ctx.restore();
+    return rect;
 }
 
 // ── Text ──────────────────────────────────────────────────────────────
@@ -1107,8 +1238,9 @@ function drawKitPlates(ctx: Ctx, l: ReelLayer, e: Env, t: number, art: HTMLImage
     const ink = inkOf(kit);
     ctx.save();
     ctx.globalAlpha *= kitFade(l, t, e.still);
-    list.forEach((seat, i) => {
-        const r = { x: rect.x, y: rect.y + i * (h1 + gap), w: rect.w, h: h1 };
+    plateOrder(read, list.length).forEach((i, row) => {
+        const seat = list[i];
+        const r = { x: rect.x, y: rect.y + row * (h1 + gap), w: rect.w, h: h1 };
         const p = pct[i];
         ctx.save();
         if (street === 'river' && p === 0) ctx.globalAlpha *= 0.55;

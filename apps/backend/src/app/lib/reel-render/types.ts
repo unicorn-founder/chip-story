@@ -79,7 +79,12 @@ export interface ReelLayer {
     seat?: number;
     move?: ActionMove;
     amount?: string;
-    /** Image layers: the picture's URL, its width as a fraction of the frame's, and its height ÷ width. */
+    /**
+     * Runout layers: 'strip' is the phone's runout strip, the board and each hand with its
+     * equity on one row (render.ts drawStrip); unset is the board alone, the hands on the plates.
+     */
+    variant?: 'strip';
+    /** Image layers: the picture's URL, its width as a fraction of the frame's (a strip's too), and its height ÷ width. */
     src?: string;
     width?: number;
     aspect?: number;

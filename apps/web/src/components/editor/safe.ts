@@ -48,7 +48,7 @@ export function safeIssues(draft: RenderDraft, ids: ZonePlatform[] = ALL_ZONE_PL
 
 export function layerName(l: ReelLayer): string {
     if (l.kind === 'players') return 'The player plates';
-    if (l.kind === 'runout') return 'The runout';
+    if (l.kind === 'runout') return l.variant === 'strip' ? 'The strip' : 'The runout';
     if (l.kind === 'stamp') return `The ${l.text ?? 'stamp'} stamp`;
     if (l.kind === 'action') return `The ${l.move === 'all-in' ? 'all-in' : l.move ?? 'bet'} action`;
     if (l.kind === 'image') return l.kitPart === 'sticker' ? 'The sticker' : 'The picture';

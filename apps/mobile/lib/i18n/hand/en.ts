@@ -27,9 +27,10 @@ export const en = {
     seatN: (n: number) => `Seat ${n}`,
     /** A button that moves on: "Next: card 2". */
     next: (what: string) => `Next: ${what}`,
-    /** A runout overlay's two layouts. */
+    /** A runout overlay's layouts: the card, the strip, and separate (the players' plates at the top, the board at the bottom). */
     card: 'Card',
     strip: 'Strip',
+    separate: 'Separate',
 
     pick: {
         title: 'Which hand?',

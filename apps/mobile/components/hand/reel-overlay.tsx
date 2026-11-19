@@ -4,8 +4,10 @@
 // Instagram", 67:3038): the layers showing at one moment, bottom first — text,
 // photos and GIFs, and runout overlays, each either the full card (one row per
 // player with hole cards, stack, the action chip and equity, then the board,
-// the street and the pot) or a one-row strip (board · both hands with equity)
-// like the reels players already post.
+// the street and the pot), a one-row strip (board · both hands with equity)
+// like the reels players already post, or separate: the players' plates (a
+// players layer) and the board alone, drawn as the web studio draws them so a
+// reel looks the same in both apps.
 //
 // Every colour, font and visible part comes from the reel's style
 // (lib/hand/style.ts), so presets and a user's saved styles render the same
@@ -29,14 +31,14 @@ import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type Te
 import { font } from '@/constants/design';
 import { DarkTheme } from '@/hooks/use-theme';
 import { Icon } from '@/components/cs/icon';
-import { PlayingCard } from '@/components/hand/playing-card';
+import { CARD_SIZES, PlayingCard, type CardSize } from '@/components/hand/playing-card';
 import { Equity, shown } from '@/components/hand/equity-text';
 import { KitBoard, KitBubble, KitPlates } from '@/components/hand/kit-overlay';
 import { TEXT_FAMILY } from '@/components/editor/stickers';
 import { formatChips } from '@/lib/hand/hand';
 import { animatedState, type OverlayRow, type OverlayState } from '@/lib/hand/timeline';
 import type { EquityAnim } from '@/lib/hand/motion';
-import { MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
+import { BOX, MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { KIT_W, type Kit } from '@/lib/hand/kits';
 import { actionLabel, poker } from '@/lib/i18n/poker';
@@ -44,7 +46,11 @@ import { actionLabel, poker } from '@/lib/i18n/poker';
 export const CANVAS_W = 360;
 export const CANVAS_H = 640;
 /** Box widths before scaling; the editor's handles use the same numbers. */
-export const PART_W = { hook: 312, card: 332, strip: 340, badge: 240, board: KIT_W.board, players: KIT_W.plate, bubble: KIT_W.bubble } as const;
+export const PART_W = {
+    hook: 312, card: 332, strip: 340, badge: 240, board: KIT_W.board, players: KIT_W.plate, bubble: KIT_W.bubble,
+    /** The separate style's plates and board, without a kit. */
+    plates: BOX.plates, runout: BOX.board,
+} as const;
 /** onMeasure reports a runout layer's stamp as the layer's id with this after it. */
 export const STAMP_PART = '#stamp';
 
@@ -170,10 +176,25 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                     if (!st) return null;
                     const mode = counting?.mode ?? 'none';
                     if (l.kind === 'players') {
-                        if (!kit) return null;
+                        if (!kit) {
+                            return (
+                                <View key={l.id} style={[placed(l.place, PART_W.plates), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
+                                    <View style={turned(l.place)}><Plates state={st} mode={mode} tk={tk} /></View>
+                                </View>
+                            );
+                        }
                         return (
                             <View key={l.id} style={[placed(l.place, PART_W.players), { opacity: fade(l) }]} onLayout={measure(l.id, false)}>
                                 <View style={turned(l.place)}><KitPlates kit={kit} state={st} mode={mode} /></View>
+                            </View>
+                        );
+                    }
+                    if (l.variant === 'board' && !kit && !l.kitPart) {
+                        return (
+                            <View key={l.id} style={[placed(l.place, PART_W.runout), { opacity: tk.o.alpha * fade(l) }]} onLayout={measure(l.id, false)}>
+                                <View style={turned(l.place)}>
+                                    <Board state={st} stampText={stamp} tk={tk} stamp={reelStyle.stamp} onStamp={measure(`${l.id}${STAMP_PART}`, true)} />
+                                </View>
                             </View>
                         );
                     }
@@ -199,8 +220,58 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                         </View>
                     );
                 })}
+                {/* The card, the strip and a kit's board carry the brand; without one showing it goes where the web puts it. */}
+                {watermark && !layers.some((l) => l.kind === 'runout' && !(l.variant === 'board' && !kit && !l.kitPart))
+                    ? <Text style={styles.watermark}>PokerCreator.ai</Text> : null}
             </View>
         </DarkTheme>
+    );
+}
+
+/**
+ * The separate style's plates (apps/web lib/reel/render.ts drawPlayers, at a
+ * third of its size): one per seat, stacked — the cards, the name, the equity
+ * on the right in the win colour for the leader. On the river the winner's
+ * plate is ringed in that colour; until then the filmer's in the accent.
+ */
+function Plates({ state, mode, tk }: { state: OverlayState; mode: EquityAnim; tk: Tokens }) {
+    const best = Math.max(...state.rows.map((r) => shown(r, mode)));
+    const radius = Math.min(tk.o.radius, 14);
+    return (
+        <View style={{ gap: BOX.plateGap }}>
+            {state.rows.map((r) => {
+                const lead = r.equity !== null && shown(r, mode) === best && best > 0;
+                const won = state.street === 'river' && lead;
+                const ring = won ? { borderColor: tk.o.win, borderWidth: 1.7 } : r.me ? { borderColor: tk.o.accent, borderWidth: 1.5 } : null;
+                return (
+                    <View key={r.seat} style={[styles.plate, { backgroundColor: tk.bg, borderRadius: radius }, ring, r.folded && { opacity: 0.45 }]}>
+                        <View style={{ flexDirection: 'row', gap: 10 / 3 }}>
+                            {r.cards.map((code, i) => <Slot key={i} code={r.hidden ? null : code} back={r.hidden} tk={tk} size="sm" />)}
+                        </View>
+                        <Text style={[styles.plateName, { color: tk.o.text }]} numberOfLines={1}>{r.name}</Text>
+                        {r.equity !== null ? (
+                            <View style={state.street === 'river' && !lead ? { opacity: 0.45 } : null}>
+                                <Equity value={r.equity} change={r.change} mode={mode} style={styles.plateEquity} color={lead ? tk.o.win : tk.o.text} lineH={22} />
+                            </View>
+                        ) : null}
+                    </View>
+                );
+            })}
+        </View>
+    );
+}
+
+/** The separate style's board (apps/web lib/reel/render.ts drawRunout, at a third of its size): five cards in a row, the stamp on its corner. */
+function Board({ state, stampText, tk, stamp, onStamp }: {
+    state: OverlayState; stampText: string | null; tk: Tokens; stamp: ReelStyle['stamp']; onStamp?: (e: LayoutChangeEvent) => void;
+}) {
+    return (
+        <View>
+            {stampText ? <Stamp text={stampText} stamp={stamp} style={{ top: -26, right: 8 }} onLayout={onStamp} /> : null}
+            <View style={[styles.boardBox, { backgroundColor: tk.bg, borderRadius: Math.min(tk.o.radius, 14) }]}>
+                {state.board.map((code, i) => <Slot key={i} code={i < state.boardShown ? code : null} tk={tk} size="m" />)}
+            </View>
+        </View>
     );
 }
 
@@ -391,10 +462,13 @@ function PlayerRow({ row, leader, tk, mode }: { row: OverlayRow; leader: boolean
     );
 }
 
-function Slot({ code, back = false, small = false, tk }: { code: string | null; back?: boolean; small?: boolean; tk: Tokens }) {
-    if (code) return <PlayingCard code={code} size={small ? 'xs' : 's'} />;
+/** A card, or its empty slot: dashed until dealt, filled for a hidden hand. `size` beats `small` (xs) and the default (s). */
+function Slot({ code, back = false, small = false, size, tk }: { code: string | null; back?: boolean; small?: boolean; size?: CardSize; tk: Tokens }) {
+    const s = size ?? (small ? 'xs' : 's');
+    if (code) return <PlayingCard code={code} size={s} />;
+    const box = size ? { width: CARD_SIZES[s].w, height: CARD_SIZES[s].h, borderRadius: CARD_SIZES[s].r, borderWidth: 1, borderStyle: 'dashed' as const } : null;
     return (
-        <View style={[small ? styles.stripSlot : styles.slot, { borderColor: tk.slot },
+        <View style={[small && !size ? styles.stripSlot : styles.slot, box, { borderColor: tk.slot },
             back ? { backgroundColor: tk.slotFill, borderStyle: 'solid' } : null]} />
     );
 }
@@ -429,6 +503,14 @@ const styles = StyleSheet.create({
     stripEquity: { fontFamily: font.monoMedium, fontSize: 13, letterSpacing: -0.3 },
     stripName: { fontFamily: font.sans, fontSize: 8.5, maxWidth: 52 },
     stripSlot: { width: 16, height: 22, borderRadius: 3, borderWidth: 1 },
+    plate: { flexDirection: 'row', alignItems: 'center', height: BOX.plateH, paddingLeft: 6, paddingRight: 10, borderWidth: 0 },
+    plateName: { flex: 1, marginLeft: 28 / 3, fontFamily: font.sansSemiBold, fontSize: 44 / 3 },
+    plateEquity: { fontFamily: font.monoMedium, fontSize: 18, letterSpacing: -0.5, textAlign: 'right' },
+    boardBox: { flexDirection: 'row', alignSelf: 'flex-start', gap: 5.5, padding: 8 },
+    watermark: {
+        position: 'absolute', right: 16, top: 0.845 * CANVAS_H - 10, fontFamily: font.sansSemiBold, fontSize: 10, color: 'rgba(255,255,255,0.88)',
+        textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 3.5,
+    },
     badge: { flexDirection: 'row', alignItems: 'center', gap: 9, maxWidth: PART_W.badge },
     badgeHandle: { fontFamily: font.display, fontSize: 19, color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
     badgeLine: { fontFamily: font.monoMedium, fontSize: 9, letterSpacing: 0.6, color: '#F5C542', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
