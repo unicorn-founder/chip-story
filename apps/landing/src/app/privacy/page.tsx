@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: 18 November 2026</p>
+          }}>Last updated: 19 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -327,7 +327,8 @@ export default function Page() {
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>At a public address.</strong>{" "}
-                Chip stack photos, the frames sampled from a clip to read the hand, the photos, GIFs and sounds you add to a reel, your
+                Chip stack photos, the frames sampled from a clip to read the hand, the still from each clip that shows as the reel&apos;s
+                preview in both apps, the photos, GIFs and sounds you add to a reel, your
                 profile picture, and your end card&apos;s pictures, art and music. Each address contains a long
                 random part and is not listed anywhere, but anyone who has the address can open the file. Only
                 add pictures and sounds you are happy for others to see.

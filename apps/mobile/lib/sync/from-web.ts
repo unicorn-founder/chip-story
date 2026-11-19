@@ -8,7 +8,7 @@
 // (apps/web lib/reel/from-mobile.ts, the mirror of this file).
 //
 // The editors don't draw the same parts, so the reel is laid out again: the
-// web's plates and board are the phone's runout card, its stamp and action
+// web's plates and board are the phone's runout strip, its stamp and action
 // layers are the draft's stamp and actions. To keep round trips from wearing
 // a reel down, each layer made here carries `peer` (the web layer it came from
 // and its fingerprint as made): the web gets its own layer back when this one
@@ -22,6 +22,7 @@ import {
     DEFAULT_LAYOUT, applyResult, newDraft, styleOf,
     type HandDraft, type HandPlayer, type ReelLayer, type RunoutResult, type StampKind,
 } from '@/lib/hand/store';
+import { STRIP_HANDS_ROW } from '@/lib/hand/autoedit';
 import type { Action, ActionType, Street } from '@/lib/hand/hand';
 import { STUDIO_BASE_URL } from '@/services/config';
 
@@ -38,7 +39,7 @@ interface WebLayer {
 }
 interface WebDoc {
     v?: number; hookId?: string | null; layers?: WebLayer[]; endCard?: boolean; watermark?: boolean; featureOk?: boolean; players?: string[];
-    style?: HandDraft['style']; kitId?: string | null; density?: number; sounds?: number; clipVolume?: number; loudness?: number[];
+    style?: HandDraft['style']; kitId?: string | null; density?: number; sounds?: number; clipVolume?: number; loudness?: number[]; poster?: string;
     /** The phone draft this reel was made from on the web (apps/web from-mobile.ts PhoneBase). */
     phone?: { draft: Partial<HandDraft>; layers: ReelLayer[]; aside: ReelLayer[]; sigs: { stamp: string; actions: string } };
 }
@@ -144,17 +145,24 @@ function convertLayer(l: WebLayer, d: HandDraft): ReelLayer | null {
     }
 }
 
-/** The web's plates and board (not a kit's) as the phone's runout: the card when both show, else the strip. */
-function runoutOf(layers: WebLayer[]): { layer: ReelLayer; ids: string[] } | null {
+/**
+ * The web's plates and board (not a kit's) as the phone's runout: the strip, which
+ * shows the hands and the board together, as auto edit lays a reel out here. It
+ * sits where the web's board does, else on the safe area's lower edge, raised by
+ * the second row of hands a multiway strip has.
+ */
+function runoutOf(layers: WebLayer[], seats: number): { layer: ReelLayer; ids: string[] } | null {
     const board = layers.find((l) => l.kind === 'runout' && !l.kitPart);
     const plates = layers.find((l) => l.kind === 'players' && !l.kitPart);
     if (!board && !plates) return null;
     const lead = board ?? plates!;
-    const ids = [board, plates].filter((l): l is WebLayer => !!l).map((l) => l.id);
-    const span = { from: Math.min(...[board, plates].filter(Boolean).map((l) => l!.from)), to: Math.max(...[board, plates].filter(Boolean).map((l) => l!.until)) };
-    if (plates) return { layer: { id: lead.id, kind: 'runout', variant: 'card', place: DEFAULT_LAYOUT.card, ...span, ...(lead.priority != null ? { priority: lead.priority } : {}) }, ids };
-    const place = board!.y != null ? topLeft(0.5, board!.y, W.strip, H.strip, DEFAULT_LAYOUT.strip.scale) : DEFAULT_LAYOUT.strip;
-    return { layer: { id: lead.id, kind: 'runout', variant: 'strip', place: { ...place, x: DEFAULT_LAYOUT.strip.x }, ...span }, ids };
+    const both = [board, plates].filter((l): l is WebLayer => !!l);
+    const span = { from: Math.min(...both.map((l) => l.from)), to: Math.max(...both.map((l) => l.until)) };
+    const base = DEFAULT_LAYOUT.strip;
+    const place = board?.y != null
+        ? { ...topLeft(0.5, board.y, W.strip, H.strip, base.scale), x: base.x }
+        : seats > 2 ? { ...base, y: base.y - (STRIP_HANDS_ROW * base.scale) / CH } : base;
+    return { layer: { id: lead.id, kind: 'runout', variant: 'strip', place, ...span, ...(lead.priority != null ? { priority: lead.priority } : {}) }, ids: both.map((l) => l.id) };
 }
 
 // ── The draft ─────────────────────────────────────────────────────────
@@ -244,7 +252,7 @@ export function webToPhone(row: WebRow, local: HandDraft | null, clipFile: strin
         }
     }
     const rest = webLayers.filter((w) => !done.has(w.id) && w.kind !== 'stamp' && w.kind !== 'action');
-    const runout = runoutOf(rest);
+    const runout = runoutOf(rest, players.length);
     if (runout) layers.push(withPeer(runout.layer, runout.ids[0], runout.ids.slice(1)));
     const aside: WebLayer[] = [];
     for (const w of rest) {
@@ -300,7 +308,8 @@ export function webToPhone(row: WebRow, local: HandDraft | null, clipFile: strin
         soundVolume: doc.clipVolume ?? d.soundVolume,
         loudness: doc.loudness ?? d.loudness,
         autoEdited: true,
-        clip: { ...d.clip, uri: clipFile, duration, thumbUri: local?.clip.thumbUri, upload: row.clip_path ? { state: 'done', attempts: 0 } : local?.clip.upload },
+        poster: doc.poster ?? local?.poster,
+        clip: { ...d.clip, uri: clipFile, duration, thumbUri: local?.clip.thumbUri ?? doc.poster, upload: row.clip_path ? { state: 'done', attempts: 0 } : local?.clip.upload },
         frames: local?.frames ?? null,
         read: { step: row.status === 'failed' ? 'error' : 'done', result: read ?? undefined },
         remoteClip: row.clip_path ?? undefined,

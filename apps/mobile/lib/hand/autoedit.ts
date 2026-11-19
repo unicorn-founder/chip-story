@@ -50,7 +50,7 @@ const HOOK_Y = 0.37;
 /** How far the stamp reaches above the strip it sits on, canvas points before scaling (with its tilt). */
 const STAMP_ABOVE = 28;
 /** The strip's extra height when the hands get their own row (three or more players): an xs card row and the gap above it. */
-const STRIP_HANDS_ROW = 28;
+export const STRIP_HANDS_ROW = 28;
 const HOOK_MAX = 4;
 const HOOK_MIN = 1.5;
 

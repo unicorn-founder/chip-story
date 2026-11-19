@@ -261,6 +261,41 @@ async function uploadMosaic(sb: SupabaseClient, uid: string, id: string, blob: B
     return sb.storage.from('chip-photos').getPublicUrl(path).data.publicUrl;
 }
 
+/** The poster's width: a still for both apps' lists, sharp at a card's size on a 2× screen. */
+const POSTER_W = 480;
+
+/**
+ * A still from the middle of the clip into chip-photos, beside the pictures the
+ * phone puts on a reel: the reel's preview in the library and on the phone
+ * (ReelDoc.poster). Null when it can't be made; the reel works without one.
+ */
+async function makePoster(sb: SupabaseClient, uid: string, id: string, src: string): Promise<string | null> {
+    const canvas = document.createElement('canvas');
+    let video: HTMLVideoElement | null = null;
+    try {
+        video = await openVideo(src);
+        await seek(video, Math.max(0.001, (video.duration || 0) / 2));
+        const w = video.videoWidth || 9, h = video.videoHeight || 16;
+        canvas.width = Math.min(POSTER_W, w);
+        canvas.height = Math.round((canvas.width * h) / w);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.8));
+        if (!blob) return null;
+        const path = `reels/${uid}/${id}-poster-${Date.now()}.jpg`;
+        const { error } = await sb.storage.from('chip-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) return null;
+        return sb.storage.from('chip-photos').getPublicUrl(path).data.publicUrl;
+    } catch {
+        return null;
+    } finally {
+        if (video) closeVideo(video);
+        canvas.width = 0;
+        canvas.height = 0;
+    }
+}
+
 // ---- Rows ----------------------------------------------------------------------
 
 async function update(id: string, fields: Record<string, unknown>) {
@@ -300,6 +335,8 @@ interface DraftCtx {
     title: string;
     duration: number;
     template?: TemplateHook | null;
+    /** The clip's still (makePoster), written into the doc with the read. */
+    poster?: string | null;
 }
 
 const running = new Set<string>();
@@ -331,7 +368,8 @@ function stripPhase(ev: Record<string, unknown>): ReadResult {
 async function finish(draft: DraftCtx, read: ReadResult): Promise<ReadOutcome> {
     const unsure = unsureCount(read);
     const status = unsure > 0 ? 'needs_check' : 'ready';
-    const doc = withHook(firstDoc(read, draft.duration), read, draft.template);
+    const first = withHook(firstDoc(read, draft.duration), read, draft.template);
+    const doc = draft.poster ? { ...first, poster: draft.poster } : first;
     await update(draft.id, { status, read, read_error: null, doc, captions: captionsFor({ read, doc, title: draft.title }) });
     return { draftId: draft.id, status, unsure };
 }
@@ -441,7 +479,8 @@ export async function readClip(file: File, opts: {
             return await fail(draft, e instanceof Error ? e.message : 'We couldn’t read frames from that clip.');
         }
         emit({ step: 'sending' });
-        const url = await uploadMosaic(sb, uid, id, built.blob);
+        const [url, poster] = await Promise.all([uploadMosaic(sb, uid, id, built.blob), makePoster(sb, uid, id, src)]);
+        draft.poster = poster;
         return await readMosaic(draft, { url, fps: built.fps, frameCount: built.frameCount }, (step) => emit({ step }));
     } finally {
         opts.signal.removeEventListener('abort', stop);
@@ -473,7 +512,8 @@ export async function rereadDraft(id: string, opts: { onProgress: (p: ReadProgre
         return fail(draft, e instanceof Error ? e.message : 'We couldn’t read frames from that clip.');
     }
     emit({ step: 'sending' });
-    const url = await uploadMosaic(sb, uid, id, built.blob);
+    const [url, poster] = await Promise.all([uploadMosaic(sb, uid, id, built.blob), makePoster(sb, uid, id, signed.signedUrl)]);
+    draft.poster = poster;
     return readMosaic(draft, { url, fps: built.fps, frameCount: built.frameCount }, (step) => emit({ step }));
 }
 

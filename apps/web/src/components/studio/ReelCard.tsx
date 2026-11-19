@@ -1,10 +1,10 @@
 // src/components/studio/ReelCard.tsx
 //
-// Figma Web/Reel card (222:86). Reels have no thumbnails, so the card draws
-// one: the reel's dark 9:16 frame with its hook, the board and the filmer's
-// hand from the read, the clip's length, and under it the title and where the
-// reel stands. Server-safe: the Studio home renders it as it is; the library
-// adds its hover actions and selection on top.
+// Figma Web/Reel card (222:86). The card draws the reel: its 9:16 frame (a
+// still of the clip when the reel has one, ReelDoc.poster, else dark) with its
+// hook, the board and the filmer's hand from the read, the clip's length, and
+// under it the title and where the reel stands. Server-safe: the Studio home
+// renders it as it is; the library adds its hover actions and selection on top.
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -72,6 +72,8 @@ export function ReelCard({ reel, meta, href, actions, corner, selected }: {
 
     const preview = (
         <div className={styles.preview} data-selected={selected || undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a public Storage still, already card-sized */}
+            {reel.doc.poster ? <img className={styles.poster} src={reel.doc.poster} alt="" loading="lazy" decoding="async" /> : null}
             <span className={styles.duration}>{clock(reel.clipDuration)}</span>
             <div className={styles.middle}>
                 {working ? (

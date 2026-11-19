@@ -139,6 +139,12 @@ export interface ReelDoc {
     loudness?: number[];
     /** Made from a phone draft (lib/reel/from-mobile.ts): what only the phone has, kept for the way back. */
     phone?: PhoneBase;
+    /**
+     * A still of the clip in chip-photos (a public URL): the reel's preview in the
+     * library and on the phone. Made when the clip is uploaded (lib/reel/read-pipeline.ts),
+     * or by the phone for a reel read there.
+     */
+    poster?: string;
 }
 
 export type ReelStatus = 'uploading' | 'reading' | 'needs_check' | 'ready' | 'failed';

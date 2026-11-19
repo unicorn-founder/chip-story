@@ -359,6 +359,12 @@ export interface HandDraft {
      */
     remoteClip?: string;
     /**
+     * A still of the clip in chip-photos (a public URL), for the reel's preview in
+     * both apps' lists: the web makes one when it uploads, this phone when it first
+     * pushes a draft it read (lib/sync/reels.ts).
+     */
+    poster?: string;
+    /**
      * A reel made in the web studio, listed here as it is there. The phone
      * can't edit it yet; its export can be watched (lib/sync/reels.ts).
      */
@@ -493,12 +499,18 @@ export function setHandDraft(next: HandDraft | null) {
     if (next) edited(next.id);
 }
 
-/** Immutable update of a draft: `id`'s, or the current one. */
+/**
+ * Immutable update of a draft: `id`'s, or the current one. An update that
+ * returns the draft unchanged (the editor's "only if not yet" checks) is no
+ * edit: it isn't saved, and sync doesn't push it.
+ */
 export function updateHandDraft(fn: (d: HandDraft) => HandDraft, id?: string) {
     const target = id ?? currentId;
     const d = target ? drafts[target] : null;
     if (!d) return;
-    drafts[d.id] = { ...fn(d), updatedAt: Date.now() };
+    const next = fn(d);
+    if (next === d) return;
+    drafts[d.id] = { ...next, updatedAt: Date.now() };
     save(d.id);
     emit();
     edited(d.id);

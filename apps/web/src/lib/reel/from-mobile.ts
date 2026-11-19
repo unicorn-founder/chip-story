@@ -9,9 +9,10 @@
 // becomes 'web-1', and the phone turns it back (apps/mobile lib/sync/from-web.ts).
 //
 // The two editors don't draw the same parts, so a reel is laid out again, not
-// copied: the phone's runout card is the web's plates and board, its stamp and
-// actions are the web's stamp and action layers, its handle badge is the web
-// profile's. To keep round trips from wearing a reel down:
+// copied: the phone's runout card or strip (both show the hands and the board)
+// is the web's plates and board, its stamp and actions are the web's stamp and
+// action layers, its handle badge is the web profile's. To keep round trips
+// from wearing a reel down:
 //
 //   - Each layer made here carries `peer`: the id of the phone layer it came
 //     from and a fingerprint of the layer as made (layerSig). Going back, a
@@ -61,6 +62,7 @@ export interface PhoneDraft {
     sounds?: number;
     soundVolume?: number;
     loudness?: number[];
+    poster?: string;
     clip?: { duration?: number };
     /** The web reel this draft was made from on the phone, kept for the way back (WebBase). */
     webBase?: unknown;
@@ -159,8 +161,9 @@ function convertLayer(l: PhoneLayer): ReelLayer[] {
         }
         case 'runout':
             if (l.variant === 'board') return [{ id: l.id, kind: 'runout', ...span, ...centre(p, PHONE_W.board, PHONE_H.board), width: r4((PHONE_W.board * p.scale) / CW), kitPart: 'board' }];
-            if (l.variant === 'strip') return [{ id: l.id, kind: 'runout', ...span, y: centre(p, PHONE_W.strip, PHONE_H.strip).y }];
-            // The card shows the hands and the board together: the web's plates and board, where the web puts them.
+            // The strip and the card show the hands and the board together: the web's plates (where the web
+            // puts them) and board (the strip's where it was).
+            if (l.variant === 'strip') return [{ id: `${l.id}~players`, kind: 'players', ...span }, { id: l.id, kind: 'runout', ...span, y: centre(p, PHONE_W.strip, PHONE_H.strip).y }];
             return [{ id: `${l.id}~players`, kind: 'players', ...span }, { id: l.id, kind: 'runout', ...span }];
         case 'players':
             return [{ id: l.id, kind: 'players', ...span, ...centre(p, PHONE_W.players, PHONE_H.players), width: r4((PHONE_W.players * p.scale) / CW), kitPart: 'nameplate' }];
@@ -302,6 +305,7 @@ export function phoneToWeb(doc: PhoneDraft, rawRead: Partial<ReadResult> | null,
             sounds: doc.sounds,
             clipVolume: doc.soundVolume,
             loudness: doc.loudness,
+            ...(doc.poster ? { poster: doc.poster } : {}),
             phone,
         },
     };
