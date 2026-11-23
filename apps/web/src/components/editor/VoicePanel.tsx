@@ -112,8 +112,12 @@ function Record({ demo, disabled, again, onKept, onCancel }: {
         setProblem(null);
         setTake(null);
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-            const r = new MediaRecorder(stream);
+            // The voice as it is: a browser's call processing (echo cancellation, noise
+            // suppression, automatic gain) smooths a voice in ways a clone copies, and
+            // makes it sound synthetic. Kept lossless enough to clone from.
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+            const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t));
+            const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 192_000 });
             const chunks: Blob[] = [];
             r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
             r.onstop = async () => {
@@ -164,6 +168,7 @@ function Record({ demo, disabled, again, onKept, onCancel }: {
             <span className="body-s">
                 {again ? 'Record the lines again; the new recording replaces the old one.' : 'Make voice-overs in your own voice. Read these lines aloud once, in a quiet room, in one take (about 20 seconds).'}
                 {' '}<b>Act each mood out</b>: your voice-overs can only sound as hyped, gutted or annoyed as you do here.
+                {' '}Use your computer’s or phone’s own microphone (or a USB mic), not AirPods or a headset, about a hand’s width away.
             </span>
             <ol className={styles.voiceLines}>
                 {VOICE_LINES.map((l, i) => (
