@@ -98,6 +98,16 @@ export interface ReplayLook {
     allin: string;
     /** The card backs' colour. */
     cardBack: string;
+    /** Drawn with Nano Banana (Table tool → Draw your own) or taken from a style kit: public image URLs. */
+    feltImage?: string;
+    roomImage?: string;
+    backImage?: string;
+}
+
+/** Every picture a replay draws, for an export to load first (render.ts picturesFor). */
+export function replayPictures(d: ReplayDoc): string[] {
+    const l = d.look ?? {};
+    return [l.feltImage, l.roomImage, l.backImage].filter((x): x is string => !!x);
 }
 
 export const DEFAULT_LOOK: ReplayLook = {
@@ -864,6 +874,20 @@ function geometry(h: ReplayHand, mode: ReplayDoc['mode']): Geo {
 
 type Ctx = CanvasRenderingContext2D;
 type Fonts = { sans: string; mono: string };
+/** The renderer's picture cache: a loaded image for a URL, or null until it is in. */
+export type Pictures = (src: string) => CanvasImageSource | null;
+/** The drawn card back for this frame (set at the top of drawReplay). */
+let backArt: CanvasImageSource | null = null;
+
+/** The image cover-cropped into the box. */
+function cover(ctx: Ctx, im: CanvasImageSource, x: number, y: number, w: number, h: number) {
+    const iw = (im as HTMLImageElement).naturalWidth || (im as { width: number }).width;
+    const ih = (im as HTMLImageElement).naturalHeight || (im as { height: number }).height;
+    if (!iw || !ih) return;
+    const s = Math.max(w / iw, h / ih);
+    const sw = w / s, sh = h / s;
+    ctx.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+}
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const easeOut = (x: number) => 1 - (1 - clamp01(x)) ** 3;
@@ -900,20 +924,28 @@ function snapAt(tl: Timeline, t: number): Snap {
 const SUIT_GLYPH: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' };
 
 /** Paints the table at second `t` over the whole 1080×1920 frame (the caller's transform already scaled). */
-export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts): void {
+export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: Pictures = () => null): void {
     const h = doc.hand;
     const look = lookOf(doc);
+    backArt = look.backImage ? img(look.backImage) : null;
     const tl = timelineOf(doc);
     const g = geometry(h, doc.mode);
     const k = g.k;
     const W = 1080, H = 1920;
 
-    // Room.
-    const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, look.bg);
-    bg.addColorStop(1, look.bgEdge);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    // Room: a drawn one, darkened enough for the plates and texts, or the gradient.
+    const room = look.roomImage ? img(look.roomImage) : null;
+    if (room) {
+        cover(ctx, room, 0, 0, W, H);
+        ctx.fillStyle = 'rgba(6,6,12,0.38)';
+        ctx.fillRect(0, 0, W, H);
+    } else {
+        const bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, look.bg);
+        bg.addColorStop(1, look.bgEdge);
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+    }
     const cx = g.rail.x + g.rail.w / 2, cy = g.rail.y + g.rail.h / 2;
     ctx.save();
     ctx.translate(cx, cy);
@@ -944,13 +976,26 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts): void 
     ctx.save();
     rr(ctx, fx, fy, fw, fh, fw / 2);
     ctx.clip();
-    ctx.translate(cx, cy - fh * 0.06);
-    ctx.scale(1, fh / fw);
-    const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, fw * 0.62);
-    fg.addColorStop(0, look.felt);
-    fg.addColorStop(1, look.feltEdge);
-    ctx.fillStyle = fg;
-    ctx.fillRect(-fw, -fw, fw * 2, fw * 2);
+    const cloth = look.feltImage ? img(look.feltImage) : null;
+    if (cloth) {
+        // A drawn felt, with a light vignette so it still reads as a table.
+        cover(ctx, cloth, fx, fy, fw, fh);
+        ctx.translate(cx, cy - fh * 0.06);
+        ctx.scale(1, fh / fw);
+        const vg = ctx.createRadialGradient(0, 0, fw * 0.25, 0, 0, fw * 0.62);
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, 'rgba(0,0,0,0.35)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(-fw, -fw, fw * 2, fw * 2);
+    } else {
+        ctx.translate(cx, cy - fh * 0.06);
+        ctx.scale(1, fh / fw);
+        const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, fw * 0.62);
+        fg.addColorStop(0, look.felt);
+        fg.addColorStop(1, look.feltEdge);
+        ctx.fillStyle = fg;
+        ctx.fillRect(-fw, -fw, fw * 2, fw * 2);
+    }
     ctx.restore();
     // A soft shadow where the felt meets the rail.
     ctx.save();
@@ -1277,6 +1322,13 @@ function cardBack(ctx: Ctx, x: number, y: number, w: number, h: number, look: Re
     ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
     rr(ctx, x - w / 2, y - h / 2, w, h, w * 0.12); ctx.fillStyle = '#FFFFFF'; ctx.fill();
     ctx.restore();
+    if (backArt) {
+        ctx.save();
+        rr(ctx, x - w / 2, y - h / 2, w, h, w * 0.12); ctx.clip();
+        cover(ctx, backArt, x - w / 2, y - h / 2, w, h);
+        ctx.restore();
+        return;
+    }
     const i = w * 0.09;
     rr(ctx, x - w / 2 + i, y - h / 2 + i, w - i * 2, h - i * 2, w * 0.07);
     ctx.fillStyle = look.cardBack; ctx.fill();

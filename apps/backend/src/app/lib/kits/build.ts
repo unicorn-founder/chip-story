@@ -176,8 +176,20 @@ export async function drawSticker(job: Job, brief: Brief, pieces: KitPieces, des
  * its frame. Stored with the user's kit
  * pieces, under chat/.
  */
-export async function drawChatImage(userId: string, description: string, look: 'sticker' | 'picture' | 'background'): Promise<{ image: KitPiece; cost: number }> {
+/** The table replay's own pieces (apps/web lib/reel/replay.ts): a felt to tile, a card back, a room behind the table. */
+const TABLE_ART: Record<'felt' | 'cardback' | 'room', { aspect: string; prompt: (d: string) => string }> = {
+    felt: { aspect: '1:1', prompt: (d) => `A seamless, top-down poker table felt texture: ${d}. Flat and evenly lit, the cloth fills the whole frame edge to edge, a subtle pattern at most. No table edge, no cards, no chips, no people, no text or letters.` },
+    cardback: { aspect: '2:3', prompt: (d) => `The back of a playing card: ${d}. Flat, straight-on, symmetrical, a thin white border around the design, the card filling the frame. No text, no letters, no numbers, no existing brand or character.` },
+    room: { aspect: '9:16', prompt: (d) => `An atmospheric backdrop behind a poker table, seen softly out of focus: ${d}. Dark and moody enough for white text on top, light falling towards the middle. No table, no people, no cards, no text or letters.` },
+};
+
+export async function drawChatImage(userId: string, description: string, look: 'sticker' | 'picture' | 'background' | 'felt' | 'cardback' | 'room'): Promise<{ image: KitPiece; cost: number }> {
     const job = { kitId: 'chat', userId };
+    if (look === 'felt' || look === 'cardback' || look === 'room') {
+        const art = TABLE_ART[look];
+        const { png, cost } = await drawImage(art.prompt(description), art.aspect);
+        return { image: await piece(job, `table-${look}`, await decode(png)), cost };
+    }
     if (look === 'background') {
         const { png, cost } = await drawImage(endCardArtPrompt(description), '9:16');
         return { image: await piece(job, 'end-card', await decode(png)), cost };

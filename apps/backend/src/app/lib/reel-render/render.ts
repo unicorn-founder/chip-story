@@ -60,7 +60,7 @@ import { FRAME_H, FRAME_W, coverage, safeFor, zonesOf, type Rect } from './platf
 import { normalizeStyle, type HookFont, type ReelStyle } from './style';
 import { densityOf, presentLayers, shownScale } from './density';
 import { ASPECT, KIT_W, PLATE_GAP, pieceAspect, platesHeight, type BubbleKind } from './kit-layout';
-import { REPLAY_BADGE_TOP, drawReplay, replayLength } from './replay';
+import { REPLAY_BADGE_TOP, drawReplay, replayLength, replayPictures } from './replay';
 
 export { FRAME_H, FRAME_W };
 
@@ -312,7 +312,7 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
             const v = cardDesign(o.draft.doc, o.profile).bg.video;
             if (v) clipOn(ctx, v.uri);
         }
-        if (o.draft.doc.replay) drawReplay(ctx, o.draft.doc.replay, t, f);
+        if (o.draft.doc.replay) drawReplay(ctx, o.draft.doc.replay, t, f, picture);
         else drawClip(ctx, o.video ?? null);
         const e = envOf(o.draft, o.profile, f, !!o.still);
         boxes = drawLayers(ctx, e, densityOf(o.draft.doc, o.profile.density), t, o.keep ?? null);
@@ -1074,7 +1074,8 @@ export function picturesFor(doc: ReelDoc, profile?: RenderProfile): string[] {
     const card = profile && doc.endCard ? cardPictures(profile, cardDesign(doc, profile)) : [];
     const kit = kitOf(doc, profile);
     const art = kit ? kitPictures(doc, kit) : [];
-    return [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...art, ...card])];
+    const table = doc.replay ? replayPictures(doc.replay) : [];
+    return [...new Set([...doc.layers.flatMap((l) => (l.kind === 'image' && l.src ? [l.src] : [])), ...art, ...card, ...table])];
 }
 
 /**

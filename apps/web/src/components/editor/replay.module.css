@@ -74,3 +74,17 @@
 .playBtn svg { width: 12px; height: 12px; }
 .playBtn:disabled { opacity: 0.4; cursor: default; }
 .soundRow input[type='range'] { width: 100%; }
+.drawRow { display: flex; flex-direction: column; gap: 8px; margin-top: -6px; }
+.drawBtn {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+    border: 1.5px dashed var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.drawBtn svg { width: 14px; height: 14px; }
+.drawForm { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--accent-soft); }
+.drawForm .input { height: 36px; font-size: 13px; }
+.drawn { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 10px; border: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+.drawn img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; }
+.kitBacks { display: flex; gap: 8px; flex-wrap: wrap; }
+.kitBack { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 11px; color: var(--text-2); }
+.kitBack[aria-pressed='true'] { border-color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent-soft); }
+.kitBack img { width: 40px; height: 58px; object-fit: cover; border-radius: 4px; }

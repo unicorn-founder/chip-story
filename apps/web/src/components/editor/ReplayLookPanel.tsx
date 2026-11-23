@@ -9,11 +9,16 @@
 // seat's name (a named seat shows its initials); and the sound and volume of
 // each moment of the hand. Each change is one edit on the undo stack.
 //
-// Drawing your own pieces with Nano Banana (the style-kit flow) comes on top
-// of this; this panel is the picking and colouring.
+// Draw your own: the felt, the room and the card backs can be drawn from a
+// few words with Nano Banana (backend hand/image, the same drawing the chat's
+// stickers and the style kits use, one drawing each), and a style kit the
+// player already made can lend the table its card back.
 
 import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { useToast } from '@/components/ui/client';
+import { callBackend } from '@/lib/backend';
+import type { Kit } from '@/lib/data/profile';
 import { SOUND_EFFECTS, soundEffect } from '@/lib/reel/end-card';
 import { CUE_KINDS, lookOf, seatName, type CueKind, type ReplayDoc, type ReplayLook } from '@/lib/reel/replay';
 import editor from './editor.module.css';
@@ -36,7 +41,7 @@ function darker(hex: string, f = 0.55): string {
     return `#${c((v >> 16) & 255)}${c((v >> 8) & 255)}${c(v & 255)}`;
 }
 
-export function ReplayLookPanel({ replay, tab: initialTab = 'table', onChange }: { replay: ReplayDoc; tab?: LookTab; onChange: (next: ReplayDoc) => void }) {
+export function ReplayLookPanel({ replay, tab: initialTab = 'table', kits = [], demo = false, onChange }: { replay: ReplayDoc; tab?: LookTab; kits?: Kit[]; demo?: boolean; onChange: (next: ReplayDoc) => void }) {
     const [tab, setTab] = useState<LookTab>(initialTab);
     const look = lookOf(replay);
     const setLook = (patch: Partial<ReplayLook>) => onChange({ ...replay, look: { ...replay.look, ...patch } });
@@ -56,9 +61,11 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', onChange }:
 
             {tab === 'table' ? (
                 <>
-                    <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : darker(c) }); }} />
+                    <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : darker(c), feltImage: undefined }); }} />
+                    <DrawRow what="felt" placeholder="Deep red silk with a faint gold dragon" current={look.feltImage} demo={demo} onDrawn={(url) => setLook({ feltImage: url })} onClear={() => setLook({ feltImage: undefined })} />
                     <Swatches title="Rail" value={look.rail} options={RAILS} onPick={(c) => setLook({ rail: c })} />
-                    <Swatches title="Room" value={look.bg} options={ROOMS.map(([n, c]) => [n, c])} onPick={(c) => { const r = ROOMS.find((x) => x[1] === c); setLook({ bg: c, bgEdge: r ? r[2] : darker(c, 1.4) }); }} />
+                    <Swatches title="Room" value={look.bg} options={ROOMS.map(([n, c]) => [n, c])} onPick={(c) => { const r = ROOMS.find((x) => x[1] === c); setLook({ bg: c, bgEdge: r ? r[2] : darker(c, 1.4), roomImage: undefined }); }} />
+                    <DrawRow what="room" placeholder="A neon-lit Macau high roller room" current={look.roomImage} demo={demo} onDrawn={(url) => setLook({ roomImage: url })} onClear={() => setLook({ roomImage: undefined })} />
                     <section className={editor.section}>
                         <h3 className={editor.sectionTitle}>Name plates</h3>
                         <div className="seg" role="group" aria-label="Name plates">
@@ -97,7 +104,22 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', onChange }:
                             ))}
                         </div>
                     </section>
-                    <Swatches title="Card backs" value={look.cardBack} options={BACKS} onPick={(c) => setLook({ cardBack: c })} />
+                    <Swatches title="Card backs" value={look.cardBack} options={BACKS} onPick={(c) => setLook({ cardBack: c, backImage: undefined })} />
+                    <DrawRow what="cardback" placeholder="My dog in a poker visor, holo foil" current={look.backImage} demo={demo} onDrawn={(url) => setLook({ backImage: url })} onClear={() => setLook({ backImage: undefined })} />
+                    {kits.some((k) => k.status === 'ready' && k.pieces.cardBack) ? (
+                        <section className={editor.section}>
+                            <h3 className={editor.sectionTitle}>From your styles</h3>
+                            <div className={styles.kitBacks}>
+                                {kits.filter((k) => k.status === 'ready' && k.pieces.cardBack).map((k) => (
+                                    <button key={k.id} type="button" className={styles.kitBack} aria-pressed={look.backImage === k.pieces.cardBack} onClick={() => setLook({ backImage: k.pieces.cardBack })}>
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img src={k.pieces.cardBack} alt="" />
+                                        <span>{k.name}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                    ) : null}
                 </>
             ) : null}
 
@@ -186,5 +208,55 @@ function SoundsTab({ replay, onChange }: { replay: ReplayDoc; onChange: (next: R
             })}
             <span className={styles.reply}>Your own sounds and drawn sound packs come with Draw your own.</span>
         </section>
+    );
+}
+
+const DRAW_LABEL: Record<'felt' | 'room' | 'cardback', string> = { felt: 'Draw a felt', room: 'Draw a room', cardback: 'Draw a card back' };
+
+/** Draw your own: a few words, Nano Banana draws the piece (one drawing), and the table wears it. */
+function DrawRow({ what, placeholder, current, demo, onDrawn, onClear }: {
+    what: 'felt' | 'room' | 'cardback'; placeholder: string; current?: string; demo: boolean; onDrawn: (url: string) => void; onClear: () => void;
+}) {
+    const toast = useToast();
+    const [open, setOpen] = useState(false);
+    const [text, setText] = useState('');
+    const [busy, setBusy] = useState(false);
+    const draw = async () => {
+        if (demo) { toast({ kind: 'error', message: 'Demo mode doesn’t draw. Sign in to draw your own.' }); return; }
+        setBusy(true);
+        try {
+            const res = await callBackend<{ url: string }>('hand/image', { description: text.trim(), look: what });
+            onDrawn(res.url);
+            setOpen(false);
+        } catch (e) {
+            toast({ kind: 'error', message: e instanceof Error ? e.message : 'Drawing it failed. Try once more.' });
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <div className={styles.drawRow}>
+            {current ? (
+                <div className={styles.drawn}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={current} alt="" />
+                    <span className="grow">Your {what === 'cardback' ? 'card back' : what}</span>
+                    <button type="button" className={styles.change} onClick={() => setOpen(true)}>Redraw</button>
+                    <button type="button" className={styles.change} onClick={onClear}>Remove</button>
+                </div>
+            ) : !open ? (
+                <button type="button" className={styles.drawBtn} onClick={() => setOpen(true)}><Icon name="sparkles" />{DRAW_LABEL[what]}</button>
+            ) : null}
+            {open ? (
+                <form className={styles.drawForm} onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3 && !busy) void draw(); }}>
+                    <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} maxLength={200} autoFocus aria-label={DRAW_LABEL[what]} />
+                    <div className="row gap-6">
+                        <button type="submit" className="btn btn-primary btn-s" disabled={busy || text.trim().length < 3}><Icon name="sparkles" />{busy ? 'Drawing… about 15 s' : 'Draw it'}</button>
+                        <button type="button" className="btn btn-ghost btn-s" onClick={() => setOpen(false)}>Cancel</button>
+                    </div>
+                    <span className={styles.reply}>Uses one drawing. We don’t copy existing characters, logos or card designs.</span>
+                </form>
+            ) : null}
+        </div>
     );
 }

@@ -560,7 +560,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
         left = <ReplayPanel replay={doc.replay} demo={demo} onChange={setReplay} />;
     } else if ((tool === 'style' || tool === 'players') && doc.replay) {
         // A replay's look and seats live on the table itself: the Table tool, opened on the matching tab.
-        left = <ReplayLookPanel key={tool} replay={doc.replay} tab={tool === 'players' ? 'players' : 'table'} onChange={setReplay} />;
+        left = <ReplayLookPanel key={tool} replay={doc.replay} tab={tool === 'players' ? 'players' : 'table'} kits={kits} demo={demo} onChange={setReplay} />;
     } else if (tool === 'hand') {
         if (mode === 'reading') left = <ReadingPanel status={status} startedAt={draft.updatedAt} note={note} onNote={setNote} />;
         else if (mode === 'failed') left = <TellHand duration={clip} readError={readError} note={note} onDone={startFromRead} />;
