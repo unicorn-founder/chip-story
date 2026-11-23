@@ -24,6 +24,7 @@
 // trims — so the timeline can still be scrolled through its bars. The ruler
 // stays on top and scrubs.
 
+import { drawReplay, timelineOf, type ReplayDoc } from '@/lib/reel/replay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { actionLabel, clockTenths, seats } from '@/lib/reel/hand';
@@ -55,9 +56,12 @@ function pack(layers: ReelLayer[]): ReelLayer[][] {
 }
 
 /** Where Back and On in the transport stop: the start, each street the read found, the end card. */
-export function streetStops(read: ReadResult | null, endCard: boolean, clip: number): { t: number; label: string }[] {
+export function streetStops(read: ReadResult | null, endCard: boolean, clip: number, replay?: ReplayDoc): { t: number; label: string }[] {
     const out: { t: number; label: string }[] = [];
-    if (read) {
+    if (replay) {
+        // A table replay's streets start where its own timeline says.
+        for (const st of timelineOf(replay).streets) out.push({ t: Math.round(st.t * 10) / 10, label: st.street === 'preflop' ? 'Preflop' : st.street });
+    } else if (read) {
         if (read.startStreet === 'preflop') out.push({ t: 0, label: 'Preflop' });
         for (const st of ['flop', 'turn', 'river'] as const) { const r = read.reveals[st]; if (r) out.push({ t: r.t, label: st }); }
     }
@@ -153,7 +157,7 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
     const barText = (l: ReelLayer) => (l.kind === 'action' ? actionLabel(l, names) : l.kind === 'text' || l.kind === 'stamp' ? l.text || BAR_LABEL[l.kind]
         : l.kind === 'audio' ? `${l.sound?.auto ? 'Auto · ' : ''}${l.sound?.name ?? BAR_LABEL.audio}` : l.kind === 'runout' && l.variant === 'strip' ? 'Strip · board and hands' : BAR_LABEL[l.kind]);
 
-    const markers = useMemo(() => streetStops(read, doc.endCard, clip), [read, doc.endCard, clip]);
+    const markers = useMemo(() => streetStops(read, doc.endCard, clip, doc.replay), [read, doc.endCard, clip, doc.replay]);
 
     const stops = useMemo(() => [...new Set([0, ...markers.map((m) => m.t)])].sort((a, b) => a - b), [markers]);
     const prevStop = () => player.seek(stopBefore(stops, player.t));
@@ -274,8 +278,8 @@ export function Timeline({ player, doc, read, clip, total, clipUrl, mode, select
                         {markers.map((m) => <span key={`${m.label}-${m.t}`} className={`num ${styles.marker}`} data-end={m.label === 'End card' || undefined} style={{ left: x(m.t) }}>{m.label.toUpperCase()}</span>)}
                     </div>
                     <div className={styles.tlRow} style={{ height: ROW.clip + 6 }}>
-                        <span className={styles.tlLabel}>Clip</span>
-                        <Filmstrip src={clipUrl} clip={clip} pps={pps} left={x(0)} />
+                        <span className={styles.tlLabel}>{doc.replay ? 'Table' : 'Clip'}</span>
+                        <Filmstrip src={clipUrl} replay={doc.replay} clip={clip} pps={pps} left={x(0)} />
                         {doc.endCard ? (
                             <button type="button" data-bar className={styles.endBlock} style={{ left: x(clip) + 2, width: Math.max(20, (total - clip) * pps - 2) }} onClick={() => player.seek(clip + 0.5)}>
                                 <Icon name="user" />End card
@@ -334,20 +338,38 @@ function Transport({ player, total, onPrev, onNext }: { player: Player; total: n
 }
 
 /** The clip as a strip of stills, one every tile's width at this zoom. */
-function Filmstrip({ src, clip, pps, left }: { src: string | null; clip: number; pps: number; left: number }) {
+function Filmstrip({ src, replay, clip, pps, left }: { src: string | null; replay?: ReplayDoc; clip: number; pps: number; left: number }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [stills, setStills] = useState<Still[]>([]);
     const width = Math.max(1, Math.round(clip * pps));
 
+    // A replay has no clip: its stills are the table itself, drawn small (in the browser only).
+    const drawn = useMemo<Still[] | null>(() => {
+        if (!replay || typeof document === 'undefined') return null;
+        const n = Math.max(12, Math.min(48, Math.ceil(clip)));
+        const got: Still[] = [];
+        for (let i = 0; i < n; i++) {
+            const t = ((i + 0.5) / n) * clip;
+            const cv = document.createElement('canvas');
+            cv.width = 72; cv.height = 128;
+            const ctx = cv.getContext('2d');
+            if (!ctx) continue;
+            ctx.setTransform(72 / 1080, 0, 0, 128 / 1920, 0, 0);
+            drawReplay(ctx, replay, t, { sans: 'system-ui, sans-serif', mono: 'ui-monospace, monospace' });
+            got.push({ t, canvas: cv });
+        }
+        return got;
+    }, [replay, clip]);
+
     useEffect(() => {
-        if (!src) return;
+        if (!src || replay) return;
         let cancelled = false;
         const n = Math.max(12, Math.min(48, Math.ceil(clip)));
         const times = Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * clip);
         const got: Still[] = [];
         grabStills(src, times, 64, 88, (s) => { got.push(s); setStills([...got]); }, () => cancelled).catch(() => { /* the strip stays a gradient */ });
         return () => { cancelled = true; };
-    }, [src, clip]);
+    }, [src, clip, replay]);
 
     useEffect(() => {
         const c = canvas.current;
@@ -361,13 +383,14 @@ function Filmstrip({ src, clip, pps, left }: { src: string | null; clip: number;
         const tile = 32;
         for (let i = 0; i * tile < width; i++) {
             const t = ((i + 0.5) * tile) / pps;
-            const near = stills.length ? stills.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)) : null;
+            const pool = drawn ?? stills;
+            const near = pool.length ? pool.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)) : null;
             if (near) drawCover(ctx, near.canvas, near.canvas.width, near.canvas.height, i * tile, 0, tile, h);
             else drawPlaceholder(ctx, i * tile, 0, tile, h, (i % 3) / 3);
             ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
             ctx.fillRect(i * tile + tile - 1, 0, 1, h);
         }
-    }, [stills, width, pps]);
+    }, [stills, drawn, width, pps]);
 
     return <canvas ref={canvas} className={styles.filmstrip} style={{ left, width, height: ROW.clip }} aria-hidden />;
 }

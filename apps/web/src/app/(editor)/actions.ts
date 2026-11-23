@@ -17,6 +17,7 @@ import { getReel, signedUrl } from '@/lib/data/reels';
 import { isDemo } from '@/lib/demo';
 import type { ReadResult, ReelDoc, ReelDraft, ReelStatus } from '@/lib/reel/types';
 import type { Platform } from '@/components/ui/primitives';
+import { replayLength } from '@/lib/reel/replay';
 
 export type Saved = { ok: true; at: string } | { ok: false; error: string };
 
@@ -72,6 +73,8 @@ export async function saveReel(id: string, patch: { title?: string; doc?: ReelDo
     if (patch.doc !== undefined) {
         if (!validDoc(patch.doc)) return { ok: false, error: 'That reel doesn’t look right.' };
         fields.doc = patch.doc;
+        // A table replay's length follows its hand: keep the row's in step for the library.
+        if (patch.doc.replay) fields.clip_duration_s = Math.round(replayLength(patch.doc.replay) * 100) / 100;
     }
     if (patch.read !== undefined) fields.read = patch.read;
     if (patch.status !== undefined) {

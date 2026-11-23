@@ -88,6 +88,14 @@
 }
 .formats { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-left: 8px; }
 
+/* "Tell the hand": the card's second source. */
+.source { align-self: flex-start; }
+.source button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.source svg { width: 14px; height: 14px; }
+.source .badge { font-size: 9px; padding: 1px 6px; }
+.tellZone { border-style: solid; border-color: var(--border); justify-content: flex-start; gap: 14px; }
+.tellText { min-height: 104px; font-size: 15px; }
+
 /* ---- Compact and phone ------------------------------------------------------------
  * Below 900 the floating panel spans the width and sits above the tab bar; the
  * drop zone tightens up, and on a phone its tile moves above the words. Phones

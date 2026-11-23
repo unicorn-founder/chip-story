@@ -56,6 +56,7 @@ import { FRAME_H, FRAME_W, coverage, safeFor, zonesOf, type Rect } from './platf
 import { normalizeStyle, type HookFont, type ReelStyle } from './style';
 import { densityOf, presentLayers, shownScale } from './density';
 import { ASPECT, KIT_W, PLATE_GAP, pieceAspect, platesHeight, type BubbleKind } from './kit-layout';
+import { REPLAY_BADGE_TOP, drawReplay, replayLength } from './replay';
 
 export { FRAME_H, FRAME_W };
 
@@ -123,8 +124,9 @@ type Ctx = CanvasRenderingContext2D;
 
 // ── Lengths ───────────────────────────────────────────────────────────
 
-/** The clip's length: the draft's, else the video's, else 20 s. */
-export function clipLength(draft: Pick<ReelDraft, 'clipDuration'>, video?: HTMLVideoElement | null): number {
+/** The clip's length: a table replay's own, else the draft's, else the video's, else 20 s. */
+export function clipLength(draft: Pick<ReelDraft, 'clipDuration'> & { doc?: Pick<ReelDoc, 'replay'> }, video?: HTMLVideoElement | null): number {
+    if (draft.doc?.replay) return replayLength(draft.doc.replay);
     if (draft.clipDuration && draft.clipDuration > 0) return draft.clipDuration;
     if (video && Number.isFinite(video.duration) && video.duration > 0) return video.duration;
     return 20;
@@ -306,7 +308,8 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
             const v = cardDesign(o.draft.doc, o.profile).bg.video;
             if (v) clipOn(ctx, v.uri);
         }
-        drawClip(ctx, o.video ?? null);
+        if (o.draft.doc.replay) drawReplay(ctx, o.draft.doc.replay, t, f);
+        else drawClip(ctx, o.video ?? null);
         const e = envOf(o.draft, o.profile, f, !!o.still);
         boxes = drawLayers(ctx, e, densityOf(o.draft.doc, o.profile.density), t, o.keep ?? null);
         if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(e), f);
@@ -528,6 +531,7 @@ function playersRect(read: ReadResult, l: Pick<ReelLayer, 'x' | 'y'>): Rect {
 /** Where the badge goes: under the plates (in their default place; a kit's, where its layout put them). */
 function badgeTop(e: Env): number {
     const { read, doc } = e.draft;
+    if (doc.replay) return REPLAY_BADGE_TOP;
     const kitPlates = read ? doc.layers.find((l) => l.kind === 'players' && pieceArt(l, e.kit)) : undefined;
     const r = kitPlates && read ? kitPlatesRect(kitPlates, e.kit, read) : read ? playersRect(read, {}) : { y: PLATE.top, h: 2 * PLATE.h + PLATE.gap };
     return r.y + r.h + 26;

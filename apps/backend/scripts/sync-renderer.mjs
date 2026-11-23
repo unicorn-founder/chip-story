@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const FROM = join(here, '../../web/src/lib/reel');
 const TO = join(here, '../src/app/lib/reel-render');
-const FILES = ['render.ts', 'end-card.ts', 'hand.ts', 'platforms.ts', 'types.ts', 'style.ts', 'kit.ts', 'density.ts', 'kit-layout.ts', 'autosound.ts', 'from-mobile.ts'];
+const FILES = ['render.ts', 'end-card.ts', 'hand.ts', 'platforms.ts', 'types.ts', 'style.ts', 'kit.ts', 'density.ts', 'kit-layout.ts', 'autosound.ts', 'from-mobile.ts', 'replay.ts'];
 const check = process.argv.includes('--check');
 
 const header = (f) => `// GENERATED from apps/web/src/lib/reel/${f} by apps/backend/scripts/sync-renderer.mjs.\n// Edit the web file and run \`npm run sync:renderer\`; changes here are overwritten.\n/* eslint-disable */\n\n`;

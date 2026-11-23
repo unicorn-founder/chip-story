@@ -9,6 +9,7 @@ import type { Platform } from '@/components/ui/primitives';
 import type { EndCardDesign } from './end-card';
 import type { Peer, PhoneBase } from './from-mobile';
 import type { ReelStyle } from './style';
+import type { ReplayDoc } from './replay';
 
 /** Backend card code: rank then suit letter, "As", "Td", "9c". */
 export type CardCode = string;
@@ -150,6 +151,12 @@ export interface ReelDoc {
      * or by the phone for a reel read there.
      */
     poster?: string;
+    /**
+     * A table replay (lib/reel/replay.ts): the hand as the player told it, drawn
+     * as a table instead of a clip. The reel then has no clip; its length is the
+     * replay's, and render.ts draws the table where the video would be.
+     */
+    replay?: ReplayDoc;
 }
 
 export type ReelStatus = 'uploading' | 'reading' | 'needs_check' | 'ready' | 'failed';

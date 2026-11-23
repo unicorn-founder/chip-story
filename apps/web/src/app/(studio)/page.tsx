@@ -21,6 +21,7 @@ import { Banner } from '@/components/ui/primitives';
 import { LocalTime } from '@/components/LocalTime';
 import { StackChart } from '@/components/StackChart';
 import { DropZone } from '@/components/studio/DropZone';
+import { isDemo } from '@/lib/demo';
 import { Greeting } from '@/components/studio/Greeting';
 import { QueueRow, type QueueItem } from '@/components/studio/QueueRow';
 import { ReelCard, ago, reelMeta } from '@/components/studio/ReelCard';
@@ -94,7 +95,7 @@ export default async function StudioHome({ searchParams }: PageProps<'/'>) {
 
             <div className={styles.row}>
                 {/* /?upload=1: Welcome's "Drop your first hand clip" opens the picker here. */}
-                <DropZone autoOpen={upload === '1'} />
+                <DropZone autoOpen={upload === '1'} demo={isDemo()} />
                 {live ? <LiveCard event={live} reels={reels} recaps={recaps} /> : <NoTournament />}
             </div>
 

@@ -11,6 +11,8 @@ import type { EventWithSnapshots } from './events';
 import type { ReadResult, ReelDraft } from './reel/types';
 import type { EndCardDesign } from './reel/end-card';
 import { firstDoc, captionsFor } from './reel/hand';
+import { newReplay, replayReelDoc } from './reel/replay-doc';
+import { replayLength, type ToldHand } from './reel/replay';
 
 export function isDemo(): boolean {
     return process.env.NODE_ENV === 'development' && process.env.WEB_DEMO === '1';
@@ -74,7 +76,22 @@ function reel(id: string, title: string, hours: number, extra: Partial<ReelDraft
     return { ...r, captions: Object.keys(r.captions).length ? r.captions : captionsFor(r) };
 }
 
+/** The example hand "Tell the hand" reads in demo mode, as the backend reads it. */
+export const DEMO_TOLD: ToldHand = {
+    text: 'Tournament hand: HJ opens at 15bb effective and I call 66 in the BB. Flop A72 rainbow, I check, HJ bets 3/4 pot, I call. Turn J, I check, HJ jams and I call. River is Q.',
+    game: 'tournament', tableSize: null, blinds: { sb: null, bb: null, ante: null }, effectiveBb: 15,
+    hero: { position: 'BB', cards: '66', stackBb: null },
+    villains: [{ position: 'HJ', name: null, stackBb: null, cards: null }],
+    preflop: [{ who: 'HJ', move: 'raise' }, { who: 'hero', move: 'call' }],
+    flop: { cards: 'A72', texture: 'rainbow', actions: [{ who: 'hero', move: 'check' }, { who: 'HJ', move: 'bet', size: { kind: 'pot', value: 0.75 } }, { who: 'hero', move: 'call' }] },
+    turn: { card: 'J', actions: [{ who: 'hero', move: 'check' }, { who: 'HJ', move: 'allin' }, { who: 'hero', move: 'call' }] },
+    river: { card: 'Q', actions: [] },
+};
+export const DEMO_REPLAY_ID = 'demo-replay';
+const demoReplay = newReplay(DEMO_TOLD);
+
 export const DEMO_REELS: ReelDraft[] = [
+    reel(DEMO_REPLAY_ID, '66 in the BB', 0.02, { read: null, clipDuration: replayLength(demoReplay), clipWidth: null, clipHeight: null, eventId: null, doc: replayReelDoc(demoReplay) }),
     reel('demo-1', 'AK vs QQ on the bubble', 1, { exportPath: 'demo/demo-1.mp4', exportedAt: hoursAgo(1), posts: { tiktok: { status: 'sent', at: hoursAgo(1) }, youtube: { status: 'posted', at: hoursAgo(1) } } }),
     reel('demo-2', 'Hero call, Day 2', 2),
     reel('demo-3', 'WSOP Circuit Day 1 recap', 20, { exportPath: 'demo/demo-3.mp4', exportedAt: hoursAgo(20) }),

@@ -65,6 +65,9 @@ import { ToolRail, type Tool } from './ToolRail';
 import { HandPanel, type CardTarget } from './HandPanel';
 import { ReadingPanel } from './ReadingPanel';
 import { TellHand } from './TellHand';
+import { ReplayPanel } from './ReplayPanel';
+import { withReplay } from '@/lib/reel/replay-doc';
+import type { ReplayDoc } from '@/lib/reel/replay';
 import { AutoPanel, EndCardPanel, OverlayPanel, SafePanel, StampPanel, TextPanel } from './ToolPanels';
 import { AudioPanel } from './AudioPanel';
 import { StylePanel } from './StylePanel';
@@ -160,7 +163,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const unsureCards = useMemo(() => (read ? unsure(read) : []), [read]);
     const mode: 'reading' | 'failed' | 'edit' = status === 'uploading' || status === 'reading' ? 'reading' : status === 'failed' && !read ? 'failed' : 'edit';
     const effStatus: ReelStatus = status === 'needs_check' && read && unsureCards.length === 0 ? 'ready' : status;
-    const clip = clipLength({ clipDuration });
+    const clip = clipLength({ clipDuration, doc });
     const total = reelLength({ doc }, clip, profile);
     // Free reels always carry the watermark: drawn here as the backend's export will have it.
     const renderDraft = useMemo(() => ({ doc: pro || doc.watermark ? doc : { ...doc, watermark: true }, read, clipDuration: clip }), [doc, read, clip, pro]);
@@ -381,6 +384,8 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
 
     // ── Edits ─────────────────────────────────────────────────────
     const setDoc = useCallback((fn: (d: ReelDoc) => ReelDoc) => setReel((s) => ({ ...s, doc: fn(s.doc) })), [setReel]);
+    /** A table replay changed (an assumption, the text read again): its sounds and the layers that ran to its end follow. */
+    const setReplay = useCallback((next: ReplayDoc) => setDoc((d) => withReplay(d, next)), [setDoc]);
 
     const updateLayer = useCallback((id: string, patch: Partial<ReelLayer>) => {
         setDoc((d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
@@ -550,7 +555,9 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
 
     const editable = mode === 'edit';
     let left;
-    if (tool === 'hand') {
+    if (tool === 'hand' && doc.replay) {
+        left = <ReplayPanel replay={doc.replay} demo={demo} onChange={setReplay} />;
+    } else if (tool === 'hand') {
         if (mode === 'reading') left = <ReadingPanel status={status} startedAt={draft.updatedAt} note={note} onNote={setNote} />;
         else if (mode === 'failed') left = <TellHand duration={clip} readError={readError} note={note} onDone={startFromRead} />;
         else left = <HandPanel read={read!} names={doc.players} status={effStatus} unsure={unsureCards} player={player} onPick={setPicker} onConfirm={(t, c) => setCard(t, c)} />;
@@ -591,7 +598,7 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     // The right column is Ask; what's selected gets its top half (on a phone, the Layer tab).
     const inspecting = !!selectedLayer || group.length > 1;
     const inspectLabel = group.length > 1 ? `${group.length} layers` : selectedLayer ? (selectedLayer.id === doc.hookId ? 'Hook' : layerName(selectedLayer)) : '';
-    const stops = [...new Set([0, ...streetStops(read, doc.endCard, clip).map((m) => m.t)])].sort((a, b) => a - b);
+    const stops = [...new Set([0, ...streetStops(read, doc.endCard, clip, doc.replay).map((m) => m.t)])].sort((a, b) => a - b);
     /** A layer picked from the Layer tab's list: selected, and the playhead moved to where it shows. */
     const pickLayer = (id: string) => {
         const l = doc.layers.find((x) => x.id === id);
