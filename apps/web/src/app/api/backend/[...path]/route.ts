@@ -27,7 +27,9 @@ export const maxDuration = 300;
 
 // hand/replay reads a told hand for a table replay, hand/coach reviews it: both
 // meter as Ask messages on the backend and count no studio event of their own.
-const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/replay', 'hand/coach', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage']);
+// voice keeps or deletes the creator's own voice; voice/speak makes a voice-over in it (a drawing), voice/captions
+// times a voice-over's words and voice/script writes one from the hand (each an Ask message).
+const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/replay', 'hand/coach', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage', 'voice', 'voice/speak', 'voice/captions', 'voice/script']);
 
 function trackCall(route: string, result: CallResult, request: Request) {
     switch (route) {
@@ -37,6 +39,7 @@ function trackCall(route: string, result: CallResult, request: Request) {
         case 'brand/chat': return trackServer('Ask Sent', { result, where: 'end card' }, request);
         case 'hand/image': return trackServer('Drawing Made', { result, kind: 'picture' }, request);
         case 'hand/animate': return trackServer('Drawing Made', { result, kind: 'animation' }, request);
+        case 'voice/speak': return trackServer('Drawing Made', { result, kind: 'voice-over' }, request);
         case 'kits': return trackServer('Style Created', { result }, request);
         case 'chips/scan': return trackServer('Stack Scanned', { result }, request);
     }

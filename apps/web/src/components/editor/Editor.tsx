@@ -79,6 +79,7 @@ import { TellHand } from './TellHand';
 import { ReplayPanel } from './ReplayPanel';
 import { ReplayLookPanel } from './ReplayLookPanel';
 import { withReplay } from '@/lib/reel/replay-doc';
+import { storyOf } from '@/lib/reel/voice';
 import type { ReplayDoc } from '@/lib/reel/replay';
 import { AutoPanel, EndCardPanel, OverlayPanel, SafePanel, StampPanel, TextPanel } from './ToolPanels';
 import { AudioPanel } from './AudioPanel';
@@ -654,7 +655,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
     } else if (tool === 'audio') {
         left = (
             <AudioPanel
-                doc={doc} clip={clip} kit={docKit} level={soundLevel} player={player} clipUrl={clipUrl} reelId={reelId} viewerId={viewerId} demo={demo}
+                doc={doc} clip={clip} kit={docKit} level={soundLevel} player={player} clipUrl={clipUrl} reelId={reelId} viewerId={viewerId} demo={demo} story={storyOf(doc, read)}
                 selected={selected} disabled={!editable} onDoc={setDoc} onBegin={begin} onEnd={end} onSelect={setSelected}
             />
         );

@@ -21,7 +21,7 @@ export type AnalyticsEvents = {
     'Hand Read': { result: CallResult };
     'Reel Export': { result: CallResult };
     'Ask Sent': { result: CallResult; where: 'reel' | 'end card' };
-    'Drawing Made': { result: CallResult; kind: 'picture' | 'animation' };
+    'Drawing Made': { result: CallResult; kind: 'picture' | 'animation' | 'voice-over' };
     'Style Created': { result: CallResult };
     'Stack Scanned': { result: CallResult };
     /** Any way into /checkout from the studio. */

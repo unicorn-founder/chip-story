@@ -709,3 +709,7 @@
     .deck { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(13, auto); grid-auto-flow: column; gap: 6px; }
     .deckCard { flex-direction: row; gap: 6px; height: 40px; font-size: 16px; }
 }
+
+/* In your voice (VoicePanel.tsx): the passage to read aloud, and the recording to hear back. */
+.voicePassage { margin: 0; padding: 12px 14px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; background: var(--accent-soft); font-size: 14px; line-height: 21px; color: var(--text); }
+.voiceTake { width: 100%; height: 36px; }

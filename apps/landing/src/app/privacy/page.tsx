@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: 19 November 2026</p>
+          }}>Last updated: 23 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -151,6 +151,11 @@ export default function Page() {
                 pictures, art and music); and the reel styles you save.
               </>,
               <>
+                <strong style={{ color: COLORS.white }}>Your voice (optional)</strong> — if you choose to make
+                voice-overs in your own voice in the studio, a short recording of you reading a passage aloud,
+                and when you agreed to its use. See Your voice.
+              </>,
+              <>
                 <strong style={{ color: COLORS.white }}>Chip stack data</strong> — the denomination counts you
                 enter or confirm per chip color, stored against your account.
               </>,
@@ -200,7 +205,7 @@ export default function Page() {
             <P>
               It also counts a few actions. On this website: clicking a &ldquo;Try it free&rdquo; button, and opening
               the developer docs or portal. In the studio: creating an account (and whether with email, Apple or
-              Google), reading a hand, exporting a reel, asking for a change, making a drawing or a style kit,
+              Google), reading a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit,
               scanning a stack, whether each of these worked or hit the Free plan&rsquo;s limit, clicking
               &ldquo;Go Pro&rdquo; (and where), starting checkout (the plan, and whether with a free trial) and
               subscribing. These counts never include your name, email, account id, clips, hands or reels.
@@ -213,7 +218,7 @@ export default function Page() {
             </P>
             <P>
               When you are signed in to the studio, signing in and the actions that run on our servers (reading
-              a hand, exporting a reel, asking for a change, making a drawing or a style kit, reaching a
+              a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit, reaching a
               limit) are also sent to Mixpanel from our servers, linked to your account id, as described under
               Usage analytics. This sets no cookies either, and the legal basis is the same legitimate interest.
             </P>
@@ -230,6 +235,46 @@ export default function Page() {
               The legal basis is our legitimate interest in answering your request (Art. 6(1)(f) GDPR). Messages are
               stored in Supabase (see Section 6). We keep a message only as long as we need it to deal with your
               request; you can ask us to delete it sooner by emailing the address below.
+            </P>
+          </Section>
+
+          {/* ── Your voice ── */}
+          <Section title="Your voice" id="voice">
+            <P>
+              In the studio you can make voice-overs for your reels in your own voice, with subtitles. This is
+              optional and starts only when you record your voice and tick &ldquo;This is my own voice&rdquo;.
+            </P>
+            <UL items={[
+              <>
+                <strong style={{ color: COLORS.white }}>What we keep:</strong> the recording of you reading the
+                passage shown (up to 30 seconds), in private storage that only our servers can read, with the time
+                you agreed and the wording you agreed to. It is used for nothing but your own voice-overs.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>How a voice-over is made:</strong> when you ask for one, our
+                server sends your recording and the script, through Vercel&rsquo;s AI Gateway, to{" "}
+                <strong style={{ color: COLORS.white }}>Mistral AI</strong> (Voxtral, in the EU), which speaks the
+                script in your voice and returns it. Mistral keeps neither the recording nor the result and does not
+                train on them. No voice model of you is created or stored anywhere; each voice-over is made from the
+                recording on the spot.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>Subtitles:</strong> to time each word, the voice-over (or a
+                voice-over you recorded yourself, if you ask for its subtitles) is sent, through the same gateway, to{" "}
+                <strong style={{ color: COLORS.white }}>ElevenLabs</strong> for transcription. Your passage recording is
+                never sent to ElevenLabs.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>The voice-overs</strong> you make are stored with your reel
+                like your other sounds (an unlisted link, so the export can mix them) and go out in the reels you post.
+              </>,
+            ]} />
+            <P>
+              We don&rsquo;t use your voice to identify you. The legal basis is your consent (Art. 6(1)(a) GDPR),
+              which you can withdraw at any time: <strong style={{ color: COLORS.white }}>Audio → In your voice →
+              Delete</strong> in the studio deletes the recording at once. Voice-overs already on your reels stay until
+              you delete them or your account. Deleting your account deletes the recording and every voice-over.
+              Please record only your own voice.
             </P>
           </Section>
 
@@ -367,6 +412,17 @@ export default function Page() {
                 <a href="https://mixpanel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">mixpanel.com/legal/privacy-policy</a>
               </>,
               <>
+                <strong style={{ color: COLORS.white }}>Mistral AI</strong> (voice-overs in your voice, through
+                Vercel&rsquo;s AI Gateway) — receives your voice recording and a script only when you make a voice-over,
+                keeps neither and doesn&rsquo;t train on them (see Your voice). Privacy policy:{" "}
+                <a href="https://mistral.ai/terms#privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">mistral.ai/terms</a>
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>ElevenLabs</strong> (subtitles, through Vercel&rsquo;s AI
+                Gateway) — receives a voice-over to time its words for subtitles (see Your voice). Privacy policy:{" "}
+                <a href="https://elevenlabs.io/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">elevenlabs.io/privacy-policy</a>
+              </>,
+              <>
                 <strong style={{ color: COLORS.white }}>Vercel</strong> (website hosting &amp; visit statistics)
                 — serves this website and the web studio, and counts visits without cookies (see Website visits). Privacy policy:{" "}
                 <a href="https://vercel.com/legal/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">vercel.com/legal/privacy-policy</a>
@@ -407,7 +463,7 @@ export default function Page() {
               Alternatively, you can request deletion by emailing{" "}
               <a href={`mailto:${PRIVACY_EMAIL}`} style={{ color: COLORS.greenLight }}>{PRIVACY_EMAIL}</a>.
               Chip stack photos, hand reel videos, your hand reels and their exports, your brand kit, your saved
-              styles and every file you uploaded for them are deleted alongside your account. Anonymised, aggregated data that has
+              styles, your voice recording and voice-overs, and every file you uploaded for them are deleted alongside your account. Anonymised, aggregated data that has
               already been incorporated into AI model training may be retained, as it is no longer
               personally identifiable.
             </P>
@@ -418,8 +474,9 @@ export default function Page() {
             <P>
               Waitlist emails are kept until you ask us to remove them or we close the waitlist after launch.
               We retain your personal data for as long as your account is active. Upon account deletion,
-              all personal data, chip stack photos, hand reel videos, hand reels, exported reels, your brand kit
-              and the files you uploaded for them are permanently deleted within 30 days. Aggregated,
+              all personal data, chip stack photos, hand reel videos, hand reels, exported reels, your brand kit,
+              your voice recording and voice-overs, and the files you uploaded for them are permanently deleted within 30 days.
+              A voice recording you delete in the studio is deleted at once. Aggregated,
               anonymised data derived from your data (e.g., trained model weights) may be retained
               indefinitely as it cannot be traced back to you.
             </P>

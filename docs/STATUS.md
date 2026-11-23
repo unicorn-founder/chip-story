@@ -95,6 +95,27 @@ Not done yet: saving a table look as a style (and syncing it to the phone),
 photos on seats, drawn sound packs, the coach as a timeline lane, Ask knowing
 about replays, and the phone app.
 
+## In flight: voice-overs in your own voice, with subtitles (web first)
+
+Audio → In your voice in the web editor (`components/editor/VoicePanel.tsx`).
+The creator reads a short passage once and ticks "This is my own voice"; the
+backend keeps the WAV privately (`voice-samples/{user}/sample.wav` plus
+`consent.json`, service role only) and every voice-over is cloned from it on
+the spot by Mistral's Voxtral TTS through the AI Gateway (`refAudio`; nothing
+kept or trained at Mistral). `expressiveness` must be set (2): without it the
+clone ignores the sample's voice. ElevenLabs Scribe then times every word, and
+the words ride on the audio layer (`sound.words`), drawn as subtitles by
+render.ts `drawCaptions` (stage, preview and export) and dragged like text.
+"Write it for me" writes the script from the hand (`/api/voice/script`, an Ask);
+a voice-over is a drawing (`/api/voice/speak`); Add subtitles on any recorded
+voice-over is an Ask (`/api/voice/captions`). Disclosed under "Your voice" in
+the privacy policy.
+
+Needs `supabase/app/migrations/20261123120000_voice.sql` applied for account
+deletion to take the voice and voice-overs (the backend makes the bucket
+itself). Not done yet: the phone app, editing subtitle words, syncing a
+replay's voice-over to its streets.
+
 ## Open: one subscription across web and app
 
 Web checkout (RevenueCat Web Billing) is built and half set up: the Poker Creator

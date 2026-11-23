@@ -108,6 +108,15 @@ export interface ReelLayer {
         /** Made by the auto sounds for this moment; re-laid out when the hand changes. */
         auto?: AutoCue;
         role?: 'fx' | 'voice' | 'music';
+        /**
+         * A voice-over's words as heard, seconds into the file (backend
+         * app/lib/voice.ts): drawn as subtitles while the layer plays
+         * (render.ts drawCaptions), at the layer's x and y. They move and trim
+         * with the sound, since they're part of it.
+         */
+        words?: { text: string; from: number; to: number }[];
+        /** Subtitles off for these words; unset or true shows them. */
+        captions?: boolean;
     };
     /** Made from a phone layer (lib/reel/from-mobile.ts): which one, and this layer's fingerprint as made, to tell later whether it was edited. */
     peer?: Peer;

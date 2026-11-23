@@ -52,7 +52,8 @@ export function layerName(l: ReelLayer): string {
     if (l.kind === 'stamp') return `The ${l.text ?? 'stamp'} stamp`;
     if (l.kind === 'action') return `The ${l.move === 'all-in' ? 'all-in' : l.move ?? 'bet'} action`;
     if (l.kind === 'image') return l.kitPart === 'sticker' ? 'The sticker' : 'The picture';
-    if (l.kind === 'audio') return l.sound?.name ? `The ${l.sound.name} sound` : 'The sound';
+    // An audio layer's box is its subtitles.
+    if (l.kind === 'audio') return l.sound?.words?.length ? 'The subtitles' : l.sound?.name ? `The ${l.sound.name} sound` : 'The sound';
     const text = l.text ?? '';
     return `“${text.length > 22 ? `${text.slice(0, 21)}…` : text}”`;
 }

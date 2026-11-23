@@ -19,6 +19,9 @@ import type { ReelLayer } from '@/lib/reel/types';
 import type { EditorProfile } from './Editor';
 import { MOVES, takesAmount } from './HandTools';
 import { previewSound } from './reel-audio';
+import { BackendCallError } from '@/lib/backend';
+import { captionsFor } from '@/lib/reel/voice';
+import { UpgradeNote } from '@/components/ui/Upgrade';
 import styles from './editor.module.css';
 
 const TEXT_LIMIT = 60;
@@ -284,6 +287,8 @@ function SoundInspector({ layer, clip, onChange, onBegin, onEnd, onDuplicate, on
                 <span className="body-s">In the export, effects back off a little under the clip’s own sound and voice-overs; music sits underneath.</span>
             </section>
 
+            {!auto ? <Subtitles layer={layer} onChange={onChange} /> : null}
+
             <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>Timing</h3>
                 <div className="row gap-8">
@@ -327,5 +332,60 @@ function TimeField({ label, value, onCommit }: { label: string; value: number; o
                 aria-label={`${label} time`}
             />
         </label>
+    );
+}
+
+/**
+ * A voice-over's subtitles (render.ts drawCaptions): on or off, back to their
+ * own place once moved; for a sound with no words yet, Add subtitles hears it
+ * (one Ask message) and times every word. Only sounds in our storage.
+ */
+function Subtitles({ layer, onChange }: { layer: ReelLayer; onChange: (patch: Partial<ReelLayer>) => void }) {
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<{ text: string; upgrade: boolean } | null>(null);
+    const sound = layer.sound!;
+    const words = sound.words ?? [];
+    const on = words.length > 0 && sound.captions !== false;
+    const ours = /^https:\/\//.test(sound.src) && sound.src.includes('/storage/v1/object/public/');
+    if (!words.length && !ours) return null;
+
+    const add = async () => {
+        setBusy(true);
+        setProblem(null);
+        try {
+            const res = await captionsFor(sound.src);
+            onChange({ sound: { ...sound, words: res.words, captions: true } });
+        } catch (e) {
+            setProblem({ text: e instanceof Error ? e.message : 'The subtitles couldn’t be made. Try once more.', upgrade: e instanceof BackendCallError && e.upgrade });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <section className={styles.section}>
+            <h3 className={styles.sectionTitle}>Subtitles</h3>
+            {words.length ? (
+                <>
+                    <label className="row gap-8">
+                        <input type="checkbox" checked={on} onChange={(e) => onChange({ sound: { ...sound, captions: e.target.checked } })} />
+                        <span className="grow">Show subtitles</span>
+                        <span className="body-s num">{words.length} words</span>
+                    </label>
+                    {on && (layer.x != null || layer.y != null) ? (
+                        <button type="button" className="link" style={{ alignSelf: 'flex-start' }} onClick={() => onChange({ x: undefined, y: undefined })}>Put them back in place</button>
+                    ) : null}
+                    {on ? <span className="body-s">Drag them on the reel to move them. The word being said lights up in your second brand colour.</span> : null}
+                </>
+            ) : (
+                <>
+                    <button type="button" className="btn btn-secondary btn-s" style={{ alignSelf: 'flex-start' }} onClick={() => void add()} disabled={busy}>
+                        {busy ? <><span className="spinner" />Listening…</> : <><Icon name="type" />Add subtitles</>}
+                    </button>
+                    <span className="body-s">Every word, timed to the voice. One Ask message.</span>
+                </>
+            )}
+            {problem ? (problem.upgrade ? <UpgradeNote role="alert">{problem.text}</UpgradeNote> : <p className={styles.warnLine} role="alert"><Icon name="alert" />{problem.text}</p>) : null}
+        </section>
     );
 }

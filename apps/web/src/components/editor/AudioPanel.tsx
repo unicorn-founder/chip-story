@@ -27,6 +27,7 @@ import type { KitSoundSlot, ReelDoc, ReelLayer } from '@/lib/reel/types';
 import { Recorder } from '@/components/endcard/SoundPanel';
 import { MAX_SOUND, SOUND_TYPES, baseName } from '@/components/endcard/upload';
 import { previewSound, stopPreview } from './reel-audio';
+import { VoicePanel } from './VoicePanel';
 import type { Player } from './player';
 import styles from './editor.module.css';
 import card from '@/components/endcard/endcard.module.css';
@@ -58,8 +59,10 @@ export async function soundLength(src: string): Promise<number> {
     return 10;
 }
 
-export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, viewerId, demo, selected, disabled, onDoc, onBegin, onEnd, onSelect }: {
+export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, viewerId, demo, selected, disabled, story, onDoc, onBegin, onEnd, onSelect }: {
     doc: ReelDoc;
+    /** The hand in plain lines, for writing a voice-over (lib/reel/voice.ts storyOf). */
+    story: string;
     clip: number;
     /** The style kit the reel is drawn in, for its own sounds. */
     kit: KitDef | null;
@@ -262,6 +265,11 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
                     })}
                 </div>
             </section>
+
+            <VoicePanel
+                story={story} seconds={Math.max(1, clip - at())} demo={demo} disabled={disabled || !!busy}
+                onVoiceOver={(v) => addSound({ src: v.url, name: 'Voice-over · your voice', offset: 0, length: v.length, volume: 1, role: 'voice', words: v.words })}
+            />
 
             <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>Your own</h3>

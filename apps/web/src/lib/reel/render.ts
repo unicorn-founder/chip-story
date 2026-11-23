@@ -312,6 +312,7 @@ export function drawFrame(ctx: Ctx, o: FrameOptions): LayerBox[] {
         else drawClip(ctx, o.video ?? null);
         const e = envOf(o.draft, o.profile, f, !!o.still);
         boxes = drawLayers(ctx, e, densityOf(o.draft.doc, o.profile.density), t, o.keep ?? null);
+        boxes.push(...drawCaptions(ctx, e, t));
         if (o.profile.badgeOn && o.profile.handle) drawBadge(ctx, o.profile, badgeTop(e), f);
     }
     // A strip on screen carries the brand itself, as on the phone.
@@ -349,7 +350,12 @@ export function layerBoxes(draft: RenderDraft, ctx?: Ctx | null, profile?: Pick<
     const density = densityOf(draft.doc, profile?.density);
     const out: LayerBox[] = [];
     for (const l of presentLayers(draft.doc.layers, density)) {
-        if (l.kind === 'audio') continue;
+        if (l.kind === 'audio') {
+            // Subtitles have a box: their widest line, where they sit.
+            const r = c && captionsOn(l) ? captionRestRect(c, l, e) : null;
+            if (r) out.push({ id: l.id, kind: l.kind, ...frac(r) });
+            continue;
+        }
         let r = restRect(c, l, e);
         const g = r ? shownScale(l, density) : null;
         if (r && g) r = scaleAbout(r, { x: r.x + r.w * g.ax, y: r.y + r.h * g.ay }, g.s);
@@ -404,6 +410,115 @@ function drawLayers(ctx: Ctx, e: Env, density: number, t: number, keep: string |
         ctx.restore();
         if (r && g && pivot) r = scaleAbout(r, pivot, g.s);
         if (r) out.push({ id: l.id, kind: l.kind, ...frac(r) });
+    }
+    return out;
+}
+
+// ── Subtitles ─────────────────────────────────────────────────────────
+
+type CaptionWord = NonNullable<NonNullable<ReelLayer['sound']>['words']>[number];
+
+/**
+ * Where subtitles sit when not moved, and how big: above every platform's
+ * caption area; on a replay, across the felt in the free row between the side
+ * seats, under the game line, a little smaller (the badge has the row below
+ * the table).
+ */
+const CAPTION_Y = 0.68;
+const CAPTION_SIZE = 74;
+const CAPTION_Y_REPLAY = 0.401;
+const CAPTION_SIZE_REPLAY = 60;
+/** A line of subtitles: at most this many words and characters, and it breaks at a pause or the end of a sentence. */
+const CAPTION_WORDS = 3;
+const CAPTION_CHARS = 18;
+const CAPTION_PAUSE = 0.35;
+
+const captionsOn = (l: ReelLayer) => l.kind === 'audio' && !!l.sound?.words?.length && l.sound.captions !== false;
+
+/** The words in lines as they're shown, each with when it's on screen (seconds into the file). */
+export function captionLines(words: CaptionWord[]): { words: CaptionWord[]; from: number; to: number }[] {
+    const lines: { words: CaptionWord[]; from: number; to: number }[] = [];
+    let cur: CaptionWord[] = [];
+    const flush = () => { if (cur.length) lines.push({ words: cur, from: cur[0].from, to: cur[cur.length - 1].to }); cur = []; };
+    words.forEach((w, i) => {
+        const chars = cur.reduce((n, x) => n + x.text.length + 1, 0) + w.text.length;
+        if (cur.length && (cur.length >= CAPTION_WORDS || chars > CAPTION_CHARS)) flush();
+        cur.push(w);
+        const next = words[i + 1];
+        if (/[.!?;:,]$/.test(w.text) || (next && next.from - w.to > CAPTION_PAUSE)) flush();
+    });
+    flush();
+    // Each line stays up until the next begins (a short pause keeps it), never far past its last word.
+    return lines.map((x, i) => ({ ...x, to: Math.min(lines[i + 1]?.from ?? Infinity, x.to + 0.6) }));
+}
+
+function captionPlace(l: ReelLayer, e: Env): { cx: number; cy: number } {
+    return { cx: (l.x ?? 0.5) * W, cy: (l.y ?? (e.draft.doc.replay ? CAPTION_Y_REPLAY : CAPTION_Y)) * H };
+}
+
+/** A line's words laid out: the size that fits the frame, each word's width. */
+function captionLayout(ctx: Ctx, text: string[], e: Env): { size: number; widths: number[]; space: number; w: number; h: number } {
+    const f = e.f;
+    let size = e.draft.doc.replay ? CAPTION_SIZE_REPLAY : CAPTION_SIZE;
+    for (;;) {
+        ctx.font = font(900, size, f.sans);
+        const widths = text.map((x) => ctx.measureText(x).width);
+        const space = ctx.measureText(' ').width;
+        const w = widths.reduce((a, b) => a + b, 0) + space * (text.length - 1);
+        if (w <= W - 140 || size <= 44) return { size, widths, space, w, h: size * 1.3 };
+        size -= 4;
+    }
+}
+
+function captionRestRect(ctx: Ctx, l: ReelLayer, e: Env): Rect | null {
+    const lines = captionLines(l.sound!.words!);
+    let widest: { w: number; h: number } | null = null;
+    for (const x of lines) {
+        const lay = captionLayout(ctx, x.words.map((w) => w.text), e);
+        if (!widest || lay.w > widest.w) widest = lay;
+    }
+    if (!widest) return null;
+    const { cx, cy } = captionPlace(l, e);
+    return { x: cx - widest.w / 2 - 20, y: cy - widest.h / 2, w: widest.w + 40, h: widest.h };
+}
+
+/** The subtitles of every voice-over playing at `t`: the line being said, the word being said in the secondary colour. */
+function drawCaptions(ctx: Ctx, e: Env, t: number): LayerBox[] {
+    const out: LayerBox[] = [];
+    for (const l of e.draft.doc.layers) {
+        if (!captionsOn(l) || t < l.from || t >= l.until) continue;
+        const ft = t - l.from + (l.sound!.offset ?? 0);
+        const line = captionLines(l.sound!.words!).find((x) => ft >= x.from && ft < x.to);
+        if (!line) continue;
+        const text = line.words.map((w) => w.text);
+        const lay = captionLayout(ctx, text, e);
+        const { cx, cy } = captionPlace(l, e);
+        // Each line pops in.
+        const k = e.still ? 1 : Math.min(1, (ft - line.from) / 0.12);
+        const s = 0.9 + 0.1 * k;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(s, s);
+        ctx.font = font(900, lay.size, e.f.sans);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = lay.size * 0.16;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 4;
+        let x = -lay.w / 2;
+        line.words.forEach((w, i) => {
+            const next = line.words[i + 1];
+            const saying = ft >= w.from && (next ? ft < next.from : true);
+            ctx.strokeText(w.text, x, 0);
+            ctx.fillStyle = saying ? e.look.secondary : '#FFFFFF';
+            ctx.fillText(w.text, x, 0);
+            x += lay.widths[i] + lay.space;
+        });
+        ctx.restore();
+        out.push({ id: l.id, kind: l.kind, ...frac({ x: cx - lay.w / 2 - 20, y: cy - lay.h / 2, w: lay.w + 40, h: lay.h }) });
     }
     return out;
 }
