@@ -20,8 +20,25 @@ export interface VoiceStatus { at: string; seconds: number }
 export interface Word { text: string; from: number; to: number }
 export interface VoiceOver { url: string; length: number; words: Word[] }
 
-/** What the creator reads aloud, once: it says whose voice it is, and is long enough to clone from (about 20 s). */
-export const VOICE_PASSAGE = 'This is my own voice, and I’m recording it so Poker Creator can make voice-overs for my reels. I play poker, I film my best hands, and I love telling the story of a big pot: the read, the bet, the call, and the river that changed everything.';
+/**
+ * What the creator reads aloud, once, line by line, each in its mood: the
+ * first says whose voice it is. The clone copies how the sample is spoken as
+ * well as the voice, so a flat reading gives flat voice-overs; acting out
+ * these moods gives the [excited], [sad] and [angry] lines of a script range
+ * to draw on. About 20–25 s acted, under SAMPLE_MAX_S.
+ */
+export const VOICE_LINES: { mood: string; cue: string; text: string }[] = [
+    { mood: 'Calm', cue: 'like you’re talking to a friend', text: 'This is my own voice, and I’m recording it so Poker Creator can make my voice-overs.' },
+    { mood: 'Hyped', cue: 'big energy, almost shouting', text: 'Let’s go! Runner-runner, and I just won the whole tournament!' },
+    { mood: 'Gutted', cue: 'slow, deflated', text: 'Ugh. One outer on the river. Six hours, gone.' },
+    { mood: 'Annoyed', cue: 'fed up', text: 'Seriously? He called with seven deuce? Every single time.' },
+    { mood: 'Calm', cue: 'back to normal', text: 'Anyway, here’s how it went.' },
+];
+export const VOICE_PASSAGE = VOICE_LINES.map((l) => l.text).join(' ');
+
+/** The moods a script can ask for, as tags before a sentence (Voxtral acts them; they aren't spoken or shown). */
+export const MOOD_TAGS = ['excited', 'happy', 'sad', 'angry'] as const;
+const TAG = /\[(?:excited|happy|sad|angry)\]\s*/gi;
 export const SAMPLE_MIN_S = 6;
 export const SAMPLE_MAX_S = 30;
 export const MAX_SCRIPT = 900;
@@ -37,7 +54,7 @@ export const writeVoiceScript = (story: string, seconds: number, idea?: string) 
     callBackend<{ script: string }>('voice/script', { story, seconds: Math.round(seconds), lang: 'en', ...(idea ? { idea } : {}) });
 
 /** About how long a script takes to say, seconds. */
-export const spokenSeconds = (script: string) => Math.round((script.trim().split(/\s+/).filter(Boolean).length / WORDS_PER_SECOND) * 10) / 10;
+export const spokenSeconds = (script: string) => Math.round((script.replace(TAG, '').trim().split(/\s+/).filter(Boolean).length / WORDS_PER_SECOND) * 10) / 10;
 
 // ── The recording ─────────────────────────────────────────────────────
 

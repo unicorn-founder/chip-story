@@ -710,6 +710,12 @@
     .deckCard { flex-direction: row; gap: 6px; height: 40px; font-size: 16px; }
 }
 
-/* In your voice (VoicePanel.tsx): the passage to read aloud, and the recording to hear back. */
-.voicePassage { margin: 0; padding: 12px 14px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; background: var(--accent-soft); font-size: 14px; line-height: 21px; color: var(--text); }
+/* In your voice (VoicePanel.tsx): the lines to read aloud, each with its mood, and the recording to hear back. */
+.voiceLines { margin: 0; padding: 4px 0 4px 14px; list-style: none; display: flex; flex-direction: column; gap: 10px; border-left: 3px solid var(--accent); }
+.voiceLine { display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 20px; color: var(--text); }
+.voiceMood { align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-ink); }
+.voiceMood span { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.voiceMood[data-mood='hyped'] { color: var(--positive); }
+.voiceMood[data-mood='gutted'] { color: var(--text-2); }
+.voiceMood[data-mood='annoyed'] { color: var(--negative); }
 .voiceTake { width: 100%; height: 36px; }

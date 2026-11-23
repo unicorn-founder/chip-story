@@ -5,11 +5,15 @@
 // "In your voice", in the Audio panel: voice-overs in the creator's own voice,
 // with subtitles (lib/reel/voice.ts; the backend's app/lib/voice.ts).
 //
-// Once: they read a short passage aloud (it says it's their voice), tick
-// "This is my own voice" and keep it. The recording is kept privately and
+// Once: they read five short lines aloud, each in its mood (calm, hyped,
+// gutted, annoyed, calm; the first says it's their voice), tick "This is my
+// own voice" and keep it. The clone copies how they speak as well as the
+// voice, so acting the moods out is what lets a voice-over sound excited or
+// gutted later. The recording is kept privately and
 // only ever used to speak their voice-overs; Record again replaces it and
 // Delete removes it. After that: a script — written from the hand ("Write it
-// for me", one Ask) or typed — and Make the voice-over, which speaks it in
+// for me", one Ask) or typed, with mood tags ([excited], [sad], [angry],
+// [happy]) the voice acts and never says — and Make the voice-over, which speaks it in
 // their voice (one drawing, about ten seconds) and puts it on the reel at the
 // playhead as a voice layer carrying its words, drawn as subtitles
 // (render.ts drawCaptions). Running out on the Free plan offers Go Pro.
@@ -19,7 +23,7 @@ import { BackendCallError } from '@/lib/backend';
 import { Icon } from '@/components/ui/Icon';
 import { UpgradeNote } from '@/components/ui/Upgrade';
 import {
-    MAX_SCRIPT, VOICE_PASSAGE, deleteVoice, getVoice, keepVoice, makeVoiceOver, sampleFrom, spokenSeconds, writeVoiceScript,
+    MAX_SCRIPT, MOOD_TAGS, VOICE_LINES, deleteVoice, getVoice, keepVoice, makeVoiceOver, sampleFrom, spokenSeconds, writeVoiceScript,
     type VoiceOver, type VoiceStatus,
 } from '@/lib/reel/voice';
 import styles from './editor.module.css';
@@ -154,9 +158,17 @@ function Record({ demo, disabled, again, onKept, onCancel }: {
     return (
         <div className="stack gap-10">
             <span className="body-s">
-                {again ? 'Record the passage again; the new recording replaces the old one.' : 'Make voice-overs in your own voice. Read this aloud once, in a quiet room, the way you’d talk to your followers (about 20 seconds):'}
+                {again ? 'Record the lines again; the new recording replaces the old one.' : 'Make voice-overs in your own voice. Read these lines aloud once, in a quiet room, in one take (about 20 seconds).'}
+                {' '}<b>Act each mood out</b>: your voice-overs can only sound as hyped, gutted or annoyed as you do here.
             </span>
-            <blockquote className={styles.voicePassage}>{VOICE_PASSAGE}</blockquote>
+            <ol className={styles.voiceLines}>
+                {VOICE_LINES.map((l, i) => (
+                    <li key={i} className={styles.voiceLine}>
+                        <span className={styles.voiceMood} data-mood={l.mood.toLowerCase()}>{l.mood}<span> · {l.cue}</span></span>
+                        <span>{l.text}</span>
+                    </li>
+                ))}
+            </ol>
             {since === null ? (
                 <button type="button" className="btn btn-secondary" onClick={() => void start()} disabled={disabled || !!busy}>
                     {busy === 'preparing' ? <><span className="spinner" />Preparing…</> : <><Icon name="mic" />{take ? 'Record it again' : 'Record your voice'}</>}
@@ -202,7 +214,19 @@ function Speak({ story, seconds, voice, disabled, onVoiceOver, onRedo, onDeleted
     const [busy, setBusy] = useState<'writing' | 'speaking' | 'deleting' | null>(null);
     const [problem, setProblem] = useState<Problem>(null);
     const [sure, setSure] = useState(false);
+    const box = useRef<HTMLTextAreaElement>(null);
     const long = spokenSeconds(script);
+
+    /** A mood tag at the cursor (or the start of the sentence it's in), for the next words. */
+    const mood = (tag: string) => {
+        const el = box.current;
+        const at = el ? el.selectionStart : script.length;
+        const before = script.slice(0, at);
+        const insert = `${before && !/\s$/.test(before) ? ' ' : ''}[${tag}] `;
+        const next = `${before}${insert}${script.slice(at).replace(/^\s+/, '')}`;
+        setScript(next.slice(0, MAX_SCRIPT));
+        requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + insert.length, at + insert.length); });
+    };
     const fit = Math.max(5, Math.min(60, Math.floor(seconds)));
 
     const write = async () => {
@@ -246,11 +270,18 @@ function Speak({ story, seconds, voice, disabled, onVoiceOver, onRedo, onDeleted
         <div className="stack gap-10">
             <div className={styles.textBox}>
                 <textarea
-                    value={script} rows={5} maxLength={MAX_SCRIPT} disabled={disabled || busy === 'writing'}
+                    ref={box} value={script} rows={5} maxLength={MAX_SCRIPT} disabled={disabled || busy === 'writing'}
                     placeholder={`What should it say? About ${Math.round(fit * 2.6)} words fill ${fit} s.`}
                     onChange={(e) => setScript(e.target.value)} aria-label="Voice-over script"
                 />
             </div>
+            <div className={styles.chips} aria-label="Mood for the next words">
+                <span className="body-s">Mood</span>
+                {MOOD_TAGS.map((t) => (
+                    <button key={t} type="button" className={styles.animPill} onClick={() => mood(t)} disabled={disabled || !!busy}>[{t}]</button>
+                ))}
+            </div>
+            <span className="body-s text-3">A tag before a sentence sets how it’s said. It isn’t spoken or shown in the subtitles.</span>
             <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-secondary btn-s" onClick={() => void write()} disabled={disabled || !!busy || story.length < 12}>
                     {busy === 'writing' ? <><span className="spinner" />Writing…</> : <><Icon name="sparkles" />{script ? 'Write it again' : 'Write it for me'}</>}

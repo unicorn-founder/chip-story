@@ -12,7 +12,13 @@
 //     data retention, no training). Deleting the voice deletes both files.
 //   - The voice-over: Voxtral speaks the script in that voice. Expressiveness
 //     must be set: left out, the clone ignores the sample's voice (a woman's
-//     sample came back as a man's in testing); 2 keeps it closest.
+//     sample came back as a man's in testing); 2 keeps it closest (9–10/10),
+//     3 already drops to 6–7 and turns theatrical. Mood comes from elsewhere:
+//     the sample, which the studio has read in five moods (the clone copies
+//     how it's spoken as well as the voice), and tags in the script —
+//     [excited], [happy], [sad], [angry] before a sentence — which Voxtral
+//     acts and doesn't say. At 2, a tagged script shifted from calm to
+//     excited to deflated and still matched 9–10/10.
 //   - The subtitles: ElevenLabs Scribe hears the voice-over back and times
 //     every word, so the captions follow what was actually said (a number
 //     reads as digits, "66"). The same works for a voice-over the creator
@@ -230,7 +236,11 @@ who played the hand, in their own voice. First person, the way a player talks
 to their followers: plain, punchy, a little personal. Tell the hand in order,
 land the key moment, and end on a line that makes people comment or follow.
 Spell numbers the way they're said ("sixty-six", "fifteen big blinds") so they
-are read aloud well. No emojis, hashtags, stage directions or quotation marks.
+are read aloud well. Mark how it's said: put one of [excited], [happy], [sad]
+or [angry] before a sentence where the feeling turns (the flop that hits, the
+river that kills it), two to four in the whole script; the voice acts the tag
+and never says it. No other tags, emojis, hashtags, stage directions or
+quotation marks.
 Never invent cards, sizes or results the hand below doesn't give.
 `.trim();
 
