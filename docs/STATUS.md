@@ -75,6 +75,26 @@ phone honours the web brand kit's end card and badge switches. Agreed choices: f
 two-way sync, the phone uploads every export, deleting a reel keeps its clip,
 and a brand that differs on the first sync is asked about in the app.
 
+## In flight: table replays ("Tell the hand"), web first
+
+A hand reel without a clip (Figma page "Table replay — tell a hand (draft)").
+On the web: the Studio home's new-reel card has a "Tell the hand" tab; the
+backend reads the words into only what was said (`/api/hand/replay`), and
+`apps/web/src/lib/reel/replay.ts` fills in and lists every assumption, plays
+the hand and draws the table where render.ts would draw the clip (stage,
+preview and server export alike; `replay.ts` is in the renderer sync list).
+The coach (`/api/hand/coach`) writes a note per street; pot odds and equity
+against the villain's estimated range are computed in code, and the numbers
+override the model on a call or a fold. The Table tool (a replay's Style and
+Players tools) changes the felt, rail, room, plates, colours, cards, names and
+each moment's sound; felts, rooms and card backs can be drawn with Nano Banana
+(`/api/hand/image` looks felt, cardback, room) or taken from a style kit.
+Reading a hand and a review each cost one Ask message; a drawing is a drawing.
+
+Not done yet: saving a table look as a style (and syncing it to the phone),
+photos on seats, drawn sound packs, the coach as a timeline lane, Ask knowing
+about replays, and the phone app.
+
 ## Open: one subscription across web and app
 
 Web checkout (RevenueCat Web Billing) is built and half set up: the Poker Creator

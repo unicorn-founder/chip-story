@@ -26,7 +26,7 @@ export function retold(replay: ReplayDoc, told: ToldHand): ReplayDoc {
 export function replayReelDoc(replay: ReplayDoc): ReelDoc {
     const len = replayLength(replay);
     // Smaller and higher than a clip reel's hook: one line, clear of the seats along the top.
-    const hook: ReelLayer = { id: layerId(), kind: 'text', text: replayHook(replay.hand), from: 0, until: len, y: 0.128, size: 44, animation: 'pop' };
+    const hook: ReelLayer = { id: layerId(), kind: 'text', text: replayHook(replay.hand), from: 0, until: len, y: 0.158, size: 44, animation: 'pop' };
     return withReplay({ v: 1, hookId: hook.id, layers: [hook], endCard: true, endCardSeconds: 3, safeArea: 'tiktok', watermark: true }, replay);
 }
 
