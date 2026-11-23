@@ -44,6 +44,12 @@
             "runtimeExecutable": "sh",
             "runtimeArgs": ["-c", "cd apps/mobile && EXPO_PUBLIC_SCREENSHOT_MODE=1 npx expo start --port 8082 --clear"],
             "port": 8082
+        },
+        {
+            "name": "mobile-screenshots-8083",
+            "runtimeExecutable": "sh",
+            "runtimeArgs": ["-c", "cd apps/mobile && EXPO_PUBLIC_SCREENSHOT_MODE=1 npx expo start --port 8083 --clear"],
+            "port": 8083
         }
     ]
 }

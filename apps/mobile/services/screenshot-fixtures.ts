@@ -89,11 +89,13 @@ function countsFor(total: number, set: DemoChip[]): DemoChipCount[] {
     return out.reverse();
 }
 
-// WSOP Main Event: Day 2 is today, the stack climbs to 68,200 by the last update.
+// WSOP Main Event: one day of play today, the stack climbs to 68,200 by the last
+// update. All of it today, so Live's "Played" reads a day's play (about 9 hours),
+// not the time since yesterday's first stack.
 const WSOP_VALUES: [number, number, number][] = [
     // [value, daysAgo, hour]
-    [55_300, 1, 13], [58_100, 1, 15], [66_900, 1, 17], [61_200, 1, 19],
-    [52_400, 0, 13], [59_900, 0, 15], [71_300, 0, 18], [64_800, 0, 20], [68_200, 0, 21],
+    [55_300, 0, 12], [58_100, 0, 13], [66_900, 0, 14], [61_200, 0, 15],
+    [52_400, 0, 16], [59_900, 0, 17], [71_300, 0, 18], [64_800, 0, 20], [68_200, 0, 21],
 ];
 const WSOP_MINUTES = [5, 20, 40, 10, 40, 31, 15, 35, 42];
 // Field of 1,850; by the last update the 68,200 stack sits just above the
@@ -130,11 +132,11 @@ export const DEMO_EVENTS: DemoEvent[] = [
         id: 'demo-wsop',
         name: 'WSOP Main Event',
         location: 'Las Vegas, United States',
-        date: isoDate(at(1, 12, 0)),
+        date: isoDate(at(0, 12, 0)),
         buy_in: 10_000,
         starting_stack: 60_000,
         currency: 'USD',
-        created_at: at(1, 11, 0),
+        created_at: at(0, 11, 0),
         archived_at: null,
         event_chips: WSOP_CHIPS,
     },

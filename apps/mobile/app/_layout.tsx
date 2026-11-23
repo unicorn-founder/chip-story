@@ -3,7 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, LogBox } from 'react-native';
 import 'react-native-reanimated';
 
 import { useFonts } from 'expo-font';
@@ -27,6 +27,9 @@ import { draftRestored, openDraft } from '@/lib/hand/store';
 import { syncBrand } from '@/lib/sync/brand';
 import { syncReels } from '@/lib/sync/reels';
 import { BrandClashSheet } from '@/components/sync/brand-clash-sheet';
+
+// Screenshot builds capture the screen as it is: no dev warning toasts over it.
+if (SCREENSHOT_MODE) LogBox.ignoreAllLogs(true);
 
 // Hold the native splash until auth has resolved and we are on the screen we
 // will stay on. Left to auto-hide, it dropped on the first JS frame — which

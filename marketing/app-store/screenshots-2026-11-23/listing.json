@@ -1,0 +1,16 @@
+[
+ {"shot": "01-reel-editor.png", "out": "01-reel.png", "overline": "AI hand reels",
+  "lines": [[["Film the hand.", false]], [["AI makes the reel.", true]]]},
+ {"shot": "02-check-read.png", "out": "02-read.png", "overline": "Reads your clip",
+  "lines": [[["Every card, read", false]], [["from the video.", true]]]},
+ {"shot": "03-style-kit.png", "out": "03-style.png", "overline": "Style kits",
+  "lines": [[["Make every reel", false]], [["look like you.", true]]]},
+ {"shot": "04-replay.png", "out": "04-replay.png", "overline": "Table replays",
+  "lines": [[["No clip? Just", false]], [["tell the hand.", true]]]},
+ {"shot": "05-check-hand.png", "out": "05-check.png", "overline": "Nothing hidden",
+  "lines": [[["It fills the gaps.", false]], [["You check them.", true]]]},
+ {"shot": "06-end-card.png", "out": "06-brand.png", "overline": "Your brand",
+  "lines": [[["Every reel ends", false]], [["on your channel.", true]]]},
+ {"shot": "07-live-stats.png", "out": "07-stack.png", "overline": "Stack tracking",
+  "lines": [[["Snap your stack", false]], [["at every break.", true]]]}
+]
