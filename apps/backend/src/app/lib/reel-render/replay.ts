@@ -100,11 +100,13 @@ export interface ReplayLook {
     accent: string;
     call: string;
     allin: string;
+    /** The card backs' colour. */
+    cardBack: string;
 }
 
 export const DEFAULT_LOOK: ReplayLook = {
     felt: '#7658FA', feltEdge: '#4E2ECE', rail: '#0B0B0E', bg: '#0C0C16', bgEdge: '#181334', line: '#FFFFFF', feltText: '#EBE6FF',
-    plate: 'light', fourColour: false, hero: '#F08C00', accent: '#7C5CFF', call: '#34D27B', allin: '#E5484D',
+    plate: 'light', fourColour: false, hero: '#F08C00', accent: '#7C5CFF', call: '#34D27B', allin: '#E5484D', cardBack: '#5D3BE7',
 };
 
 /** The coach's word on one street (apps/backend lib/hand-coach.ts). `need` and `have` are worked out in code, never by the model. */
@@ -135,6 +137,16 @@ export interface ReplayDoc {
     mode: 'review' | 'story';
     look?: Partial<ReplayLook>;
     coach?: Coach;
+    /** Names the player gave the seats (the Table tool's Players), by position; "HERO" for theirs. */
+    names?: Record<string, string>;
+    /** Each moment's sound: another effect (or none, fx null) and its volume, over the defaults in CUE_KINDS. */
+    sounds?: Partial<Record<CueKind, { fx: string | null; volume: number }>>;
+}
+
+/** A seat's name on its plate: the player's own name for it, else the told one. */
+export function seatName(d: Pick<ReplayDoc, 'names'>, s: ReplaySeat): string {
+    const own = d.names?.[s.hero ? 'HERO' : s.pos]?.trim();
+    return own || (s.hero ? 'You' : s.name);
 }
 
 /** A spot where the hero faced a bet: what calling cost and what it needed to win. */
@@ -494,7 +506,14 @@ function play(hand: ReplayHand, streets: (readonly [Street, (ToldAction & { seat
 interface Snap { t: number; stacks: number[]; bets: number[]; pot: number }
 interface Flight { t0: number; d: number; amount: number; from: [number, number]; to: [number, number]; seatFrom: number }
 interface Pill { seat: number; text: string; kind: 'fold' | 'check' | 'call' | 'bet' | 'allin' | 'post' | 'hand' | 'unknown'; t0: number; t1: number }
-export interface ReplayCue { t: number; fx: string; volume: number }
+/** The moments of a hand a sound can mark; each one's sound and volume can be changed (ReplayDoc.sounds). */
+export type CueKind = 'deal' | 'chips' | 'check' | 'collect' | 'board' | 'reveal' | 'allin' | 'verdict';
+export const CUE_KINDS: { kind: CueKind; label: string; fx: string }[] = [
+    { kind: 'deal', label: 'Deal', fx: 'card-shuffle' }, { kind: 'chips', label: 'Chips in', fx: 'chips' }, { kind: 'check', label: 'Check', fx: 'table-knock' },
+    { kind: 'allin', label: 'All in', fx: 'impact-2' }, { kind: 'board', label: 'Board card', fx: 'card-flip' }, { kind: 'collect', label: 'Pot collected', fx: 'chip-splash' },
+    { kind: 'reveal', label: 'Cards turned', fx: 'card-flip-2' }, { kind: 'verdict', label: 'Verdict', fx: 'level-up' },
+];
+export interface ReplayCue { t: number; kind: CueKind; fx: string; volume: number }
 
 export interface Timeline {
     duration: number;
@@ -573,14 +592,14 @@ function build(doc: ReplayDoc): Timeline {
     postBlind(0, h.sb, `SB ${chips(h, h.sb)}`, T);
     postBlind(1, h.bb, h.anteMode === 'bb' ? 'BB + ANTE' : `BB ${chips(h, h.bb)}`, T + 0.4);
     snap(T + 0.45);
-    tl.cues.push({ t: T + 0.15, fx: 'chips', volume: 0.45 });
+    tl.cues.push({ t: T + 0.15, kind: 'chips', fx: 'chips', volume: 0.45 });
     // The deal, starting left of the button.
     T += 1.1;
     for (let k = 0; k < 2; k++) for (let j = 0; j < n; j++) tl.dealt[j].push(T + (k * n + j) * 0.055 + DEAL);
-    tl.cues.push({ t: T, fx: 'card-shuffle', volume: 0.35 });
+    tl.cues.push({ t: T, kind: 'deal', fx: 'card-shuffle', volume: 0.35 });
     T += 2 * n * 0.055 + DEAL + 0.25;
     tl.heroFlip = T;
-    tl.cues.push({ t: T, fx: 'card-flip-2', volume: 0.7 });
+    tl.cues.push({ t: T, kind: 'reveal', fx: 'card-flip-2', volume: 0.7 });
     T += 0.6;
 
     const streets: Street[] = ['preflop', 'flop', 'turn', 'river'];
@@ -597,7 +616,7 @@ function build(doc: ReplayDoc): Timeline {
             if (any && giveBack(T)) T += 0.5;
             if (any) {
                 for (let i = 0; i < n; i++) if (bets[i] > 0) tl.flights.push({ t0: T, d: 0.5, amount: bets[i], from: g.bet[i], to: g.pot, seatFrom: -1 });
-                tl.cues.push({ t: T + 0.3, fx: 'chip-splash', volume: 0.45 });
+                tl.cues.push({ t: T + 0.3, kind: 'collect', fx: 'chip-splash', volume: 0.45 });
                 pot += bets.reduce((a, b) => a + b, 0);
                 bets.fill(0);
                 snap(T + 0.5);
@@ -606,7 +625,7 @@ function build(doc: ReplayDoc): Timeline {
             const from = si === 1 ? 0 : boardAt[si - 2];
             const to = boardAt[si - 1];
             for (let c = from; c < to; c++) { tl.board[c] = T + (c - from) * 0.16; }
-            tl.cues.push({ t: T, fx: 'card-flip', volume: 0.75 });
+            tl.cues.push({ t: T, kind: 'board', fx: 'card-flip', volume: 0.75 });
             T += 1.0 + (to - from - 1) * 0.16;
         }
         tl.streets.push({ street, t: T });
@@ -621,7 +640,7 @@ function build(doc: ReplayDoc): Timeline {
             if (a.move === 'check') {
                 tl.pills.push({ seat: s, text: 'CHECK', kind: 'check', t0: T, t1: T + 1.3 });
                 tl.glow.push({ seat: s, t0: T, t1: T + 1.3 });
-                tl.cues.push({ t: T, fx: 'table-knock', volume: 0.5 });
+                tl.cues.push({ t: T, kind: 'check', fx: 'table-knock', volume: 0.5 });
                 T += a.implied ? 0.6 : 0.95;
                 continue;
             }
@@ -634,8 +653,8 @@ function build(doc: ReplayDoc): Timeline {
             fly(s, a.add, T + 0.12);
             bets[s] = a.to;
             snap(T + 0.12 + 0.36);
-            tl.cues.push({ t: T + 0.25, fx: 'chips', volume: 0.5 });
-            if (a.move === 'allin') tl.cues.push({ t: T, fx: 'impact-2', volume: 0.5 });
+            tl.cues.push({ t: T + 0.25, kind: 'chips', fx: 'chips', volume: 0.5 });
+            if (a.move === 'allin') tl.cues.push({ t: T, kind: 'allin', fx: 'impact-2', volume: 0.5 });
             T += a.move === 'allin' ? 1.9 : 1.3;
         }
         const note = doc.mode === 'review' ? doc.coach?.streets.find((c) => c.street === street && c.on) : undefined;
@@ -656,13 +675,13 @@ function build(doc: ReplayDoc): Timeline {
         pot += bets.reduce((a, b) => a + b, 0);
         bets.fill(0);
         snap(T + 0.5);
-        tl.cues.push({ t: T + 0.3, fx: 'chip-splash', volume: 0.45 });
+        tl.cues.push({ t: T + 0.3, kind: 'collect', fx: 'chip-splash', volume: 0.45 });
         T += 0.9;
     }
     const live = h.seats.map((_, i) => i).filter((i) => tl.folds[i] === null);
     if (live.length >= 2) {
         tl.showdown = T;
-        tl.cues.push({ t: T, fx: 'card-flip-2', volume: 0.7 });
+        tl.cues.push({ t: T, kind: 'reveal', fx: 'card-flip-2', volume: 0.7 });
         const board = h.board.filter(Boolean) as CardCode[];
         const known = live.filter((i) => h.seats[i].cards.every(Boolean));
         const ranks = new Map(known.map((i) => [i, rank7([...(h.seats[i].cards as CardCode[]), ...board])]));
@@ -684,7 +703,7 @@ function build(doc: ReplayDoc): Timeline {
             for (const w of winners) stacks[w] += share;
             pot = 0;
             snap(T + 1.9);
-            tl.cues.push({ t: T + 1.4, fx: 'chip-splash', volume: 0.5 });
+            tl.cues.push({ t: T + 1.4, kind: 'collect', fx: 'chip-splash', volume: 0.5 });
         }
         T += doc.mode === 'review' ? 5 : 4;
     } else {
@@ -698,7 +717,7 @@ function build(doc: ReplayDoc): Timeline {
     }
     if (doc.mode === 'review' && doc.coach && doc.coach.streets.some((c) => c.on)) {
         tl.verdict = T;
-        tl.cues.push({ t: T, fx: 'level-up', volume: 0.35 });
+        tl.cues.push({ t: T, kind: 'verdict', fx: 'level-up', volume: 0.35 });
         T += 6;
     }
     tl.duration = Math.round(T * 10) / 10;
@@ -1023,7 +1042,8 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts): void 
         // The plate hides the avatar's foot: draw only the part above it, so a dimmed seat doesn't show one through the other.
         ctx.save();
         ctx.beginPath(); ctx.rect(ax - 80 * k, ay - 80 * k, 160 * k, py - 36 * k - (ay - 80 * k)); ctx.clip();
-        avatar(ctx, ax, ay, 50 * k, seat.hero ? look.hero : i === villainIndex(h) ? look.accent : '#ECEDF2', seat.hero || i === villainIndex(h) ? 7 * k : 4 * k);
+        const named = doc.names?.[seat.hero ? 'HERO' : seat.pos]?.trim();
+        avatar(ctx, ax, ay, 50 * k, seat.hero ? look.hero : i === villainIndex(h) ? look.accent : '#ECEDF2', seat.hero || i === villainIndex(h) ? 7 * k : 4 * k, named ? initialsOf(named) : null, f);
         ctx.restore();
         // Hole cards.
         for (let c = 0; c < 2; c++) {
@@ -1046,7 +1066,7 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts): void 
                 flipCard(ctx, x, y, w, hh, code ?? '??', (t - tl.showdown) / 0.3, look, f);
             } else cardBack(ctx, x, y, w, hh, look);
         }
-        plate(ctx, px, py, seat, snapAt(tl, t).stacks[i], h, look, f, k, i === villainIndex(h));
+        plate(ctx, px, py, { ...seat, name: seatName(doc, seat) }, snapAt(tl, t).stacks[i], h, look, f, k, i === villainIndex(h));
         ctx.restore();
     }
 
@@ -1186,11 +1206,25 @@ export const villainIndex = (h: ReplayHand): number => {
     return inv;
 };
 
-function avatar(ctx: Ctx, x: number, y: number, r: number, ring: string, rw: number) {
+const INITIAL_COLOURS = ['#2F9E8F', '#D9488B', '#3B82F6', '#E8A317', '#64748B', '#16A34A', '#EF4444', '#8B5CF6', '#0EA5E9'];
+
+function initialsOf(name: string): string {
+    const parts = name.trim().split(/\s+/);
+    return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
+}
+
+function avatar(ctx: Ctx, x: number, y: number, r: number, ring: string, rw: number, initials: string | null = null, f?: Fonts) {
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = ring; ctx.fill();
     ctx.restore();
+    if (initials && f) {
+        const hue = INITIAL_COLOURS[[...initials].reduce((a, c) => a + c.charCodeAt(0), 0) % INITIAL_COLOURS.length];
+        ctx.beginPath(); ctx.arc(x, y, r - rw, 0, Math.PI * 2); ctx.fillStyle = hue; ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `700 ${Math.round(r * 0.72)}px ${f.sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(initials, x, y + 1);
+        return;
+    }
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, r - rw, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#E9EAF0'; ctx.fillRect(x - r, y - r, r * 2, r * 2);
@@ -1215,7 +1249,7 @@ function plate(ctx: Ctx, x: number, y: number, seat: ReplaySeat, stack: number, 
     ctx.strokeStyle = border; ctx.lineWidth = bw; ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (seat.hero || villain) {
-        const tag = seat.hero ? `HERO · ${seat.pos}` : `${seat.name === seat.pos ? 'VILLAIN' : seat.name.toUpperCase()} · ${seat.pos}`;
+        const tag = seat.hero ? `${seat.name === 'You' ? 'HERO' : seat.name.toUpperCase()} · ${seat.pos}` : `${seat.name === seat.pos ? 'VILLAIN' : seat.name.toUpperCase()} · ${seat.pos}`;
         ctx.font = `700 ${Math.round(16 * k)}px ${f.sans}`;
         const tw = ctx.measureText(tag).width + 22 * k;
         rr(ctx, x - tw / 2, y - hh / 2 + 9 * k, tw, 25 * k, 12.5 * k);
@@ -1249,7 +1283,7 @@ function cardBack(ctx: Ctx, x: number, y: number, w: number, h: number, look: Re
     ctx.restore();
     const i = w * 0.09;
     rr(ctx, x - w / 2 + i, y - h / 2 + i, w - i * 2, h - i * 2, w * 0.07);
-    ctx.fillStyle = look.accent; ctx.fill();
+    ctx.fillStyle = look.cardBack; ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = Math.max(1, w * 0.02);
@@ -1370,13 +1404,17 @@ function pill(ctx: Ctx, x: number, y: number, side: 'below' | 'right', text: str
 export function replaySounds(doc: ReplayDoc): ReelLayer[] {
     const tl = timelineOf(doc);
     return tl.cues.flatMap((c, i) => {
-        const fx = soundEffect(c.fx);
+        const own = doc.sounds?.[c.kind];
+        if (own && own.fx === null) return [];
+        const fx = soundEffect(own?.fx ?? c.fx);
         if (!fx) return [];
         const until = Math.min(tl.duration, c.t + fx.length);
         if (until <= c.t) return [];
+        const volume = Math.round(c.volume * (own ? own.volume : 1) * 100) / 100;
+        if (volume <= 0) return [];
         return [{
             id: `replay-${i}`, kind: 'audio' as const, from: Math.round(c.t * 100) / 100, until: Math.round(until * 100) / 100,
-            sound: { src: fx.src, name: fx.name, offset: 0, length: fx.length, volume: c.volume, role: 'fx' as const },
+            sound: { src: fx.src, name: fx.name, offset: 0, length: fx.length, volume, role: 'fx' as const },
         }];
     });
 }

@@ -1,0 +1,190 @@
+'use client';
+
+// src/components/editor/ReplayLookPanel.tsx
+//
+// The Table tool of a table replay (Figma "Web 4 · Editor — Table & cards",
+// 351:2622; "Web 5 · players", 352:2930; "Web 6 · sounds", 352:3867): everything
+// on the table is the player's to change — the felt, the rail, the room, the
+// plates and the action colours; the cards' suit colours and backs; every
+// seat's name (a named seat shows its initials); and the sound and volume of
+// each moment of the hand. Each change is one edit on the undo stack.
+//
+// Drawing your own pieces with Nano Banana (the style-kit flow) comes on top
+// of this; this panel is the picking and colouring.
+
+import { useState } from 'react';
+import { Icon } from '@/components/ui/Icon';
+import { SOUND_EFFECTS, soundEffect } from '@/lib/reel/end-card';
+import { CUE_KINDS, lookOf, seatName, type CueKind, type ReplayDoc, type ReplayLook } from '@/lib/reel/replay';
+import editor from './editor.module.css';
+import styles from './replay.module.css';
+
+export type LookTab = 'table' | 'cards' | 'players' | 'sounds';
+
+const FELTS: [string, string, string][] = [
+    ['Brand', '#7658FA', '#4E2ECE'], ['Green', '#35AC72', '#0E6640'], ['Blue', '#3A5BD9', '#1B2E7A'],
+    ['Red', '#C8343C', '#7A1820'], ['Black', '#3A3A44', '#121218'], ['Teal', '#2BB3B8', '#0E5F66'],
+];
+const RAILS: [string, string][] = [['Black', '#0B0B0E'], ['Wood', '#5A3822'], ['Cream', '#E9E2D0'], ['Brand', '#5D3BE7'], ['Wine', '#7A1F2B']];
+const ROOMS: [string, string, string][] = [['Night', '#0C0C16', '#181334'], ['Midnight', '#0A1230', '#152457'], ['Black', '#000000', '#0D0D10'], ['Smoke', '#1C1C22', '#33333D']];
+const BACKS: [string, string][] = [['Brand', '#5D3BE7'], ['Red', '#B3261E'], ['Blue', '#1F6FEB'], ['Black', '#111114'], ['Green', '#16924A']];
+
+/** A colour a little darker, for a felt's edge picked from one colour. */
+function darker(hex: string, f = 0.55): string {
+    const v = parseInt(hex.replace('#', ''), 16);
+    const c = (x: number) => Math.round(x * f).toString(16).padStart(2, '0');
+    return `#${c((v >> 16) & 255)}${c((v >> 8) & 255)}${c(v & 255)}`;
+}
+
+export function ReplayLookPanel({ replay, tab: initialTab = 'table', onChange }: { replay: ReplayDoc; tab?: LookTab; onChange: (next: ReplayDoc) => void }) {
+    const [tab, setTab] = useState<LookTab>(initialTab);
+    const look = lookOf(replay);
+    const setLook = (patch: Partial<ReplayLook>) => onChange({ ...replay, look: { ...replay.look, ...patch } });
+    const changed = Object.keys(replay.look ?? {}).length > 0;
+
+    return (
+        <div className={editor.panel}>
+            <div className={editor.panelHead}>
+                <span className="overline">Table</span>
+                <h2 className={`h-3 ${editor.panelTitle}`}>How the table looks</h2>
+            </div>
+            <div className={`seg ${styles.tabs}`} role="group" aria-label="Table settings">
+                {(['table', 'cards', 'players', 'sounds'] as LookTab[]).map((t) => (
+                    <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+                ))}
+            </div>
+
+            {tab === 'table' ? (
+                <>
+                    <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : darker(c) }); }} />
+                    <Swatches title="Rail" value={look.rail} options={RAILS} onPick={(c) => setLook({ rail: c })} />
+                    <Swatches title="Room" value={look.bg} options={ROOMS.map(([n, c]) => [n, c])} onPick={(c) => { const r = ROOMS.find((x) => x[1] === c); setLook({ bg: c, bgEdge: r ? r[2] : darker(c, 1.4) }); }} />
+                    <section className={editor.section}>
+                        <h3 className={editor.sectionTitle}>Name plates</h3>
+                        <div className="seg" role="group" aria-label="Name plates">
+                            <button type="button" aria-pressed={look.plate === 'light'} onClick={() => setLook({ plate: 'light' })}>Light</button>
+                            <button type="button" aria-pressed={look.plate === 'dark'} onClick={() => setLook({ plate: 'dark' })}>Dark</button>
+                        </div>
+                    </section>
+                    <section className={editor.section}>
+                        <h3 className={editor.sectionTitle}>Action colours</h3>
+                        <div className={styles.colours}>
+                            {([['hero', 'You'], ['accent', 'Bet'], ['call', 'Call'], ['allin', 'All in']] as [keyof ReplayLook, string][]).map(([k, label]) => (
+                                <label key={k} className={styles.colour}>
+                                    <input type="color" value={String(look[k])} onChange={(e) => setLook({ [k]: e.target.value } as Partial<ReplayLook>)} aria-label={`${label} colour`} />
+                                    {label}
+                                </label>
+                            ))}
+                        </div>
+                    </section>
+                    {changed ? <button type="button" className="btn btn-ghost btn-s" onClick={() => onChange({ ...replay, look: undefined })}><Icon name="refresh" />Back to the brand look</button> : null}
+                </>
+            ) : null}
+
+            {tab === 'cards' ? (
+                <>
+                    <section className={editor.section}>
+                        <h3 className={editor.sectionTitle}>Suit colours</h3>
+                        <div className="seg" role="group" aria-label="Suit colours">
+                            <button type="button" aria-pressed={!look.fourColour} onClick={() => setLook({ fourColour: false })}>2 colours</button>
+                            <button type="button" aria-pressed={look.fourColour} onClick={() => setLook({ fourColour: true })}>4 colours</button>
+                        </div>
+                        <div className="row gap-4">
+                            {['As', 'Kh', 'Qd', 'Jc'].map((c) => (
+                                <span key={c} className={styles.miniCard} style={{ color: look.fourColour ? { s: '#111114', h: '#D63B2E', d: '#1F6FEB', c: '#16924A' }[c[1]] : c[1] === 'h' || c[1] === 'd' ? '#D63B2E' : '#111114' }}>
+                                    {c[0]}<span>{({ s: '♠', h: '♥', d: '♦', c: '♣' } as Record<string, string>)[c[1]]}</span>
+                                </span>
+                            ))}
+                        </div>
+                    </section>
+                    <Swatches title="Card backs" value={look.cardBack} options={BACKS} onPick={(c) => setLook({ cardBack: c })} />
+                </>
+            ) : null}
+
+            {tab === 'players' ? (
+                <section className={editor.section}>
+                    <h3 className={editor.sectionTitle}>Names on the plates</h3>
+                    <span className={styles.reply}>A named seat shows its initials. Leave a name empty to keep the seat’s position.</span>
+                    {[...replay.hand.seats].sort((a, b) => Number(!!b.hero) - Number(!!a.hero) || Number(!!b.involved) - Number(!!a.involved)).map((s) => {
+                        const key = s.hero ? 'HERO' : s.pos;
+                        return (
+                            <label key={s.pos} className={styles.nameRow}>
+                                <span className={styles.pos}>{s.pos}</span>
+                                <input
+                                    className="input" defaultValue={replay.names?.[key] ?? ''} placeholder={s.hero ? 'You' : s.name} maxLength={18}
+                                    onBlur={(e) => {
+                                        const v = e.target.value.trim();
+                                        if ((replay.names?.[key] ?? '') === v) return;
+                                        const names = { ...replay.names };
+                                        if (v) names[key] = v; else delete names[key];
+                                        onChange({ ...replay, names });
+                                    }}
+                                    aria-label={`Name for ${s.hero ? 'you' : s.pos}`}
+                                />
+                                {s.hero ? <span className="badge amber">You</span> : s.involved ? <span className="badge">In the hand</span> : null}
+                            </label>
+                        );
+                    })}
+                    <span className={styles.reply}>Shown as: {replay.hand.seats.filter((s) => s.involved).map((s) => seatName(replay, s)).join(', ')}</span>
+                </section>
+            ) : null}
+
+            {tab === 'sounds' ? <SoundsTab replay={replay} onChange={onChange} /> : null}
+
+        </div>
+    );
+}
+
+function Swatches({ title, value, options, onPick }: { title: string; value: string; options: [string, string][]; onPick: (hex: string) => void }) {
+    const custom = !options.some(([, c]) => c.toLowerCase() === value.toLowerCase());
+    return (
+        <section className={editor.section}>
+            <h3 className={editor.sectionTitle}>{title}<span className={styles.hex}>{value.toUpperCase()}</span></h3>
+            <div className={styles.swatches}>
+                {options.map(([name, c]) => (
+                    <button key={c} type="button" className={styles.swatch} style={{ background: c }} aria-pressed={c.toLowerCase() === value.toLowerCase()} onClick={() => onPick(c)} title={name} aria-label={name} />
+                ))}
+                <label className={styles.swatchCustom} aria-pressed={custom} title="Any colour">
+                    <input type="color" value={value} onChange={(e) => onPick(e.target.value)} aria-label={`${title}: any colour`} />
+                </label>
+            </div>
+        </section>
+    );
+}
+
+function SoundsTab({ replay, onChange }: { replay: ReplayDoc; onChange: (next: ReplayDoc) => void }) {
+    const set = (kind: CueKind, patch: { fx?: string | null; volume?: number }) => {
+        const def = CUE_KINDS.find((c) => c.kind === kind)!;
+        const cur = replay.sounds?.[kind] ?? { fx: def.fx, volume: 1 };
+        onChange({ ...replay, sounds: { ...replay.sounds, [kind]: { ...cur, ...patch } } });
+    };
+    const play = (fx: string | null) => { const s = fx ? soundEffect(fx) : null; if (s) void new Audio(s.src).play().catch(() => {}); };
+    const silent = CUE_KINDS.every((c) => replay.sounds?.[c.kind]?.fx === null);
+    return (
+        <section className={editor.section}>
+            <div className={styles.textRow}>
+                <h3 className={editor.sectionTitle}>Each moment</h3>
+                <button type="button" className="btn btn-ghost btn-s" onClick={() => onChange({ ...replay, sounds: silent ? undefined : Object.fromEntries(CUE_KINDS.map((c) => [c.kind, { fx: null, volume: 1 }])) })}>
+                    <Icon name={silent ? 'volume' : 'volume-x'} />{silent ? 'Sounds back on' : 'Silent'}
+                </button>
+            </div>
+            {CUE_KINDS.map((c) => {
+                const cur = replay.sounds?.[c.kind];
+                const fx = cur ? cur.fx : c.fx;
+                const vol = cur?.volume ?? 1;
+                return (
+                    <div key={c.kind} className={styles.soundRow}>
+                        <span className={styles.soundName}>{c.label}</span>
+                        <button type="button" className={styles.playBtn} disabled={!fx} onClick={() => play(fx)} aria-label={`Hear the ${c.label} sound`}><Icon name="play" /></button>
+                        <select className="input" value={fx ?? ''} onChange={(e) => { const v = e.target.value || null; set(c.kind, { fx: v }); play(v); }} aria-label={`${c.label} sound`}>
+                            <option value="">None</option>
+                            {SOUND_EFFECTS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        </select>
+                        <input type="range" min={0} max={1.5} step={0.05} value={vol} onChange={(e) => set(c.kind, { volume: Number(e.target.value) })} aria-label={`${c.label} volume`} />
+                    </div>
+                );
+            })}
+            <span className={styles.reply}>Your own sounds and drawn sound packs come with Draw your own.</span>
+        </section>
+    );
+}

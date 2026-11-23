@@ -66,6 +66,7 @@ import { HandPanel, type CardTarget } from './HandPanel';
 import { ReadingPanel } from './ReadingPanel';
 import { TellHand } from './TellHand';
 import { ReplayPanel } from './ReplayPanel';
+import { ReplayLookPanel } from './ReplayLookPanel';
 import { withReplay } from '@/lib/reel/replay-doc';
 import type { ReplayDoc } from '@/lib/reel/replay';
 import { AutoPanel, EndCardPanel, OverlayPanel, SafePanel, StampPanel, TextPanel } from './ToolPanels';
@@ -557,6 +558,9 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     let left;
     if (tool === 'hand' && doc.replay) {
         left = <ReplayPanel replay={doc.replay} demo={demo} onChange={setReplay} />;
+    } else if ((tool === 'style' || tool === 'players') && doc.replay) {
+        // A replay's look and seats live on the table itself: the Table tool, opened on the matching tab.
+        left = <ReplayLookPanel key={tool} replay={doc.replay} tab={tool === 'players' ? 'players' : 'table'} onChange={setReplay} />;
     } else if (tool === 'hand') {
         if (mode === 'reading') left = <ReadingPanel status={status} startedAt={draft.updatedAt} note={note} onNote={setNote} />;
         else if (mode === 'failed') left = <TellHand duration={clip} readError={readError} note={note} onDone={startFromRead} />;
