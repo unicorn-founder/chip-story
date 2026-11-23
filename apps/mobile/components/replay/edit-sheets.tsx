@@ -11,8 +11,6 @@
 //     words (/api/hand/image, one drawing).
 //   - NamesSheet (350:1985): a name on each seat instead of its position.
 //   - SoundsSheet (350:2572): each moment's sound and how loud, or silent.
-//   - CoachSheet: the coach's note per street, shown or not, reworded, the
-//     lesson, and Review again.
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -21,14 +19,14 @@ import { Image as ExpoImage } from 'expo-image';
 import { createAudioPlayer } from 'expo-audio';
 import { radius, type Palette } from '@/constants/design';
 import { useStyles, useTheme } from '@/hooks/use-theme';
-import { Badge, Button } from '@/components/cs/controls';
+import { Button } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
 import { Segmented } from '@/components/cs/segmented';
 import { SOUND_EFFECTS, SOUND_GROUPS, soundEffect } from '@/lib/hand/sfx';
 import { supabase } from '@/services/supabase';
-import { coachTold, drawPiece } from '@/lib/replay/api';
+import { drawPiece } from '@/lib/replay/api';
 import { CUE_KINDS, DEFAULT_LOOK, lookOf, type CueKind, type ReplayDoc, type ReplayLook } from '@/lib/replay/web/replay';
 import { t as tr } from '@/lib/i18n';
 
@@ -245,7 +243,8 @@ export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: b
                     onValueChange={(on) => onChange({ ...replay, sounds: on ? undefined : Object.fromEntries(CUE_KINDS.map((k) => [k.kind, { fx: null, volume: 1 }])) })}
                 />
             </View>
-            {CUE_KINDS.map((k) => {
+            {/* The verdict sounds only on a coach's review, which the phone doesn't make (one from the web may be one). */}
+            {CUE_KINDS.filter((k) => k.kind !== 'verdict' || replay.mode === 'review').map((k) => {
                 const { fx, volume } = cur(k.kind);
                 const open = picking === k.kind;
                 return (
@@ -282,64 +281,6 @@ export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: b
     );
 }
 
-// ── The coach ─────────────────────────────────────────────────────────
-
-const TONE = { good: 'positive', ok: 'positive', close: 'amber', mistake: 'negative', none: 'neutral' } as const;
-
-export function CoachSheet({ visible, replay, onChange, onClose }: { visible: boolean; replay: ReplayDoc; onChange: (r: ReplayDoc) => void; onClose: () => void }) {
-    const { c, t } = useTheme();
-    const s = useStyles(makeStyles);
-    const copy = tr.replay.coach;
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const coach = replay.coach;
-    const review = async () => {
-        setBusy(true);
-        setError(null);
-        try { onChange({ ...replay, coach: await coachTold(replay.told), mode: 'review' }); }
-        catch (e) { setError(e instanceof Error ? e.message : copy.failed); }
-        finally { setBusy(false); }
-    };
-    // Review needs the coach's notes: asked for once, then it's a switch.
-    const mode = (m: ReplayDoc['mode']) => (m === 'review' && !coach ? void review() : onChange({ ...replay, mode: m }));
-    const setStreet = (i: number, patch: Partial<NonNullable<ReplayDoc['coach']>['streets'][number]>) =>
-        coach && onChange({ ...replay, coach: { ...coach, streets: coach.streets.map((x, k) => (k === i ? { ...x, ...patch } : x)) } });
-    return (
-        <Sheet visible={visible} title={copy.title} onClose={onClose}>
-            <Segmented
-                options={[{ key: 'review', label: busy ? tr.replay.replay.reviewing : tr.replay.replay.review }, { key: 'story', label: tr.replay.replay.story }]}
-                value={replay.mode} onChange={(m) => mode(m)}
-            />
-            <Text style={[t.bodyS, { color: c.textSecondary }]}>{replay.mode === 'review' ? copy.reviewMode : copy.storyMode}</Text>
-            {!coach ? (
-                <Button label={busy ? tr.replay.replay.reviewing : copy.run} icon="sparkles" loading={busy} onPress={() => void review()} />
-            ) : null}
-            {coach?.streets.map((st, i) => (
-                <View key={st.street} style={[s.note, !st.on && { opacity: 0.55 }]}>
-                    <View style={s.noteHead}>
-                        <Text style={[t.labelS, { color: c.accentInk }]}>{st.street.toUpperCase()}</Text>
-                        <Badge label={st.label} tone={TONE[st.verdict]} />
-                        <View style={{ flex: 1 }} />
-                        <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.show}</Text>
-                        <Switch value={st.on} onValueChange={(on) => setStreet(i, { on })} trackColor={{ true: c.accent }} />
-                    </View>
-                    <TextInput defaultValue={st.note} multiline onEndEditing={(e) => setStreet(i, { note: e.nativeEvent.text.slice(0, 220) })} style={[t.bodyM, s.noteText]} accessibilityLabel={st.street} />
-                    {st.need != null || st.have != null ? <Text style={[t.numS, { color: c.textTertiary }]}>{copy.stats(st.need != null ? Math.round(st.need) : null, st.have != null ? Math.round(st.have) : null)}</Text> : null}
-                </View>
-            ))}
-            {coach ? (
-                <View style={s.note}>
-                    <Text style={[t.labelS, { color: c.accentInk }]}>{copy.lesson.toUpperCase()}</Text>
-                    <TextInput defaultValue={coach.lesson} multiline onEndEditing={(e) => onChange({ ...replay, coach: { ...coach, lesson: e.nativeEvent.text.slice(0, 110) } })} style={[t.bodyM, s.noteText]} accessibilityLabel={copy.lesson} />
-                </View>
-            ) : null}
-            {error ? <Text style={[t.bodyS, { color: c.amber }]}>{error}</Text> : null}
-            {coach ? <Button label={busy ? tr.replay.replay.reviewing : copy.again} icon="rotate" variant="secondary" size="sm" loading={busy} onPress={() => void review()} /> : null}
-            {coach ? <Text style={[t.caption, { color: c.textTertiary }]}>{copy.equityNote}</Text> : null}
-        </Sheet>
-    );
-}
-
 const makeStyles = (c: Palette) => StyleSheet.create({
     sheet: { backgroundColor: c.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 8, maxHeight: '88%', gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center' },
@@ -363,7 +304,4 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     picker: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     pick: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: c.raised },
     pickOn: { backgroundColor: c.accent },
-    note: { gap: 8, padding: 12, borderRadius: radius.md, backgroundColor: c.raised },
-    noteHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    noteText: { color: c.text, padding: 0 },
 });

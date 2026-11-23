@@ -102,8 +102,9 @@ the preview draws the table where the clip would play, with a generated copy
 of the web's replay and renderer modules (`apps/mobile/lib/replay/web/`) in a
 WebView (`components/replay/replay-table.tsx`, `lib/replay/player-html.ts`)
 that follows the playhead. Its own tools replace the read-based ones: Hand
-(back to Check the hand), Coach (Review or Story), Table, Players, and the
-table's sounds on one track row. The table's sounds are ordinary sound layers
+(back to Check the hand), Table, Players, and the table's sounds on one track
+row. The phone has no coach: a replay made there is the action only (a web
+replay in Review mode still draws its notes). The table's sounds are ordinary sound layers
 (`replay-…`) laid out again from the replay whenever it changes. Export has
 the backend render the table alone (`/api/reel/render`, `tableDoc`), then
 lays the reel over it on the phone as for any clip. Sync carries the replay

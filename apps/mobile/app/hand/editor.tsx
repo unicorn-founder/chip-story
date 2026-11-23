@@ -32,8 +32,8 @@
 // A table replay (HandDraft.replay, lib/replay/draft.ts) opens here too: its
 // table plays where the clip would (components/replay/replay-table.tsx), under
 // the same layers, sounds and end card. Its tools are the hand it was told
-// from (Check the hand), the coach (Review or Story, the notes), the table's
-// look, the players' names and each moment's sound (components/replay/
+// from (Check the hand), the table's look, the players' names and each
+// moment's sound (components/replay/
 // edit-sheets.tsx) instead of Cards, Action, Auto layout and Overlay, which
 // work on a filmed hand's read. Its export has the backend render the table
 // as the clip first (lib/replay/api.ts tableVideo).
@@ -81,7 +81,7 @@ import { SfxPanel } from '@/components/hand/sfx-panel';
 import { RecordPanel } from '@/components/hand/record-panel';
 import { VoiceSheet } from '@/components/hand/voice-sheet';
 import { ReplayTable } from '@/components/replay/replay-table';
-import { CoachSheet, LookSheet, NamesSheet, SoundsSheet } from '@/components/replay/edit-sheets';
+import { LookSheet, NamesSheet, SoundsSheet } from '@/components/replay/edit-sheets';
 import { isTableSound, withReplay } from '@/lib/replay/draft';
 import { replayStory } from '@/lib/replay/voice';
 import { setPendingHand } from '@/lib/replay/pending';
@@ -135,7 +135,7 @@ export default function HandEditorRoute() {
 const NEW_TEXT = 'new-text';
 
 type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade' | 'safe' | 'sfx' | 'record';
-type ReplaySheetKey = 'coach' | 'table' | 'players' | 'sounds';
+type ReplaySheetKey = 'table' | 'players' | 'sounds';
 
 /** The preview toggle's order: no platform UI, then each platform's. */
 const PREVIEW_CYCLE: (PlatformId | null)[] = [null, 'ig-reels', 'ig-stories', 'tiktok'];
@@ -276,7 +276,7 @@ function HandEditor() {
     /** Voice-overs in the creator's own voice (Audio → Your voice), and the script being written there, kept while the sheet is closed. */
     const [voiceOpen, setVoiceOpen] = useState(false);
     const [voiceScript, setVoiceScript] = useState('');
-    /** A table replay's sheet open: the coach, the table's look, the players' names, the sounds. */
+    /** A table replay's sheet open: the table's look, the players' names, the sounds. */
     const [replaySheet, setReplaySheet] = useState<ReplaySheetKey | null>(null);
     /** The voice layer being heard for its subtitles (one chat message, a few seconds). */
     const [hearing, setHearing] = useState<string | null>(null);
@@ -556,7 +556,7 @@ function HandEditor() {
         updateHandDraft(fn, cur.id);
     }
 
-    /** A change to a table replay (its coach, look, names, sounds, mode): one undo step; its length, hand and table sounds follow. */
+    /** A change to a table replay (its look, names, sounds): one undo step; its length, hand and table sounds follow. */
     const setReplay = (next: ReplayDoc) => edit((x) => withReplay(x, next));
 
     function travel(dir: 'undo' | 'redo') {
@@ -1240,7 +1240,6 @@ function HandEditor() {
     // A replay's own tools, in place of the ones that work on a filmed hand's read.
     const replayTools: ToolItem[] = draft.replay ? [
         { key: 'r-hand', label: rt.hand, icon: 'spade' },
-        { key: 'r-coach', label: rt.coach, icon: 'sparkles', active: draft.replay.mode === 'review' },
         { key: 'r-table', label: rt.look, icon: 'palette', active: !!draft.replay.look },
         { key: 'r-players', label: rt.players, icon: 'users', active: !!draft.replay.names },
         { key: 'r-sounds', label: rt.sounds, icon: 'volume', active: !!draft.replay.sounds },
@@ -1736,7 +1735,6 @@ function HandEditor() {
 
             {draft.replay ? (
                 <>
-                    <CoachSheet visible={replaySheet === 'coach'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
                     <LookSheet visible={replaySheet === 'table'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
                     <NamesSheet visible={replaySheet === 'players'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
                     <SoundsSheet visible={replaySheet === 'sounds'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />

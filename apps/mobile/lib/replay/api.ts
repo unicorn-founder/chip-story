@@ -1,8 +1,8 @@
 // lib/replay/api.ts
 //
 // The backend's table-replay routes, from the phone: reading a told hand
-// (/api/hand/replay), a hand told aloud as text (/api/voice/transcribe), the
-// coach (/api/hand/coach), a felt, card back or room drawn with Nano Banana
+// (/api/hand/replay), a hand told aloud as text (/api/voice/transcribe), a
+// felt, card back or room drawn with Nano Banana
 // (/api/hand/image) and a replay's table as a video for the editor's export
 // (/api/reel/render, the web studio's own server render, streamed as NDJSON). Each throws an Error with words to
 // show, in the app's language: a Free plan's limit (429 with `upgrade`) says
@@ -13,7 +13,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
-import { replayLength, type Coach, type ReplayDoc, type ToldHand } from '@/lib/replay/web/replay';
+import { replayLength, type ReplayDoc, type ToldHand } from '@/lib/replay/web/replay';
 import { tableDoc } from '@/lib/replay/draft';
 import { localProfile } from '@/lib/replay/profile';
 
@@ -59,12 +59,6 @@ export async function transcribeTold(uri: string): Promise<string> {
     const audio = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
     const res = await post<{ text: string }>('/api/voice/transcribe', { audio, mediaType: 'audio/mp4' }, t.replay.tell.failed);
     return res.text;
-}
-
-/** The coach's notes on the hand, with pot odds and equity worked out. */
-export async function coachTold(told: ToldHand): Promise<Coach> {
-    const res = await post<Omit<Coach, 'at'>>('/api/hand/coach', { told, lang }, t.replay.coach.failed);
-    return { ...res, at: new Date().toISOString() };
 }
 
 /** A table piece drawn from a description: its public URL. */
