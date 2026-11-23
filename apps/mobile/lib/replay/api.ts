@@ -3,8 +3,8 @@
 // The backend's table-replay routes, from the phone: reading a told hand
 // (/api/hand/replay), a hand told aloud as text (/api/voice/transcribe), the
 // coach (/api/hand/coach), a felt, card back or room drawn with Nano Banana
-// (/api/hand/image) and the MP4 export (/api/reel/render, the web studio's
-// own server render, streamed as NDJSON). Each throws an Error with words to
+// (/api/hand/image) and a replay's table as a video for the editor's export
+// (/api/reel/render, the web studio's own server render, streamed as NDJSON). Each throws an Error with words to
 // show, in the app's language: a Free plan's limit (429 with `upgrade`) says
 // so, since the server's own words are English.
 
@@ -13,9 +13,9 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '@/services/supabase';
 import { API_BASE_URL } from '@/services/config';
 import { lang, t } from '@/lib/i18n';
-import type { Coach, ToldHand } from '@/lib/replay/web/replay';
-import type { RenderProfile } from '@/lib/replay/web/render';
-import type { ReelDoc } from '@/lib/replay/web/types';
+import { replayLength, type Coach, type ReplayDoc, type ToldHand } from '@/lib/replay/web/replay';
+import { tableDoc } from '@/lib/replay/draft';
+import { localProfile } from '@/lib/replay/profile';
 
 async function token(): Promise<string> {
     const { data: { session } } = await supabase.auth.getSession();
@@ -74,19 +74,20 @@ export async function drawPiece(description: string, look: 'felt' | 'cardback' |
     return res.url;
 }
 
-export type ExportStage = { stage: 'prepare' | 'encode' | 'save' | 'download'; progress?: number };
-
 /**
- * The reel rendered to MP4 by the backend (the web studio's renderer, so it
- * looks exactly like the player), downloaded to the phone: its local file and
- * where it's stored in reel-exports. Takes one export from the plan.
+ * A replay's table alone as a video (lib/replay/draft.ts tableDoc): rendered
+ * by the backend with the web's renderer (/api/reel/render), silent, no badge,
+ * watermark or end card, and downloaded into the draft's folder. The editor's
+ * export then uses it as the clip and lays the reel over it as for a filmed
+ * hand. `onProgress` goes 0..1 while the backend draws it. Takes one export
+ * from the plan.
  */
-export async function exportReel(o: { id: string; doc: ReelDoc; clipDuration: number; profile: RenderProfile; onStage: (s: ExportStage) => void; signal?: AbortSignal }): Promise<{ file: string; path: string }> {
+export async function tableVideo(o: { id: string; replay: ReplayDoc; dir: string; onProgress: (p: number) => void; signal?: AbortSignal }): Promise<string> {
     const auth = await token();
     const res = await expoFetch(`${API_BASE_URL}/api/reel/render`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` },
-        body: JSON.stringify({ reelId: o.id, draft: { doc: o.doc, read: null, clipDuration: o.clipDuration }, profile: o.profile, clipUrl: null }),
+        body: JSON.stringify({ reelId: o.id, draft: { doc: tableDoc(o.replay), read: null, clipDuration: replayLength(o.replay) }, profile: { ...localProfile(), badgeOn: false }, clipUrl: null }),
         signal: o.signal,
     }).catch(() => { throw new Error(t.replay.errors.network); });
     if (!res.ok) throw await refusal(res, t.replay.replay.exportFailed);
@@ -97,9 +98,8 @@ export async function exportReel(o: { id: string; doc: ReelDoc; clipDuration: nu
     const decoder = new TextDecoder();
     let buffer = '';
     const line = (raw: string) => {
-        const ev = JSON.parse(raw) as { stage?: ExportStage['stage']; progress?: number; done?: boolean; path?: string; error?: string };
-        if (ev.stage) o.onStage({ stage: ev.stage });
-        if (typeof ev.progress === 'number') o.onStage({ stage: 'encode', progress: ev.progress });
+        const ev = JSON.parse(raw) as { progress?: number; done?: boolean; path?: string; error?: string };
+        if (typeof ev.progress === 'number') o.onProgress(ev.progress);
         if (ev.done && ev.path) path = ev.path;
         if (ev.error) failed = ev.error;
     };
@@ -116,17 +116,15 @@ export async function exportReel(o: { id: string; doc: ReelDoc; clipDuration: nu
     }
     if (buffer.trim()) line(buffer.trim());
     if (failed || !path) {
-        if (failed) console.warn('[replay] export', failed);
+        if (failed) console.warn('[replay] table video', failed);
         throw new Error(t.replay.replay.exportFailed);
     }
-
-    o.onStage({ stage: 'download' });
     const { data, error } = await supabase.storage.from('reel-exports').createSignedUrl(path, 600);
     if (error || !data?.signedUrl) throw new Error(t.replay.replay.exportFailed);
-    const file = `${FileSystem.cacheDirectory}replay-${o.id}-${Date.now()}.mp4`;
+    const file = `${o.dir}table-${Date.now().toString(36)}.mp4`;
     const got = await FileSystem.downloadAsync(data.signedUrl, file);
     if (got.status !== 200) throw new Error(t.replay.replay.exportFailed);
-    // The web library shows it as exported, as it does its own.
-    await supabase.from('reel_drafts').update({ export_path: path, exported_at: new Date().toISOString() }).eq('id', o.id);
-    return { file, path };
+    // Only the table: the reel made from it is uploaded as the export (lib/sync/reels.ts uploadExport).
+    void supabase.storage.from('reel-exports').remove([path]).catch(() => null);
+    return file;
 }

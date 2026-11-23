@@ -17,6 +17,7 @@ import { SAFE } from '@/lib/hand/platforms';
 import type { CardCode } from '@/lib/hand/equity';
 import type { Action, Street } from '@/lib/hand/hand';
 import { t } from '@/lib/i18n';
+import type { ReplayDoc } from '@/lib/replay/web/replay';
 import { poker } from '@/lib/i18n/poker';
 
 export interface Clip {
@@ -396,6 +397,12 @@ export interface HandDraft {
     web?: { exportPath: string | null };
     /** Made from a web reel (lib/sync/from-web.ts): what only the web has, kept for the way back (WebBase). */
     webBase?: unknown;
+    /**
+     * A table replay in place of a clip (lib/replay/draft.ts): the hand told in
+     * words, drawn as a table by the web's renderer under the reel's layers.
+     * The clip is then virtual (no file, the replay's length).
+     */
+    replay?: ReplayDoc;
 }
 
 // Every hand reel is a draft, kept until it's deleted: in memory, on the global

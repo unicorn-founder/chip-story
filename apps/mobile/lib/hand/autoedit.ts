@@ -299,6 +299,16 @@ export function kitPieceLayer(d: HandDraft, kit: Kit, piece: KitPieceChoice, at:
 /** Where the badge goes: top left, just inside the safe area. */
 export const BADGE_PLACE = { x: SAFE.left, y: SAFE.top, scale: 1 } as const;
 
+/**
+ * The hook as auto edit makes it, in the creator's brand, centred at `y` (a
+ * fraction of the canvas) for the whole of `dur`: a table replay's, over its
+ * table (lib/replay/draft.ts), where auto edit itself never runs.
+ */
+export function autoEditHook(text: string, style: ReelStyle, creator: CreatorProfile | null, dur: number, y = HOOK_Y): TextLayer {
+    const look: TextLook | undefined = creator?.primary ? { ...style.hook, color: onColor(creator.primary), bg: creator.primary, bgOpacity: 1 } : undefined;
+    return { id: newLayerId(), kind: 'text', text, look, place: centred(y, 1), from: 0, to: dur };
+}
+
 /** The creator's badge over the whole clip, fading out as the end card comes. */
 export function badgeLayer(creator: CreatorProfile, dur: number): BadgeLayer {
     return {

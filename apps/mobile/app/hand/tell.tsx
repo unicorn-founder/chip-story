@@ -95,7 +95,7 @@ function Tell() {
         try {
             // The example's words, unchanged, need no read.
             const told = said === EXAMPLE_TOLD.text ? EXAMPLE_TOLD : await readTold(said);
-            setPendingHand({ told: { ...told, text: said }, eventId: eventId ?? null });
+            setPendingHand({ told: { ...told, text: said }, event: eventId ? { id: eventId, name: eventName ?? '', location: null, meStackAt: null } : null });
             router.push(REPLAY_ROUTES.check);
         } catch (e) {
             setError(e instanceof Error ? e.message : copy.failed);

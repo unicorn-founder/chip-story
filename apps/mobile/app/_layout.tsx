@@ -254,7 +254,6 @@ export default function RootLayout() {
                 <Stack.Screen name="hand/editor" options={{ presentation: 'card', headerShown: false, gestureEnabled: false }} />
                 <Stack.Screen name="hand/tell" options={{ presentation: 'card', headerShown: false }} />
                 <Stack.Screen name="hand/told" options={{ presentation: 'card', headerShown: false }} />
-                <Stack.Screen name="replay/[id]" options={{ presentation: 'card', headerShown: false }} />
             </Stack>
             {user ? <HandReadBanner /> : null}
             {inApp && !SCREENSHOT_MODE ? <BrandClashSheet /> : null}

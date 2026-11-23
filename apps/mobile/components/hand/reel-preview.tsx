@@ -3,7 +3,8 @@
 // The editor's video preview (Figma 53:481 / 66:2946): the clip as a 9:16
 // frame with the reel overlay on top, scaled from its 360×640 canvas. The clip
 // plays in a native video player, with its sound, when the editor passes one;
-// without one it shows the frame the read sampled at `t`. Past the clip's end it
+// without one it shows the frame the read sampled at `t`. A table replay passes
+// its table instead (`background`, components/replay/replay-table.tsx). Past the clip's end it
 // shows the end card over the last frame. With a platform picked it draws that
 // platform's UI on top (components/hand/platform-mock).
 
@@ -34,11 +35,13 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, captions, captionColor, children }: {
+export function ReelPreview({ width, frames, player, background, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, captions, captionColor, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
     player?: VideoPlayer | null;
+    /** Drawn where the clip would be: a table replay's table. */
+    background?: React.ReactNode;
     fallbackUri?: string;
     t: number;
     /** The clip's length: with it, layers fade in and out as they do in the export. */
@@ -83,9 +86,9 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
             accessibilityLabel={playing ? tr.hand.preview.pause : tr.hand.preview.play}
             style={[styles.frame, { width, height, backgroundColor: c.sunken, borderColor: c.borderSubtle }, bare && { borderRadius: 0, borderWidth: 0 }]}
         >
-            {player ? (
+            {background ?? (player ? (
                 <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsVideoFrameAnalysis={false} pointerEvents="none" />
-            ) : src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} cachePolicy="memory" /> : null}
+            ) : src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} cachePolicy="memory" /> : null)}
             {outro?.still ? <Image source={{ uri: outro.still }} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} blurRadius={endCardOf(outro.creator.outro).blur ? 16 : 0} /> : null}
             <View
                 style={{

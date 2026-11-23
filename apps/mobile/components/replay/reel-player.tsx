@@ -3,9 +3,12 @@
 // A web-format reel (a table replay, with its texts, voice-over subtitles and
 // end card) played on the phone exactly as the web studio and the MP4 export
 // draw it: a WebView running the web's own renderer (lib/replay/player-html.ts,
-// built by scripts/sync-replay.mjs from lib/replay/player/entry.ts). The page
-// plays it itself, sounds included, and reports the time; the screen around it
-// drives it through the handle (play, pause, seek).
+// built by scripts/sync-replay.mjs from lib/replay/player/entry.ts). Two ways
+// to drive it: the page plays it itself, sounds included, and reports the time
+// (the handle: play, pause, seek); or, given `time`, it follows that playhead,
+// drawing whatever moment it's on and playing nothing — the hand editor's
+// preview, where the editor keeps the clock and plays the sounds itself
+// (components/replay/replay-table.tsx).
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -31,10 +34,12 @@ export const ReelPlayer = forwardRef<ReelPlayerHandle, {
     draft: PlayerDraft;
     profile: RenderProfile;
     style?: StyleProp<ViewStyle>;
+    /** Follow this playhead (seconds) instead of playing: the page draws that moment, and lets touches through. */
+    time?: number;
     onReady?: (total: number, clip: number) => void;
     onTime?: (t: number) => void;
     onEnded?: () => void;
-}>(function ReelPlayer({ draft, profile, style, onReady, onTime, onEnded }, ref) {
+}>(function ReelPlayer({ draft, profile, style, time, onReady, onTime, onEnded }, ref) {
     const web = useRef<WebView>(null);
     const booted = useRef(false);
     const latest = useRef({ draft, profile, onReady, onTime, onEnded });
@@ -53,6 +58,19 @@ export const ReelPlayer = forwardRef<ReelPlayerHandle, {
     // A changed reel or brand goes in as it is; the page keeps its place.
     useEffect(() => { load(); }, [draft, profile, load]);
 
+    // Following a playhead: one seek a frame at most, the latest moment.
+    const wanted = useRef<number | null>(null);
+    const frame = useRef<number | null>(null);
+    useEffect(() => {
+        if (time === undefined) return;
+        wanted.current = time;
+        frame.current ??= requestAnimationFrame(() => {
+            frame.current = null;
+            if (wanted.current !== null) send({ type: 'seek', t: wanted.current });
+        });
+    }, [time, send]);
+    useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current); }, []);
+
     useImperativeHandle(ref, () => ({
         play: () => send({ type: 'play' }),
         pause: () => send({ type: 'pause' }),
@@ -62,15 +80,19 @@ export const ReelPlayer = forwardRef<ReelPlayerHandle, {
     const onMessage = useCallback((e: WebViewMessageEvent) => {
         let m: Message;
         try { m = JSON.parse(e.nativeEvent.data) as Message; } catch { return; }
-        if (m.type === 'boot') { booted.current = true; load(); }
+        if (m.type === 'boot') {
+            booted.current = true;
+            load();
+            if (wanted.current !== null) send({ type: 'seek', t: wanted.current });
+        }
         else if (m.type === 'ready') latest.current.onReady?.(m.total, m.clip);
         else if (m.type === 'time') latest.current.onTime?.(m.t);
         else if (m.type === 'ended') latest.current.onEnded?.();
         else if (m.type === 'error') console.warn('[reel player]', m.message);
-    }, [load]);
+    }, [load, send]);
 
     return (
-        <View style={[styles.frame, style]}>
+        <View style={[styles.frame, style]} pointerEvents={time === undefined ? 'auto' : 'none'}>
             <WebView
                 ref={web}
                 source={{ html: PLAYER_HTML, baseUrl: BASE }}

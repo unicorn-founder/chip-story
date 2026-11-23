@@ -211,11 +211,14 @@ export const en = {
 
     editor: {
         phase: {
+            /** A table replay's table, drawn by the backend first. */
+            table: 'Drawing the table',
             render: 'Drawing the overlays',
             compose: 'Putting it on the video',
             save: 'Saving to Photos',
         },
         keepOpen: 'Keep the app open — it’s all on your phone.',
+        keepOpenTable: 'Keep the app open. The table takes about a minute.',
         /** Layer names on the tracks and the preview. */
         runoutCard: 'Runout card',
         runoutStrip: 'Runout strip',

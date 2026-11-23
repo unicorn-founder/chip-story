@@ -32,6 +32,7 @@
 
 import { firstDoc } from './hand';
 import type { ActionMove, AutoCue, CardCode, KitPart, ReadResult, ReelDoc, ReelLayer, Street } from './types';
+import { replaySounds, type ReplayDoc } from './replay';
 
 // ── The phone's model (the parts read here) ───────────────────────────
 
@@ -70,6 +71,12 @@ export interface PhoneDraft {
     loudness?: number[];
     poster?: string;
     clip?: { duration?: number };
+    /**
+     * A table replay told on the phone: the web's own model, drawn where a clip
+     * would be. Its sounds aren't in `layers` (the phone lays them out from it);
+     * they're laid out here the web's way, as replay-doc.ts withReplay does.
+     */
+    replay?: ReplayDoc;
     /** The web reel this draft was made from on the phone, kept for the way back (WebBase). */
     webBase?: unknown;
 }
@@ -309,13 +316,18 @@ export function phoneToWeb(doc: PhoneDraft, rawRead: Partial<ReadResult> | null,
     const actions = base && base.sigs.actions === actionsSig ? base.layers.filter((w) => w.kind === 'action') : actionLayers(doc);
     layers.push(...stamps, ...actions, ...(base?.aside ?? []));
     // A reel that began on the web keeps its layers' order.
-    const ordered = base ? keepOrder(layers, base.layers) : layers;
+    const kept = base ? keepOrder(layers, base.layers) : layers;
+    // A table replay's sounds, from the replay as the web lays them out (ids `replay-…`).
+    const replay = doc.replay ?? base?.doc.replay;
+    const ordered = replay ? [...kept.filter((x) => !x.id.startsWith('replay-')), ...replaySounds(replay)] : kept;
 
     const fallback = firstDoc(read, end);
     const hook = ordered.find((x) => x.kind === 'text' && !x.kitPart);
     const draft: PhoneDraft = { ...doc };
     delete draft.layers;
     delete draft.webBase;
+    // The doc's own `replay` is the one: the phone takes it back from there.
+    delete draft.replay;
     const phone: PhoneBase = { draft, layers: phoneLayers, aside, sigs: { stamp: groupSig(stamps), actions: groupSig(actions) } };
     return {
         read,
@@ -336,6 +348,7 @@ export function phoneToWeb(doc: PhoneDraft, rawRead: Partial<ReadResult> | null,
             clipVolume: doc.soundVolume,
             loudness: doc.loudness,
             ...(doc.poster ? { poster: doc.poster } : {}),
+            ...(replay ? { replay } : {}),
             phone,
         },
     };

@@ -1,6 +1,7 @@
 // lib/replay/routes.ts
 //
-// Routes of the table replay flow: Tell a hand → Check the hand → the replay.
+// Routes of the table replay flow: Tell a hand → Check the hand → the editor
+// (lib/hand/routes.ts HAND_ROUTES.editor), as any reel.
 // Typed as Href by hand, as lib/hand/routes.ts is (typed routes are generated
 // when Metro runs).
 
@@ -9,7 +10,6 @@ import type { Href } from 'expo-router';
 export const REPLAY_ROUTES = {
     tell: '/hand/tell' as Href,
     check: '/hand/told' as Href,
-    replay: (id: string) => ({ pathname: '/replay/[id]', params: { id } }) as unknown as Href,
 };
 
 /** Tell a hand, onto an event's timeline when there is one. */

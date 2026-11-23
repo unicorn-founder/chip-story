@@ -2,14 +2,12 @@
 //
 // One event's timeline, newest first: stack updates (with the blinds going up
 // between them), photos and notes (services/moments.ts), hand reels filmed at
-// it (lib/hand/store.ts), table replays told from it (lib/replay/store.ts),
-// and where it started and finished. Live and Event detail render it with
-// components/timeline/timeline.tsx.
+// it (lib/hand/store.ts), and where it started and finished. Live and Event
+// detail render it with components/timeline/timeline.tsx.
 
 import type { EventWithSnapshots, Snapshot } from '@/services/events';
 import type { Moment } from '@/services/moments';
 import { layersOf, type HandDraft } from '@/lib/hand/store';
-import type { ReplayReel } from '@/lib/replay/store';
 import type { CardCode } from '@/lib/hand/cards';
 import { t } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
@@ -20,7 +18,6 @@ export type TimelineEntry =
     | { kind: 'photo'; id: string; at: number; moment: Moment }
     | { kind: 'note'; id: string; at: number; moment: Moment }
     | { kind: 'reel'; id: string; at: number; draft: HandDraft }
-    | { kind: 'replay'; id: string; at: number; replay: ReplayReel }
     | { kind: 'start'; id: string; at: number; stack: number | null }
     | { kind: 'finish'; id: string; at: number };
 
@@ -66,7 +63,7 @@ export function reelTime(d: HandDraft): number {
     return d.clip.createdAt ?? d.updatedAt ?? 0;
 }
 
-export function buildTimeline(event: EventWithSnapshots, moments: Moment[], drafts: HandDraft[], replays: ReplayReel[] = []): TimelineEntry[] {
+export function buildTimeline(event: EventWithSnapshots, moments: Moment[], drafts: HandDraft[]): TimelineEntry[] {
     const out: TimelineEntry[] = [];
     const snaps = event.stack_snapshots;
     let bb: number | null = null;
@@ -86,7 +83,6 @@ export function buildTimeline(event: EventWithSnapshots, moments: Moment[], draf
             : { kind: 'note', id: m.id, at: ms(m.created_at), moment: m });
     }
     for (const d of draftsForEvent(drafts, event)) out.push({ kind: 'reel', id: d.id, at: reelTime(d), draft: d });
-    for (const r of replays) if (r.eventId === event.id) out.push({ kind: 'replay', id: r.id, at: r.createdAt, replay: r });
     // The start mark, unless the first stack update already says the same thing.
     if (snaps[0]?.total_value !== event.starting_stack) {
         const firstAt = Math.min(ms(event.created_at), ...out.map((e) => e.at));
@@ -101,7 +97,7 @@ export function filterTimeline(entries: TimelineEntry[], f: TimelineFilter): Tim
         case 'all': return entries;
         case 'stacks': return entries.filter((e) => e.kind === 'stack' || e.kind === 'blinds' || e.kind === 'start' || e.kind === 'finish');
         case 'photos': return entries.filter((e) => e.kind === 'photo' || (e.kind === 'stack' && !!e.snap.photo_url));
-        case 'reels': return entries.filter((e) => e.kind === 'reel' || e.kind === 'replay');
+        case 'reels': return entries.filter((e) => e.kind === 'reel');
         case 'notes': return entries.filter((e) => e.kind === 'note' || (e.kind === 'stack' && !!e.snap.notes));
     }
 }

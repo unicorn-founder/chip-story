@@ -30,9 +30,7 @@ import { ProfileButton, useAccountEmail, useAccountUsername } from '@/components
 import { StackAreaChart } from '@/components/live/stack-area-chart';
 import { Timeline } from '@/components/timeline/timeline';
 import { TIMELINE_FILTERS, buildTimeline, filterTimeline, timelineCounts, type TimelineFilter } from '@/components/timeline/build';
-import { confirmDeleteHandDraft, confirmDeleteReplay, openHandDraft } from '@/components/hand/drafts-row';
-import { useReplays } from '@/lib/replay/store';
-import { REPLAY_ROUTES } from '@/lib/replay/routes';
+import { confirmDeleteHandDraft, openHandDraft } from '@/components/hand/drafts-row';
 import { useHandDrafts } from '@/lib/hand/store';
 import { formatNumber as formatDecimal, formatTime, t as i18n } from '@/lib/i18n';
 import { deleteMoment, fetchMoments, type Moment } from '@/services/moments';
@@ -76,7 +74,6 @@ export default function LiveScreen() {
     const [view, setView] = useState<View_>('stats');
     const [filter, setFilter] = useState<TimelineFilter>('all');
     const drafts = useHandDrafts();
-    const replays = useReplays();
 
     // The event switcher (and a new event started live) hands back `eventId`. It
     // can outlive that event, so a finished or missing one falls back to the auto pick.
@@ -100,7 +97,7 @@ export default function LiveScreen() {
 
     const chosen = events?.find((e) => e.id === eventId && !e.result) ?? null;
     const live = chosen ?? (events ? pickLiveEvent(events) : null);
-    const entries = useMemo(() => (live ? buildTimeline(live, moments, drafts, replays) : []), [live, moments, drafts, replays]);
+    const entries = useMemo(() => (live ? buildTimeline(live, moments, drafts) : []), [live, moments, drafts]);
     const refresh = <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={c.accentInk} />;
 
     if (!events && !error) {
@@ -162,8 +159,6 @@ export default function LiveScreen() {
                                 onStack={openStack}
                                 onReel={(d) => openHandDraft(router, d)}
                                 onReelLongPress={confirmDeleteHandDraft}
-                                onReplay={(r) => router.push(REPLAY_ROUTES.replay(r.id))}
-                                onReplayLongPress={confirmDeleteReplay}
                                 onMomentLongPress={removeMoment}
                             />
                         </View>

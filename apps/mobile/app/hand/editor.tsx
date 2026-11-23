@@ -28,6 +28,15 @@
 //
 // Opened while the read is still running, it shows the progress and fills in
 // as the result lands.
+//
+// A table replay (HandDraft.replay, lib/replay/draft.ts) opens here too: its
+// table plays where the clip would (components/replay/replay-table.tsx), under
+// the same layers, sounds and end card. Its tools are the hand it was told
+// from (Check the hand), the coach (Review or Story, the notes), the table's
+// look, the players' names and each moment's sound (components/replay/
+// edit-sheets.tsx) instead of Cards, Action, Auto layout and Overlay, which
+// work on a filmed hand's read. Its export has the backend render the table
+// as the clip first (lib/replay/api.ts tableVideo).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Modal, PanResponder, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -71,6 +80,14 @@ import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel'
 import { SfxPanel } from '@/components/hand/sfx-panel';
 import { RecordPanel } from '@/components/hand/record-panel';
 import { VoiceSheet } from '@/components/hand/voice-sheet';
+import { ReplayTable } from '@/components/replay/replay-table';
+import { CoachSheet, LookSheet, NamesSheet, SoundsSheet } from '@/components/replay/edit-sheets';
+import { isTableSound, withReplay } from '@/lib/replay/draft';
+import { replayStory } from '@/lib/replay/voice';
+import { setPendingHand } from '@/lib/replay/pending';
+import { REPLAY_ROUTES } from '@/lib/replay/routes';
+import { tableVideo } from '@/lib/replay/api';
+import type { ReplayDoc } from '@/lib/replay/web/replay';
 import { captionBox } from '@/components/hand/reel-overlay';
 import { captionCuts, captionsAt, type CaptionShot } from '@/lib/hand/captions';
 import { storyOf, subtitlesFor, type VoiceOver } from '@/lib/hand/voice';
@@ -118,6 +135,7 @@ export default function HandEditorRoute() {
 const NEW_TEXT = 'new-text';
 
 type PanelKey = 'cards' | 'overlay' | 'stamp' | 'audio' | 'style' | 'photo' | 'video' | 'volume' | 'fade' | 'safe' | 'sfx' | 'record';
+type ReplaySheetKey = 'coach' | 'table' | 'players' | 'sounds';
 
 /** The preview toggle's order: no platform UI, then each platform's. */
 const PREVIEW_CYCLE: (PlatformId | null)[] = [null, 'ig-reels', 'ig-stories', 'tiktok'];
@@ -145,7 +163,7 @@ interface ExportJob {
 }
 
 
-type ExportPhase = 'render' | 'compose' | 'save';
+type ExportPhase = 'table' | 'render' | 'compose' | 'save';
 const PHASE_LABEL: Record<ExportPhase, string> = tr.hand.editor.phase;
 
 const STAMPS: StampKind[] = ['none', 'win', 'eliminated', 'win-eliminated', 'doubled', 'bad-beat', 'cooler'];
@@ -258,6 +276,8 @@ function HandEditor() {
     /** Voice-overs in the creator's own voice (Audio → Your voice), and the script being written there, kept while the sheet is closed. */
     const [voiceOpen, setVoiceOpen] = useState(false);
     const [voiceScript, setVoiceScript] = useState('');
+    /** A table replay's sheet open: the coach, the table's look, the players' names, the sounds. */
+    const [replaySheet, setReplaySheet] = useState<ReplaySheetKey | null>(null);
     /** The voice layer being heard for its subtitles (one chat message, a few seconds). */
     const [hearing, setHearing] = useState<string | null>(null);
     /** Subtitles being dragged on the preview: whose, and where their centre is now (fractions of the canvas). */
@@ -290,6 +310,8 @@ function HandEditor() {
     const past = useRef<HandDraft[]>([]);
     /** The export popup's Cancel: the capture stops at its next frame, the composite at once (lib/hand/video cancelComposite). */
     const exportStopped = useRef(false);
+    /** A replay's table being drawn by the backend for the export: Cancel stops it too. */
+    const tableAbort = useRef<AbortController | null>(null);
     const future = useRef<HandDraft[]>([]);
     const dragStart = useRef<HandDraft | null>(null);
     /** The draft when the hand sheet opened: what it changes is one undo step. */
@@ -309,7 +331,7 @@ function HandEditor() {
 
     // Preview playback: the clip itself, with its sound, in a native player. The
     // playhead follows the player while it plays; scrubbing and jumps seek it.
-    const player = useVideoPlayer(d?.clip.uri ?? null, (p) => {
+    const player = useVideoPlayer(d?.replay ? null : d?.clip.uri ?? null, (p) => {
         p.loop = false;
         p.timeUpdateEventInterval = 1 / 15;
     });
@@ -337,7 +359,8 @@ function HandEditor() {
         if (playing && !player.playing && timeRef.current < duration - 0.05) { player.currentTime = timeRef.current; player.play(); }
         if (!playing && player.playing) player.pause();
     }, [playing, player, canPlay, duration]);
-    const frameRate = d?.frames?.fps ?? 6;
+    // A replay's table is drawn for any moment: its playhead runs smoothly.
+    const frameRate = d?.replay ? 30 : d?.frames?.fps ?? 6;
     useEffect(() => {
         if (canPlay || !playing) return;
         const timer = setInterval(() => setTime((x) => {
@@ -426,13 +449,15 @@ function HandEditor() {
         d.players.map((p) => p.cards), d.actions.length, d.loudness?.length ?? -1, !!creator, kit?.id, Object.keys(kit?.pieces.sounds ?? {}).length]) : '';
     // The style kit's own sounds play from the phone: Chipmon's are copied out of the app first.
     useEffect(() => { void ensureKitSounds(kit).catch(() => {}); }, [kit]);
+    const isReplay = !!d?.replay;
     useEffect(() => {
-        if (!id || !confirmed || !d?.autoEdited) return;
+        // A replay's table has its own sounds (lib/replay/draft.ts tableSounds).
+        if (!id || !confirmed || !d?.autoEdited || isReplay) return;
         updateHandDraft((x) => {
             const next = withAutoSounds(x, buildStates(x), { creator: getCreator(), kit: kitById(x.kitId) });
             return sameSounds(x.layers ?? [], next.layers ?? []) ? x : next;
         }, id);
-    }, [id, confirmed, d?.autoEdited, soundKey]);
+    }, [id, confirmed, d?.autoEdited, soundKey, isReplay]);
 
     // Opening the editor on a finished read counts as having looked at it: the in-app banner stops.
     useEffect(() => {
@@ -531,6 +556,9 @@ function HandEditor() {
         updateHandDraft(fn, cur.id);
     }
 
+    /** A change to a table replay (its coach, look, names, sounds, mode): one undo step; its length, hand and table sounds follow. */
+    const setReplay = (next: ReplayDoc) => edit((x) => withReplay(x, next));
+
     function travel(dir: 'undo' | 'redo') {
         const cur = getHandDraft();
         const from = dir === 'undo' ? past.current : future.current;
@@ -573,10 +601,11 @@ function HandEditor() {
     /** New layers start at the playhead and run to the end; near the end, over the whole clip. */
     const newSpan = () => ({ from: time > end - 1 ? 0 : Math.round(time * 100) / 100, to: end });
 
+    // A replay's streets land where the replay plays them: marked, not moved.
     const markers: TimelineMarker[] = [
         ...(!draft.clipStartsOnFlop ? [{ id: 'pre', t: 0, kind: 'street' as const, label: tr.hand.editor.preMark, fixed: true }] : []),
-        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ id: st, t: draft.reveals[st]!, kind: 'street' as const, label: poker[st].toUpperCase() }] : [])),
-        ...(draft.kind === 'betting' && draft.farShownAt !== null && draft.farShownAt > (draft.reveals.flop ?? 0) ? [{ id: 'show', t: draft.farShownAt, kind: 'street' as const, label: tr.hand.editor.showMark }] : []),
+        ...(['flop', 'turn', 'river'] as const).flatMap((st) => (draft.reveals[st] !== null ? [{ id: st, t: draft.reveals[st]!, kind: 'street' as const, label: poker[st].toUpperCase(), fixed: !!draft.replay }] : [])),
+        ...(!draft.replay && draft.kind === 'betting' && draft.farShownAt !== null && draft.farShownAt > (draft.reveals.flop ?? 0) ? [{ id: 'show', t: draft.farShownAt, kind: 'street' as const, label: tr.hand.editor.showMark }] : []),
         ...draft.actions.map((a, i) => ({ id: `a${i}`, t: a.t ?? 0, kind: 'action' as const })),
     ];
 
@@ -904,8 +933,17 @@ function HandEditor() {
         });
         try {
             exportStopped.current = false;
-            setPhase({ step: 'render', progress: 0 });
+            setPhase({ step: cur.replay && !still ? 'table' : 'render', progress: 0 });
             const dir = await exportDir(cur.id);
+            // A replay's table, drawn by the backend, is the clip the reel goes over (lib/replay/api.ts tableVideo).
+            let clipUri = cur.clip.uri;
+            if (cur.replay && !still) {
+                const ctl = new AbortController();
+                tableAbort.current = ctl;
+                clipUri = await tableVideo({ id: cur.id, replay: cur.replay, dir, signal: ctl.signal, onProgress: (p) => setPhase({ step: 'table', progress: p }) })
+                    .finally(() => { tableAbort.current = null; });
+                if (exportStopped.current) throw new Error('cancelled');
+            }
             if (still) {
                 const at = Math.max(0, dur - 0.05);
                 setJob({ ...frameFor(at), background: frameAt(cur.frames, at) ?? cur.clip.thumbUri ?? null });
@@ -1031,7 +1069,7 @@ function HandEditor() {
                 }
             }
             stopped();
-            const out = await compositeAndSave(cur.clip.uri, pngs, {
+            const out = await compositeAndSave(clipUri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1, captions: subtitles,
                 outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
             }, dir,
@@ -1054,8 +1092,10 @@ function HandEditor() {
             if (err instanceof ExportCancelled || exportStopped.current) { tracked('cancelled'); return; }
             tracked('error');
             const message = err instanceof Error ? err.message : tr.common.somethingWentWrong;
-            Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, still ? message : `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}`,
-                still ? [{ text: tr.common.ok }] : [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }]);
+            // A replay has no filmed frame for a still to go on: only what went wrong.
+            const offerStill = !still && !cur.replay;
+            Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, offerStill ? `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}` : message,
+                offerStill ? [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }] : [{ text: tr.common.ok }]);
         } finally {
             setJob(null);
             setPhase(null);
@@ -1078,6 +1118,7 @@ function HandEditor() {
     };
     const soundVolume = draft.soundVolume ?? 1;
     const autoFx = soundLayers.filter((l) => l.auto);
+    const tableFx = soundLayers.filter(isTableSound);
     const tracks: Track[] = [
         // The end card, after the clip: tap it to edit or remove it.
         ...(hold && creator ? [{ key: 'outro', icon: 'user' as const, color: '#D1497B', parts: [{ t0: end, t1: end + hold, label: tr.hand.editor.endCardTrack(endCardOf(creator.outro).name) }] }] : []),
@@ -1095,13 +1136,17 @@ function HandEditor() {
             key: 'stamp', icon: 'trophy' as const, color: '#E5484D',
             parts: [{ t0: stampSpan.from, t1: Math.min(stampSpan.to, end), label: poker.stamps[draft.stamp] }], span: { from: stampSpan.from, to: Math.min(stampSpan.to, end) },
         }] : []),
-        { key: 'sound', icon: 'volume', color: '#14A3B8', parts: [{ t0: 0, t1: end, label: soundVolume === 0 ? tr.hand.editor.originalMuted : soundVolume === 1 ? tr.hand.editor.originalSound : tr.hand.editor.originalAt(pct(soundVolume)) }] },
+        // A replay has no clip to hear: its table's sounds share one row instead, tapped for its Sounds sheet.
+        ...(draft.replay ? (tableFx.length ? [{
+            key: 'table-sounds', icon: 'volume' as const, color: '#14A3B8',
+            parts: tableFx.map((l) => ({ t0: l.from, t1: Math.min(l.to, end), label: l.name })),
+        }] : []) : [{ key: 'sound', icon: 'volume' as const, color: '#14A3B8', parts: [{ t0: 0, t1: end, label: soundVolume === 0 ? tr.hand.editor.originalMuted : soundVolume === 1 ? tr.hand.editor.originalSound : tr.hand.editor.originalAt(pct(soundVolume)) }] }]),
         // Auto sounds share one row, as many as the Sounds level plays: tap it for the slider.
         ...(autoFx.length ? [{
             key: 'sfx', icon: 'zap' as const, color: '#0E8A9C',
             parts: autoFx.map((l) => ({ t0: l.from, t1: Math.min(l.to, end), label: l.name })),
         }] : []),
-        ...layers.filter((l) => l.kind === 'audio' && !l.auto).map(layerTrack),
+        ...layers.filter((l) => l.kind === 'audio' && !l.auto && !isTableSound(l)).map(layerTrack),
     ];
 
     function select(key: string) {
@@ -1113,6 +1158,8 @@ function HandEditor() {
         if (key === 'outro' && time < end) { setPlaying(false); seek(end + 0.6); }
         // The auto sounds' row: the Sounds slider, in Audio.
         if (key === 'sfx') { openPanel('audio'); return; }
+        // A replay's table sounds: its Sounds sheet, each moment's sound.
+        if (key === 'table-sounds') { setPlaying(false); setReplaySheet('sounds'); return; }
         // With Style open, tapping an element keeps the panel and shows that element's tab.
         if (panel === 'style' && (l?.kind === 'text' || l?.kind === 'runout' || key === 'stamp')) {
             setSelected(key);
@@ -1189,7 +1236,16 @@ function HandEditor() {
     }
 
     const names = tr.hand.editor.tools;
-    const tools: ToolItem[] = [
+    const rt = tr.replay.replay;
+    // A replay's own tools, in place of the ones that work on a filmed hand's read.
+    const replayTools: ToolItem[] = draft.replay ? [
+        { key: 'r-hand', label: rt.hand, icon: 'spade' },
+        { key: 'r-coach', label: rt.coach, icon: 'sparkles', active: draft.replay.mode === 'review' },
+        { key: 'r-table', label: rt.look, icon: 'palette', active: !!draft.replay.look },
+        { key: 'r-players', label: rt.players, icon: 'users', active: !!draft.replay.names },
+        { key: 'r-sounds', label: rt.sounds, icon: 'volume', active: !!draft.replay.sounds },
+    ] : [];
+    const clipTools: ToolItem[] = [
         { key: 'cards', label: unsure ? names.cardsN(unsure) : names.cards, icon: 'spade', active: panel === 'cards', disabled: reading },
         { key: 'action', label: names.action, icon: 'zap', disabled: reading },
         { key: 'auto', label: names.auto, icon: 'wand', disabled: reading },
@@ -1203,6 +1259,7 @@ function HandEditor() {
         { key: 'endcard', label: names.endCard, icon: 'user', active: hold > 0 },
         { key: 'style', label: names.style, icon: 'palette', active: panel === 'style' },
     ];
+    const tools: ToolItem[] = draft.replay ? [...replayTools, ...clipTools.filter((x) => !['cards', 'action', 'auto', 'overlay'].includes(x.key))] : clipTools;
     const spanTools: ToolItem[] = [
         { key: 'split', label: names.split, icon: 'scissors', disabled: !canSplit },
         { key: 'duplicate', label: names.duplicate, icon: 'copy' },
@@ -1236,6 +1293,13 @@ function HandEditor() {
 
     function onTool(key: string) {
         void Haptics.selectionAsync();
+        if (key === 'r-hand' && draft.replay) {
+            setPlaying(false);
+            setPendingHand({ told: draft.replay.told, event: draft.event, replayId: draft.id });
+            router.push(REPLAY_ROUTES.check);
+            return;
+        }
+        if (key.startsWith('r-')) { setPlaying(false); setReplaySheet(key.slice(2) as ReplaySheetKey); return; }
         if (key === 'action') return openHandSheet();
         if (key === 'auto') return autoLayout();
         // The end card editor once there's a profile; the profile sheet first otherwise.
@@ -1368,6 +1432,7 @@ function HandEditor() {
             frames={draft.frames}
             // The sampled frames show until the video is ready, and instead of it if it can't play.
             player={canPlay ? player : null}
+            background={draft.replay ? <ReplayTable replay={draft.replay} t={Math.min(time, duration)} /> : undefined}
             fallbackUri={draft.clip.thumbUri}
             t={time}
             duration={end}
@@ -1669,10 +1734,19 @@ function HandEditor() {
 
             <CreateKitSheet visible={createKitOpen} onClose={() => setCreateKitOpen(false)} onStarted={setPendingKit} />
 
+            {draft.replay ? (
+                <>
+                    <CoachSheet visible={replaySheet === 'coach'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
+                    <LookSheet visible={replaySheet === 'table'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
+                    <NamesSheet visible={replaySheet === 'players'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
+                    <SoundsSheet visible={replaySheet === 'sounds'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
+                </>
+            ) : null}
+
             <VoiceSheet
                 visible={voiceOpen}
                 onClose={() => setVoiceOpen(false)}
-                story={voiceOpen ? storyOf(draft) : ''}
+                story={voiceOpen ? (draft.replay ? replayStory(draft.replay, draft.hook) : storyOf(draft)) : ''}
                 // From the playhead to the clip's end: what a voice-over put on now has to fit in.
                 seconds={Math.max(1, end - newSpan().from)}
                 script={voiceScript}
@@ -1744,10 +1818,10 @@ function HandEditor() {
                     <View style={[styles.busyCard, { backgroundColor: c.raised }]}>
                         <Text style={t.titleM}>{phase ? PHASE_LABEL[phase.step] : ''}</Text>
                         <View style={[styles.bar, { backgroundColor: c.surface }]}><View style={[styles.barFill, { backgroundColor: c.accent, width: `${Math.round((phase?.progress ?? 0) * 100)}%` }]} /></View>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{tr.hand.editor.keepOpen}</Text>
+                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{phase?.step === 'table' ? tr.hand.editor.keepOpenTable : tr.hand.editor.keepOpen}</Text>
                         <Button
                             label={tr.common.cancel} variant="secondary" size="sm"
-                            onPress={() => { exportStopped.current = true; cancelComposite(); }}
+                            onPress={() => { exportStopped.current = true; tableAbort.current?.abort(); cancelComposite(); }}
                             style={{ alignSelf: 'center', marginTop: 4 }}
                         />
                     </View>

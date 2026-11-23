@@ -192,11 +192,14 @@ export const es: HandMessages = {
 
     editor: {
         phase: {
+            /** A table replay's table, drawn by the backend first. */
+            table: 'Dibujando la mesa',
             render: 'Dibujando los overlays',
             compose: 'Montándolo en el video',
             save: 'Guardando en Fotos',
         },
         keepOpen: 'Mantén la app abierta: todo pasa en tu teléfono.',
+        keepOpenTable: 'Mantén la app abierta. La mesa tarda cerca de un minuto.',
         runoutCard: 'Tarjeta de runout',
         runoutStrip: 'Franja de runout',
         players: 'Jugadores',

@@ -1,6 +1,6 @@
 // components/replay/edit-sheets.tsx
 //
-// What a table replay's chips open (app/replay/[id].tsx), each changing the
+// What a replay draft's own editor tools open (app/hand/editor.tsx), each changing the
 // replay as the web studio's Table tool does (apps/web components/editor/
 // ReplayLookPanel.tsx, ReplayPanel.tsx), so both apps make the same reel:
 //
@@ -13,10 +13,9 @@
 //   - SoundsSheet (350:2572): each moment's sound and how loud, or silent.
 //   - CoachSheet: the coach's note per street, shown or not, reworded, the
 //     lesson, and Review again.
-//   - ExportedSheet: after an export, saved to Photos, and where to post it.
 
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image as ExpoImage } from 'expo-image';
 import { createAudioPlayer } from 'expo-audio';
@@ -27,7 +26,6 @@ import { Icon } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { SheetModal } from '@/components/cs/sheet-modal';
 import { Segmented } from '@/components/cs/segmented';
-import { SHARE_TARGETS, shareTo, type Rendered } from '@/components/editor/export';
 import { SOUND_EFFECTS, SOUND_GROUPS, soundEffect } from '@/lib/hand/sfx';
 import { supabase } from '@/services/supabase';
 import { coachTold, drawPiece } from '@/lib/replay/api';
@@ -295,20 +293,28 @@ export function CoachSheet({ visible, replay, onChange, onClose }: { visible: bo
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const coach = replay.coach;
-    if (!coach) return null;
-    const setStreet = (i: number, patch: Partial<typeof coach.streets[number]>) =>
-        onChange({ ...replay, coach: { ...coach, streets: coach.streets.map((x, k) => (k === i ? { ...x, ...patch } : x)) } });
-    const again = async () => {
+    const review = async () => {
         setBusy(true);
         setError(null);
         try { onChange({ ...replay, coach: await coachTold(replay.told), mode: 'review' }); }
         catch (e) { setError(e instanceof Error ? e.message : copy.failed); }
         finally { setBusy(false); }
     };
+    // Review needs the coach's notes: asked for once, then it's a switch.
+    const mode = (m: ReplayDoc['mode']) => (m === 'review' && !coach ? void review() : onChange({ ...replay, mode: m }));
+    const setStreet = (i: number, patch: Partial<NonNullable<ReplayDoc['coach']>['streets'][number]>) =>
+        coach && onChange({ ...replay, coach: { ...coach, streets: coach.streets.map((x, k) => (k === i ? { ...x, ...patch } : x)) } });
     return (
         <Sheet visible={visible} title={copy.title} onClose={onClose}>
+            <Segmented
+                options={[{ key: 'review', label: busy ? tr.replay.replay.reviewing : tr.replay.replay.review }, { key: 'story', label: tr.replay.replay.story }]}
+                value={replay.mode} onChange={(m) => mode(m)}
+            />
             <Text style={[t.bodyS, { color: c.textSecondary }]}>{replay.mode === 'review' ? copy.reviewMode : copy.storyMode}</Text>
-            {coach.streets.map((st, i) => (
+            {!coach ? (
+                <Button label={busy ? tr.replay.replay.reviewing : copy.run} icon="sparkles" loading={busy} onPress={() => void review()} />
+            ) : null}
+            {coach?.streets.map((st, i) => (
                 <View key={st.street} style={[s.note, !st.on && { opacity: 0.55 }]}>
                     <View style={s.noteHead}>
                         <Text style={[t.labelS, { color: c.accentInk }]}>{st.street.toUpperCase()}</Text>
@@ -321,38 +327,15 @@ export function CoachSheet({ visible, replay, onChange, onClose }: { visible: bo
                     {st.need != null || st.have != null ? <Text style={[t.numS, { color: c.textTertiary }]}>{copy.stats(st.need != null ? Math.round(st.need) : null, st.have != null ? Math.round(st.have) : null)}</Text> : null}
                 </View>
             ))}
-            <View style={s.note}>
-                <Text style={[t.labelS, { color: c.accentInk }]}>{copy.lesson.toUpperCase()}</Text>
-                <TextInput defaultValue={coach.lesson} multiline onEndEditing={(e) => onChange({ ...replay, coach: { ...coach, lesson: e.nativeEvent.text.slice(0, 110) } })} style={[t.bodyM, s.noteText]} accessibilityLabel={copy.lesson} />
-            </View>
+            {coach ? (
+                <View style={s.note}>
+                    <Text style={[t.labelS, { color: c.accentInk }]}>{copy.lesson.toUpperCase()}</Text>
+                    <TextInput defaultValue={coach.lesson} multiline onEndEditing={(e) => onChange({ ...replay, coach: { ...coach, lesson: e.nativeEvent.text.slice(0, 110) } })} style={[t.bodyM, s.noteText]} accessibilityLabel={copy.lesson} />
+                </View>
+            ) : null}
             {error ? <Text style={[t.bodyS, { color: c.amber }]}>{error}</Text> : null}
-            <Button label={busy ? tr.replay.replay.reviewing : copy.again} icon="rotate" variant="secondary" size="sm" loading={busy} onPress={() => void again()} />
-            <Text style={[t.caption, { color: c.textTertiary }]}>{copy.equityNote}</Text>
-        </Sheet>
-    );
-}
-
-// ── After an export ───────────────────────────────────────────────────
-
-export function ExportedSheet({ file, onClose }: { file: Rendered | null; onClose: () => void }) {
-    const { c, t } = useTheme();
-    const s = useStyles(makeStyles);
-    const [busy, setBusy] = useState(false);
-    return (
-        <Sheet visible={!!file} title={tr.replay.replay.exported} onClose={onClose}>
-            <View style={s.targets}>
-                {SHARE_TARGETS.map((x) => (
-                    <Pressable
-                        key={x.key} disabled={busy} accessibilityRole="button" accessibilityLabel={x.label}
-                        onPress={() => { if (!file) return; setBusy(true); void shareTo(x.key, file).finally(() => setBusy(false)); }}
-                        style={({ pressed }) => [s.target, pressed && { opacity: 0.8 }]}
-                    >
-                        <View style={[s.targetIcon, { backgroundColor: x.colors[0] }]}><Icon name={x.icon} size={20} color="#FFFFFF" /></View>
-                        <Text style={[t.labelS, { color: c.textSecondary }]} numberOfLines={1}>{x.label}</Text>
-                    </Pressable>
-                ))}
-            </View>
-            {busy ? <ActivityIndicator color={c.accent} /> : null}
+            {coach ? <Button label={busy ? tr.replay.replay.reviewing : copy.again} icon="rotate" variant="secondary" size="sm" loading={busy} onPress={() => void review()} /> : null}
+            {coach ? <Text style={[t.caption, { color: c.textTertiary }]}>{copy.equityNote}</Text> : null}
         </Sheet>
     );
 }
@@ -383,7 +366,4 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     note: { gap: 8, padding: 12, borderRadius: radius.md, backgroundColor: c.raised },
     noteHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     noteText: { color: c.text, padding: 0 },
-    targets: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-    target: { width: 64, alignItems: 'center', gap: 6 },
-    targetIcon: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 });

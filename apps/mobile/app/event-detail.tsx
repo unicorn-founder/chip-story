@@ -36,9 +36,7 @@ import { Segmented } from '@/components/cs/segmented';
 import { StackAreaChart } from '@/components/live/stack-area-chart';
 import { Timeline } from '@/components/timeline/timeline';
 import { buildTimeline, eventCover, timelineCounts } from '@/components/timeline/build';
-import { confirmDeleteHandDraft, confirmDeleteReplay, openHandDraft } from '@/components/hand/drafts-row';
-import { useReplays } from '@/lib/replay/store';
-import { REPLAY_ROUTES } from '@/lib/replay/routes';
+import { confirmDeleteHandDraft, openHandDraft } from '@/components/hand/drafts-row';
 import { useHandDrafts } from '@/lib/hand/store';
 import { formatDate, formatNumber as formatDecimal, t as i18n } from '@/lib/i18n';
 import type { SavedChip } from '@/components/event/chip-capture';
@@ -89,7 +87,6 @@ function EventDetail() {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const drafts = useHandDrafts();
-    const replays = useReplays();
 
     const [event, setEvent] = useState<EventWithSnapshots | null>(null);
     const [chips, setChips] = useState<SavedChip[]>([]);
@@ -129,7 +126,7 @@ function EventDetail() {
 
     useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-    const entries = useMemo(() => (event ? buildTimeline(event, moments, drafts, replays) : []), [event, moments, drafts, replays]);
+    const entries = useMemo(() => (event ? buildTimeline(event, moments, drafts) : []), [event, moments, drafts]);
 
     if (!loaded) {
         return <View style={[s.fill, s.centered]}><ActivityIndicator color={c.accentInk} /></View>;
@@ -274,8 +271,6 @@ function EventDetail() {
                             onStack={(x) => (x.photo_url ? openSnapshot(x) : editSnapshot(x))}
                             onReel={(d) => openHandDraft(router, d)}
                             onReelLongPress={confirmDeleteHandDraft}
-                                onReplay={(r) => router.push(REPLAY_ROUTES.replay(r.id))}
-                                onReplayLongPress={confirmDeleteReplay}
                             onMomentLongPress={removeMoment}
                         />
                     </View>

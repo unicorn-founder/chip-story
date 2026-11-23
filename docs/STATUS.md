@@ -93,15 +93,23 @@ Reading a hand and a review each cost one Ask message; a drawing is a drawing.
 
 On the phone: Add sheet → Tell a hand (`app/hand/tell.tsx`: type it, or hold
 the mic and it's written down by `/api/voice/transcribe`), Check the hand
-(`app/hand/told.tsx`, every assumption with Change), then the replay
-(`app/replay/[id].tsx`): Review or Story, the table, players' names, sounds,
-the coach's notes, a voice-over in your voice, and Export, which has the
-backend render the MP4 (`/api/reel/render`) and saves it to Photos. Replays
-stay in the web's own model on the phone too: `lib/replay/store.ts` keeps and
-syncs them as 'web-1' rows (the clip-draft sync skips them), the screens use a
-generated copy of the web's replay and renderer modules
-(`apps/mobile/lib/replay/web/`), and the player is that renderer in a WebView
-(`lib/replay/player-html.ts`), so phone, web and export draw the same frames.
+(`app/hand/told.tsx`, every assumption with Change), then Make the replay
+opens it in the same hand editor as a filmed reel (`app/hand/editor.tsx`):
+texts, stickers, sounds, voice-overs with subtitles, the end card, Ask and
+the export all work on it. A replay is a hand draft whose clip is virtual
+(`lib/replay/draft.ts`: `HandDraft.replay`, no file, the replay's length);
+the preview draws the table where the clip would play, with a generated copy
+of the web's replay and renderer modules (`apps/mobile/lib/replay/web/`) in a
+WebView (`components/replay/replay-table.tsx`, `lib/replay/player-html.ts`)
+that follows the playhead. Its own tools replace the read-based ones: Hand
+(back to Check the hand), Coach (Review or Story), Table, Players, and the
+table's sounds on one track row. The table's sounds are ordinary sound layers
+(`replay-…`) laid out again from the replay whenever it changes. Export has
+the backend render the table alone (`/api/reel/render`, `tableDoc`), then
+lays the reel over it on the phone as for any clip. Sync carries the replay
+in the row's `doc.replay` both ways (a 'mobile-1' row from the phone, the
+web's `from-mobile.ts` lays its sounds out the web's way), so phone, web and
+export draw the same frames.
 Edit the web files, then run `npm run sync:replay` in apps/mobile.
 
 Not done yet: saving a table look as a style (and syncing it to the phone),

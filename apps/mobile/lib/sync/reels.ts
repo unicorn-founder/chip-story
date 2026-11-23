@@ -31,8 +31,10 @@
 // Exports: each export is uploaded to reel-exports (uploadExport), and the
 // draft remembers where, so the web library shows it as exported.
 //
-// Table replays (rows whose doc has a `replay`) have no clip and aren't
-// drafts here: lib/replay/store.ts keeps and syncs them, after each run.
+// Table replays (lib/replay/draft.ts) are drafts like any other, with no clip:
+// their row carries the replay (`doc.replay`, in the web's model either way)
+// and no clip path; the table's sounds, laid out from the replay, stay out of
+// the row and are laid out again on the way in, here or on the web.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -47,7 +49,8 @@ import { toLocal, toRemote } from '@/lib/sync/media';
 import { layerSig, webToPhone } from '@/lib/sync/from-web';
 import { uploadClip } from '@/lib/hand/clip-upload';
 import { frameUri, sampleClip } from '@/lib/hand/video';
-import { isReplayRow, syncReplays } from '@/lib/replay/store';
+import { isTableSound, withReplay } from '@/lib/replay/draft';
+import type { ReplayDoc } from '@/lib/replay/web/replay';
 
 const KEY = 'reel_sync_v1';
 const CLIPS = 'hand-clips';
@@ -118,14 +121,15 @@ async function toRow(d: HandDraft, userId: string) {
         clip: { uri: '', duration: d.clip.duration, createdAt: d.clip.createdAt },
         // The read's result is its own column.
         read: { step: d.read.step, error: d.read.error },
-        layers: await mapMedia(d.layers, (u, avatar) => toRemote(u, avatar ? 'avatars' : 'reels', userId)),
+        // A replay's table sounds are the replay's: each side lays them out from it.
+        layers: await mapMedia(d.replay ? d.layers?.filter((l) => !isTableSound(l)) : d.layers, (u, avatar) => toRemote(u, avatar ? 'avatars' : 'reels', userId)),
     };
     const uploaded = d.clip.upload?.state === 'done';
     return {
         id: d.id,
         user_id: userId,
         title: titleOf(d),
-        status: d.read.step === 'error' ? 'failed' : problemSlots(d).length ? 'needs_check' : 'ready',
+        status: d.replay ? 'ready' : d.read.step === 'error' ? 'failed' : problemSlots(d).length ? 'needs_check' : 'ready',
         event_id: d.event?.id ?? null,
         // A clip from elsewhere (a web reel's .mov) keeps its own path.
         clip_path: remoteClip ?? (uploaded ? `${userId}/${d.id}.mp4` : null),
@@ -154,6 +158,15 @@ function eventOf(row: Row, had: HandDraft['event'], events: Events): HandDraft['
 /** A phone draft from the row, keeping what this phone already has of it (its clip file, frames). */
 async function fromPhoneRow(row: Row, local: HandDraft | null, events: Events): Promise<HandDraft> {
     const w = row.doc as HandDraft;
+    if (w.replay) {
+        // No clip: the table and its sounds come from the replay.
+        return withReplay({
+            ...w, id: row.id, title: row.title, remoteClip: undefined, readSeen: true,
+            read: { step: 'done' }, event: eventOf(row, w.event, events),
+            export: row.export_path ? { path: row.export_path, at: Date.parse(row.exported_at ?? row.updated_at) } : undefined,
+            updatedAt: Date.parse(row.updated_at),
+        }, w.replay);
+    }
     const file = local && (await exists(local.clip.uri)) ? local.clip.uri : `${CLIP_DIR}${row.id}.mp4`;
     return {
         ...w,
@@ -182,6 +195,12 @@ async function clipFileFor(row: Row, local: HandDraft | null): Promise<string> {
  * phone can't play (WebM on iOS) leaves it listed only, its export to watch.
  */
 async function webDraft(row: Row, local: HandDraft | null, events: Events): Promise<HandDraft> {
+    const replay = (row.doc as { replay?: ReplayDoc } | null)?.replay;
+    if (replay) {
+        // A table replay: no clip, its table and sounds from the replay, laid out as the phone does.
+        const d = webToPhone(row, local, '');
+        return withReplay({ ...d, remoteClip: undefined, read: { step: 'done' }, event: eventOf(row, local?.event ?? d.event, events) }, replay);
+    }
     if (Platform.OS === 'ios' && /\.webm$/i.test(row.clip_path ?? '')) return fromWebRow(row, events);
     const d = webToPhone(row, local, await clipFileFor(row, local));
     return { ...d, event: eventOf(row, local?.event ?? d.event, events) };
@@ -412,8 +431,6 @@ async function pull() {
         if (state.dirty[row.id] && getDraft(row.id)) continue;
         // A web reel still uploading or being read: taken when it's done, which comes as a newer row.
         if (row.doc_format === 'web-1' && !row.deleted_at && (row.status === 'uploading' || row.status === 'reading')) continue;
-        // A table replay has no clip: the replay store keeps it (lib/replay/store.ts).
-        if (isReplayRow(row)) continue;
         await take(row, events).catch((e) => console.warn('[sync] reel', row.id, e));
     }
     setState({ pulledAt: data[data.length - 1].updated_at });
@@ -453,8 +470,6 @@ async function run() {
         }
     }
     await pull().catch((e) => console.warn('[sync] pull reels', e));
-    // Table replays sync on their own, in the web's model.
-    await syncReplays().catch((e) => console.warn('[sync] replays', e));
 }
 
 let running: Promise<void> | null = null;

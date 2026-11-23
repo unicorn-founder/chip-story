@@ -5,8 +5,9 @@
 // every detail that wasn't in the words, with what was picked for it and a
 // Change (the blinds, stacks, the open size, the villain's cards, your seat,
 // how many were dealt in), then the betting street by street. Make the replay
-// keeps it (lib/replay/store.ts) and opens it. Opened from a replay's Edit
-// hand instead, Save the hand puts the changed hand back on that replay.
+// makes it a hand draft (lib/replay/draft.ts) and opens it in the editor, as
+// any reel. Opened from the editor's Hand tool instead, Save the hand puts the
+// changed hand back on that draft.
 
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -21,8 +22,10 @@ import { CardRow, PlayingCard } from '@/components/hand/playing-card';
 import { AssumptionSheet, type FieldsSheet } from '@/components/replay/sheets';
 import { setPendingHand, usePendingHand } from '@/lib/replay/pending';
 import { REPLAY_ROUTES } from '@/lib/replay/routes';
-import { createReplay, getReplay, setReplayDoc } from '@/lib/replay/store';
-import { retold } from '@/lib/replay/web/replay-doc';
+import * as Crypto from 'expo-crypto';
+import { setHandDraft, updateHandDraft } from '@/lib/hand/store';
+import { HAND_ROUTES } from '@/lib/hand/routes';
+import { replayDraft, withTold } from '@/lib/replay/draft';
 import { chips, describeHand, fromTold, heroIndex, normPos, type Assumption, type ReplayHand, type ToldHand } from '@/lib/replay/web/replay';
 import { t as tr } from '@/lib/i18n';
 import { poker } from '@/lib/i18n/poker';
@@ -121,15 +124,14 @@ function Told() {
         setBusy(true);
         try {
             if (pending.replayId) {
-                const r = getReplay(pending.replayId);
-                if (r?.doc.replay) setReplayDoc(r.id, retold(r.doc.replay, told));
+                updateHandDraft((x) => withTold(x, told), pending.replayId);
                 setPendingHand(null);
                 router.back();
                 return;
             }
-            const r = createReplay(told, pending.eventId);
+            setHandDraft(replayDraft(Crypto.randomUUID(), told, pending.event));
             setPendingHand(null);
-            router.replace(REPLAY_ROUTES.replay(r.id));
+            router.replace(HAND_ROUTES.editor);
         } catch {
             setBusy(false);
         }

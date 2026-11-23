@@ -1,8 +1,8 @@
 // lib/i18n/replay/en.ts
 //
 // Table replays: Tell a hand (app/hand/tell.tsx), Check the hand
-// (app/hand/told.tsx), the replay itself (app/replay/[id].tsx) and its sheets
-// (components/replay/*). English is the source; the other languages are typed
+// (app/hand/told.tsx), and the replay's own tools in the hand editor
+// (app/hand/editor.tsx) with their sheets (components/replay/*). English is the source; the other languages are typed
 // against it. The table the replay draws speaks English for now (the web
 // studio's renderer draws it).
 
@@ -57,37 +57,19 @@ export const en = {
         gone: 'There’s no hand to check. Tell it first.',
     },
     replay: {
-        kind: 'Table replay',
-        saved: 'Saved',
-        play: 'Play',
-        pause: 'Pause',
         review: 'Review · coach notes',
         story: 'Story · just the action',
         reviewing: 'Reviewing… about 20 s',
         look: 'Table',
         players: 'Players',
         sounds: 'Sounds',
-        voice: 'Voice-over',
         coach: 'Coach',
-        editHand: 'Edit hand',
-        export: 'Export',
-        notFound: 'This replay isn’t on this phone any more.',
-        delete: 'Delete replay',
-        deleteConfirm: 'Delete this replay? It goes from the web studio too.',
-        exporting: 'Making your video',
-        stage: {
-            prepare: 'Getting ready…',
-            encode: (pct: number) => `Drawing every frame · ${pct}%`,
-            save: 'Saving it…',
-            download: 'Bringing it to your phone…',
-        },
-        exportStays: 'Keep the app open; it takes about a minute.',
-        exported: 'Saved to Photos',
+        hand: 'Hand',
         exportFailed: 'The export didn’t finish. Try again.',
-        needsPhotos: 'Allow Poker Creator to add to Photos in Settings to save the video.',
     },
     coach: {
         title: 'Coach review',
+        run: 'Review the hand',
         again: 'Review again',
         lesson: 'The lesson',
         show: 'Show',
