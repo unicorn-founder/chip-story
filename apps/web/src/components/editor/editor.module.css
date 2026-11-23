@@ -719,3 +719,19 @@
 .voiceMood[data-mood='gutted'] { color: var(--text-2); }
 .voiceMood[data-mood='annoyed'] { color: var(--negative); }
 .voiceTake { width: 100%; height: 36px; }
+
+/* A panel section that folds away (Fold.tsx): a one-line header, closed by default. */
+.fold { display: flex; flex-direction: column; border-bottom: 1px solid var(--border); margin-top: -8px; }
+.fold:last-child { border-bottom: 0; }
+.foldHead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; background: none; border: 0; text-align: left; color: var(--text); cursor: pointer; }
+.foldHead:hover .foldIcon { background: var(--accent-soft); color: var(--accent-ink); }
+.foldIcon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--raised); color: var(--text-2); flex: none; transition: background 120ms, color 120ms; }
+.foldIcon svg { width: 15px; height: 15px; }
+.foldText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.foldText b { font-size: 14px; font-weight: 600; }
+.foldText span { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foldChevron { width: 16px; height: 16px; flex: none; color: var(--text-3); transition: transform 150ms; }
+.fold[data-open] .foldChevron { transform: rotate(180deg); }
+.fold[data-open] .foldIcon { background: var(--accent-soft); color: var(--accent-ink); }
+.foldBody { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 16px; }
+.foldBody[hidden] { display: none; }

@@ -2,12 +2,16 @@
 
 // src/components/editor/AudioPanel.tsx
 //
-// The rail's Audio panel: what the reel sounds like. The clip's own sound
-// (a volume and a mute), how many automatic sound effects play on the hand's
-// moments (lib/reel/autosound.ts — the Sounds level, Off / Subtle / Balanced /
-// Loud), the sound effects library (the style kit's own sounds first when the
-// reel is drawn in one, then the built-in groups), the music beds, and a sound
-// or voice-over of the creator's own, uploaded or recorded here. Everything
+// The rail's Audio panel: what the reel sounds like, each part folded away
+// until it's opened (Fold.tsx), with a line saying where it stands: a
+// voice-over in the creator's own voice (VoicePanel.tsx, first, since it's
+// the one most easily missed), a sound or voice-over of their own, uploaded
+// or recorded here, the music beds, the sound effects library (the style
+// kit's own sounds first when the reel is drawn in one, then the built-in
+// groups), how many automatic sound effects play on the hand's moments
+// (lib/reel/autosound.ts — the Sounds level, Off / Subtle / Balanced / Loud),
+// the clip's own sound (a volume and a mute; a replay has none), and their own
+// sounds on the reel. Everything
 // added is an ordinary audio layer at the playhead, moved and trimmed on the
 // timeline's Sound lane and set in the inspector.
 //
@@ -28,6 +32,7 @@ import { Recorder } from '@/components/endcard/SoundPanel';
 import { MAX_SOUND, SOUND_TYPES, baseName } from '@/components/endcard/upload';
 import { previewSound, stopPreview } from './reel-audio';
 import { VoicePanel } from './VoicePanel';
+import { Fold } from './Fold';
 import type { Player } from './player';
 import styles from './editor.module.css';
 import card from '@/components/endcard/endcard.module.css';
@@ -145,7 +150,8 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
     // ── What's on the reel ────────────────────────────────────────
     const autos = doc.layers.filter((l) => l.kind === 'audio' && !!l.sound?.auto);
     const playing = presentSounds(autos, level).length;
-    const own = doc.layers.filter((l) => l.kind === 'audio' && !l.sound?.auto).sort((a, b) => a.from - b.from);
+    // A replay's table sounds (layers replay-n, laid out again from its hand) are its own, not the creator's.
+    const own = doc.layers.filter((l) => l.kind === 'audio' && !l.sound?.auto && !l.id.startsWith('replay-')).sort((a, b) => a.from - b.from);
     const onReel = (src: string) => own.some((l) => l.sound?.src === src);
     const clipVolume = doc.clipVolume ?? 1;
     const silentClip = doc.loudness !== undefined && doc.loudness.length === 0;
@@ -173,76 +179,43 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
         );
     };
 
+    const fxOn = own.filter((l) => l.sound?.role === 'fx' || (!l.sound?.role && !MUSIC_BEDS.some((m) => m.src === l.sound?.src))).length;
+    const musicOn = own.filter((l) => MUSIC_BEDS.some((m) => m.src === l.sound?.src)).map((l) => l.sound!.name);
+    const fxCount = SOUND_EFFECTS.filter((s) => !s.variant).length + kitSounds.length;
+
+    // Every section folds away (closed at first), the voice first: a short list to pick from.
     return (
         <div className={styles.panel}>
             <div className={styles.panelHead}>
                 <span className="overline">Audio</span>
                 <h2 className={`h-3 ${styles.panelTitle}`}>What it sounds like</h2>
-                <span className="body-s">The clip’s own sound, sound effects on the hand’s moments, and music or a voice-over of your own. Click a sound to hear it; + puts it in at the playhead.</span>
+                <span className="body-s">Open what you need. Click a sound to hear it; + puts it in at the playhead.</span>
             </div>
             {error ? <p className={styles.warnLine} role="alert"><Icon name="alert" />{error}</p> : null}
 
-            <section className={`card ${styles.clipCard}`}>
-                <div className="row gap-8">
-                    <b className="grow">Clip sound</b>
-                    {clipUrl && !silentClip ? (
-                        <button
-                            type="button" className={card.chip} aria-pressed={clipVolume === 0} disabled={disabled}
-                            onClick={() => setClipVolume(clipVolume === 0 ? 1 : 0)}
-                        >
-                            <Icon name={clipVolume === 0 ? 'volume-x' : 'volume'} />{clipVolume === 0 ? 'Muted' : 'Mute'}
-                        </button>
-                    ) : null}
-                </div>
-                {!clipUrl ? (
-                    <span className="body-s">No clip yet. Its sound goes in as filmed once it’s here.</span>
-                ) : silentClip ? (
-                    <span className="body-s">This clip has no sound we can hear, so there’s nothing to turn up. Music and sound effects still play.</span>
+            <VoicePanel
+                story={story} seconds={Math.max(1, clip - at())} demo={demo} disabled={disabled || !!busy}
+                onVoiceOver={(v) => addSound({ src: v.url, name: 'Voice-over · your voice', offset: 0, length: v.length, volume: 1, role: 'voice', words: v.words })}
+            />
+
+            <Fold id="audio:own" icon="upload" title="Your own" summary="Record a voice-over, or upload a song or sound">
+                <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f, 'file'); }} />
+                <button type="button" className={card.dashedRow} onClick={() => fileInput.current?.click()} disabled={disabled || !!busy}>
+                    {busy === 'file' ? <span className="spinner" /> : <Icon name="upload" />}
+                    {busy === 'file' ? 'Uploading…' : 'Upload a song or sound'}
+                </button>
+                {busy === 'voice' ? (
+                    <button type="button" className="btn btn-secondary" disabled><span className="spinner" />Saving the voice-over…</button>
                 ) : (
-                    <Slider label="Volume" value={clipVolume} min={0} max={1} step={0.05} format={pct} disabled={disabled} onChange={setClipVolume} onBegin={onBegin} onEnd={onEnd} />
+                    <Recorder
+                        disabled={disabled || !!busy}
+                        onDone={(blob) => void upload(new File([blob], 'Voice-over.webm', { type: blob.type.split(';')[0] || 'audio/webm' }), 'voice')}
+                    />
                 )}
-            </section>
+                {!demo ? <span className="body-s">Your files are stored with an unlisted link, so the export can mix them.</span> : null}
+            </Fold>
 
-            <section className={styles.section}>
-                <div className={styles.levelHead}>
-                    <h3 className={styles.sectionTitle}><Icon name="sparkles" />Auto sound effects</h3>
-                    <span className={`num ${styles.levelCount}`}>{autos.length ? `${playing} of ${autos.length} play` : 'None yet'}</span>
-                </div>
-                <Slider label="How many" value={level} min={0} max={1} step={0.05} format={(v) => soundsLabel(v)} disabled={disabled} onChange={setLevel} onBegin={onBegin} onEnd={onEnd} />
-                <div className={styles.stops}>
-                    {SOUND_STOPS.map((st) => (
-                        <button key={st.label} type="button" aria-pressed={soundsLabel(level) === st.label} disabled={disabled} onClick={() => setLevel(st.value)}>{st.label}</button>
-                    ))}
-                </div>
-                <span className="body-s">
-                    {autos.length
-                        ? `A pop on the hook, a flip on each street, a hit on the card that swung it, a sting on the result${kitSounds.length && kit ? `, in ${kit.name}’s own sounds where it has them` : ''}. They follow the hand when it changes.`
-                        : 'They go on the hand’s moments once the cards are read.'}
-                </span>
-            </section>
-
-            <section className={styles.section}>
-                <h3 className={styles.sectionTitle}>Sound effects</h3>
-                {kit && kitSounds.length ? (
-                    <>
-                        <span className={styles.sectionTitle} style={{ fontWeight: 500 }}>{kit.name}</span>
-                        <div className={styles.chips}>
-                            {kitSounds.map(([slot, s]) => fxChip(`kit:${slot}`, `${kit.name} · ${SLOT_NAME[slot]}`, s.url, s.length > 0 ? s.length : 1))}
-                        </div>
-                    </>
-                ) : null}
-                {SOUND_GROUPS.map((g) => (
-                    <div key={g.key} className={styles.section}>
-                        <span className={styles.sectionTitle} style={{ fontWeight: 500 }}>{g.label}</span>
-                        <div className={styles.chips}>
-                            {SOUND_EFFECTS.filter((s) => s.group === g.key && !s.variant).map((s) => fxChip(`fx:${s.id}`, s.name, s.src, s.length))}
-                        </div>
-                    </div>
-                ))}
-            </section>
-
-            <section className={styles.section}>
-                <h3 className={styles.sectionTitle}>Music · goes under the reel from the playhead</h3>
+            <Fold id="audio:music" icon="music" title="Music" summary={musicOn.length ? `${musicOn.join(', ')} on the reel` : `${MUSIC_BEDS.length} beds, under the reel from the playhead`}>
                 <div className={card.musicList}>
                     {MUSIC_BEDS.map((m) => {
                         const on = onReel(m.src);
@@ -264,34 +237,65 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
                         );
                     })}
                 </div>
-            </section>
+            </Fold>
 
-            <VoicePanel
-                story={story} seconds={Math.max(1, clip - at())} demo={demo} disabled={disabled || !!busy}
-                onVoiceOver={(v) => addSound({ src: v.url, name: 'Voice-over · your voice', offset: 0, length: v.length, volume: 1, role: 'voice', words: v.words })}
-            />
+            <Fold id="audio:fx" icon="zap" title="Sound effects" summary={fxOn ? `${fxOn} on the reel · ${fxCount} to pick from` : `${fxCount} to pick from`}>
+                {kit && kitSounds.length ? (
+                    <>
+                        <span className={styles.sectionTitle} style={{ fontWeight: 500 }}>{kit.name}</span>
+                        <div className={styles.chips}>
+                            {kitSounds.map(([slot, s]) => fxChip(`kit:${slot}`, `${kit.name} · ${SLOT_NAME[slot]}`, s.url, s.length > 0 ? s.length : 1))}
+                        </div>
+                    </>
+                ) : null}
+                {SOUND_GROUPS.map((g) => (
+                    <div key={g.key} className={styles.section}>
+                        <span className={styles.sectionTitle} style={{ fontWeight: 500 }}>{g.label}</span>
+                        <div className={styles.chips}>
+                            {SOUND_EFFECTS.filter((s) => s.group === g.key && !s.variant).map((s) => fxChip(`fx:${s.id}`, s.name, s.src, s.length))}
+                        </div>
+                    </div>
+                ))}
+            </Fold>
 
-            <section className={styles.section}>
-                <h3 className={styles.sectionTitle}>Your own</h3>
-                <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f, 'file'); }} />
-                <button type="button" className={card.dashedRow} onClick={() => fileInput.current?.click()} disabled={disabled || !!busy}>
-                    {busy === 'file' ? <span className="spinner" /> : <Icon name="upload" />}
-                    {busy === 'file' ? 'Uploading…' : 'Upload a song or sound'}
-                </button>
-                {busy === 'voice' ? (
-                    <button type="button" className="btn btn-secondary" disabled><span className="spinner" />Saving the voice-over…</button>
-                ) : (
-                    <Recorder
-                        disabled={disabled || !!busy}
-                        onDone={(blob) => void upload(new File([blob], 'Voice-over.webm', { type: blob.type.split(';')[0] || 'audio/webm' }), 'voice')}
-                    />
-                )}
-                {!demo ? <span className="body-s">Your files are stored with an unlisted link, so the export can mix them.</span> : null}
-            </section>
+            <Fold id="audio:auto" icon="sparkles" title="Auto sound effects" summary={`${soundsLabel(level)}${autos.length ? ` · ${playing} of ${autos.length} play` : ''}`}>
+                <Slider label="How many" value={level} min={0} max={1} step={0.05} format={(v) => soundsLabel(v)} disabled={disabled} onChange={setLevel} onBegin={onBegin} onEnd={onEnd} />
+                <div className={styles.stops}>
+                    {SOUND_STOPS.map((st) => (
+                        <button key={st.label} type="button" aria-pressed={soundsLabel(level) === st.label} disabled={disabled} onClick={() => setLevel(st.value)}>{st.label}</button>
+                    ))}
+                </div>
+                <span className="body-s">
+                    {autos.length
+                        ? `A pop on the hook, a flip on each street, a hit on the card that swung it, a sting on the result${kitSounds.length && kit ? `, in ${kit.name}’s own sounds where it has them` : ''}. They follow the hand when it changes.`
+                        : 'They go on the hand’s moments once the cards are read.'}
+                </span>
+            </Fold>
+
+            {doc.replay ? null : (
+                <Fold id="audio:clip" icon="volume" title="Clip sound" summary={!clipUrl ? 'No clip yet' : silentClip ? 'The clip has no sound' : clipVolume === 0 ? 'Muted' : pct(clipVolume)}>
+                    <div className="row gap-8">
+                        {clipUrl && !silentClip ? (
+                            <button
+                                type="button" className={card.chip} aria-pressed={clipVolume === 0} disabled={disabled}
+                                onClick={() => setClipVolume(clipVolume === 0 ? 1 : 0)}
+                            >
+                                <Icon name={clipVolume === 0 ? 'volume-x' : 'volume'} />{clipVolume === 0 ? 'Muted' : 'Mute'}
+                            </button>
+                        ) : null}
+                    </div>
+                    {!clipUrl ? (
+                        <span className="body-s">No clip yet. Its sound goes in as filmed once it’s here.</span>
+                    ) : silentClip ? (
+                        <span className="body-s">This clip has no sound we can hear, so there’s nothing to turn up. Music and sound effects still play.</span>
+                    ) : (
+                        <Slider label="Volume" value={clipVolume} min={0} max={1} step={0.05} format={pct} disabled={disabled} onChange={setClipVolume} onBegin={onBegin} onEnd={onEnd} />
+                    )}
+                </Fold>
+            )}
 
             {own.length ? (
-                <section className={styles.section}>
-                    <h3 className={styles.sectionTitle}>On the reel</h3>
+                <Fold id="audio:reel" icon="list" title="On the reel" summary={`${own.length} sound${own.length === 1 ? '' : 's'} of your own`}>
                     <div className={styles.list}>
                         {own.map((l) => (
                             <button key={l.id} type="button" className={styles.listRow} aria-pressed={selected === l.id} onClick={() => { onSelect(l.id); player.seek(l.from); }}>
@@ -301,7 +305,7 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
                             </button>
                         ))}
                     </div>
-                </section>
+                </Fold>
             ) : null}
         </div>
     );

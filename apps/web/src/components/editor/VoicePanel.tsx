@@ -2,7 +2,7 @@
 
 // src/components/editor/VoicePanel.tsx
 //
-// "In your voice", in the Audio panel: voice-overs in the creator's own voice,
+// "Voice-over in your voice", the Audio panel's first fold: voice-overs in the creator's own voice,
 // with subtitles (lib/reel/voice.ts; the backend's app/lib/voice.ts).
 //
 // Once: they read five short lines aloud, each in its mood (calm, hyped,
@@ -26,6 +26,7 @@ import {
     MAX_SCRIPT, MOOD_TAGS, VOICE_LINES, deleteVoice, getVoice, keepVoice, makeVoiceOver, sampleFrom, spokenSeconds, writeVoiceScript,
     type VoiceOver, type VoiceStatus,
 } from '@/lib/reel/voice';
+import { Fold } from './Fold';
 import styles from './editor.module.css';
 import card from '@/components/endcard/endcard.module.css';
 
@@ -56,9 +57,12 @@ export function VoicePanel({ story, seconds, demo, disabled, onVoiceOver }: {
         return () => { live = false; };
     }, [demo]);
 
+    const summary = demo ? 'Voice-overs in your own voice, once signed in'
+        : voice === undefined ? 'Checking for your voice…'
+            : voice ? 'Your voice is ready · write a script, make a voice-over'
+                : 'Record your voice once, then make voice-overs in it';
     return (
-        <section className={styles.section}>
-            <h3 className={styles.sectionTitle}>In your voice</h3>
+        <Fold id="audio:voice" icon="mic" title="Voice-over in your voice" summary={summary}>
             {voice === undefined ? <span className="body-s row gap-8"><span className="spinner" />Checking for your voice…</span>
                 : voice && !redo ? (
                     <Speak
@@ -75,7 +79,7 @@ export function VoicePanel({ story, seconds, demo, disabled, onVoiceOver }: {
                     />
                 )}
             {problem ? <p className={styles.warnLine} role="alert"><Icon name="alert" />{problem.text}</p> : null}
-        </section>
+        </Fold>
     );
 }
 
