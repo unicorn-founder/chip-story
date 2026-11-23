@@ -190,7 +190,15 @@ export function decisions(h: ReplayHand): Decision[] {
     return out;
 }
 
-export const lookOf = (d: Pick<ReplayDoc, 'look'>): ReplayLook => ({ ...DEFAULT_LOOK, ...(d.look ?? {}) });
+const LOOK_COLOURS = ['felt', 'feltEdge', 'rail', 'bg', 'bgEdge', 'line', 'feltText', 'hero', 'accent', 'call', 'allin', 'cardBack'] as const;
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** The look over DEFAULT_LOOK; a colour that isn't #rrggbb (a saved reel from an older editor) falls back to the default, so it never breaks drawing. */
+export const lookOf = (d: Pick<ReplayDoc, 'look'>): ReplayLook => {
+    const look = { ...DEFAULT_LOOK, ...(d.look ?? {}) };
+    for (const k of LOOK_COLOURS) if (typeof look[k] !== 'string' || !HEX.test(look[k])) look[k] = DEFAULT_LOOK[k];
+    return look;
+};
 
 // ── From what was told to a hand ──────────────────────────────────────
 

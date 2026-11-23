@@ -34,10 +34,10 @@ const RAILS: [string, string][] = [['Black', '#0B0B0E'], ['Wood', '#5A3822'], ['
 const ROOMS: [string, string, string][] = [['Night', '#0C0C16', '#181334'], ['Midnight', '#0A1230', '#152457'], ['Black', '#000000', '#0D0D10'], ['Smoke', '#1C1C22', '#33333D']];
 const BACKS: [string, string][] = [['Brand', '#5D3BE7'], ['Red', '#B3261E'], ['Blue', '#1F6FEB'], ['Black', '#111114'], ['Green', '#16924A']];
 
-/** A colour a little darker, for a felt's edge picked from one colour. */
-function darker(hex: string, f = 0.55): string {
+/** A colour darker (f < 1) or lighter (f > 1), for an edge picked from one colour. */
+function tone(hex: string, f: number): string {
     const v = parseInt(hex.replace('#', ''), 16);
-    const c = (x: number) => Math.round(x * f).toString(16).padStart(2, '0');
+    const c = (x: number) => Math.min(255, Math.round(x * f)).toString(16).padStart(2, '0');
     return `#${c((v >> 16) & 255)}${c((v >> 8) & 255)}${c(v & 255)}`;
 }
 
@@ -61,10 +61,10 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', kits = [], 
 
             {tab === 'table' ? (
                 <>
-                    <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : darker(c), feltImage: undefined }); }} />
+                    <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : tone(c, 0.55), feltImage: undefined }); }} />
                     <DrawRow what="felt" placeholder="Deep red silk with a faint gold dragon" current={look.feltImage} demo={demo} onDrawn={(url) => setLook({ feltImage: url })} onClear={() => setLook({ feltImage: undefined })} />
                     <Swatches title="Rail" value={look.rail} options={RAILS} onPick={(c) => setLook({ rail: c })} />
-                    <Swatches title="Room" value={look.bg} options={ROOMS.map(([n, c]) => [n, c])} onPick={(c) => { const r = ROOMS.find((x) => x[1] === c); setLook({ bg: c, bgEdge: r ? r[2] : darker(c, 1.4), roomImage: undefined }); }} />
+                    <Swatches title="Room" value={look.bg} options={ROOMS.map(([n, c]) => [n, c])} onPick={(c) => { const r = ROOMS.find((x) => x[1] === c); setLook({ bg: c, bgEdge: r ? r[2] : tone(c, 1.4), roomImage: undefined }); }} />
                     <DrawRow what="room" placeholder="A neon-lit Macau high roller room" current={look.roomImage} demo={demo} onDrawn={(url) => setLook({ roomImage: url })} onClear={() => setLook({ roomImage: undefined })} />
                     <section className={editor.section}>
                         <h3 className={editor.sectionTitle}>Name plates</h3>
