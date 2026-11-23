@@ -60,7 +60,7 @@ Env vars:
   `EXPO_PUBLIC_MIXPANEL_TOKEN`). Unset, `src/app/lib/mixpanel.ts` sends nothing:
   no reads, exports, Ask, drawings, styles or limits reach Mixpanel.
 - `VOICE_MODEL` (`mistral/voxtral-mini-tts-3`), `CAPTION_MODEL` (`elevenlabs/scribe-v2`),
-  `VOICE_EXPRESSIVENESS` (2) — voice-overs in the creator's voice (`src/app/lib/voice.ts`).
+  `VOICE_EXPRESSIVENESS` (3) — voice-overs in the creator's voice (`src/app/lib/voice.ts`).
   A voice-over counts as a drawing; subtitles and a written script as Ask messages.
 
 The `export` kind needs `supabase/app/migrations/20261111150000_ai_usage_export_kind.sql`.

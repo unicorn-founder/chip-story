@@ -102,7 +102,7 @@ The creator reads a short passage once and ticks "This is my own voice"; the
 backend keeps the WAV privately (`voice-samples/{user}/sample.wav` plus
 `consent.json`, service role only) and every voice-over is cloned from it on
 the spot by Mistral's Voxtral TTS through the AI Gateway (`refAudio`; nothing
-kept or trained at Mistral). `expressiveness` must be set (2): without it the
+kept or trained at Mistral). `expressiveness` must be set (3; 2 sounded robotic on a real voice): without it the
 clone ignores the sample's voice. ElevenLabs Scribe then times every word, and
 the words ride on the audio layer (`sound.words`), drawn as subtitles by
 render.ts `drawCaptions` (stage, preview and export) and dragged like text.

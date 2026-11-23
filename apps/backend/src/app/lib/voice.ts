@@ -12,13 +12,15 @@
 //     data retention, no training). Deleting the voice deletes both files.
 //   - The voice-over: Voxtral speaks the script in that voice. Expressiveness
 //     must be set: left out, the clone ignores the sample's voice (a woman's
-//     sample came back as a man's in testing); 2 keeps it closest (9–10/10),
-//     3 already drops to 6–7 and turns theatrical. Mood comes from elsewhere:
-//     the sample, which the studio has read in five moods (the clone copies
-//     how it's spoken as well as the voice), and tags in the script —
-//     [excited], [happy], [sad], [angry] before a sentence — which Voxtral
-//     acts and doesn't say. At 2, a tagged script shifted from calm to
-//     excited to deflated and still matched 9–10/10.
+//     sample came back as a man's in testing). It's 3: on a real voice,
+//     recorded in the studio, 2 came out flat and robotic to the person whose
+//     voice it was, and 3 didn't. (On clean synthetic test voices a listening
+//     model scored 2 closer, 9–10/10 against 6–7 at 3, and called 3
+//     theatrical; a real person's ear on their own voice wins.) Mood comes
+//     from the sample, which the studio has read in five moods (the clone
+//     copies how it's spoken as well as the voice), and from tags in the
+//     script — [excited], [happy], [sad], [angry] before a sentence — which
+//     Voxtral acts and doesn't say.
 //   - The subtitles: ElevenLabs Scribe hears the voice-over back and times
 //     every word, so the captions follow what was actually said (a number
 //     reads as digits, "66"). The same works for a voice-over the creator
@@ -41,8 +43,8 @@ import { HAND_CHAT_MODEL } from '@/app/lib/hand-chat';
 const GATEWAY = 'https://ai-gateway.vercel.sh/v4/ai';
 const VOICE_MODEL = process.env.VOICE_MODEL ?? 'mistral/voxtral-mini-tts-3';
 const CAPTION_MODEL = process.env.CAPTION_MODEL ?? 'elevenlabs/scribe-v2';
-/** 1–5: higher trades likeness for delivery. Unset, the clone drifts from the sample's voice entirely. */
-const EXPRESSIVENESS = Number(process.env.VOICE_EXPRESSIVENESS ?? 2);
+/** 1–5: higher trades likeness for delivery (2 sounded robotic on a real voice). Unset, the clone drifts from the sample's voice entirely. */
+const EXPRESSIVENESS = Number(process.env.VOICE_EXPRESSIVENESS ?? 3);
 const SAMPLES = 'voice-samples';
 const MEDIA = 'chip-photos';
 /** What the voice was given: the per-character price when the gateway reports no cost. */
