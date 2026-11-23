@@ -92,7 +92,7 @@ export const es: ReplayMessages = {
         allOn: 'Sonidos activados',
         none: 'Ninguno',
         kinds: {
-            deal: 'Reparto', chips: 'Fichas al bote', check: 'Check', allin: 'All-in', board: 'Carta del board', collect: 'Bote recogido', reveal: 'Cartas vistas', verdict: 'Veredicto',
+            deal: 'Reparto', chips: 'Fichas al bote', check: 'Check', allin: 'All-in', board: 'Carta del board', collect: 'Bote recogido', reveal: 'Cartas vistas',
         },
     },
     errors: {

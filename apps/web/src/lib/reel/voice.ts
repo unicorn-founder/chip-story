@@ -114,7 +114,7 @@ function wavBase64(pcm: Float32Array, gain: number): string {
 
 // ── The hand, for the script ──────────────────────────────────────────
 
-/** The reel's hand in a few plain lines, for writing its voice-over: a replay's hand and coach notes, or what the read saw. */
+/** The reel's hand in a few plain lines, for writing its voice-over: a replay's hand, or what the read saw. */
 export function storyOf(doc: ReelDoc, read: ReadResult | null): string {
     const lines: string[] = [];
     const hook = doc.layers.find((l) => l.id === doc.hookId)?.text;
@@ -125,8 +125,6 @@ export function storyOf(doc: ReelDoc, read: ReadResult | null): string {
         for (const st of describeHand(r.hand)) {
             lines.push(`${st.street}${st.board.length ? ` [${st.board.filter(Boolean).join(' ')}]` : ''}: ${st.lines.join('; ') || 'no betting'}`);
         }
-        const notes = r.coach?.streets.filter((s) => s.on && s.verdict !== 'none') ?? [];
-        if (notes.length) lines.push(`Coach: ${notes.map((s) => `${s.street} ${s.label}: ${s.note}`).join(' ')} Lesson: ${r.coach!.lesson}`);
     } else if (read) {
         for (const s of seats(read, doc.players)) {
             const cards = s.cards.filter(Boolean).join(' ');

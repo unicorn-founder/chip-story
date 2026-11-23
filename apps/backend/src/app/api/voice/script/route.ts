@@ -6,8 +6,8 @@
 //
 //   POST { story, seconds, lang?, idea? }  →  { script }
 //
-// `story` is the hand as the studio tells it (the read, or a replay's hand and
-// coach notes); `idea` is anything the creator asked for ("make it funny").
+// `story` is the hand as the studio tells it (the read, or a replay's hand);
+// `idea` is anything the creator asked for ("make it funny").
 // One Ask message (ai_usage kind 'ask').
 //
 // Auth: the app's Supabase session, or the eval secret.

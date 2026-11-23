@@ -8,7 +8,7 @@
 // starts with, and keeping the doc in step when the replay changes — its sound
 // effects laid out again from the new timeline (layers `replay-n`), and the
 // layers that ran to the old end (the hook) stretched to the new one, since a
-// replay's length follows its hand and its mode.
+// replay's length follows its hand.
 //
 // Web only (it uses layerId); the renderer and the backend's copy don't need it.
 
@@ -17,9 +17,9 @@ import type { ReelDoc, ReelLayer } from './types';
 import { fromTold, replayHook, replayLength, replaySounds, type ReplayDoc, type ReplayLook, type ToldHand } from './replay';
 import type { KitDef } from './kit';
 
-/** A replay of what the player told: Story until there are coach notes to stop for. */
-export function newReplay(told: ToldHand, mode: ReplayDoc['mode'] = 'story'): ReplayDoc {
-    return { v: 1, told, hand: fromTold(told), mode };
+/** A replay of what the player told. */
+export function newReplay(told: ToldHand): ReplayDoc {
+    return { v: 1, told, hand: fromTold(told) };
 }
 
 /** The same replay, told differently (an assumption changed, the text read again). */

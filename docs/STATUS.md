@@ -83,13 +83,13 @@ backend reads the words into only what was said (`/api/hand/replay`), and
 `apps/web/src/lib/reel/replay.ts` fills in and lists every assumption, plays
 the hand and draws the table where render.ts would draw the clip (stage,
 preview and server export alike; `replay.ts` is in the renderer sync list).
-The coach (`/api/hand/coach`) writes a note per street; pot odds and equity
-against the villain's estimated range are computed in code, and the numbers
-override the model on a call or a fold. The Table tool (a replay's Style and
+A replay is the action only: the coach (Review mode, a note per street and a
+verdict card) was removed on 2026-11-23, with `/api/hand/coach`; replays saved
+in Review mode now play as the action alone. The Table tool (a replay's Style and
 Players tools) changes the felt, rail, room, plates, colours, cards, names and
 each moment's sound; felts, rooms and card backs can be drawn with Nano Banana
 (`/api/hand/image` looks felt, cardback, room) or taken from a style kit.
-Reading a hand and a review each cost one Ask message; a drawing is a drawing.
+Reading a hand costs one Ask message; a drawing is a drawing.
 
 On the phone: Add sheet → Tell a hand (`app/hand/tell.tsx`: type it, or hold
 the mic and it's written down by `/api/voice/transcribe`), Check the hand
@@ -103,9 +103,8 @@ of the web's replay and renderer modules (`apps/mobile/lib/replay/web/`) in a
 WebView (`components/replay/replay-table.tsx`, `lib/replay/player-html.ts`)
 that follows the playhead. Its own tools replace the read-based ones: Hand
 (back to Check the hand), Table, Players, and the table's sounds on one track
-row. The phone has no coach: a replay made there is the action only (a web
-replay in Review mode still draws its notes). The table's sounds are ordinary sound layers
-(`replay-…`) laid out again from the replay whenever it changes. Export has
+row. The table's sounds are ordinary sound layers (`replay-…`) laid out again
+from the replay whenever it changes. Export has
 the backend render the table alone (`/api/reel/render`, `tableDoc`), then
 lays the reel over it on the phone as for any clip. Sync carries the replay
 in the row's `doc.replay` both ways (a 'mobile-1' row from the phone, the
@@ -114,7 +113,7 @@ export draw the same frames.
 Edit the web files, then run `npm run sync:replay` in apps/mobile.
 
 Not done yet: saving a table look as a style (and syncing it to the phone),
-photos on seats, drawn sound packs, the coach as a timeline lane, Ask knowing
+photos on seats, drawn sound packs, Ask knowing
 about replays, and the table drawn in the phone's language (it's English, as
 the web's renderer draws it).
 

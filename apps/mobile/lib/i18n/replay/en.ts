@@ -101,7 +101,7 @@ export const en = {
         allOn: 'Sounds on',
         none: 'None',
         kinds: {
-            deal: 'Deal', chips: 'Chips in', check: 'Check', allin: 'All in', board: 'Board card', collect: 'Pot collected', reveal: 'Cards turned', verdict: 'Verdict',
+            deal: 'Deal', chips: 'Chips in', check: 'Check', allin: 'All in', board: 'Board card', collect: 'Pot collected', reveal: 'Cards turned',
         },
     },
     errors: {

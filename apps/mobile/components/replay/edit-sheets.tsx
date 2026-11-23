@@ -243,8 +243,7 @@ export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: b
                     onValueChange={(on) => onChange({ ...replay, sounds: on ? undefined : Object.fromEntries(CUE_KINDS.map((k) => [k.kind, { fx: null, volume: 1 }])) })}
                 />
             </View>
-            {/* The verdict sounds only on a coach's review, which the phone doesn't make (one from the web may be one). */}
-            {CUE_KINDS.filter((k) => k.kind !== 'verdict' || replay.mode === 'review').map((k) => {
+            {CUE_KINDS.map((k) => {
                 const { fx, volume } = cur(k.kind);
                 const open = picking === k.kind;
                 return (

@@ -25,11 +25,11 @@ export const runtime = 'nodejs';
 // A read takes up to a few minutes; the stream has to stay open that long.
 export const maxDuration = 300;
 
-// hand/replay reads a told hand for a table replay, hand/coach reviews it: both
-// meter as Ask messages on the backend and count no studio event of their own.
+// hand/replay reads a told hand for a table replay: it meters as an Ask message
+// on the backend and counts no studio event of its own.
 // voice keeps or deletes the creator's own voice; voice/speak makes a voice-over in it (a drawing), voice/captions
 // times a voice-over's words and voice/script writes one from the hand (each an Ask message).
-const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/replay', 'hand/coach', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage', 'voice', 'voice/speak', 'voice/captions', 'voice/script']);
+const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/replay', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage', 'voice', 'voice/speak', 'voice/captions', 'voice/script']);
 
 function trackCall(route: string, result: CallResult, request: Request) {
     switch (route) {

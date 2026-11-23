@@ -115,34 +115,12 @@ export const DEFAULT_LOOK: ReplayLook = {
     plate: 'light', fourColour: false, hero: '#F08C00', accent: '#7C5CFF', call: '#34D27B', allin: '#E5484D', cardBack: '#5D3BE7',
 };
 
-/** The coach's word on one street (apps/backend lib/hand-coach.ts). `need` and `have` are worked out in code, never by the model. */
-export interface CoachStreet {
-    street: Street;
-    verdict: 'good' | 'ok' | 'close' | 'mistake' | 'none';
-    /** Two or three words for the chip: "CALL OK", "FOLD". */
-    label: string;
-    note: string;
-    /** One line for the verdict card. */
-    short: string;
-    /** Pot odds, percent, when the hero faced a bet. */
-    need?: number;
-    /** The hero's equity against the estimated range, percent. */
-    have?: number;
-    /** Shown in the reel: Review stops for it. */
-    on: boolean;
-}
-
-export interface Coach { streets: CoachStreet[]; lesson: string; at: string }
-
 /** A replay as a reel carries it (ReelDoc.replay). */
 export interface ReplayDoc {
     v: 1;
     told: ToldHand;
     hand: ReplayHand;
-    /** Review stops on each street for a coach note; Story is the action alone. */
-    mode: 'review' | 'story';
     look?: Partial<ReplayLook>;
-    coach?: Coach;
     /** Names the player gave the seats (the Table tool's Players), by position; "HERO" for theirs. */
     names?: Record<string, string>;
     /** Each moment's sound: another effect (or none, fx null) and its volume, over the defaults in CUE_KINDS. */
@@ -153,37 +131,6 @@ export interface ReplayDoc {
 export function seatName(d: Pick<ReplayDoc, 'names'>, s: ReplaySeat): string {
     const own = d.names?.[s.hero ? 'HERO' : s.pos]?.trim();
     return own || (s.hero ? 'You' : s.name);
-}
-
-/** A spot where the hero faced a bet: what calling cost and what it needed to win. */
-export interface Decision { street: Street; move: Move; toCall: number; pot: number; need: number; board: CardCode[] }
-
-/** Every bet the hero faced, with its pot odds (the pot includes the call). */
-export function decisions(h: ReplayHand): Decision[] {
-    const n = h.seats.length;
-    const hero = heroIndex(h);
-    const bets = new Array<number>(n).fill(0);
-    const stack = h.seats.map((s) => s.stack);
-    let pot = 0;
-    if (h.anteMode === 'each') for (let i = 0; i < n; i++) { const a = Math.min(h.ante, stack[i]); stack[i] -= a; pot += a; }
-    if (h.anteMode === 'bb') { const a = Math.min(h.ante, stack[1]); stack[1] -= a; pot += a; }
-    const post = (i: number, x: number) => { const a = Math.min(x, stack[i]); stack[i] -= a; bets[i] += a; };
-    post(0, h.sb); post(1, h.bb);
-    const out: Decision[] = [];
-    let street: Street = 'preflop';
-    for (const a of h.actions) {
-        if (a.street !== street) { pot += bets.reduce((x, y) => x + y, 0); bets.fill(0); street = a.street; }
-        const maxBet = Math.max(...bets);
-        if (a.seat === hero && maxBet > bets[hero] && (a.move === 'call' || a.move === 'fold' || a.move === 'allin' || a.move === 'raise')) {
-            const toCall = Math.min(maxBet - bets[hero], stack[hero]);
-            const inMiddle = pot + bets.reduce((x, y) => x + y, 0);
-            const cards = street === 'preflop' ? 0 : street === 'flop' ? 3 : street === 'turn' ? 4 : 5;
-            out.push({ street, move: a.move, toCall, pot: inMiddle, need: Math.round((toCall / (inMiddle + toCall)) * 1000) / 10, board: h.board.slice(0, cards).filter(Boolean) as CardCode[] });
-        }
-        stack[a.seat] -= a.add;
-        bets[a.seat] = a.to;
-    }
-    return out;
 }
 
 const LOOK_COLOURS = ['felt', 'feltEdge', 'rail', 'bg', 'bgEdge', 'line', 'feltText', 'hero', 'accent', 'call', 'allin', 'cardBack'] as const;
@@ -521,11 +468,11 @@ interface Snap { t: number; stacks: number[]; bets: number[]; pot: number }
 interface Flight { t0: number; d: number; amount: number; from: [number, number]; to: [number, number]; seatFrom: number }
 interface Pill { seat: number; text: string; kind: 'fold' | 'check' | 'call' | 'bet' | 'allin' | 'post' | 'hand' | 'unknown'; t0: number; t1: number }
 /** The moments of a hand a sound can mark; each one's sound and volume can be changed (ReplayDoc.sounds). */
-export type CueKind = 'deal' | 'chips' | 'check' | 'collect' | 'board' | 'reveal' | 'allin' | 'verdict';
+export type CueKind = 'deal' | 'chips' | 'check' | 'collect' | 'board' | 'reveal' | 'allin';
 export const CUE_KINDS: { kind: CueKind; label: string; fx: string }[] = [
     { kind: 'deal', label: 'Deal', fx: 'card-shuffle' }, { kind: 'chips', label: 'Chips in', fx: 'chips' }, { kind: 'check', label: 'Check', fx: 'table-knock' },
     { kind: 'allin', label: 'All in', fx: 'impact-2' }, { kind: 'board', label: 'Board card', fx: 'card-flip' }, { kind: 'collect', label: 'Pot collected', fx: 'chip-splash' },
-    { kind: 'reveal', label: 'Cards turned', fx: 'card-flip-2' }, { kind: 'verdict', label: 'Verdict', fx: 'level-up' },
+    { kind: 'reveal', label: 'Cards turned', fx: 'card-flip-2' },
 ];
 export interface ReplayCue { t: number; kind: CueKind; fx: string; volume: number }
 
@@ -542,12 +489,8 @@ export interface Timeline {
     showdown: number | null;
     /** When each street's action starts, for the timeline's labels. */
     streets: { street: Street; t: number }[];
-    /** Review: the pause after each street's action, where its coach note shows. */
-    pauses: { street: Street; t0: number; t1: number }[];
     cues: ReplayCue[];
     glow: { seat: number; t0: number; t1: number }[];
-    /** Review: when the verdict card comes up, at the end. */
-    verdict: number | null;
 }
 
 const DEAL = 0.26;
@@ -570,11 +513,11 @@ export function replayLength(doc: ReplayDoc): number {
 function build(doc: ReplayDoc): Timeline {
     const h = doc.hand;
     const n = h.seats.length;
-    const g = geometry(h, doc.mode);
+    const g = geometry(h);
     const stacks = h.seats.map((s) => s.stack);
     const bets = new Array<number>(n).fill(0);
     let pot = 0;
-    const tl: Timeline = { duration: 0, snaps: [], flights: [], pills: [], dealt: h.seats.map(() => []), folds: new Array(n).fill(null), heroFlip: 0, board: [null, null, null, null, null], showdown: null, streets: [], pauses: [], cues: [], glow: [], verdict: null };
+    const tl: Timeline = { duration: 0, snaps: [], flights: [], pills: [], dealt: h.seats.map(() => []), folds: new Array(n).fill(null), heroFlip: 0, board: [null, null, null, null, null], showdown: null, streets: [], cues: [], glow: [] };
     const snap = (t: number) => tl.snaps.push({ t, stacks: [...stacks], bets: [...bets], pot });
     snap(0);
     let T = 1.2;
@@ -671,12 +614,6 @@ function build(doc: ReplayDoc): Timeline {
             if (a.move === 'allin') tl.cues.push({ t: T, kind: 'allin', fx: 'impact-2', volume: 0.5 });
             T += a.move === 'allin' ? 1.9 : 1.3;
         }
-        const note = doc.mode === 'review' ? doc.coach?.streets.find((c) => c.street === street && c.on) : undefined;
-        if (acts.length && note) {
-            const d = Math.max(4, Math.min(7.5, 3 + note.note.length / 36));
-            tl.pauses.push({ street, t0: T, t1: T + d });
-            T += d;
-        }
         // Everyone left all in: the rest of the board comes without betting.
         const canBet = h.seats.filter((_, i) => tl.folds[i] === null && stacks[i] > 0).length;
         if (liveCount() >= 2 && canBet < 2 && si < 3) allInRunout = true;
@@ -709,7 +646,7 @@ function build(doc: ReplayDoc): Timeline {
             const k = h.seats[i].cards.every(Boolean);
             const name = k ? handName([...(h.seats[i].cards as CardCode[]), ...board]) : 'HAND NOT GIVEN';
             const won = winners.includes(i);
-            tl.pills.push({ seat: i, text: won ? `${winners.length > 1 ? 'SPLIT' : 'WINS'} · ${name}` : name, kind: won ? 'call' : k ? 'hand' : 'unknown', t0: T, t1: T + (doc.mode === 'review' ? 5 : 4) });
+            tl.pills.push({ seat: i, text: won ? `${winners.length > 1 ? 'SPLIT' : 'WINS'} · ${name}` : name, kind: won ? 'call' : k ? 'hand' : 'unknown', t0: T, t1: T + 4 });
         }
         if (winners.length) {
             const share = Math.floor(pot / winners.length);
@@ -719,7 +656,7 @@ function build(doc: ReplayDoc): Timeline {
             snap(T + 1.9);
             tl.cues.push({ t: T + 1.4, kind: 'collect', fx: 'chip-splash', volume: 0.5 });
         }
-        T += doc.mode === 'review' ? 5 : 4;
+        T += 4;
     } else {
         // Everyone else folded: the pot goes to the last player in.
         if (live.length === 1 && pot > 0) {
@@ -728,11 +665,6 @@ function build(doc: ReplayDoc): Timeline {
             tl.pills.push({ seat: live[0], text: 'WINS THE POT', kind: 'call', t0: T, t1: T + 2 });
         }
         T += 2;
-    }
-    if (doc.mode === 'review' && doc.coach && doc.coach.streets.some((c) => c.on)) {
-        tl.verdict = T;
-        tl.cues.push({ t: T, kind: 'verdict', fx: 'level-up', volume: 0.35 });
-        T += 6;
     }
     tl.duration = Math.round(T * 10) / 10;
     return tl;
@@ -832,20 +764,18 @@ const LAYOUT: Record<number, [number, number][]> = {
     10: [[0.5, 0.93], [0.12, 0.82], [0.09, 0.62], [0.09, 0.4], [0.2, 0.15], [0.5, 0.07], [0.8, 0.15], [0.91, 0.4], [0.91, 0.62], [0.88, 0.82]],
 };
 
-/** The table's box in the frame: inside every platform's safe area, shorter in Review to leave room for the coach note. */
-export const TABLE_BOX = { x: 56, w: 848, top: 360, storyBottom: 1320, reviewBottom: 1095 };
+/** The table's box in the frame: inside every platform's safe area. */
+export const TABLE_BOX = { x: 56, w: 848, top: 360, bottom: 1320 };
 /** Where render.ts puts the creator's badge on a replay: under the table, above every platform's caption. */
 export const REPLAY_BADGE_TOP = 1338;
 
-const geoCache = new WeakMap<ReplayHand, Map<string, Geo>>();
+const geoCache = new WeakMap<ReplayHand, Geo>();
 
-function geometry(h: ReplayHand, mode: ReplayDoc['mode']): Geo {
-    let m = geoCache.get(h);
-    if (!m) { m = new Map(); geoCache.set(h, m); }
-    const hit = m.get(mode);
+function geometry(h: ReplayHand): Geo {
+    const hit = geoCache.get(h);
     if (hit) return hit;
     const n = h.seats.length;
-    const box = { x: TABLE_BOX.x, y: TABLE_BOX.top, w: TABLE_BOX.w, h: (mode === 'review' ? TABLE_BOX.reviewBottom : TABLE_BOX.storyBottom) - TABLE_BOX.top };
+    const box = { x: TABLE_BOX.x, y: TABLE_BOX.top, w: TABLE_BOX.w, h: TABLE_BOX.bottom - TABLE_BOX.top };
     const k = Math.min(1, box.h / 1040);
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
     const rail = { w: box.w * 0.58, h: box.h * 0.8, x: 0, y: 0 };
@@ -874,7 +804,7 @@ function geometry(h: ReplayHand, mode: ReplayDoc['mode']): Geo {
         ? [plate[bs][0] - 135 * k, plate[bs][1] - 20 * k]
         : [plate[bs][0] + (cx - plate[bs][0]) * 0.32, plate[bs][1] + (cy - plate[bs][1]) * 0.32 + 50 * k];
     const g: Geo = { k, box, rail, plate, avatar, bet, chipFrom, pill, pot, boardY, button };
-    m.set(mode, g);
+    geoCache.set(h, g);
     return g;
 }
 
@@ -937,7 +867,7 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: P
     const look = lookOf(doc);
     backArt = look.backImage ? img(look.backImage) : null;
     const tl = timelineOf(doc);
-    const g = geometry(h, doc.mode);
+    const g = geometry(h);
     const k = g.k;
     const W = 1080, H = 1920;
 
@@ -1143,109 +1073,6 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: P
         const [x, y, side] = g.pill[p.seat];
         pill(ctx, x, y, side, p.text, p.kind, look, f, k, a, sc);
     }
-    // Review: the street's coach note under the table while the hand waits for it.
-    for (const pz of tl.pauses) {
-        if (t < pz.t0 - 0.05 || t >= pz.t1) continue;
-        const c = doc.coach?.streets.find((x) => x.street === pz.street);
-        if (!c) continue;
-        const a = Math.min(1, (t - pz.t0) / 0.3, (pz.t1 - t) / 0.3);
-        coachPanel(ctx, c, h, look, f, a);
-    }
-    if (tl.verdict !== null && t >= tl.verdict && doc.coach) verdictCard(ctx, doc.coach, h, look, f, easeOut((t - tl.verdict) / 0.5));
-}
-
-const VERDICT: Record<CoachStreet['verdict'], [string, string]> = {
-    good: ['#34D27B', '#08301A'], ok: ['#34D27B', '#08301A'], close: ['#F5A524', '#2B1A00'], mistake: ['#E5484D', '#FFFFFF'], none: ['#2C2D3A', '#C8CBDC'],
-};
-
-function wrapText(ctx: Ctx, text: string, maxW: number): string[] {
-    const words = text.split(/\s+/);
-    const lines: string[] = [];
-    let cur = '';
-    for (const w of words) {
-        const tryLine = cur ? `${cur} ${w}` : w;
-        if (ctx.measureText(tryLine).width <= maxW || !cur) cur = tryLine;
-        else { lines.push(cur); cur = w; }
-    }
-    if (cur) lines.push(cur);
-    return lines;
-}
-
-/** The stats under a note: pot odds and equity, worked out in code. */
-export function coachStats(c: CoachStreet): string {
-    const parts: string[] = [];
-    if (c.need != null) parts.push(`Need ${Math.round(c.need)}%`);
-    if (c.have != null) parts.push(`You have ~${Math.round(c.have)}%`);
-    return parts.join('  ·  ');
-}
-
-function coachPanel(ctx: Ctx, c: CoachStreet, h: ReplayHand, look: ReplayLook, f: Fonts, alpha: number) {
-    const x = TABLE_BOX.x, w = TABLE_BOX.w, y = TABLE_BOX.reviewBottom + 14, hh = 1326 - y;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(0, 24 * (1 - alpha));
-    rr(ctx, x, y, w, hh, 26);
-    ctx.fillStyle = 'rgba(10,10,14,0.9)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    ctx.font = `500 22px ${f.mono}`; ctx.fillStyle = look.accent;
-    ctx.fillText(c.street.toUpperCase(), x + 30, y + 34);
-    const [bg, fg] = VERDICT[c.verdict];
-    ctx.font = `700 21px ${f.sans}`;
-    const lw = ctx.measureText(c.label).width + 30;
-    rr(ctx, x + w - 30 - lw, y + 17, lw, 36, 18); ctx.fillStyle = bg; ctx.fill();
-    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.fillText(c.label, x + w - 30 - lw / 2, y + 36);
-    ctx.textAlign = 'left';
-    ctx.font = `600 27px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
-    const all = wrapText(ctx, c.note, w - 60);
-    const lines = all.slice(0, 3);
-    if (all.length > 3) lines[2] = `${lines[2].replace(/[\s,.;:]+\S*$/, '')}…`;
-    lines.forEach((l, i) => ctx.fillText(l, x + 30, y + 76 + i * 35));
-    const stats = coachStats(c);
-    if (stats) { ctx.font = `500 21px ${f.mono}`; ctx.fillStyle = '#B0A4FF'; ctx.fillText(stats, x + 30, y + hh - 26); }
-    ctx.restore();
-    void h;
-}
-
-function verdictCard(ctx: Ctx, coach: Coach, h: ReplayHand, look: ReplayLook, f: Fonts, p: number) {
-    ctx.save();
-    ctx.fillStyle = `rgba(6,6,12,${0.72 * p})`;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.globalAlpha = p;
-    ctx.translate(0, 40 * (1 - p));
-    const rows = coach.streets.filter((c) => c.on);
-    const x = 60, w = 840, rowH = 96, y = 380, hh = 190 + rows.length * rowH + 170;
-    rr(ctx, x, y, w, hh, 30);
-    ctx.fillStyle = 'rgba(16,15,28,0.97)'; ctx.fill();
-    ctx.strokeStyle = hexA(look.accent, 0.5); ctx.lineWidth = 3; ctx.stroke();
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#F3F3FA'; ctx.font = `700 52px ${f.sans}`;
-    ctx.fillText('Hand verdict', x + 44, y + 70);
-    const hero = h.seats[heroIndex(h)];
-    ctx.fillStyle = '#8B8EA8'; ctx.font = `500 26px ${f.sans}`;
-    ctx.fillText(`${replayHook(h).replace(/^Hand review:\s*/, '')}  ·  ${+(hero.stack / h.bb).toFixed(0)}bb`, x + 44, y + 122);
-    rows.forEach((c, i) => {
-        const ry = y + 190 + i * rowH;
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x + 44, ry - rowH / 2 + 6); ctx.lineTo(x + w - 44, ry - rowH / 2 + 6); ctx.stroke();
-        ctx.font = `500 23px ${f.mono}`; ctx.fillStyle = look.accent; ctx.fillText(c.street.toUpperCase(), x + 44, ry);
-        const [bg, fg] = VERDICT[c.verdict];
-        ctx.font = `700 20px ${f.sans}`;
-        const lw = ctx.measureText(c.label).width + 28;
-        rr(ctx, x + 190, ry - 19, lw, 38, 19); ctx.fillStyle = bg; ctx.fill();
-        ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.fillText(c.label, x + 190 + lw / 2, ry + 1); ctx.textAlign = 'left';
-        ctx.font = `600 26px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
-        const line = wrapText(ctx, c.short || c.note, w - 44 - (220 + lw))[0] ?? '';
-        ctx.fillText(line, x + 190 + lw + 24, ry);
-    });
-    const ly = y + 190 + rows.length * rowH - 20;
-    rr(ctx, x + 44, ly, w - 88, 130, 20);
-    ctx.fillStyle = hexA(look.accent, 0.18); ctx.fill();
-    ctx.strokeStyle = hexA(look.accent, 0.55); ctx.lineWidth = 2; ctx.stroke();
-    ctx.font = `500 21px ${f.mono}`; ctx.fillStyle = '#BEB2FF'; ctx.fillText('THE LESSON', x + 72, ly + 34);
-    ctx.font = `700 31px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
-    wrapText(ctx, coach.lesson, w - 150).slice(0, 2).forEach((l, i) => ctx.fillText(l, x + 72, ly + 76 + i * 38));
-    ctx.restore();
 }
 
 export const villainIndex = (h: ReplayHand): number => {

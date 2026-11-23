@@ -92,7 +92,7 @@ export const de: ReplayMessages = {
         allOn: 'Sounds an',
         none: 'Keiner',
         kinds: {
-            deal: 'Austeilen', chips: 'Chips rein', check: 'Check', allin: 'All-in', board: 'Boardkarte', collect: 'Pot eingesammelt', reveal: 'Karten aufgedeckt', verdict: 'Urteil',
+            deal: 'Austeilen', chips: 'Chips rein', check: 'Check', allin: 'All-in', board: 'Boardkarte', collect: 'Pot eingesammelt', reveal: 'Karten aufgedeckt',
         },
     },
     errors: {
