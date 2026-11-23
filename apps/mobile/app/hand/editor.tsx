@@ -19,6 +19,13 @@
 // reel ends on an end card after the clip; the timeline runs on through it and
 // the preview plays it, as the export does.
 //
+// Audio → Your voice makes voice-overs in the creator's own (cloned) voice
+// (components/hand/voice-sheet, lib/hand/voice): each lands at the playhead as
+// a voice layer carrying its words, drawn as subtitles in the preview and the
+// export (lib/hand/captions). Tapping the subtitles selects their voice-over;
+// drag them to move them. A voice layer's Subtitles tool turns them on and off,
+// or hears a voice-over recorded here for its words.
+//
 // Opened while the read is still running, it shows the progress and fills in
 // as the result lands.
 
@@ -63,6 +70,10 @@ import { StylePanel, type StyleTab } from '@/components/hand/style-panel';
 import { LibraryPanel, type PickedAsset } from '@/components/hand/library-panel';
 import { SfxPanel } from '@/components/hand/sfx-panel';
 import { RecordPanel } from '@/components/hand/record-panel';
+import { VoiceSheet } from '@/components/hand/voice-sheet';
+import { captionBox } from '@/components/hand/reel-overlay';
+import { captionCuts, captionsAt, type CaptionShot } from '@/lib/hand/captions';
+import { storyOf, subtitlesFor, type VoiceOver } from '@/lib/hand/voice';
 import { ensureSfx, keepSoundEffect, type SoundChoice } from '@/lib/hand/sfx';
 import { endCardFrames, normalizeDesign } from '@/lib/hand/end-card-design';
 import { endCardSoundFile, useEndCardSounds } from '@/lib/hand/end-card-music';
@@ -79,7 +90,7 @@ import { uploadExport } from '@/lib/sync/reels';
 import { BADGE_PLACE, TEXT_FADES, badgeLayer, kitPieceLayer, withAutoEdit, withAutoSounds, type KitPieceChoice } from '@/lib/hand/autoedit';
 import { ensureKitSounds, kitById, useKit, useKits, type Kit, type KitSoundSlot } from '@/lib/hand/kits';
 import { densityOf, presentLayers, storedPlace } from '@/lib/hand/density';
-import { creatorAsked, creatorRestored, endsOnCard, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
+import { brandOf, creatorAsked, creatorRestored, endsOnCard, getCreator, setCreator, skipCreator, useCreator, type CreatorProfile } from '@/lib/hand/creator';
 import {
     actionSummary, buildStates, clock, clockTenths, countCuts, equityChanges, hasStacks, hookSuggestions, madeHand, resultTime, stateAt, STAMP_LABEL, type OverlayState,
 } from '@/lib/hand/timeline';
@@ -128,6 +139,9 @@ interface ExportJob {
     endCardT?: number;
     /** The moment drawn, so equities show part of the way through animating. */
     counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
+    /** Subtitles drawn on top (the still, and the subtitle frames, which draw nothing else), the word being said in `captionColor`. */
+    captions?: CaptionShot[];
+    captionColor?: string;
 }
 
 
@@ -241,6 +255,13 @@ function HandEditor() {
     /** The players and betting sheet (the Action tool), on the tab it shows; null when closed. */
     const [handSheet, setHandSheet] = useState<HandSheetTab | null>(null);
     const [createKitOpen, setCreateKitOpen] = useState(false);
+    /** Voice-overs in the creator's own voice (Audio → Your voice), and the script being written there, kept while the sheet is closed. */
+    const [voiceOpen, setVoiceOpen] = useState(false);
+    const [voiceScript, setVoiceScript] = useState('');
+    /** The voice layer being heard for its subtitles (one chat message, a few seconds). */
+    const [hearing, setHearing] = useState<string | null>(null);
+    /** Subtitles being dragged on the preview: whose, and where their centre is now (fractions of the canvas). */
+    const [capDrag, setCapDrag] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
     /** A kit started from this reel (Style's New, or the chat): picked for it once it's drawn. */
     const [pendingKit, setPendingKit] = useState<string | null>(null);
     const kitsNow = useKits();
@@ -785,6 +806,44 @@ function HandEditor() {
     }
 
     /**
+     * A voice-over in the creator's voice goes on at the playhead, with its words
+     * for subtitles. Its MP3 comes down into the draft's sounds, as a recorded
+     * voice-over's file does, so the preview and the export play a file. Throws
+     * for the sheet to say so.
+     */
+    async function addVoiceOver(v: VoiceOver) {
+        const sid = newLayerId();
+        const dir = `${workDir(draft.id)}sounds/`;
+        await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+        const uri = `${dir}${sid}.mp3`;
+        const res = await FileSystem.downloadAsync(v.url, uri);
+        if (res.status !== 200) throw new Error(tr.hand.ownVoice.placeFailed);
+        const length = await probeDuration(uri).catch(() => v.length);
+        const from = newSpan().from;
+        const n = layers.filter((l) => l.kind === 'audio' && roleOf(l) === 'voice').length;
+        addLayer({
+            id: sid, kind: 'audio', uri, name: tr.hand.ownVoice.layerName(n + 1), offset: 0, length, volume: 1, from, to: Math.min(end, from + length),
+            role: 'voice', words: v.words, captions: true,
+        });
+        seek(from);
+    }
+
+    /** Hears a sound on the reel for its words (one chat message): it shows subtitles from then on. */
+    async function addSubtitles(l: AudioLayer) {
+        if (hearing) return;
+        setHearing(l.id);
+        try {
+            const words = await subtitlesFor(l.uri);
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            patchLayer(l.id, { words, captions: true } as Partial<AudioLayer>);
+        } catch (err) {
+            Alert.alert(tr.hand.ownVoice.subtitlesFailed, err instanceof Error && err.message !== tr.hand.ownVoice.subtitlesFailed ? err.message : undefined);
+        } finally {
+            setHearing(null);
+        }
+    }
+
+    /**
      * `checked`: the coverage warning was seen and waved through (or fixed).
      * `inApp`: Save — render the reel into the draft's export folder only, for
      * Share on Live, without Photos, the creator prompt or "Ready to post".
@@ -813,6 +872,7 @@ function HandEditor() {
         }
         const profile = getCreator();
         const outro = !still && profile && endsOnCard(cur.outro, profile) ? profile : null;
+        const captionColor = brandOf(profile, styleOf(cur)).secondary;
         const all = buildStates(cur);
         // As busy as the reel is set: what's hidden isn't drawn, what's smaller is captured smaller.
         const ls = presentSounds(presentLayers(layersOf(cur), densityOf(cur)), soundsOf(cur));
@@ -834,6 +894,8 @@ function HandEditor() {
         const frameFor = (at: number, only?: VisualLayer): ExportJob => ({
             ...base, state: stateAt(all, at), stamp: stampAt(at), counting: { states: all, t: at, mode },
             layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
+            // A still shows the subtitles of its moment; the video lays them over as frames of their own (below).
+            ...(still ? { captions: captionsAt(ls, at), captionColor } : {}),
         });
         const stopped = () => { if (exportStopped.current) throw new ExportCancelled(); };
         // The phone renders on the device, so the backend never hears of these exports.
@@ -874,6 +936,11 @@ function HandEditor() {
                 // A faded element changes inside its span only when it shows the hand (streets, the stamp).
                 ...faded.flatMap((l) => stretches(l.kind === 'runout' || l.kind === 'players' ? changes : [], l.from, Math.min(l.to, dur)).map(([a, b]) => ({ a, b, only: l }))),
             ];
+            // Subtitles change with every spoken word: captured on their own, once per line and word, and laid
+            // over the clip as one image sequence rather than a capture of everything per word.
+            const subCuts = captionCuts(ls, dur);
+            const subSpans = subCuts.length ? stretches(subCuts, 0, dur) : [];
+            const total = jobs.length + subSpans.length;
             const pngs: OverlayLayer[] = [];
             for (let i = 0; i < jobs.length; i++) {
                 const { a, b, only } = jobs[i];
@@ -888,8 +955,36 @@ function HandEditor() {
                     pngs.push(only ? { uri, from: a, to, fade: { from: only.from, to: Math.min(only.to, dur), ...fadesOf(only, dur) } } : { uri, from: a, to });
                 }
                 stopped();
-                setPhase({ step: 'render', progress: (i + 1) / jobs.length });
+                setPhase({ step: 'render', progress: (i + 1) / total });
             }
+            const subFrames: { uri: string; from: number; to: number }[] = [];
+            let blank: string | null = null;
+            let shown = '';
+            for (let i = 0; i < subSpans.length; i++) {
+                const [a, b] = subSpans[i];
+                const shots = captionsAt(ls, (a + b) / 2);
+                const key = JSON.stringify(shots);
+                const last = subFrames[subFrames.length - 1];
+                if (last && key === shown) {
+                    last.to = b;
+                } else {
+                    let uri: string | null = shots.length ? null : blank;
+                    if (!uri) {
+                        setJob({ ...base, state: null, stamp: null, layers: [], watermark: false, captions: shots, captionColor });
+                        await nextPaint();
+                        uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                        if (!shots.length) blank = uri;
+                    }
+                    subFrames.push({ uri, from: a, to: b });
+                    shown = key;
+                }
+                stopped();
+                setPhase({ step: 'render', progress: (jobs.length + i + 1) / total });
+            }
+            // Back to back from the clip's start to its end: a sliver too short to capture goes to the frame before it.
+            subFrames.forEach((f, i) => { f.from = i ? subFrames[i - 1].to : 0; });
+            if (subFrames.length) subFrames[subFrames.length - 1].to = dur;
+            const subtitles = subFrames.some((f) => f.uri !== blank) ? subFrames : undefined;
             // The end card: once where nothing moves, frame by frame where something does
             // (lib/hand/end-card-design); the export holds the last frame under it.
             const outroDesign = outro ? normalizeDesign(outro.endCard) : null;
@@ -937,7 +1032,7 @@ function HandEditor() {
             }
             stopped();
             const out = await compositeAndSave(cur.clip.uri, pngs, {
-                duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1,
+                duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1, captions: subtitles,
                 outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
@@ -1116,7 +1211,15 @@ function HandEditor() {
         const del: ToolItem = { key: 'delete', label: tr.common.delete, icon: 'trash', danger: true };
         const fwd: ToolItem = { key: 'forward', label: names.forward, icon: 'bring-forward' };
         const reset: ToolItem = { key: 'reset', label: names.reset, icon: 'rotate' };
-        if (l.kind === 'audio') return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...spanTools, del];
+        if (l.kind === 'audio') {
+            // Subtitles: on or off once it has words (and back in place once moved); else heard for them, for a voice or a song.
+            const subs: ToolItem[] = l.words?.length
+                ? [{ key: 'subtitles', label: names.subtitles, icon: 'type', active: l.captions !== false }, ...(l.captionAt && l.captions !== false ? [reset] : [])]
+                : !l.auto && roleOf(l) !== 'fx'
+                    ? [{ key: 'add-subtitles', label: hearing === l.id ? tr.hand.ownVoice.listening : names.subtitles, icon: 'type', disabled: !!hearing }]
+                    : [];
+            return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...subs, ...spanTools, del];
+        }
         const fade: ToolItem = { key: 'fade', label: names.fade, icon: 'fade', active: hasFade(l) };
         if (l.kind === 'text') return [{ key: 'edit-text', label: tr.common.edit, icon: 'pencil' }, { key: 'style-text', label: names.style, icon: 'palette' }, fade, ...spanTools, fwd, reset, del];
         if (l.kind === 'runout') return [{ key: 'style-overlay', label: names.style, icon: 'palette' }, { key: 'variant', label: tr.hand[nextStyle(l)], icon: 'layers' }, fade, ...spanTools, fwd, reset, del];
@@ -1153,6 +1256,16 @@ function HandEditor() {
         if (key === 'forward') return forward();
         if (key === 'delete' && sel) return remove(sel.id);
         if (key === 'reset' && sel && isVisual(sel)) return resetPlace(sel);
+        if (key === 'reset' && sel?.kind === 'audio') return patchLayer(sel.id, { captionAt: undefined } as Partial<AudioLayer>);
+        if (key === 'subtitles' && sel?.kind === 'audio') return patchLayer(sel.id, { captions: sel.captions === false } as Partial<AudioLayer>);
+        if (key === 'add-subtitles' && sel?.kind === 'audio') {
+            const l = sel;
+            Alert.alert(tr.hand.ownVoice.addSubtitlesTitle, tr.hand.ownVoice.addSubtitlesBody, [
+                { text: tr.common.cancel, style: 'cancel' },
+                { text: tr.hand.ownVoice.addSubtitles, onPress: () => void addSubtitles(l) },
+            ]);
+            return;
+        }
         if (key === 'variant' && sel?.kind === 'runout') return switchStyle(sel);
         if (key === 'delete-stamp') { edit((x) => ({ ...x, stamp: 'none' })); setSelected(null); return; }
         if (key === 'outro-off') { edit((x) => ({ ...x, outro: false })); setSelected(null); if (time > end) seek(end); return; }
@@ -1237,6 +1350,12 @@ function HandEditor() {
     // As busy as the reel is set (lib/hand/density): the selected layer shows even when it would be hidden.
     const present = presentLayers(live, density, selected);
     const onScreen = inOutro ? [] : visibleAt(dragging ? present.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : present, viewT);
+    // The subtitles at the playhead; ones being dragged where the finger has them.
+    const captionShots = inOutro ? [] : captionsAt(capDrag ? present.map((l) => (l.id === capDrag.id && l.kind === 'audio' ? { ...l, captionAt: capDrag.at } : l)) : present, viewT);
+    const captionColor = brandOf(creator, reelStyle).secondary;
+    const clampFrac = (v: number) => Math.round(Math.max(0.05, Math.min(0.95, v)) * 1e4) / 1e4;
+    /** Where a drag has taken subtitles: their centre as fractions of the canvas, kept on it. */
+    const captionAtOf = (ch: LayerChange) => ({ x: clampFrac(ch.cx / k / CANVAS_W), y: clampFrac(ch.cy / k / CANVAS_H) });
     // The previewed platform's zones that what is on screen runs into — live, while dragging too.
     const hot = platform
         ? [...new Set(issuesOf(onScreen, measured, [platform], stampNow ? { from: viewT, to: viewT + 0.01 } : null, STAMP_PART)
@@ -1269,6 +1388,8 @@ function HandEditor() {
             reelStyle={reelStyle}
             kit={kit}
             onMeasure={(lid, r) => setRects((x) => (sameRect(x[lid], r) ? x : { ...x, [lid]: r }))}
+            captions={captionShots}
+            captionColor={captionColor}
         >
             {preview ? null : (
                 <>
@@ -1291,6 +1412,25 @@ function HandEditor() {
                             onGuides={setGuides}
                         />
                     )))}
+                    {/* Subtitles: tap to select their voice-over, drag to move them (they keep their size); ✕ turns them off. */}
+                    {writing ? null : captionShots.map((sh) => {
+                        const b = captionBox(sh);
+                        return (
+                            <LayerHandle
+                                key={`subtitles:${sh.id}`}
+                                box={{ cx: b.cx * k, cy: b.cy * k, w: b.w * k, h: b.h * k, rotation: 0, scale: 1 }}
+                                area={{ w: previewW, h: previewH }}
+                                scaleRange={[1, 1]}
+                                selected={selected === sh.id}
+                                label={tr.hand.editor.tools.subtitles}
+                                onSelect={() => select(sh.id)}
+                                onChange={(ch) => { setPlaying(false); setCapDrag({ id: sh.id, at: captionAtOf(ch) }); }}
+                                onEnd={(ch) => { setCapDrag(null); patchLayer(sh.id, { captionAt: captionAtOf(ch) } as Partial<AudioLayer>); setSelected(sh.id); }}
+                                onRemove={() => patchLayer(sh.id, { captions: false } as Partial<AudioLayer>)}
+                                onGuides={setGuides}
+                            />
+                        );
+                    })}
                 </>
             )}
         </ReelPreview>
@@ -1322,7 +1462,8 @@ function HandEditor() {
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
                         ? <EndCard creator={job.endCard} reelStyle={job.style} t={job.endCardT} clip={false} />
-                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting} />}
+                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting}
+                            captions={job.captions} captionColor={job.captionColor} />}
                 </View>
             ) : null}
             {/* Every layer laid out once, off screen, so the coverage check knows each one's box. */}
@@ -1445,6 +1586,7 @@ function HandEditor() {
                                 onAddSound={() => setPanel('video')}
                                 onSfx={() => setPanel('sfx')}
                                 onRecord={() => { setPlaying(false); setPanel('record'); }}
+                                onOwnVoice={() => { setPlaying(false); setVoiceOpen(true); }}
                                 sounds={soundsLevel}
                                 soundCount={{ shown: autoFx.length, total: layers.filter((l) => l.kind === 'audio' && l.auto).length }}
                                 onSounds={(v) => updateHandDraft((x) => ({ ...x, sounds: v }), draft.id)}
@@ -1526,6 +1668,17 @@ function HandEditor() {
             )}
 
             <CreateKitSheet visible={createKitOpen} onClose={() => setCreateKitOpen(false)} onStarted={setPendingKit} />
+
+            <VoiceSheet
+                visible={voiceOpen}
+                onClose={() => setVoiceOpen(false)}
+                story={voiceOpen ? storyOf(draft) : ''}
+                // From the playhead to the clip's end: what a voice-over put on now has to fit in.
+                seconds={Math.max(1, end - newSpan().from)}
+                script={voiceScript}
+                onScript={setVoiceScript}
+                onVoiceOver={async (v) => { await addVoiceOver(v); setVoiceOpen(false); }}
+            />
 
             <HandChatSheet
                 visible={chatOpen}
@@ -1640,7 +1793,7 @@ function HandEditor() {
 /** Cards, Text, Overlay, Stamp, Audio and Volume as CapCut-style drawers in the bottom area. */
 function HandPanel({
     panel, onDone, draft, reading, unsure, slotView, onUnknown, onRunout,
-    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, onSfx, onRecord, sounds, soundCount, onSounds, fade, onFade,
+    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, onSfx, onRecord, onOwnVoice, sounds, soundCount, onSounds, fade, onFade,
 }: {
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
@@ -1652,6 +1805,8 @@ function HandPanel({
     onAddSound: () => void;
     onSfx: () => void;
     onRecord: () => void;
+    /** Voice-overs in the creator's own voice (components/hand/voice-sheet). */
+    onOwnVoice: () => void;
     /** The reel's Sounds level, 0..1 (lib/hand/autosound), live while the slider moves (onSlide brackets it). */
     sounds: number; soundCount: { shown: number; total: number }; onSounds: (v: number) => void;
     /** The selected element's fades in seconds, and the most its span allows; null without one. */
@@ -1736,10 +1891,10 @@ function HandPanel({
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.roundRow, soundCount.total ? { paddingTop: 4 } : null]}>
                         <RoundTool icon="zap" label={tr.hand.editor.soundFx} on={false} onPress={onSfx} />
                         <RoundTool icon="mic" label={tr.hand.editor.recordVoice} on={false} onPress={onRecord} />
+                        <RoundTool icon="sparkles" label={tr.hand.ownVoice.entry} on={false} onPress={onOwnVoice} />
                         <RoundTool icon="film" label={tr.hand.editor.fromVideo} on={false} onPress={onAddSound} />
                         <RoundTool icon="volume" label={soundVolume === 0 ? tr.hand.editor.unmuteClip : tr.hand.editor.muteClip} on={soundVolume === 0}
                             onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
-                        <RoundTool icon="sparkles" label={tr.hand.editor.aiVoice} on={false} onPress={() => {}} disabled />
                     </ScrollView>
                     {soundCount.total ? null : <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.audioHint}</Text>}
                 </View>

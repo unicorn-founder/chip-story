@@ -25,6 +25,7 @@ import {
     type HandDraft, type HandPlayer, type ReelLayer, type RunoutResult, type StampKind,
 } from '@/lib/hand/store';
 import { STRIP_HANDS_ROW } from '@/lib/hand/autoedit';
+import { CAPTION_Y } from '@/lib/hand/captions';
 import type { Action, ActionType, Street } from '@/lib/hand/hand';
 import { STUDIO_BASE_URL } from '@/services/config';
 
@@ -36,7 +37,10 @@ interface WebLayer {
     from: number; until: number; text?: string; x?: number; y?: number; size?: number; color?: string;
     animation?: 'pop' | 'fade' | 'type' | 'slide'; seat?: number; move?: string; amount?: string; variant?: 'strip';
     src?: string; width?: number; aspect?: number; priority?: number; callout?: boolean; kitPart?: string; sticker?: string;
-    sound?: { src: string; name: string; offset: number; length: number; volume: number; auto?: string; role?: 'fx' | 'voice' | 'music' };
+    sound?: {
+        src: string; name: string; offset: number; length: number; volume: number; auto?: string; role?: 'fx' | 'voice' | 'music';
+        words?: { text: string; from: number; to: number }[]; captions?: boolean;
+    };
     peer?: Peer;
 }
 interface WebDoc {
@@ -156,6 +160,9 @@ function convertLayer(l: WebLayer, d: HandDraft): ReelLayer | null {
             return {
                 id: l.id, kind: 'audio', ...span, uri: s.src.startsWith('/') ? `${STUDIO_BASE_URL}${s.src}` : s.src,
                 name: s.name, offset: s.offset, length: s.length, volume: s.volume, ...(s.auto ? { auto: s.auto } : {}), ...(s.role ? { role: s.role } : {}),
+                // A voice-over's words, drawn as subtitles, where the web moved them (its x and y are the subtitles' centre).
+                ...(s.words?.length ? { words: s.words } : {}), ...(s.captions !== undefined ? { captions: s.captions } : {}),
+                ...(s.words?.length && (l.x != null || l.y != null) ? { captionAt: { x: l.x ?? 0.5, y: l.y ?? CAPTION_Y } } : {}),
             };
         }
         default:

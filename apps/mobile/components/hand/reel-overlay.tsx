@@ -20,6 +20,10 @@
 // labels arrive in English from lib/hand/hand.ts and are put into the language
 // here, as they are drawn.
 //
+// A voice-over that carries its words shows subtitles over everything else
+// (lib/hand/captions.ts), as the web draws them: the line being said, white,
+// heavy and outlined, the word being said in the creator's second colour.
+//
 // It is laid out on a fixed 360×640 canvas (9:16). The editor scales that
 // canvas down into its preview; the export captures it at 3× to 1080×1920, one
 // PNG per stretch of time in which nothing changes.
@@ -41,6 +45,9 @@ import type { EquityAnim } from '@/lib/hand/motion';
 import { BOX, MEDIA_W, fadeAlpha, type Placement, type TextLook, type VisualLayer } from '@/lib/hand/store';
 import { DEFAULT_STYLE, onColor, withAlpha, type ReelStyle } from '@/lib/hand/style';
 import { KIT_W, type Kit } from '@/lib/hand/kits';
+import { SAFE } from '@/lib/hand/platforms';
+import { DEFAULT_SECONDARY } from '@/lib/hand/creator';
+import { CAPTION_Y, type CaptionShot } from '@/lib/hand/captions';
 import { actionLabel, poker } from '@/lib/i18n/poker';
 
 export const CANVAS_W = 360;
@@ -91,7 +98,7 @@ function tokens(st: ReelStyle) {
 }
 type Tokens = ReturnType<typeof tokens>;
 
-export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, kit = null, onMeasure, fadeAt, counting, style }: {
+export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, kit = null, onMeasure, fadeAt, counting, captions, captionColor = DEFAULT_SECONDARY, style }: {
     state: OverlayState | null;
     /** The layers showing right now, bottom first. */
     layers: VisualLayer[];
@@ -109,6 +116,10 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     fadeAt?: { t: number; end: number };
     /** The moment to draw, for animating equities: each runout layer works out its own from the states. */
     counting?: { states: OverlayState[]; t: number; mode: EquityAnim };
+    /** The subtitles showing now (lib/hand/captions captionsAt), drawn over every layer. */
+    captions?: CaptionShot[];
+    /** The word being said: the creator's second colour (lib/hand/creator brandOf). */
+    captionColor?: string;
     style?: StyleProp<ViewStyle>;
 }) {
     const fade = (l: VisualLayer) => (fadeAt ? fadeAlpha(l, fadeAt.t, fadeAt.end) : 1);
@@ -220,11 +231,66 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                         </View>
                     );
                 })}
+                {captions?.length ? <Captions shots={captions} color={captionColor} /> : null}
                 {/* The card, the strip and a kit's board carry the brand; without one showing it goes where the web puts it. */}
                 {watermark && !layers.some((l) => l.kind === 'runout' && !(l.variant === 'board' && !kit && !l.kitPart))
                     ? <Text style={styles.watermark}>PokerCreator.ai</Text> : null}
             </View>
         </DarkTheme>
+    );
+}
+
+// ── Subtitles ─────────────────────────────────────────────────────────
+
+/** The web's 74 px type on its 1080-wide frame, and the least it shrinks to for a long word. */
+const CAPTION_SIZE = 74 / 3;
+const CAPTION_MIN = 44 / 3;
+/** The bold face's average advance per character, in ems: a line is sized without measuring it, the same in the preview and the export. */
+const CAPTION_EM = 0.58;
+/** The outline, as the web's stroke (0.16 of the size, half of it outside the letters): the line drawn black at these offsets under it. */
+const OUTLINE: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [-0.71, 0.71], [0.71, -0.71], [-0.71, -0.71]];
+
+/**
+ * A line of subtitles on the canvas: its centre, its box (the line's estimated
+ * width), its type size, and the widest it may run (the safe area's width).
+ * Unmoved, it is centred and kept inside the safe area (lib/hand/platforms
+ * SAFE), so a platform's buttons never sit on it; moved, it centres where it
+ * was put. The editor's handle uses the same box.
+ */
+export function captionBox(s: CaptionShot): { cx: number; cy: number; w: number; h: number; size: number; room: number } {
+    const chars = s.words.reduce((n, w, i) => n + w.text.length + (i ? 1 : 0), 0);
+    const room = (SAFE.right - SAFE.left) * CANVAS_W;
+    const size = Math.max(CAPTION_MIN, Math.min(CAPTION_SIZE, room / Math.max(1, chars * CAPTION_EM)));
+    const w = Math.min(room, chars * CAPTION_EM * size) + 16;
+    const h = Math.round(size * 1.3);
+    const cx = s.at ? s.at.x * CANVAS_W : Math.max(SAFE.left * CANVAS_W + w / 2, Math.min(CANVAS_W / 2, SAFE.right * CANVAS_W - w / 2));
+    const cy = (s.at?.y ?? CAPTION_Y) * CANVAS_H;
+    return { cx, cy, w, h, size, room };
+}
+
+/** Each voice-over's line: white, heavy, outlined in black with a soft shadow, the word being said in `color`. */
+function Captions({ shots, color }: { shots: CaptionShot[]; color: string }) {
+    return (
+        <>
+            {shots.map((s) => {
+                const b = captionBox(s);
+                const r = b.size * 0.08;
+                const line = s.words.map((w) => w.text).join(' ');
+                const type: TextStyle = { ...styles.caption, fontSize: b.size, lineHeight: b.h, width: b.room, height: b.h };
+                // One size for every copy: the outline must sit exactly under the letters.
+                const fit = { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: CAPTION_MIN / CAPTION_SIZE } as const;
+                return (
+                    <View key={s.id} style={{ position: 'absolute', left: b.cx - b.room / 2, top: b.cy - b.h / 2, width: b.room, height: b.h }}>
+                        {OUTLINE.map(([dx, dy], i) => (
+                            <Text key={i} {...fit} style={[type, styles.captionCopy, { left: dx * r, top: dy * r, color: '#000000' }, i === 0 && styles.captionShadow]}>{line}</Text>
+                        ))}
+                        <Text {...fit} style={[type, styles.captionCopy, { color: '#FFFFFF' }]}>
+                            {s.words.map((w, i) => <Text key={i} style={w.on ? { color } : null}>{i ? ` ${w.text}` : w.text}</Text>)}
+                        </Text>
+                    </View>
+                );
+            })}
+        </>
     );
 }
 
@@ -507,6 +573,9 @@ const styles = StyleSheet.create({
     plateName: { flex: 1, marginLeft: 28 / 3, fontFamily: font.sansSemiBold, fontSize: 44 / 3 },
     plateEquity: { fontFamily: font.monoMedium, fontSize: 18, letterSpacing: -0.5, textAlign: 'right' },
     boardBox: { flexDirection: 'row', alignSelf: 'flex-start', gap: 5.5, padding: 8 },
+    caption: { fontFamily: font.display, textAlign: 'center', letterSpacing: -0.2 },
+    captionCopy: { position: 'absolute', left: 0, top: 0 },
+    captionShadow: { textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 4 / 3 }, textShadowRadius: 6 },
     watermark: {
         position: 'absolute', right: 16, top: 0.845 * CANVAS_H - 10, fontFamily: font.sansSemiBold, fontSize: 10, color: 'rgba(255,255,255,0.88)',
         textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 3.5,

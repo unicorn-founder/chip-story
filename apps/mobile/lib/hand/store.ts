@@ -232,6 +232,17 @@ export type AudioLayer = Span & {
      * Unset on sounds added before roles; see roleOf.
      */
     role?: 'fx' | 'voice' | 'music';
+    /**
+     * A voice-over's words as heard, seconds into the sound (backend
+     * app/lib/voice.ts): drawn as subtitles while the layer plays
+     * (lib/hand/captions.ts). They move and trim with the sound, since they're
+     * part of it. The web's sound.words.
+     */
+    words?: { text: string; from: number; to: number }[];
+    /** Subtitles off for these words; unset or true shows them. */
+    captions?: boolean;
+    /** The subtitles' centre as fractions of the canvas once moved (the web's layer x and y); unset, where they go by default. */
+    captionAt?: { x: number; y: number };
 };
 export type ReelLayer = TextLayer | RunoutLayer | PlayersLayer | ImageLayer | GifLayer | BadgeLayer | AudioLayer;
 export type VisualLayer = Exclude<ReelLayer, AudioLayer>;

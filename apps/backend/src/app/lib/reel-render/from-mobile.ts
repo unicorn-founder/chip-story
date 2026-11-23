@@ -43,6 +43,7 @@ interface PhoneLayer {
     variant?: 'card' | 'strip' | 'board';
     uri?: string; aspect?: number; sticker?: string; label?: string;
     name?: string; offset?: number; length?: number; volume?: number; auto?: string; role?: 'fx' | 'voice' | 'music';
+    words?: { text: string; from: number; to: number }[]; captions?: boolean; captionAt?: { x: number; y: number };
     peer?: Peer;
 }
 interface PhoneAction { street: Street; seat: number; type: 'post' | 'check' | 'bet' | 'call' | 'raise' | 'allin' | 'fold'; to?: number; t?: number }
@@ -207,7 +208,11 @@ function convertLayer(l: PhoneLayer, seats: number): ReelLayer[] {
                 sound: {
                     src: l.uri ?? '', name: l.name ?? 'Sound', offset: l.offset ?? 0, length: l.length ?? Math.max(0.1, l.to - l.from), volume: l.volume ?? 1,
                     ...(l.auto && CUES.includes(l.auto as AutoCue) ? { auto: l.auto as AutoCue } : {}), ...(l.role ? { role: l.role } : {}),
+                    // A voice-over's words, drawn as subtitles.
+                    ...(l.words?.length ? { words: l.words } : {}), ...(l.captions !== undefined ? { captions: l.captions } : {}),
                 },
+                // Subtitles moved on the phone: their centre is the layer's x and y here.
+                ...(l.words?.length && l.captionAt ? { x: r4(l.captionAt.x), y: r4(l.captionAt.y) } : {}),
             }];
         default:
             // The handle badge: the web draws it from the profile; it stays aside for the way back.

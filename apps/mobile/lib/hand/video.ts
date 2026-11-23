@@ -10,7 +10,8 @@
 //   composite   — the exported reel: the clip cropped to 1080×1920 with one
 //                 transparent overlay PNG per stretch of time in which nothing
 //                 changes, each switched on with enable='between(t,a,b)'; GIFs
-//                 on top, still moving; the clip's sound at its volume, mixed
+//                 on top, still moving; subtitles over that, as one timed image
+//                 sequence; the clip's sound at its volume, mixed
 //                 with the sound layers as lib/hand/mix does it; then, with an
 //                 end card, the last frame held, blurred, under it; the card
 //                 itself as captured frames, so its animations play
@@ -215,9 +216,16 @@ export interface CompositeExtras {
         /** The background brought to life (lib/hand/end-card-design CardBg.video): looped under the captured card, which leaves it out. */
         clip?: string;
     };
+    /**
+     * Subtitles (lib/hand/captions.ts): transparent 1080×1920 PNGs back to back
+     * from the clip's start, each shown from `from` to `to` seconds, blank ones
+     * between lines. One input, as the end card's frames are: a capture per
+     * spoken word, each an input of its own, would be more than ffmpeg takes.
+     */
+    captions?: { uri: string; from: number; to: number }[];
 }
 
-/** The end card's frames as an ffconcat list: each shown for its stretch, the last listed twice, as the demuxer wants. */
+/** Timed frames (the end card's, the subtitles) as an ffconcat list: each shown for its stretch, the last listed twice, as the demuxer wants. */
 function endCardList(frames: { uri: string; from: number; to: number }[]): string {
     const file = (uri: string) => `file '${toPath(uri).replace(/'/g, "'\\''")}'`;
     const lines = ['ffconcat version 1.0'];
@@ -256,6 +264,8 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     // a background that moves the whole time is ~150 frames, more inputs than ffmpeg takes.
     const sequence = outro ? toUri(`${toPath(out)}.endcard.ffconcat`) : null;
     if (outro && sequence) await FileSystem.writeAsStringAsync(sequence, endCardList(outro.frames));
+    const subtitles = extras.captions?.length ? toUri(`${toPath(out)}.captions.ffconcat`) : null;
+    if (subtitles && extras.captions) await FileSystem.writeAsStringAsync(subtitles, endCardList(extras.captions));
     // With an end card, nothing on the clip runs into it.
     const stop = outro ? duration : Infinity;
     const between = (from: number, to: number) => `enable='between(t,${Math.max(0, from).toFixed(3)},${Math.min(to, stop).toFixed(3)})'`;
@@ -267,6 +277,8 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         ...sounds.flatMap((s) => ['-i', toPath(s.uri)]),
         ...(sequence ? ['-f', 'concat', '-safe', '0', '-i', toPath(sequence)] : []),
         ...(outro?.clip ? ['-stream_loop', '-1', '-i', toPath(outro.clip)] : []),
+        // Last, so the inputs above keep their numbers.
+        ...(subtitles ? ['-f', 'concat', '-safe', '0', '-i', toPath(subtitles)] : []),
     ];
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
     const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
@@ -291,6 +303,13 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         chain.push(`[v${v}][g${j}]overlay=${Math.round(g.cx - bw / 2)}:${Math.round(g.cy - bh / 2)}:${between(g.from, g.to)}[v${v + 1}]`);
         v++;
     });
+    if (subtitles) {
+        // Over everything on the clip, GIFs included, as the web draws them; never into the end card.
+        const input = 1 + layers.length + gifs.length + sounds.length + (sequence ? 1 : 0) + (outro?.clip ? 1 : 0);
+        chain.push(`[${input}:v]setpts=PTS-STARTPTS,scale=${REEL_W}:${REEL_H},format=rgba[subs]`);
+        chain.push(`[v${v}][subs]overlay=0:0:eof_action=pass:${between(0, duration)}[v${v + 1}]`);
+        v++;
+    }
     if (outro?.clip) {
         // The animated background, from the clip's end for the hold, over the held last frame and under the card.
         const input = 1 + layers.length + gifs.length + sounds.length + 1;
@@ -332,6 +351,7 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         await runCancellable([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
     } finally {
         if (sequence) await FileSystem.deleteAsync(sequence, { idempotent: true });
+        if (subtitles) await FileSystem.deleteAsync(subtitles, { idempotent: true });
     }
 }
 

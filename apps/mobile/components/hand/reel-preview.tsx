@@ -24,6 +24,7 @@ import type { CreatorProfile } from '@/lib/hand/creator';
 import type { FrameSet, VisualLayer } from '@/lib/hand/store';
 import type { ReelStyle } from '@/lib/hand/style';
 import type { OverlayState } from '@/lib/hand/timeline';
+import type { CaptionShot } from '@/lib/hand/captions';
 import { frameUri } from '@/lib/hand/video';
 import { t as tr } from '@/lib/i18n';
 
@@ -33,7 +34,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, children }: {
+export function ReelPreview({ width, frames, player, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, captions, captionColor, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -65,6 +66,9 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
     /** The style kit the reel is drawn in, if any. */
     kit?: Kit | null;
     onMeasure?: (id: string, rect: PartRect) => void;
+    /** The subtitles showing at `t` and the colour of the word being said (components/hand/reel-overlay). */
+    captions?: CaptionShot[];
+    captionColor?: string;
     /** Drawn over the overlay, in preview pixels: the editor's move and resize handles. */
     children?: React.ReactNode;
 }) {
@@ -92,7 +96,7 @@ export function ReelPreview({ width, frames, player, fallbackUri, t, duration, o
             >
                 {outro
                     ? <EndCard creator={outro.creator} reelStyle={reelStyle} t={outro.t} playing={playing} />
-                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} />}
+                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} captions={captions} captionColor={captionColor} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>
             {children}
