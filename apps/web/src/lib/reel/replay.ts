@@ -103,6 +103,25 @@ export const DEFAULT_LOOK: ReplayLook = {
     plate: 'light', fourColour: false, hero: '#F08C00', accent: '#7C5CFF', call: '#34D27B', allin: '#E5484D',
 };
 
+/** The coach's word on one street (apps/backend lib/hand-coach.ts). `need` and `have` are worked out in code, never by the model. */
+export interface CoachStreet {
+    street: Street;
+    verdict: 'good' | 'ok' | 'close' | 'mistake' | 'none';
+    /** Two or three words for the chip: "CALL OK", "FOLD". */
+    label: string;
+    note: string;
+    /** One line for the verdict card. */
+    short: string;
+    /** Pot odds, percent, when the hero faced a bet. */
+    need?: number;
+    /** The hero's equity against the estimated range, percent. */
+    have?: number;
+    /** Shown in the reel: Review stops for it. */
+    on: boolean;
+}
+
+export interface Coach { streets: CoachStreet[]; lesson: string; at: string }
+
 /** A replay as a reel carries it (ReelDoc.replay). */
 export interface ReplayDoc {
     v: 1;
@@ -111,6 +130,38 @@ export interface ReplayDoc {
     /** Review stops on each street for a coach note; Story is the action alone. */
     mode: 'review' | 'story';
     look?: Partial<ReplayLook>;
+    coach?: Coach;
+}
+
+/** A spot where the hero faced a bet: what calling cost and what it needed to win. */
+export interface Decision { street: Street; move: Move; toCall: number; pot: number; need: number; board: CardCode[] }
+
+/** Every bet the hero faced, with its pot odds (the pot includes the call). */
+export function decisions(h: ReplayHand): Decision[] {
+    const n = h.seats.length;
+    const hero = heroIndex(h);
+    const bets = new Array<number>(n).fill(0);
+    const stack = h.seats.map((s) => s.stack);
+    let pot = 0;
+    if (h.anteMode === 'each') for (let i = 0; i < n; i++) { const a = Math.min(h.ante, stack[i]); stack[i] -= a; pot += a; }
+    if (h.anteMode === 'bb') { const a = Math.min(h.ante, stack[1]); stack[1] -= a; pot += a; }
+    const post = (i: number, x: number) => { const a = Math.min(x, stack[i]); stack[i] -= a; bets[i] += a; };
+    post(0, h.sb); post(1, h.bb);
+    const out: Decision[] = [];
+    let street: Street = 'preflop';
+    for (const a of h.actions) {
+        if (a.street !== street) { pot += bets.reduce((x, y) => x + y, 0); bets.fill(0); street = a.street; }
+        const maxBet = Math.max(...bets);
+        if (a.seat === hero && maxBet > bets[hero] && (a.move === 'call' || a.move === 'fold' || a.move === 'allin' || a.move === 'raise')) {
+            const toCall = Math.min(maxBet - bets[hero], stack[hero]);
+            const inMiddle = pot + bets.reduce((x, y) => x + y, 0);
+            const cards = street === 'preflop' ? 0 : street === 'flop' ? 3 : street === 'turn' ? 4 : 5;
+            out.push({ street, move: a.move, toCall, pot: inMiddle, need: Math.round((toCall / (inMiddle + toCall)) * 1000) / 10, board: h.board.slice(0, cards).filter(Boolean) as CardCode[] });
+        }
+        stack[a.seat] -= a.add;
+        bets[a.seat] = a.to;
+    }
+    return out;
 }
 
 export const lookOf = (d: Pick<ReplayDoc, 'look'>): ReplayLook => ({ ...DEFAULT_LOOK, ...(d.look ?? {}) });
@@ -458,6 +509,8 @@ export interface Timeline {
     pauses: { street: Street; t0: number; t1: number }[];
     cues: ReplayCue[];
     glow: { seat: number; t0: number; t1: number }[];
+    /** Review: when the verdict card comes up, at the end. */
+    verdict: number | null;
 }
 
 const DEAL = 0.26;
@@ -484,7 +537,7 @@ function build(doc: ReplayDoc): Timeline {
     const stacks = h.seats.map((s) => s.stack);
     const bets = new Array<number>(n).fill(0);
     let pot = 0;
-    const tl: Timeline = { duration: 0, snaps: [], flights: [], pills: [], dealt: h.seats.map(() => []), folds: new Array(n).fill(null), heroFlip: 0, board: [null, null, null, null, null], showdown: null, streets: [], pauses: [], cues: [], glow: [] };
+    const tl: Timeline = { duration: 0, snaps: [], flights: [], pills: [], dealt: h.seats.map(() => []), folds: new Array(n).fill(null), heroFlip: 0, board: [null, null, null, null, null], showdown: null, streets: [], pauses: [], cues: [], glow: [], verdict: null };
     const snap = (t: number) => tl.snaps.push({ t, stacks: [...stacks], bets: [...bets], pot });
     snap(0);
     let T = 1.2;
@@ -581,9 +634,11 @@ function build(doc: ReplayDoc): Timeline {
             if (a.move === 'allin') tl.cues.push({ t: T, fx: 'impact-2', volume: 0.5 });
             T += a.move === 'allin' ? 1.9 : 1.3;
         }
-        if (acts.length && doc.mode === 'review') {
-            tl.pauses.push({ street, t0: T, t1: T + 5 });
-            T += 5;
+        const note = doc.mode === 'review' ? doc.coach?.streets.find((c) => c.street === street && c.on) : undefined;
+        if (acts.length && note) {
+            const d = Math.max(4, Math.min(7.5, 3 + note.note.length / 36));
+            tl.pauses.push({ street, t0: T, t1: T + d });
+            T += d;
         }
         // Everyone left all in: the rest of the board comes without betting.
         const canBet = h.seats.filter((_, i) => tl.folds[i] === null && stacks[i] > 0).length;
@@ -636,6 +691,11 @@ function build(doc: ReplayDoc): Timeline {
             tl.pills.push({ seat: live[0], text: 'WINS THE POT', kind: 'call', t0: T, t1: T + 2 });
         }
         T += 2;
+    }
+    if (doc.mode === 'review' && doc.coach && doc.coach.streets.some((c) => c.on)) {
+        tl.verdict = T;
+        tl.cues.push({ t: T, fx: 'level-up', volume: 0.35 });
+        T += 6;
     }
     tl.duration = Math.round(T * 10) / 10;
     return tl;
@@ -736,7 +796,7 @@ const LAYOUT: Record<number, [number, number][]> = {
 };
 
 /** The table's box in the frame: inside every platform's safe area, shorter in Review to leave room for the coach note. */
-export const TABLE_BOX = { x: 56, w: 848, top: 360, storyBottom: 1320, reviewBottom: 1110 };
+export const TABLE_BOX = { x: 56, w: 848, top: 360, storyBottom: 1320, reviewBottom: 1095 };
 /** Where render.ts puts the creator's badge on a replay: under the table, above every platform's caption. */
 export const REPLAY_BADGE_TOP = 1338;
 
@@ -1010,6 +1070,109 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts): void 
         const [x, y, side] = g.pill[p.seat];
         pill(ctx, x, y, side, p.text, p.kind, look, f, k, a, sc);
     }
+    // Review: the street's coach note under the table while the hand waits for it.
+    for (const pz of tl.pauses) {
+        if (t < pz.t0 - 0.05 || t >= pz.t1) continue;
+        const c = doc.coach?.streets.find((x) => x.street === pz.street);
+        if (!c) continue;
+        const a = Math.min(1, (t - pz.t0) / 0.3, (pz.t1 - t) / 0.3);
+        coachPanel(ctx, c, h, look, f, a);
+    }
+    if (tl.verdict !== null && t >= tl.verdict && doc.coach) verdictCard(ctx, doc.coach, h, look, f, easeOut((t - tl.verdict) / 0.5));
+}
+
+const VERDICT: Record<CoachStreet['verdict'], [string, string]> = {
+    good: ['#34D27B', '#08301A'], ok: ['#34D27B', '#08301A'], close: ['#F5A524', '#2B1A00'], mistake: ['#E5484D', '#FFFFFF'], none: ['#2C2D3A', '#C8CBDC'],
+};
+
+function wrapText(ctx: Ctx, text: string, maxW: number): string[] {
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+        const tryLine = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(tryLine).width <= maxW || !cur) cur = tryLine;
+        else { lines.push(cur); cur = w; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+}
+
+/** The stats under a note: pot odds and equity, worked out in code. */
+export function coachStats(c: CoachStreet): string {
+    const parts: string[] = [];
+    if (c.need != null) parts.push(`Need ${Math.round(c.need)}%`);
+    if (c.have != null) parts.push(`You have ~${Math.round(c.have)}%`);
+    return parts.join('  ·  ');
+}
+
+function coachPanel(ctx: Ctx, c: CoachStreet, h: ReplayHand, look: ReplayLook, f: Fonts, alpha: number) {
+    const x = TABLE_BOX.x, w = TABLE_BOX.w, y = TABLE_BOX.reviewBottom + 14, hh = 1326 - y;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(0, 24 * (1 - alpha));
+    rr(ctx, x, y, w, hh, 26);
+    ctx.fillStyle = 'rgba(10,10,14,0.9)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.font = `500 22px ${f.mono}`; ctx.fillStyle = look.accent;
+    ctx.fillText(c.street.toUpperCase(), x + 30, y + 34);
+    const [bg, fg] = VERDICT[c.verdict];
+    ctx.font = `700 21px ${f.sans}`;
+    const lw = ctx.measureText(c.label).width + 30;
+    rr(ctx, x + w - 30 - lw, y + 17, lw, 36, 18); ctx.fillStyle = bg; ctx.fill();
+    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.fillText(c.label, x + w - 30 - lw / 2, y + 36);
+    ctx.textAlign = 'left';
+    ctx.font = `600 27px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
+    const all = wrapText(ctx, c.note, w - 60);
+    const lines = all.slice(0, 3);
+    if (all.length > 3) lines[2] = `${lines[2].replace(/[\s,.;:]+\S*$/, '')}…`;
+    lines.forEach((l, i) => ctx.fillText(l, x + 30, y + 76 + i * 35));
+    const stats = coachStats(c);
+    if (stats) { ctx.font = `500 21px ${f.mono}`; ctx.fillStyle = '#B0A4FF'; ctx.fillText(stats, x + 30, y + hh - 26); }
+    ctx.restore();
+    void h;
+}
+
+function verdictCard(ctx: Ctx, coach: Coach, h: ReplayHand, look: ReplayLook, f: Fonts, p: number) {
+    ctx.save();
+    ctx.fillStyle = `rgba(6,6,12,${0.72 * p})`;
+    ctx.fillRect(0, 0, 1080, 1920);
+    ctx.globalAlpha = p;
+    ctx.translate(0, 40 * (1 - p));
+    const rows = coach.streets.filter((c) => c.on);
+    const x = 60, w = 840, rowH = 96, y = 380, hh = 190 + rows.length * rowH + 170;
+    rr(ctx, x, y, w, hh, 30);
+    ctx.fillStyle = 'rgba(16,15,28,0.97)'; ctx.fill();
+    ctx.strokeStyle = hexA(look.accent, 0.5); ctx.lineWidth = 3; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#F3F3FA'; ctx.font = `700 52px ${f.sans}`;
+    ctx.fillText('Hand verdict', x + 44, y + 70);
+    const hero = h.seats[heroIndex(h)];
+    ctx.fillStyle = '#8B8EA8'; ctx.font = `500 26px ${f.sans}`;
+    ctx.fillText(`${replayHook(h).replace(/^Hand review:\s*/, '')}  ·  ${+(hero.stack / h.bb).toFixed(0)}bb`, x + 44, y + 122);
+    rows.forEach((c, i) => {
+        const ry = y + 190 + i * rowH;
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x + 44, ry - rowH / 2 + 6); ctx.lineTo(x + w - 44, ry - rowH / 2 + 6); ctx.stroke();
+        ctx.font = `500 23px ${f.mono}`; ctx.fillStyle = look.accent; ctx.fillText(c.street.toUpperCase(), x + 44, ry);
+        const [bg, fg] = VERDICT[c.verdict];
+        ctx.font = `700 20px ${f.sans}`;
+        const lw = ctx.measureText(c.label).width + 28;
+        rr(ctx, x + 190, ry - 19, lw, 38, 19); ctx.fillStyle = bg; ctx.fill();
+        ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.fillText(c.label, x + 190 + lw / 2, ry + 1); ctx.textAlign = 'left';
+        ctx.font = `600 26px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
+        const line = wrapText(ctx, c.short || c.note, w - 44 - (220 + lw))[0] ?? '';
+        ctx.fillText(line, x + 190 + lw + 24, ry);
+    });
+    const ly = y + 190 + rows.length * rowH - 20;
+    rr(ctx, x + 44, ly, w - 88, 130, 20);
+    ctx.fillStyle = hexA(look.accent, 0.18); ctx.fill();
+    ctx.strokeStyle = hexA(look.accent, 0.55); ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = `500 21px ${f.mono}`; ctx.fillStyle = '#BEB2FF'; ctx.fillText('THE LESSON', x + 72, ly + 34);
+    ctx.font = `700 31px ${f.sans}`; ctx.fillStyle = '#F3F3FA';
+    wrapText(ctx, coach.lesson, w - 150).slice(0, 2).forEach((l, i) => ctx.fillText(l, x + 72, ly + 76 + i * 38));
+    ctx.restore();
 }
 
 export const villainIndex = (h: ReplayHand): number => {

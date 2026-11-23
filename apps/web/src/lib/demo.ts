@@ -12,7 +12,7 @@ import type { ReadResult, ReelDraft } from './reel/types';
 import type { EndCardDesign } from './reel/end-card';
 import { firstDoc, captionsFor } from './reel/hand';
 import { newReplay, replayReelDoc } from './reel/replay-doc';
-import { replayLength, type ToldHand } from './reel/replay';
+import { replayLength, type Coach, type ToldHand } from './reel/replay';
 
 export function isDemo(): boolean {
     return process.env.NODE_ENV === 'development' && process.env.WEB_DEMO === '1';
@@ -88,6 +88,16 @@ export const DEMO_TOLD: ToldHand = {
     river: { card: 'Q', actions: [] },
 };
 export const DEMO_REPLAY_ID = 'demo-replay';
+/** What the coach said about the example hand (backend hand/coach, 2026-11-23), for demo mode. */
+export const DEMO_COACH: Coach = {
+    at: '2026-11-23T15:40:00.000Z',
+    lesson: 'A small pair with two outs can’t call a jam on an ace-high board: fold the turn.',
+    streets: [
+        { street: 'preflop', verdict: 'good', label: 'CALL OK', note: 'Getting 18% in the BB against a 2bb open, 66 has 41% against his range. An easy call: you close the action and flop sets or take pots with a pair.', short: 'Easy call, closing the action.', need: 18.2, have: 41.4, on: true },
+        { street: 'flop', verdict: 'mistake', label: 'FOLD', note: 'On A72 he keeps betting aces and a few pairs. You need 30% and have 21%, mostly from his bluffs and two outs. Calling is loose here.', short: 'Behind aces and pairs: let it go.', need: 30, have: 20.9, on: true },
+        { street: 'turn', verdict: 'mistake', label: 'FOLD', note: 'His jam on the J is mostly aces and sets, with a few busted draws. You need 26% and have only 14%. With two outs, this is a fold.', short: 'The jam is mostly aces and sets. Fold.', need: 25.8, have: 14.4, on: true },
+    ],
+};
 const demoReplay = newReplay(DEMO_TOLD);
 
 export const DEMO_REELS: ReelDraft[] = [

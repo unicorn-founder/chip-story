@@ -13,9 +13,10 @@ import { Icon } from '@/components/ui/Icon';
 import { PlayingCard } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/client';
 import { face } from '@/lib/reel/hand';
-import { readTold } from '@/lib/reel/replay-client';
+import { coachTold, readTold } from '@/lib/reel/replay-client';
+import { DEMO_COACH } from '@/lib/demo';
 import { retold } from '@/lib/reel/replay-doc';
-import { chips, describeHand, heroIndex, normPos, villainIndex, type Assumption, type ReplayDoc, type ToldHand } from '@/lib/reel/replay';
+import { chips, coachStats, describeHand, heroIndex, normPos, villainIndex, type Assumption, type Coach, type CoachStreet, type ReplayDoc, type ToldHand } from '@/lib/reel/replay';
 import editor from './editor.module.css';
 import styles from './replay.module.css';
 
@@ -70,6 +71,8 @@ export function ReplayPanel({ replay, demo, onChange }: { replay: ReplayDoc; dem
                     </button>
                 </div>
             </section>
+
+            <CoachSection replay={replay} demo={demo} onChange={onChange} />
 
             {h.assumed.length ? (
                 <section className={styles.assumed} aria-label="What we assumed">
@@ -205,4 +208,77 @@ function TextForm({ label, placeholder, onApply }: { label: string; placeholder:
             <button type="submit" className="btn btn-primary btn-s" disabled={!v.trim()}>Apply</button>
         </form>
     );
+}
+
+const VERDICT_TONE: Record<CoachStreet['verdict'], string> = { good: 'positive', ok: 'positive', close: 'amber', mistake: 'negative', none: '' };
+
+/** Review or Story, and the coach's note on each street: each one can be hidden or reworded. */
+function CoachSection({ replay, demo, onChange }: { replay: ReplayDoc; demo: boolean; onChange: (next: ReplayDoc) => void }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    const coach = replay.coach;
+    const setCoach = (c: Coach, mode: ReplayDoc['mode'] = replay.mode) => onChange({ ...replay, coach: c, mode });
+    const review = async () => {
+        setBusy(true);
+        try {
+            const c = demo ? { ...DEMO_COACH, at: new Date().toISOString() } : await coachTold(replay.told);
+            setCoach(c, 'review');
+        } catch (e) {
+            toast({ kind: 'error', message: e instanceof Error ? e.message : 'Couldn’t review the hand.' });
+        } finally {
+            setBusy(false);
+        }
+    };
+    if (!coach) {
+        return (
+            <section className={styles.coachEmpty}>
+                <div className="row gap-8"><Icon name="sparkles" /><strong>Coach review</strong></div>
+                <p>A note on every street, with your pot odds and equity worked out. The reel stops on each street to show it.</p>
+                <button type="button" className="btn btn-primary btn-s" disabled={busy} onClick={() => void review()}>
+                    <Icon name="sparkles" />{busy ? 'Reviewing… about 20 s' : 'Review the hand'}
+                </button>
+            </section>
+        );
+    }
+    return (
+        <section className={editor.section}>
+            <div className={styles.textRow}>
+                <h3 className={editor.sectionTitle}><Icon name="sparkles" />Coach</h3>
+                <div className="seg" role="group" aria-label="Reel mode">
+                    <button type="button" aria-pressed={replay.mode === 'review'} onClick={() => onChange({ ...replay, mode: 'review' })}>Review</button>
+                    <button type="button" aria-pressed={replay.mode === 'story'} onClick={() => onChange({ ...replay, mode: 'story' })}>Story</button>
+                </div>
+            </div>
+            <span className={styles.reply}>{replay.mode === 'review' ? 'The reel stops on each street you keep, and ends on the verdict.' : 'Just the action: no notes, no verdict.'}</span>
+            {coach.streets.map((c, i) => (
+                <div key={c.street} className={styles.note} data-off={!c.on || undefined}>
+                    <div className={styles.noteHead}>
+                        <span className={styles.streetName}>{c.street}</span>
+                        <span className={`badge ${VERDICT_TONE[c.verdict]}`}>{c.label}</span>
+                        <span className="grow" />
+                        <label className={styles.show}>
+                            <input type="checkbox" checked={c.on} onChange={(e) => setCoach({ ...coach, streets: coach.streets.map((x, k) => (k === i ? { ...x, on: e.target.checked } : x)) })} />
+                            Show
+                        </label>
+                    </div>
+                    <NoteText value={c.note} onCommit={(note) => setCoach({ ...coach, streets: coach.streets.map((x, k) => (k === i ? { ...x, note } : x)) })} />
+                    {coachStats(c) ? <span className={styles.stats}>{coachStats(c)}</span> : null}
+                </div>
+            ))}
+            <div className={styles.note}>
+                <div className={styles.noteHead}><span className={styles.streetName}>The lesson</span></div>
+                <NoteText value={coach.lesson} onCommit={(lesson) => setCoach({ ...coach, lesson })} />
+            </div>
+            <button type="button" className="btn btn-ghost btn-s" disabled={busy} onClick={() => void review()}><Icon name="refresh" />{busy ? 'Reviewing…' : 'Review again'}</button>
+            <span className={styles.reply}>Equity is against the range the coach gives the villain, worked out exactly; it’s an estimate of their hands, not their cards.</span>
+        </section>
+    );
+}
+
+/** A note you can reword; the edit lands (and goes on the undo stack) when you leave the box. */
+function NoteText({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+    const [v, setV] = useState(value);
+    const [was, setWas] = useState(value);
+    if (value !== was) { setWas(value); setV(value); }
+    return <textarea className={`input ${styles.noteText}`} value={v} maxLength={240} onChange={(e) => setV(e.target.value)} onBlur={() => { if (v.trim() && v !== value) onCommit(v.trim()); }} />;
 }

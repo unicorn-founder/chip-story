@@ -32,3 +32,16 @@
 .seat { display: flex; align-items: center; gap: 10px; }
 .seatName { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; }
 .seatMeta { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+.coachEmpty {
+    display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border-radius: var(--r-md);
+    background: var(--accent-soft); color: var(--accent-ink);
+}
+.coachEmpty svg { width: 16px; height: 16px; }
+.coachEmpty strong { font-size: 14px; color: var(--text); }
+.coachEmpty p { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.note { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
+.note[data-off] { opacity: 0.55; }
+.noteHead { display: flex; align-items: center; gap: 8px; }
+.noteText { min-height: 64px; font-size: 13px; padding: 8px 10px; }
+.show { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.stats { font-family: var(--mono); font-size: 11px; color: var(--accent-ink); }
