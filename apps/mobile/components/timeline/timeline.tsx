@@ -3,7 +3,8 @@
 // An event's timeline (Figma "v2 · Components / Timeline"): a thin rail with a
 // node per entry, newest first. Stacks are a line of numbers, photos run full
 // width, hand reels are a card with the clip, the hands and the equity, notes a
-// quote. Blinds going up, the start and the finish are small marks on the rail.
+// quote, table replays a card in their felt's colour. Blinds going up, the
+// start and the finish are small marks on the rail.
 // Entries come from components/timeline/build.ts; the screen decides what a
 // tap does.
 
@@ -16,6 +17,8 @@ import { abbreviate } from '@/components/cs/layout';
 import { PlayingCard } from '@/components/hand/playing-card';
 import { frameUri } from '@/lib/hand/video';
 import type { HandDraft } from '@/lib/hand/store';
+import type { ReplayReel } from '@/lib/replay/store';
+import { heroIndex, lookOf } from '@/lib/replay/web/replay';
 import type { Snapshot, EventRow } from '@/services/events';
 import { money, netResult } from '@/services/events';
 import type { Moment } from '@/services/moments';
@@ -32,6 +35,8 @@ export interface TimelineHandlers {
     onStack: (snap: Snapshot) => void;
     onReel: (d: HandDraft) => void;
     onReelLongPress?: (d: HandDraft) => void;
+    onReplay?: (r: ReplayReel) => void;
+    onReplayLongPress?: (r: ReplayReel) => void;
     onMomentLongPress?: (m: Moment) => void;
 }
 
@@ -65,7 +70,7 @@ function Row({ entry: e, event, last, handlers }: { entry: TimelineEntry; event:
     const { c } = useTheme();
     const small = e.kind === 'blinds' || e.kind === 'start';
     const node = {
-        stack: c.accent, reel: c.accent, photo: c.textSecondary, note: c.amber, blinds: null, start: null,
+        stack: c.accent, reel: c.accent, replay: c.accent, photo: c.textSecondary, note: c.amber, blinds: null, start: null,
         finish: event.result === 'busted' ? c.negative : c.positive,
     }[e.kind];
     return (
@@ -161,7 +166,41 @@ function Entry({ e, event, handlers }: { e: TimelineEntry; event: EventRow; hand
                     <ReelCard d={e.draft} onPress={() => handlers.onReel(e.draft)} onLongPress={() => handlers.onReelLongPress?.(e.draft)} />
                 </View>
             );
+        case 'replay':
+            return (
+                <View style={{ gap: 10 }}>
+                    <Meta at={e.at} label={i18n.replay.replay.kind} />
+                    <ReplayCard r={e.replay} onPress={() => handlers.onReplay?.(e.replay)} onLongPress={() => handlers.onReplayLongPress?.(e.replay)} />
+                </View>
+            );
     }
+}
+
+/** A table replay: its felt and the table drawn small, your cards and its title. */
+function ReplayCard({ r, onPress, onLongPress }: { r: ReplayReel; onPress: () => void; onLongPress: () => void }) {
+    const { c, t } = useTheme();
+    const replay = r.doc.replay;
+    if (!replay) return null;
+    const look = lookOf(replay);
+    const hero = replay.hand.seats[heroIndex(replay.hand)];
+    return (
+        <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [styles.reel, { backgroundColor: c.surface }, pressed && { opacity: 0.85 }]}>
+            <View style={[styles.reelThumb, { backgroundColor: look.bg, alignItems: 'center', justifyContent: 'center' }]}>
+                <View style={{ width: 34, height: 60, borderRadius: 17, borderWidth: 3, borderColor: look.rail, backgroundColor: look.felt }} />
+                <View style={styles.play}><Icon name="play" size={14} color="#FFFFFF" /></View>
+            </View>
+            <View style={styles.reelText}>
+                <View style={styles.hands}>
+                    <PlayingCard code={hero.cards[0] ?? null} size="s" />
+                    <PlayingCard code={hero.cards[1] ?? null} size="s" />
+                </View>
+                <View style={{ gap: 2 }}>
+                    <Text style={t.labelL} numberOfLines={2}>{r.title}</Text>
+                    <Text style={[t.labelS, { color: c.textTertiary }]} numberOfLines={1}>{replay.hand.title}</Text>
+                </View>
+            </View>
+        </Pressable>
+    );
 }
 
 function Small({ at, text }: { at: number; text: string }) {

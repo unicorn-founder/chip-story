@@ -1,9 +1,11 @@
 // app/capture.tsx
 //
-// The Add sheet (Figma "v2 · Add sheet"), opened by the + in the tab bar and by
-// Event detail's "Add": the one place anything is added to an event's
-// timeline. Scanning the stack is the big card; typing it, a photo, a hand reel
-// and a note are the grid; starting a new event sits at the bottom. It adds to
+// The Add sheet (Figma "v2 · Add sheet", with Tell a hand from 337:134),
+// opened by the + in the tab bar and by Event detail's "Add": the one place
+// anything is added to an event's timeline. Scanning the stack is the big
+// card; typing it, a photo, a hand reel, telling a hand (a table replay,
+// app/hand/tell.tsx) and a note are the grid; starting a new event sits at
+// the bottom. It adds to
 // `eventId` when given, otherwise to the live event; Scan and Type pick an
 // event first when there is neither, and a photo or note needs one.
 
@@ -18,6 +20,7 @@ import { Icon, type IconName } from '@/components/cs/icon';
 import { SheetGrabber } from '@/components/cs/layout';
 import { fetchEventsWithSnapshots, pickLiveEvent, type EventWithSnapshots } from '@/services/events';
 import { HAND_REEL_ROUTE } from '@/lib/hand/routes';
+import { tellRoute } from '@/lib/replay/routes';
 import { t as i18n } from '@/lib/i18n';
 
 const STACKS_PHOTO = require('@/assets/images/stacks-header.jpg');
@@ -109,7 +112,10 @@ function AddSheet() {
                 </View>
                 <View style={styles.grid}>
                     <Tile icon="film" title={copy.reel} sub={copy.reelSub} onPress={() => go(HAND_REEL_ROUTE)} />
-                    <Tile icon="notebook" title={copy.note} sub={target ? copy.noteSub : copy.needsEvent} onPress={moment('note')} />
+                    <Tile icon="sparkles" title={i18n.replay.add.tile} sub={i18n.replay.add.tileSub} badge={i18n.replay.add.new} highlight onPress={() => go(tellRoute(target))} />
+                </View>
+                <View style={styles.grid}>
+                    <Tile icon="notebook" title={copy.note} sub={target ? copy.noteSub : copy.needsEvent} onPress={moment('note')} short />
                 </View>
 
                 <Pressable onPress={() => go('/add-event')} accessibilityRole="button" style={({ pressed }) => [styles.newEvent, pressed && { opacity: 0.7 }]}>
@@ -121,7 +127,8 @@ function AddSheet() {
     );
 }
 
-function Tile({ icon, title, sub, onPress }: { icon: IconName; title: string; sub: string; onPress?: () => void }) {
+/** `highlight`: the new thing, drawn in the accent (Figma 337:134's Tell a hand); `short`: a full-width row, icon beside the words. */
+function Tile({ icon, title, sub, onPress, badge, highlight = false, short = false }: { icon: IconName; title: string; sub: string; onPress?: () => void; badge?: string; highlight?: boolean; short?: boolean }) {
     const { c, t } = useTheme();
     const disabled = !onPress;
     return (
@@ -130,14 +137,19 @@ function Tile({ icon, title, sub, onPress }: { icon: IconName; title: string; su
             disabled={disabled}
             accessibilityRole="button"
             accessibilityState={{ disabled }}
-            style={({ pressed }) => [styles.tile, { backgroundColor: c.raised }, disabled && { opacity: 0.45 }, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [
+                styles.tile, short && styles.tileShort, { backgroundColor: c.raised },
+                highlight && { backgroundColor: c.accentSoft, borderWidth: 1.5, borderColor: c.accent },
+                disabled && { opacity: 0.45 }, pressed && { opacity: 0.85 },
+            ]}
         >
-            <View style={[styles.tileIcon, { backgroundColor: c.accentSoft }]}>
-                <Icon name={icon} size={20} color={c.accentInk} />
+            <View style={[styles.tileIcon, { backgroundColor: highlight ? c.accent : c.accentSoft }]}>
+                <Icon name={icon} size={20} color={highlight ? '#FFFFFF' : c.accentInk} />
             </View>
-            <View style={{ gap: 2 }}>
+            {badge ? <View style={[styles.badge, { backgroundColor: c.accent }]}><Text style={[t.labelS, { color: '#FFFFFF', fontSize: 10 }]}>{badge}</Text></View> : null}
+            <View style={{ gap: 2, flex: short ? 1 : undefined }}>
                 <Text style={t.labelL}>{title}</Text>
-                <Text style={[t.bodyS, { color: c.textTertiary }]} numberOfLines={1}>{sub}</Text>
+                <Text style={[t.bodyS, { color: highlight ? c.accentInk : c.textTertiary }]} numberOfLines={highlight ? 2 : 1}>{sub}</Text>
             </View>
         </Pressable>
     );
@@ -158,5 +170,7 @@ const styles = StyleSheet.create({
     grid: { flexDirection: 'row', gap: 10 },
     tile: { flex: 1, height: 124, padding: 16, borderRadius: 22, justifyContent: 'space-between' },
     tileIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    tileShort: { height: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 14 },
+    badge: { position: 'absolute', top: 16, right: 16, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
     newEvent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 12, paddingBottom: 4 },
 });

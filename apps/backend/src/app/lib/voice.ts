@@ -198,6 +198,17 @@ export async function hear(audio: Buffer, mediaType: string): Promise<{ words: W
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
+/** What was said in `audio`, as text: a hand told aloud ("Hold to talk" on the phone's Tell a hand). */
+export async function transcribe(audio: Buffer, mediaType: string): Promise<{ text: string; cost: number }> {
+    const j = await gateway('transcription-model', CAPTION_MODEL, {
+        audio: audio.toString('base64'), mediaType,
+        providerOptions: { elevenlabs: { tagAudioEvents: false } },
+    }, 60_000);
+    const text = (typeof j.text === 'string' ? j.text : '').replace(/\s*[([][^)\]]*[)\]]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    const seconds = typeof j.durationInSeconds === 'number' ? j.durationInSeconds : 0;
+    return { text, cost: gatewayCost(j.providerMetadata) || seconds * PER_SECOND_HEARD };
+}
+
 /** The script in the creator's voice, stored, with its words timed: everything the reel needs. */
 export async function voiceOver(userId: string | null, script: string, sample?: Buffer): Promise<{ url: string; length: number; words: Word[]; cost: number }> {
     const voice = sample ?? (userId ? await loadSample(userId) : null);

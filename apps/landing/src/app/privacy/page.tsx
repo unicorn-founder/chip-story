@@ -241,8 +241,8 @@ export default function Page() {
           {/* ── Your voice ── */}
           <Section title="Your voice" id="voice">
             <P>
-              In the studio you can make voice-overs for your reels in your own voice, with subtitles. This is
-              optional and starts only when you record your voice and tick &ldquo;This is my own voice&rdquo;.
+              In the studio and in the app you can make voice-overs for your reels in your own voice, with subtitles.
+              This is optional and starts only when you record your voice and tick &ldquo;This is my own voice&rdquo;.
             </P>
             <UL items={[
               <>
@@ -265,6 +265,12 @@ export default function Page() {
                 never sent to ElevenLabs.
               </>,
               <>
+                <strong style={{ color: COLORS.white }}>A hand told aloud:</strong> when you hold the microphone on
+                &ldquo;Tell a hand&rdquo; in the app, the recording is sent, through the same gateway, to{" "}
+                <strong style={{ color: COLORS.white }}>ElevenLabs</strong> to write down what you said, and the text
+                comes back into the box for you to check. The recording isn&rsquo;t kept.
+              </>,
+              <>
                 <strong style={{ color: COLORS.white }}>The voice-overs</strong> you make are stored with your reel
                 like your other sounds (an unlisted link, so the export can mix them) and go out in the reels you post.
               </>,
@@ -272,7 +278,8 @@ export default function Page() {
             <P>
               We don&rsquo;t use your voice to identify you. The legal basis is your consent (Art. 6(1)(a) GDPR),
               which you can withdraw at any time: <strong style={{ color: COLORS.white }}>Audio → In your voice →
-              Delete</strong> in the studio deletes the recording at once. Voice-overs already on your reels stay until
+              Delete</strong> in the studio, or <strong style={{ color: COLORS.white }}>Audio → Your voice →
+              Delete</strong> in the app, deletes the recording at once. Voice-overs already on your reels stay until
               you delete them or your account. Deleting your account deletes the recording and every voice-over.
               Please record only your own voice.
             </P>
@@ -419,7 +426,8 @@ export default function Page() {
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>ElevenLabs</strong> (subtitles, through Vercel&rsquo;s AI
-                Gateway) — receives a voice-over to time its words for subtitles (see Your voice). Privacy policy:{" "}
+                Gateway) — receives a voice-over to time its words for subtitles, or a hand you told aloud in the app
+                to write it down (see Your voice). Privacy policy:{" "}
                 <a href="https://elevenlabs.io/privacy-policy" style={{ color: COLORS.greenLight }} target="_blank" rel="noopener noreferrer">elevenlabs.io/privacy-policy</a>
               </>,
               <>

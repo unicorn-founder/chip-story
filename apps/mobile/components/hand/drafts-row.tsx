@@ -6,7 +6,9 @@
 // left (the reading screen, the card fix-up or the editor); long-press to
 // delete it with its copy of the clip. Reels synced from the account show here
 // too (lib/sync/reels.ts): a phone draft from elsewhere downloads its clip
-// first, and a reel made on the web offers its export.
+// first, and a reel made on the web offers its export. Table replays (lib/
+// replay/store.ts) sit among them, a tile in their felt's colour that opens
+// the replay (app/replay/[id].tsx).
 
 import React, { useSyncExternalStore } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -23,6 +25,9 @@ import { exportUrl, prepareDraft } from '@/lib/sync/reels';
 import { frameUri } from '@/lib/hand/video';
 import { cancelRead } from '@/lib/hand/read';
 import { formatDate, formatTime, t } from '@/lib/i18n';
+import { deleteReplay, useReplays, type ReplayReel } from '@/lib/replay/store';
+import { REPLAY_ROUTES } from '@/lib/replay/routes';
+import { lookOf } from '@/lib/replay/web/replay';
 
 function when(ms: number | undefined): string {
     if (!ms) return '';
@@ -91,11 +96,26 @@ export function confirmDeleteHandDraft(d: HandDraft) {
     ]);
 }
 
+/** Long-press on a replay: delete it, after asking. */
+export function confirmDeleteReplay(r: ReplayReel) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Alert.alert(t.replay.replay.delete, t.replay.replay.deleteConfirm, [
+        { text: t.common.cancel, style: 'cancel' },
+        { text: t.common.delete, style: 'destructive', onPress: () => deleteReplay(r.id) },
+    ]);
+}
+
 export function HandDraftsRow({ title = t.hand.drafts.title, drafts: only }: { title?: string; drafts?: HandDraft[] } = {}) {
     const all = useHandDrafts();
+    const replays = useReplays();
     const drafts = only ?? all;
     const router = useRouter();
-    if (!drafts.length) return null;
+    // Given a list, the caller chose what shows; otherwise every replay sits among the drafts, newest first.
+    const items: ({ kind: 'draft'; d: HandDraft; at: number } | { kind: 'replay'; r: ReplayReel; at: number })[] = [
+        ...drafts.map((d) => ({ kind: 'draft' as const, d, at: d.updatedAt ?? 0 })),
+        ...(only ? [] : replays.map((r) => ({ kind: 'replay' as const, r, at: r.updatedAt }))),
+    ].sort((a, b) => b.at - a.at);
+    if (!items.length) return null;
 
     const open = (d: HandDraft) => openHandDraft(router, d);
     const remove = confirmDeleteHandDraft;
@@ -105,10 +125,33 @@ export function HandDraftsRow({ title = t.hand.drafts.title, drafts: only }: { t
             <SectionLabel label={title} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ marginHorizontal: -20 }}>
                 <View style={{ width: 10 }} />
-                {drafts.map((d) => <DraftTile key={d.id} d={d} onPress={() => open(d)} onLongPress={() => remove(d)} />)}
+                {items.map((x) => (x.kind === 'draft'
+                    ? <DraftTile key={x.d.id} d={x.d} onPress={() => open(x.d)} onLongPress={() => remove(x.d)} />
+                    : <ReplayTile key={x.r.id} r={x.r} onPress={() => { void Haptics.selectionAsync(); router.push(REPLAY_ROUTES.replay(x.r.id)); }} onLongPress={() => confirmDeleteReplay(x.r)} />))}
                 <View style={{ width: 10 }} />
             </ScrollView>
         </View>
+    );
+}
+
+/** A table replay: its felt's colour, a table drawn small, the hook. */
+function ReplayTile({ r, onPress, onLongPress }: { r: ReplayReel; onPress: () => void; onLongPress: () => void }) {
+    const { c } = useTheme();
+    const replay = r.doc.replay;
+    const look = replay ? lookOf(replay) : null;
+    const hook = r.doc.layers.find((l) => l.id === r.doc.hookId)?.text ?? r.title;
+    const status = `${t.replay.replay.kind} · ${when(r.updatedAt)}`;
+    return (
+        <Pressable onPress={onPress} onLongPress={onLongPress} style={{ width: 118, gap: 6 }} accessibilityRole="button" accessibilityLabel={`${hook}, ${status}`}>
+            <View style={[s.tile, { backgroundColor: look?.bg ?? '#0C0C16' }]}>
+                <View style={[s.felt, { backgroundColor: look?.felt ?? '#7658FA', borderColor: look?.rail ?? '#0B0B0E' }]} />
+                <View style={[s.hook, { backgroundColor: '#7C5CFF' }]}>
+                    <Text style={s.hookText} numberOfLines={2}>{hook}</Text>
+                </View>
+                <View style={[s.state, { backgroundColor: 'rgba(0,0,0,0.45)' }]}><Icon name="spade" size={12} color="#FFFFFF" /></View>
+            </View>
+            <Text style={[s.status, { color: c.textSecondary }]} numberOfLines={1}>{status}</Text>
+        </Pressable>
     );
 }
 
@@ -142,6 +185,7 @@ function DraftTile({ d, onPress, onLongPress }: { d: HandDraft; onPress: () => v
 
 const s = StyleSheet.create({
     tile: { width: 118, aspectRatio: 9 / 16, borderRadius: radius.md, overflow: 'hidden', justifyContent: 'flex-start', alignItems: 'center' },
+    felt: { position: 'absolute', top: 58, width: 64, height: 120, borderRadius: 32, borderWidth: 5 },
     hook: { marginTop: 12, marginHorizontal: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 },
     hookText: { fontFamily: font.sansSemiBold, fontSize: 10, lineHeight: 12, color: '#FFFFFF', textAlign: 'center' },
     state: { position: 'absolute', right: 6, bottom: 6, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },

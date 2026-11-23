@@ -9,6 +9,8 @@
     "ios": "expo run:ios --device",
     "web": "expo start --web",
     "lint": "expo lint",
+    "sync:replay": "node scripts/sync-replay.mjs",
+    "check:replay": "node scripts/sync-replay.mjs --check",
     "postinstall": "patch-package"
   },
   "dependencies": {

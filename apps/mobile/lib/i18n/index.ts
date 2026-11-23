@@ -34,6 +34,7 @@ import { editor } from './editor';
 import { events } from './events';
 import { hand } from './hand';
 import { reel } from './reel';
+import { replay } from './replay';
 
 export { LANGS, type Lang };
 
@@ -143,7 +144,7 @@ export function live<T extends object>(resolve: () => T): T {
 }
 
 const messagesIn = (l: Lang) => ({
-    common: common[l], account: account[l], events: events[l], chips: chips[l], editor: editor[l], hand: hand[l], reel: reel[l],
+    common: common[l], account: account[l], events: events[l], chips: chips[l], editor: editor[l], hand: hand[l], reel: reel[l], replay: replay[l],
 });
 type Messages = ReturnType<typeof messagesIn>;
 

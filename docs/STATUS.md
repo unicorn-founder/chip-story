@@ -91,9 +91,23 @@ each moment's sound; felts, rooms and card backs can be drawn with Nano Banana
 (`/api/hand/image` looks felt, cardback, room) or taken from a style kit.
 Reading a hand and a review each cost one Ask message; a drawing is a drawing.
 
+On the phone: Add sheet → Tell a hand (`app/hand/tell.tsx`: type it, or hold
+the mic and it's written down by `/api/voice/transcribe`), Check the hand
+(`app/hand/told.tsx`, every assumption with Change), then the replay
+(`app/replay/[id].tsx`): Review or Story, the table, players' names, sounds,
+the coach's notes, a voice-over in your voice, and Export, which has the
+backend render the MP4 (`/api/reel/render`) and saves it to Photos. Replays
+stay in the web's own model on the phone too: `lib/replay/store.ts` keeps and
+syncs them as 'web-1' rows (the clip-draft sync skips them), the screens use a
+generated copy of the web's replay and renderer modules
+(`apps/mobile/lib/replay/web/`), and the player is that renderer in a WebView
+(`lib/replay/player-html.ts`), so phone, web and export draw the same frames.
+Edit the web files, then run `npm run sync:replay` in apps/mobile.
+
 Not done yet: saving a table look as a style (and syncing it to the phone),
 photos on seats, drawn sound packs, the coach as a timeline lane, Ask knowing
-about replays, and the phone app.
+about replays, and the table drawn in the phone's language (it's English, as
+the web's renderer draws it).
 
 ## In flight: voice-overs in your own voice, with subtitles (web first)
 

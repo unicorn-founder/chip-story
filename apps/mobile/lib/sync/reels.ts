@@ -30,6 +30,9 @@
 //
 // Exports: each export is uploaded to reel-exports (uploadExport), and the
 // draft remembers where, so the web library shows it as exported.
+//
+// Table replays (rows whose doc has a `replay`) have no clip and aren't
+// drafts here: lib/replay/store.ts keeps and syncs them, after each run.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -44,6 +47,7 @@ import { toLocal, toRemote } from '@/lib/sync/media';
 import { layerSig, webToPhone } from '@/lib/sync/from-web';
 import { uploadClip } from '@/lib/hand/clip-upload';
 import { frameUri, sampleClip } from '@/lib/hand/video';
+import { isReplayRow, syncReplays } from '@/lib/replay/store';
 
 const KEY = 'reel_sync_v1';
 const CLIPS = 'hand-clips';
@@ -408,6 +412,8 @@ async function pull() {
         if (state.dirty[row.id] && getDraft(row.id)) continue;
         // A web reel still uploading or being read: taken when it's done, which comes as a newer row.
         if (row.doc_format === 'web-1' && !row.deleted_at && (row.status === 'uploading' || row.status === 'reading')) continue;
+        // A table replay has no clip: the replay store keeps it (lib/replay/store.ts).
+        if (isReplayRow(row)) continue;
         await take(row, events).catch((e) => console.warn('[sync] reel', row.id, e));
     }
     setState({ pulledAt: data[data.length - 1].updated_at });
@@ -447,6 +453,8 @@ async function run() {
         }
     }
     await pull().catch((e) => console.warn('[sync] pull reels', e));
+    // Table replays sync on their own, in the web's model.
+    await syncReplays().catch((e) => console.warn('[sync] replays', e));
 }
 
 let running: Promise<void> | null = null;

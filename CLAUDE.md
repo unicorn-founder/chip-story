@@ -27,6 +27,13 @@ own `package.json` and deploys separately.
 | `tools/` | `roboflow/` training-set upload scripts, the Apple OAuth key generator | not deployed |
 | `marketing/` | App Store screenshots and the on-device onboarding shots | — |
 
+Two folders are generated copies of the web's reel renderer
+(`apps/web/src/lib/reel/`), checked in because there is no shared package:
+`apps/backend/src/app/lib/reel-render/` (`npm run sync:renderer` there) for the
+MP4 export, and `apps/mobile/lib/replay/web/` with the WebView player
+`apps/mobile/lib/replay/player-html.ts` (`npm run sync:replay` there) for table
+replays on the phone. Edit the web files, then run both.
+
 `apps/backend/` is the only one with heavy dependencies (sharp, Roboflow, the AI
 SDK). `apps/landing/`, `apps/portal/` and `apps/web/` carry nothing beyond Next and Supabase —
 keep it that way; the split exists so the marketing site does not drag an image
