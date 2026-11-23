@@ -7,6 +7,7 @@
 // autosound.ts, kits.ts). No server imports: client components use it too.
 
 import type { CreatorProfile, EndCardLayout, Kit } from '@/lib/data/profile';
+import { readPieces } from '@/lib/reel/kit';
 
 /** What a save may change; every field optional, as Settings saves a few at a time. */
 export type ProfilePatch = Partial<Omit<CreatorProfile, 'saved'>>;
@@ -110,6 +111,15 @@ export function kitFromRow(k: Record<string, unknown>): Kit {
         status: k.status as Kit['status'], progress: (k.progress as Kit['progress']) ?? null, pieces,
         error: (k.error as string | null) ?? null, createdAt: String(k.created_at ?? ''),
     };
+}
+
+/** The columns kitWithDef reads: kitFromRow's and the palette. */
+export const KIT_COLUMNS = 'id, name, prompt, status, progress, pieces, palette, error, created_at';
+
+/** A polled row with what a reel is drawn in (Kit.def), as listKits builds it: for a kit the editor puts on a reel once it's drawn. */
+export function kitWithDef(k: Record<string, unknown>): Kit {
+    const kit = kitFromRow(k);
+    return { ...kit, def: { id: kit.id, name: kit.name, palette: Array.isArray(k.palette) ? (k.palette as string[]) : [], pieces: readPieces(k.pieces) } };
 }
 
 /** How many of the nine pieces have arrived. */

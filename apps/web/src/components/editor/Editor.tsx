@@ -31,6 +31,12 @@
 // with (RenderProfile.reelKit), so the stage, the preview and the export draw
 // it while the end card keeps the brand's kit.
 //
+// Ask also makes the brand's pieces from here (AskPanel.tsx useAsk): a new
+// style kit, followed here every 5 s until it's drawn and then put on this
+// reel, and the end card's design, shown at once and saved — to the brand
+// (end-card/actions.ts saveEndCard), or onto this reel's own card when it has
+// one, with the layout, button, line and colours still the brand's.
+//
 // The Free plan (`pro` false): everything here works, but the reel is drawn
 // with the watermark whatever the doc says (the backend forces it on a Free
 // export, so the stage, the preview and the export dialog show what comes out),
@@ -47,7 +53,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useToast } from '@/components/ui/client';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { clockTenths, firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
-import { clipLength, reelLength, type RenderProfile } from '@/lib/reel/render';
+import { cardDesign, clipLength, reelLength, type RenderProfile } from '@/lib/reel/render';
 import { withEquity, type ChatProfile, type ReelLooks } from '@/lib/reel/chat';
 import type { CardCode, ReadResult, ReelDoc, ReelDraft, ReelLayer, ReelStatus, SafeArea } from '@/lib/reel/types';
 import type { Kit } from '@/lib/data/profile';
@@ -57,6 +63,11 @@ import { autoSounds, sameSounds, soundLevelOf, withSounds } from '@/lib/reel/aut
 import { densityOf } from '@/lib/reel/density';
 import { measureLoudness } from '@/lib/reel/loudness';
 import { saveReel, pollReel } from '@/app/(editor)/actions';
+import { saveEndCard } from '@/app/(editor)/end-card/actions';
+import { saveProfile } from '@/app/(studio)/brand/actions';
+import { createClient } from '@/lib/supabase/browser';
+import { KIT_COLUMNS, kitWithDef } from '@/components/brand/brand';
+import type { CardState } from '@/components/endcard/model';
 import { Player, usePlaying, useTime } from './player';
 import { useHistory } from './history';
 import { layerName, safeIssues, type SafeIssue } from './safe';
@@ -134,7 +145,9 @@ function ownSound(l: ReelLayer): ReelLayer {
     return out;
 }
 
-export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro }: {
+const KIT_POLL_MS = 5000;
+
+export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro }: {
     draft: ReelDraft;
     profile: EditorProfile;
     /** The creator's style kits, for the Style panel and the kit the reel is drawn in. */
@@ -148,6 +161,10 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const toast = useToast();
     const mounted = useMounted();
     const reelId = draft.id;
+    /** The creator's kits, with any Ask started in this visit. */
+    const [kits, setKits] = useState<Kit[]>(initialKits);
+    /** The end card's look and design as Ask left them; null until Ask changes the card. */
+    const [cardEdit, setCardEdit] = useState<CardState | null>(null);
 
     // ── The reel ──────────────────────────────────────────────────
     const history = useHistory<ReelState>({ doc: draft.doc, read: draft.read });
@@ -164,6 +181,20 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
     const unsureCards = useMemo(() => (read ? unsure(read) : []), [read]);
     const mode: 'reading' | 'failed' | 'edit' = status === 'uploading' || status === 'reading' ? 'reading' : status === 'failed' && !read ? 'failed' : 'edit';
     const effStatus: ReelStatus = status === 'needs_check' && read && unsureCards.length === 0 ? 'ready' : status;
+    // ── The end card, as Ask changes it ───────────────────────────
+    /** This reel has a card of its own (the end card editor's "just this reel"): its design lives in the doc. */
+    const ownCard = !!doc.endCardDesign;
+    const card = useMemo<CardState>(() => ({
+        look: cardEdit?.look ?? { endCard: brandProfile.endCard, cta: brandProfile.cta, platforms: brandProfile.platforms, primary: brandProfile.primary, secondary: brandProfile.secondary },
+        design: !ownCard && cardEdit ? cardEdit.design : cardDesign(doc, brandProfile),
+    }), [cardEdit, brandProfile, ownCard, doc]);
+    /** The brand with Ask's changes to the card in: what everything here draws and tells Ask. */
+    const profile = useMemo<EditorProfile>(() => {
+        if (!cardEdit) return brandProfile;
+        const k = card.design.kitId ? kits.find((x) => x.id === card.design.kitId) : undefined;
+        return { ...brandProfile, ...cardEdit.look, ...(ownCard ? {} : { endCardDesign: cardEdit.design }), kit: k ? { id: k.id, pieces: k.pieces } : null };
+    }, [brandProfile, cardEdit, card.design.kitId, kits, ownCard]);
+
     const clip = clipLength({ clipDuration, doc });
     const total = reelLength({ doc }, clip, profile);
     // Free reels always carry the watermark: drawn here as the backend's export will have it.
@@ -515,12 +546,53 @@ export function Editor({ draft, profile, kits = NO_KITS, clipUrl: initialClipUrl
         setDoc((d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.sound ? { ...l, from, sound: { ...l.sound, offset } } : l)) }));
     }, [setDoc]);
 
+    /** Saves end card changes one after another, so the last one wins. */
+    const cardSaves = useRef<Promise<void>>(Promise.resolve());
+    const onCard = useCallback((next: CardState) => {
+        setCardEdit(next);
+        if (ownCard) setReel((s) => ({ ...s, doc: { ...s.doc, endCardDesign: next.design } }));
+        if (demo) return;
+        cardSaves.current = cardSaves.current.then(async () => {
+            const res = await (ownCard ? saveProfile(next.look) : saveEndCard({ scope: 'every', design: next.design, look: next.look }))
+                .catch(() => ({ ok: false as const, error: 'Check your connection and try again.' }));
+            if (!res.ok) toast({ kind: 'error', message: `Your end card didn’t save: ${res.error}` });
+        });
+    }, [ownCard, demo, setReel, toast]);
+
+    const onKitStarted = useCallback((kitId: string, prompt: string) => {
+        setKits((all) => [{ id: kitId, name: 'New style', prompt, status: 'drawing', progress: { done: 0, total: 10 }, pieces: {}, error: null, createdAt: new Date().toISOString() }, ...all]);
+    }, []);
+
     const ask = useAsk({
-        state: history.present, duration: clip, profile, looks,
+        state: history.present, duration: clip, profile, looks, card, kits,
         onApply: (next, readChanged) => { setReel(next); if (readChanged) setReadEdited(true); },
         onUndo: (fn) => { setReel(fn); setReadEdited(true); },
+        onCard, onKitStarted,
     });
-    const { send: sendAsk } = ask;
+    const { send: sendAsk, kitDone } = ask;
+
+    // Follows kits being drawn (one Ask started) until each is ready or failed; Ask puts its own on the reel.
+    const drawingKits = kits.filter((k) => k.status === 'drawing').map((k) => k.id).join(',');
+    useEffect(() => {
+        if (!drawingKits || demo) return;
+        let stopped = false;
+        const supabase = createClient();
+        const tick = async () => {
+            const { data, error } = await supabase.from('reel_kits').select(KIT_COLUMNS).in('id', drawingKits.split(','));
+            if (stopped || error || !data) return;
+            const fresh = data.map(kitWithDef);
+            setKits((all) => all.map((k) => fresh.find((f) => f.id === k.id) ?? k));
+            for (const f of fresh) {
+                if (f.status === 'drawing') continue;
+                const onReel = kitDone(f);
+                if (f.status === 'ready') toast({ kind: 'success', message: onReel ? `${f.name} is on this reel now — ⌘Z puts it back` : `${f.name} is ready` });
+                else toast({ kind: 'error', message: `${f.name === 'New style' ? 'Your new style' : f.name} couldn’t be drawn` });
+            }
+        };
+        void tick();
+        const timer = setInterval(() => void tick(), KIT_POLL_MS);
+        return () => { stopped = true; clearInterval(timer); };
+    }, [drawingKits, demo, kitDone, toast]);
     // Ask is always open on the right: the top bar's Ask bar sends into the same thread.
     const openAsk = useCallback((text: string) => { if (text.trim()) void sendAsk(text); }, [sendAsk]);
 

@@ -178,9 +178,14 @@ with operations, and say in a sentence what you did.
   player plates, callouts, card back and stickers drawn in one art style, ready
   in about a minute and then put on this reel. "prompt" is the look in English,
   one or two vivid sentences (theme, colours, materials, mood), in the player's
-  idea, never a brand or a real person. Only when they ask for a new style, kit
+  idea, never a brand or a real person. The kit goes out in public reels, so a
+  theme from a game, show or film keeps only its mood: original creatures,
+  objects and colours of its own, never its characters, items or logos, nor
+  anything made to look like them. Only when they ask for a new style, kit
   or theme of their own; it counts against their few new styles a month, so at
-  most one per message. To use a kit that already exists, use "look" instead.
+  most one per message. The app puts it on this reel by itself once it is
+  drawn: never ask them to tell you when it's ready. To use a kit that already
+  exists, use "look" instead.
 - "end-card" designs the end card, below. It also turns it on for this reel.
 - A request that is neither the hand nor the reel (exporting, posting): say in
   a sentence that you can't do that from the chat and change nothing.

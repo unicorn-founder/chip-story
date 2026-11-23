@@ -13,7 +13,12 @@
 //     stamp, the style, the style kit (lib/reel/kit-layout.ts applyKit), How
 //     busy, the auto sounds' level and the clip's volume. Each applied change
 //     comes back as a row with its own undo. What the web can't do yet
-//     (images, the betting) is reported, never pretended.
+//     (images, the betting) is reported, never pretended. A new style kit
+//     ("create-kit") and the end card's design ("end-card") are the brand's,
+//     not this reel's: Ask starts and saves those itself
+//     (components/editor/AskPanel.tsx useAsk); here "end-card" only turns the
+//     card on for this reel, and a kit lands as a "look" with its id once it's
+//     drawn. On a table replay a kit dresses the table (replay-doc.ts kitLook).
 //   - "Tell us the hand", when the read failed: no reel in the summary, a hand
 //     sketch the chat fills in (seats, cards, board); once both hands and the
 //     board are known it becomes a ReadResult (readFromSketch).
@@ -28,6 +33,7 @@ import { face, layerId, seats } from './hand';
 import { canonical, equityOf } from './equity';
 import type { KitDef } from './kit';
 import { applyKit } from './kit-layout';
+import { kitLook } from './replay-doc';
 import { PRESETS, type ReelStyle } from './style';
 import { densityOf } from './density';
 import { soundLevelOf } from './autosound';
@@ -393,7 +399,15 @@ export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number, look
                     const id = o.kitId === 'none' || !o.kitId ? null : o.kitId;
                     const kit = id ? looks.kits.find((k) => k.id === id) : null;
                     if (id && !kit) problems.push(`There is no kit ${o.kitId}.`);
-                    else if ((doc.kitId ?? null) !== id) {
+                    else if (doc.replay && (doc.kitId ?? null) !== id) {
+                        // A table has no plates or board to lay out: the kit dresses it instead.
+                        const was = { kitId: doc.kitId, look: doc.replay.look };
+                        doc = { ...doc, kitId: id, replay: { ...doc.replay, look: kit ? { ...doc.replay.look, ...kitLook(kit) } : undefined } };
+                        changes.push({
+                            title: 'Kit', detail: kit ? `${kit.name} on the table` : 'Back to the brand look',
+                            undo: (x) => (x.doc.replay ? { ...x, doc: { ...x.doc, kitId: was.kitId, replay: { ...x.doc.replay, look: was.look } } } : x),
+                        });
+                    } else if ((doc.kitId ?? null) !== id) {
                         const was = doc.kitId ? looks.kits.find((k) => k.id === doc.kitId) ?? null : null;
                         doc = applyKit(doc, kit ?? null, read, duration);
                         changes.push({ title: 'Kit', detail: kit?.name ?? 'No kit', undo: (x) => ({ ...x, doc: applyKit(x.doc, was, x.read, duration) }) });
@@ -420,10 +434,14 @@ export function applyReelOps(s: ReelState, ops: ChatOp[], duration: number, look
                 skipped.add('Drawing stickers and pictures isn’t on the web yet.');
                 break;
             case 'create-kit':
-                skipped.add('Make a new style in Brand kit.');
+                // Started by Ask itself (AskPanel useAsk); it lands as a "look" once drawn.
                 break;
             case 'end-card':
-                skipped.add('Design your end card in Brand kit; I can only turn it on or off here.');
+                // The design is saved to the brand by Ask itself (AskPanel useAsk); a designed card is one this reel ends on.
+                if (!doc.endCard) {
+                    doc = { ...doc, endCard: true };
+                    changes.push({ title: 'End card', detail: 'On', undo: (x) => ({ ...x, doc: { ...x.doc, endCard: false } }) });
+                }
                 break;
             case 'auto-edit':
                 skipped.add('Auto edit isn’t on the web yet.');

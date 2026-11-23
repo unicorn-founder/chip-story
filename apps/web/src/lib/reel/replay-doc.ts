@@ -10,7 +10,8 @@
 
 import { layerId } from './hand';
 import type { ReelDoc, ReelLayer } from './types';
-import { fromTold, replayHook, replayLength, replaySounds, type ReplayDoc, type ToldHand } from './replay';
+import { fromTold, replayHook, replayLength, replaySounds, type ReplayDoc, type ReplayLook, type ToldHand } from './replay';
+import type { KitDef } from './kit';
 
 /** A replay of what the player told: Story until there are coach notes to stop for. */
 export function newReplay(told: ToldHand, mode: ReplayDoc['mode'] = 'story'): ReplayDoc {
@@ -53,4 +54,24 @@ export function replayTitle(replay: ReplayDoc): string {
 export function isTold(x: unknown): x is ToldHand {
     const t = x as ToldHand | null;
     return !!t && typeof t.text === 'string' && !!t.blinds && !!t.hero && Array.isArray(t.villains) && Array.isArray(t.preflop);
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * A style kit as a table's look: its card back on the cards, and its palette
+ * (five colours, lightest to darkest; backend lib/kits/prompts.ts) on the
+ * felt, the room and the hero's accent. A table has no plates or board to
+ * swap, so this is what "put the kit on the reel" means for a replay. Only
+ * what the kit has: a colour that isn't #rrggbb, or a missing card back,
+ * keeps the table's own.
+ */
+export function kitLook(kit: KitDef): Partial<ReplayLook> {
+    const p = kit.palette.filter((c) => HEX.test(c));
+    const out: Partial<ReplayLook> = {};
+    if (kit.pieces.cardBack?.url) out.backImage = kit.pieces.cardBack.url;
+    if (p.length >= 5) {
+        Object.assign(out, { felt: p[2], feltEdge: p[3], bg: p[4], bgEdge: p[3], accent: p[1], feltText: p[0], feltImage: undefined, roomImage: undefined });
+    }
+    return out;
 }
