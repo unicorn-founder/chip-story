@@ -14,8 +14,8 @@ hand reels and keep stack tracking as the last one.
 | 6 | `06-brand.png` | Your brand | Every reel ends / on your channel. | End card editor, Chipmon style |
 | 7 | `07-stack.png` | Stack tracking | Snap your stack / at every break. | Live, stats tab (demo WSOP event) |
 
-- `listing-6.9in/` 1320x2868 and `listing-6.5in/` 1284x2778, RGB PNG. App Store
-  Connect scales the 6.9" set down for smaller iPhones. No iPad set: the app
+- `listing-6.9in/` 1320x2868, `listing-6.5in/` 1284x2778 and `listing-6.3in/`
+  1206x2622, RGB PNG, all composed from the same captures. No iPad set: the app
   has `supportsTablet: true`, so the listing still needs 13" iPad shots.
 - `raw-iphone17promax/` the simulator captures; `extra-tell-hand.png` (Tell the
   hand with the example typed in) is spare.

@@ -7,7 +7,8 @@
 #
 #   python3 -I compose.py <listing.json> <raw_dir> <out_root> <fonts_dir>
 #
-# Writes <out_root>/listing-6.9in (1320x2868) and listing-6.5in (1284x2778).
+# Writes <out_root>/listing-6.9in (1320x2868), listing-6.5in (1284x2778) and
+# listing-6.3in (1206x2622).
 # listing.json: [{"shot": "01-x.png", "out": "01-x.png", "overline": "AI HAND REELS",
 #                 "lines": [[["Film the hand.", false]], [["AI makes the reel.", true]]]}]
 import json, os, sys
@@ -19,7 +20,7 @@ ACCENT = (160, 140, 255)     # accentInk, dark
 VIOLET = (106, 75, 240)      # accent
 GLOW = (124, 92, 255)
 BEZEL = (24, 24, 34)
-SIZES = {'listing-6.9in': (1320, 2868), 'listing-6.5in': (1284, 2778)}
+SIZES = {'listing-6.9in': (1320, 2868), 'listing-6.5in': (1284, 2778), 'listing-6.3in': (1206, 2622)}
 SRC_W = 1320                 # capture width; status bar geometry below is in its pixels
 
 
