@@ -3,7 +3,7 @@
   "lines": [[["Film the hand.", false]], [["AI makes the reel.", true]]]},
  {"shot": "02-check-read.png", "out": "02-read.png", "overline": "Reads your clip",
   "lines": [[["Every card, read", false]], [["from the video.", true]]]},
- {"shot": "03-style-kit.png", "out": "03-style.png", "overline": "Style kits",
+ {"shot": "03-style-kit.png", "out": "03-style.png", "overline": "Your style",
   "lines": [[["Make every reel", false]], [["look like you.", true]]]},
  {"shot": "04-replay.png", "out": "04-replay.png", "overline": "Table replays",
   "lines": [[["No clip? Just", false]], [["tell the hand.", true]]]},
