@@ -4,13 +4,15 @@
 // replay as the web studio's Table tool does (apps/web components/editor/
 // ReplayLookPanel.tsx, ReplayPanel.tsx), so both apps make the same reel:
 //
-//   - LookSheet (Figma 349:1562, 349:1865): the felt, rail, room and card
-//     backs as swatches, the card backs of the player's own style kits, the
-//     seat plates, the four-colour deck, their own seat's colour — and Draw
-//     your own: a felt, card back or room drawn with Nano Banana from a few
-//     words (/api/hand/image, one drawing).
+//   - LookSheet (Figma 349:1562, 349:1865): the player's own style kits, each
+//     dressing the whole table at once (felt, rail, room and card backs, as
+//     replay-doc.ts kitLook reads its palette); then the felt, rail, room and
+//     card backs as swatches, the seat plates, the four-colour deck, their own
+//     seat's colour — and Draw your own: a felt, card back or room drawn with
+//     Nano Banana from a few words (/api/hand/image, one drawing).
 //   - NamesSheet (350:1985): a name on each seat instead of its position.
-//   - SoundsSheet (350:2572): each moment's sound and how loud, or silent.
+//   - SoundsSheet (350:2572): each moment's sound effect, or none. How loud
+//     they are is set in the editor's Audio panel (lib/hand/sound-levels).
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -28,6 +30,8 @@ import { SOUND_EFFECTS, SOUND_GROUPS, soundEffect } from '@/lib/hand/sfx';
 import { supabase } from '@/services/supabase';
 import { drawPiece } from '@/lib/replay/api';
 import { CUE_KINDS, DEFAULT_LOOK, lookOf, type CueKind, type ReplayDoc, type ReplayLook } from '@/lib/replay/web/replay';
+import { kitLook } from '@/lib/replay/web/replay-doc';
+import type { KitDef } from '@/lib/replay/web/kit';
 import { t as tr } from '@/lib/i18n';
 
 type Colours = typeof tr.replay.look.colours;
@@ -79,7 +83,8 @@ function Swatches({ label, items, value, onPick }: { label: string; items: Swatc
 
 // ── The table ─────────────────────────────────────────────────────────
 
-interface KitBack { id: string; name: string; url: string }
+/** A style kit as the table would wear it: its card back and the look its palette gives. */
+interface KitTable { id: string; name: string; url: string; look: Partial<ReplayLook> }
 
 export function LookSheet({ visible, replay, onChange, onClose }: { visible: boolean; replay: ReplayDoc; onChange: (r: ReplayDoc) => void; onClose: () => void }) {
     const { c, t } = useTheme();
@@ -87,20 +92,23 @@ export function LookSheet({ visible, replay, onChange, onClose }: { visible: boo
     const copy = tr.replay.look;
     const look = lookOf(replay);
     const set = (patch: Partial<ReplayLook>) => onChange({ ...replay, look: { ...replay.look, ...patch } });
-    const [kits, setKits] = useState<KitBack[]>([]);
+    const [kits, setKits] = useState<KitTable[]>([]);
     const [draw, setDraw] = useState<'felt' | 'cardback' | 'room' | null>(null);
     const [words, setWords] = useState('');
     const [drawing, setDrawing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // The card backs of the player's own style kits.
+    // The player's own style kits, each read into a whole table look.
     useEffect(() => {
         if (!visible) return;
-        void supabase.from('reel_kits').select('id, name, status, pieces').eq('status', 'ready').then(({ data }) => {
+        void supabase.from('reel_kits').select('id, name, status, palette, pieces').eq('status', 'ready').then(({ data }) => {
             setKits((data ?? []).flatMap((k) => {
                 const v = (k.pieces as Record<string, unknown> | null)?.cardBack;
                 const url = typeof v === 'string' ? v : (v as { url?: string } | null)?.url;
-                return url ? [{ id: String(k.id), name: String(k.name ?? ''), url }] : [];
+                if (!url) return [];
+                const id = String(k.id), name = String(k.name ?? '');
+                const palette = Array.isArray(k.palette) ? k.palette.filter((x): x is string => typeof x === 'string') : [];
+                return [{ id, name, url, look: kitLook({ id, name, palette, pieces: { cardBack: { url } } } as KitDef) }];
             }));
         });
     }, [visible]);
@@ -131,6 +139,27 @@ export function LookSheet({ visible, replay, onChange, onClose }: { visible: boo
 
     return (
         <Sheet visible={visible} title={copy.title} onClose={onClose}>
+            {kits.length ? (
+                <View style={{ gap: 8 }}>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.fromStyles.toUpperCase()}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                        {kits.map((k) => {
+                            // A small table in the kit's colours: what tapping it does to this one.
+                            const on = look.backImage === k.url && (!k.look.felt || look.felt === k.look.felt);
+                            return (
+                                <Pressable key={k.id} onPress={() => set(k.look)} accessibilityRole="button" accessibilityLabel={k.name} accessibilityState={{ selected: on }} style={s.kitTile}>
+                                    <View style={[s.kitRoom, { backgroundColor: k.look.bg ?? look.bg }, on && { borderColor: c.accent }]}>
+                                        <View style={[s.kitTable, { backgroundColor: k.look.felt ?? look.felt, borderColor: k.look.rail ?? look.rail }]}>
+                                            <ExpoImage source={{ uri: k.url }} style={s.kitCard} contentFit="cover" />
+                                        </View>
+                                    </View>
+                                    <Text numberOfLines={1} style={[t.labelS, { color: on ? c.text : c.textSecondary }]}>{k.name}</Text>
+                                </Pressable>
+                            );
+                        })}
+                    </ScrollView>
+                </View>
+            ) : null}
             <Swatches label={copy.felt} items={FELTS} value={look.feltImage ? '' : look.felt} onPick={([, felt, edge]) => set({ felt, feltEdge: edge ?? felt, feltImage: undefined })} />
             {drawn(look.feltImage, () => set({ feltImage: undefined }))}
             <Swatches label={copy.rail} items={RAILS} value={look.rail} onPick={([, rail]) => set({ rail })} />
@@ -138,18 +167,6 @@ export function LookSheet({ visible, replay, onChange, onClose }: { visible: boo
             {drawn(look.roomImage, () => set({ roomImage: undefined }))}
             <Swatches label={copy.backs} items={BACKS} value={look.backImage ? '' : look.cardBack} onPick={([, cardBack]) => set({ cardBack, backImage: undefined })} />
             {drawn(look.backImage, () => set({ backImage: undefined }))}
-            {kits.length ? (
-                <View style={{ gap: 8 }}>
-                    <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.fromStyles.toUpperCase()}</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                        {kits.map((k) => (
-                            <Pressable key={k.id} onPress={() => set({ backImage: k.url })} accessibilityRole="button" accessibilityLabel={k.name} style={[s.kitBack, look.backImage === k.url && { borderColor: c.accent }]}>
-                                <ExpoImage source={{ uri: k.url }} style={StyleSheet.absoluteFill} contentFit="cover" />
-                            </Pressable>
-                        ))}
-                    </ScrollView>
-                </View>
-            ) : null}
             <View style={{ gap: 8 }}>
                 <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.plates.toUpperCase()}</Text>
                 <Segmented options={[{ key: 'light', label: copy.light }, { key: 'dark', label: copy.dark }]} value={look.plate} onChange={(plate) => set({ plate })} />
@@ -211,14 +228,12 @@ export function NamesSheet({ visible, replay, onChange, onClose }: { visible: bo
 
 // ── Sounds ────────────────────────────────────────────────────────────
 
-const VOLUMES = [0.5, 1, 1.5];
 
 export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: boolean; replay: ReplayDoc; onChange: (r: ReplayDoc) => void; onClose: () => void }) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const copy = tr.replay.sounds;
     const [picking, setPicking] = useState<CueKind | null>(null);
-    const silent = !!replay.sounds && CUE_KINDS.every((k) => replay.sounds?.[k.kind]?.fx === null);
     const cur = (kind: CueKind) => {
         const def = CUE_KINDS.find((k) => k.kind === kind)!;
         const own = replay.sounds?.[kind];
@@ -226,23 +241,17 @@ export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: b
     };
     const set = (kind: CueKind, patch: Partial<{ fx: string | null; volume: number }>) =>
         onChange({ ...replay, sounds: { ...replay.sounds, [kind]: { ...cur(kind), ...patch } } });
-    const hear = (id: string | null) => {
+    const hear = (id: string | null, volume = 1) => {
         const fx = id ? soundEffect(id) : undefined;
         if (!fx) return;
         const p = createAudioPlayer(fx.source);
+        p.volume = Math.min(1, volume);
         p.play();
         setTimeout(() => p.remove(), Math.max(1500, fx.length * 1000 + 500));
     };
     return (
         <Sheet visible={visible} title={copy.title} onClose={onClose}>
             <Text style={[t.bodyS, { color: c.textSecondary }]}>{copy.hint}</Text>
-            <View style={s.switchRow}>
-                <Text style={[t.bodyM, { flex: 1 }]}>{silent ? copy.silent : copy.allOn}</Text>
-                <Switch
-                    value={!silent} trackColor={{ true: c.accent }}
-                    onValueChange={(on) => onChange({ ...replay, sounds: on ? undefined : Object.fromEntries(CUE_KINDS.map((k) => [k.kind, { fx: null, volume: 1 }])) })}
-                />
-            </View>
             {CUE_KINDS.map((k) => {
                 const { fx, volume } = cur(k.kind);
                 const open = picking === k.kind;
@@ -254,14 +263,9 @@ export function SoundsSheet({ visible, replay, onChange, onClose }: { visible: b
                             <Icon name="more" size={16} color={c.textTertiary} />
                         </Pressable>
                         {fx ? (
-                            <View style={s.volumes}>
-                                {VOLUMES.map((v) => (
-                                    <Pressable key={v} onPress={() => set(k.kind, { volume: v })} style={[s.vol, volume === v && s.volOn]}>
-                                        <Text style={[t.labelS, { color: volume === v ? c.onAccent : c.textSecondary }]}>{Math.round(v * 100)}%</Text>
-                                    </Pressable>
-                                ))}
-                                <Pressable onPress={() => hear(fx)} hitSlop={8} accessibilityRole="button"><Icon name="play" size={16} color={c.accentInk} /></Pressable>
-                            </View>
+                            <Pressable onPress={() => hear(fx, volume)} hitSlop={8} accessibilityRole="button" style={s.volumes}>
+                                <Icon name="play" size={16} color={c.accentInk} />
+                            </Pressable>
                         ) : null}
                         {open ? (
                             <View style={s.picker}>
@@ -287,7 +291,10 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     swatchRing: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
     swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.2)' },
-    kitBack: { width: 48, height: 68, borderRadius: 8, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent', backgroundColor: c.raised },
+    kitTile: { width: 76, gap: 6, alignItems: 'center' },
+    kitRoom: { width: 76, height: 100, borderRadius: 12, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+    kitTable: { width: 48, height: 78, borderRadius: 24, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },
+    kitCard: { width: 18, height: 26, borderRadius: 3 },
     drawnRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -8 },
     drawnThumb: { width: 36, height: 36, borderRadius: 8, backgroundColor: c.raised },
     switchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -298,8 +305,6 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     cue: { gap: 8, paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.borderSubtle, paddingBottom: 12 },
     cueHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     volumes: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    vol: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: c.raised },
-    volOn: { backgroundColor: c.accent },
     picker: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     pick: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: c.raised },
     pickOn: { backgroundColor: c.accent },

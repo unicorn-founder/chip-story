@@ -74,4 +74,8 @@
 .kitBacks { display: flex; gap: 8px; flex-wrap: wrap; }
 .kitBack { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 11px; color: var(--text-2); }
 .kitBack[aria-pressed='true'] { border-color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent-soft); }
-.kitBack img { width: 40px; height: 58px; object-fit: cover; border-radius: 4px; }
+.kitBack { width: 76px; }
+.kitBack > span:last-child { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kitRoom { display: flex; align-items: center; justify-content: center; width: 64px; height: 84px; border-radius: 8px; }
+.kitTable { display: flex; align-items: center; justify-content: center; width: 40px; height: 66px; border-radius: 20px; border: 4px solid; }
+.kitTable img { width: 16px; height: 23px; object-fit: cover; border-radius: 2px; }

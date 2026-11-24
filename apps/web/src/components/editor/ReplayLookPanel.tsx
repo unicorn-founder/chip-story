@@ -12,7 +12,8 @@
 // Draw your own: the felt, the room and the card backs can be drawn from a
 // few words with Nano Banana (backend hand/image, the same drawing the chat's
 // stickers and the style kits use, one drawing each), and a style kit the
-// player already made can lend the table its card back.
+// player already made dresses the whole table at once: its card back, and its
+// palette on the felt, rail, room and card backs (replay-doc.ts kitLook).
 
 import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
@@ -21,6 +22,7 @@ import { callBackend } from '@/lib/backend';
 import type { Kit } from '@/lib/data/profile';
 import { SOUND_EFFECTS, soundEffect } from '@/lib/reel/end-card';
 import { CUE_KINDS, lookOf, seatName, type CueKind, type ReplayDoc, type ReplayLook } from '@/lib/reel/replay';
+import { kitLook } from '@/lib/reel/replay-doc';
 import editor from './editor.module.css';
 import styles from './replay.module.css';
 
@@ -46,6 +48,12 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', kits = [], 
     const look = lookOf(replay);
     const setLook = (patch: Partial<ReplayLook>) => onChange({ ...replay, look: { ...replay.look, ...patch } });
     const changed = Object.keys(replay.look ?? {}).length > 0;
+    // The player's style kits, each read into a whole table look (a kit made in this visit has no palette yet: its card back alone).
+    const kitTables = kits.filter((k) => k.status === 'ready' && k.pieces.cardBack).map((kit) => {
+        const url = kit.pieces.cardBack;
+        const dress: Partial<ReplayLook> = { backImage: url, ...(kit.def ? kitLook(kit.def) : {}) };
+        return { kit, url, dress };
+    });
 
     return (
         <div className={editor.panel}>
@@ -61,6 +69,28 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', kits = [], 
 
             {tab === 'table' ? (
                 <>
+                    {kitTables.length ? (
+                        <section className={editor.section}>
+                            <h3 className={editor.sectionTitle}>From your styles</h3>
+                            <div className={styles.kitBacks}>
+                                {kitTables.map(({ kit, url, dress }) => {
+                                    const on = look.backImage === url && (!dress.felt || look.felt === dress.felt);
+                                    return (
+                                        <button key={kit.id} type="button" className={styles.kitBack} aria-pressed={on} onClick={() => setLook(dress)}>
+                                            {/* A small table in the kit's colours: what picking it does to this one. */}
+                                            <span className={styles.kitRoom} style={{ background: dress.bg ?? look.bg }}>
+                                                <span className={styles.kitTable} style={{ background: dress.felt ?? look.felt, borderColor: dress.rail ?? look.rail }}>
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img src={url} alt="" />
+                                                </span>
+                                            </span>
+                                            <span>{kit.name}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    ) : null}
                     <Swatches title="Felt" value={look.felt} options={FELTS.map(([n, c]) => [n, c])} onPick={(c) => { const f = FELTS.find((x) => x[1] === c); setLook({ felt: c, feltEdge: f ? f[2] : tone(c, 0.55), feltImage: undefined }); }} />
                     <DrawRow what="felt" placeholder="Deep red silk with a faint gold dragon" current={look.feltImage} demo={demo} onDrawn={(url) => setLook({ feltImage: url })} onClear={() => setLook({ feltImage: undefined })} />
                     <Swatches title="Rail" value={look.rail} options={RAILS} onPick={(c) => setLook({ rail: c })} />
@@ -106,20 +136,6 @@ export function ReplayLookPanel({ replay, tab: initialTab = 'table', kits = [], 
                     </section>
                     <Swatches title="Card backs" value={look.cardBack} options={BACKS} onPick={(c) => setLook({ cardBack: c, backImage: undefined })} />
                     <DrawRow what="cardback" placeholder="My dog in a poker visor, holo foil" current={look.backImage} demo={demo} onDrawn={(url) => setLook({ backImage: url })} onClear={() => setLook({ backImage: undefined })} />
-                    {kits.some((k) => k.status === 'ready' && k.pieces.cardBack) ? (
-                        <section className={editor.section}>
-                            <h3 className={editor.sectionTitle}>From your styles</h3>
-                            <div className={styles.kitBacks}>
-                                {kits.filter((k) => k.status === 'ready' && k.pieces.cardBack).map((k) => (
-                                    <button key={k.id} type="button" className={styles.kitBack} aria-pressed={look.backImage === k.pieces.cardBack} onClick={() => setLook({ backImage: k.pieces.cardBack })}>
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img src={k.pieces.cardBack} alt="" />
-                                        <span>{k.name}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </section>
-                    ) : null}
                 </>
             ) : null}
 

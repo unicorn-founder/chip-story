@@ -289,6 +289,8 @@ export const en = {
             unmute: 'Unmute',
             /** A voice layer's subtitles: on or off, or heard for the first time. */
             subtitles: 'Subtitles',
+            /** A replay's voice-over: each street it names heard as that street's cards land. */
+            lineUp: 'Line up',
         },
         previewUi: (platform: string | null) => `Preview platform UI: ${platform ?? 'off'}`,
         appUi: 'App UI',
@@ -311,6 +313,9 @@ export const en = {
         unknownA11y: 'Unknown hand, tap to pick',
         overlayHint: 'Adds a runout overlay from the playhead to the end. Add more, or Split one, to show it more than once.',
         soundEffects: 'Sound effects',
+        /** The Audio panel: each sound's own slider, folded under the one for all; a replay's effects. */
+        eachSound: 'Each sound',
+        changeSounds: 'Change sounds',
         soundsOf: (shown: number, total: number) => `${shown} of ${total} sounds`,
         soundFx: 'Sound FX',
         recordVoice: 'Record',

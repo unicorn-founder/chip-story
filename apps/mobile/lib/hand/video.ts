@@ -206,6 +206,11 @@ export interface CompositeExtras {
     /** The clip's own sound, 0..1. */
     soundVolume: number;
     /**
+     * Seconds the clip's last frame is held before `duration`: a table replay's
+     * video runs as long as the hand, the reel on while its voice-over finishes.
+     */
+    clipPad?: number;
+    /**
      * An end card after the clip, `hold` seconds over the last frame (blurred if
      * `blur`): 1080×1920 PNGs, each shown from `from` to `to` seconds into the
      * card — one where nothing moves, one per captured frame where something does
@@ -281,7 +286,9 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
         ...(subtitles ? ['-f', 'concat', '-safe', '0', '-i', toPath(subtitles)] : []),
     ];
     // The end card's hold: the last frame cloned for `hold` seconds and blurred from the clip's end.
-    const hold = outro ? `tpad=stop_mode=clone:stop_duration=${outro.hold.toFixed(3)},` : '';
+    // And before it, the clip's last frame held up to `duration` (a replay's voice running on).
+    const held = Math.max(0, extras.clipPad ?? 0) + (outro?.hold ?? 0);
+    const hold = held > 0 ? `tpad=stop_mode=clone:stop_duration=${held.toFixed(3)},` : '';
     // gblur, not boxblur: ffmpeg-kit "min" is the LGPL build, which has no boxblur.
     const blur = outro?.blur ? `,gblur=sigma=28:enable='gte(t,${duration.toFixed(3)})'` : '';
     const chain = [`[0:v]${hold}scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1${blur}[v0]`];

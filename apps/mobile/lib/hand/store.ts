@@ -403,6 +403,14 @@ export interface HandDraft {
      * The clip is then virtual (no file, the replay's length).
      */
     replay?: ReplayDoc;
+    /**
+     * The reel's sound effects all together (lib/hand/sound-levels): 1 as made,
+     * up to 1.5, 0 silent. A replay keeps its own in `replay.volume`, which the
+     * web reads too.
+     */
+    fxVolume?: number;
+    /** Auto sounds made louder or quieter one by one, by id (they're laid out again often; this stays). */
+    soundGains?: Record<string, number>;
 }
 
 // Every hand reel is a draft, kept until it's deleted: in memory, on the global

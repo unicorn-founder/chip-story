@@ -62,20 +62,40 @@ export function isTold(x: unknown): x is ToldHand {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const toHex = (c: number[]) => `#${c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
+const blend = (a: string, b: string, t: number) => { const x = rgb(a), y = rgb(b); return toHex(x.map((v, i) => v + (y[i] - v) * t)); };
+const light = (hex: string) => { const [r, g, b] = rgb(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+const vivid = (hex: string) => { const c = rgb(hex); const hi = Math.max(...c); return hi === 0 ? 0 : (hi - Math.min(...c)) / hi; };
+
 /**
  * A style kit as a table's look: its card back on the cards, and its palette
- * (five colours, lightest to darkest; backend lib/kits/prompts.ts) on the
- * felt, the room and the hero's accent. A table has no plates or board to
- * swap, so this is what "put the kit on the reel" means for a replay. Only
- * what the kit has: a colour that isn't #rrggbb, or a missing card back,
- * keeps the table's own.
+ * on the felt, the rail, the room, the card backs' colour and the accent. A
+ * table has no plates or board to swap, so this is what "put the kit on the
+ * reel" means for a replay. A kit's palette isn't in any order (Chipmon's goes
+ * teal, yellow, purple, lime, navy), so the colours are picked by what they
+ * are: the darkest is the room and, darker still, the rail; the most vivid of
+ * the deeper ones the felt (with a darker edge, and white or dark text on it,
+ * whichever reads); the most vivid of the rest the accent and the card backs.
+ * Only what the kit has: fewer than three #rrggbb colours, or a missing card
+ * back, keeps the table's own.
  */
 export function kitLook(kit: KitDef): Partial<ReplayLook> {
-    const p = kit.palette.filter((c) => HEX.test(c));
+    const p = [...new Set(kit.palette.filter((c) => HEX.test(c)).map((c) => c.toLowerCase()))];
     const out: Partial<ReplayLook> = {};
     if (kit.pieces.cardBack?.url) out.backImage = kit.pieces.cardBack.url;
-    if (p.length >= 5) {
-        Object.assign(out, { felt: p[2], feltEdge: p[3], bg: p[4], bgEdge: p[3], accent: p[1], feltText: p[0], feltImage: undefined, roomImage: undefined });
+    if (p.length >= 3) {
+        const room = [...p].sort((a, b) => light(a) - light(b))[0];
+        const rest = p.filter((c) => c !== room).sort((a, b) => vivid(b) - vivid(a));
+        const deep = rest.filter((c) => light(c) < 0.65);
+        const feltBase = deep[0] ?? blend(rest[0], '#000000', 0.35);
+        const accent = rest.find((c) => c !== feltBase) ?? rest[0];
+        const felt = blend(feltBase, '#000000', 0.12);
+        Object.assign(out, {
+            felt, feltEdge: blend(feltBase, '#000000', 0.5), bg: room, bgEdge: blend(room, feltBase, 0.25), accent,
+            rail: blend(room, '#000000', 0.55), cardBack: accent,
+            feltText: light(felt) > 0.6 ? '#14161A' : '#FFFFFF', feltImage: undefined, roomImage: undefined,
+        });
     }
     return out;
 }

@@ -129,6 +129,8 @@ export interface ReplayDoc {
     names?: Record<string, string>;
     /** Each moment's sound: another effect (or none, fx null) and its volume, over the defaults in CUE_KINDS. */
     sounds?: Partial<Record<CueKind, { fx: string | null; volume: number }>>;
+    /** All the table's sounds louder or quieter together, over each moment's own (1 as made; 0 silent). */
+    volume?: number;
 }
 
 /** A seat's name on its plate: the player's own name for it, else the told one. */
@@ -1297,7 +1299,7 @@ export function replaySounds(doc: ReplayDoc): ReelLayer[] {
         if (!fx) return [];
         const until = Math.min(tl.duration, c.t + fx.length);
         if (until <= c.t) return [];
-        const volume = Math.round(c.volume * (own ? own.volume : 1) * 100) / 100;
+        const volume = Math.round(c.volume * (own ? own.volume : 1) * (doc.volume ?? 1) * 100) / 100;
         if (volume <= 0) return [];
         return [{
             id: `replay-${i}`, kind: 'audio' as const, from: Math.round(c.t * 100) / 100, until: Math.round(until * 100) / 100,

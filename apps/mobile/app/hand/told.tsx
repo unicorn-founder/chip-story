@@ -50,6 +50,8 @@ function Told() {
     const copy = tr.replay.check;
     const [sheet, setSheet] = useState<FieldsSheet | null>(null);
     const [busy, setBusy] = useState(false);
+    // What had to be assumed, folded away until asked for: the hand itself comes first.
+    const [showAssumed, setShowAssumed] = useState(false);
 
     const played = useMemo((): { hand: ReplayHand | null; failed: boolean } => {
         if (!pending) return { hand: null, failed: false };
@@ -174,11 +176,13 @@ function Told() {
 
                 {h.assumed.length ? (
                     <View style={s.assumed}>
-                        <View style={s.assumedHead}>
+                        <Pressable onPress={() => setShowAssumed((x) => !x)} style={s.assumedHead} hitSlop={8}
+                            accessibilityRole="button" accessibilityState={{ expanded: showAssumed }}>
                             <Icon name="info" size={18} color={c.amber} />
-                            <Text style={t.labelL}>{copy.notTold(h.assumed.length)}</Text>
-                        </View>
-                        {h.assumed.map((a, i) => (
+                            <Text style={[t.labelL, { flex: 1 }]}>{copy.notTold(h.assumed.length)}</Text>
+                            <Icon name={showAssumed ? 'chevron-up' : 'chevron-down'} size={18} color={c.textSecondary} />
+                        </Pressable>
+                        {showAssumed && h.assumed.map((a, i) => (
                             <View key={`${a.key}-${i}`} style={s.row}>
                                 <View style={{ flex: 1, gap: 2 }}>
                                     <Text style={[t.labelS, { color: c.textTertiary }]}>{(copy.labels[a.key] ?? a.label).toUpperCase()}</Text>

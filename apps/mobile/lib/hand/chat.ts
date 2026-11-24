@@ -31,6 +31,7 @@ import { allKits, kitById } from '@/lib/hand/kits';
 import { PRESETS, myStyles, preferredStyle } from '@/lib/hand/style';
 import { endsOnCard, getCreator } from '@/lib/hand/creator';
 import { endCardNow, type EndCardChange } from '@/lib/hand/end-card-chat';
+import { withKit, withStyle } from '@/lib/replay/draft';
 
 const CHAT_PATH = '/api/hand/chat';
 
@@ -318,13 +319,18 @@ export function applyOps(d: HandDraft, ops: ChatOp[]): { next: HandDraft; proble
             case 'look': {
                 if (o.styleId !== undefined) {
                     const style = stylesForChat().find((st) => st.id === o.styleId);
-                    if (style) x = { ...x, style };
+                    // On a table replay the style dresses the table too, not just the texts.
+                    if (style) x = x.replay ? withStyle({ ...x, style }, style) : { ...x, style };
                     else problems.push(`There is no style ${o.styleId}.`);
                 }
                 if (o.kitId !== undefined) {
                     const kitId = o.kitId === 'none' ? null : o.kitId;
                     if (kitId && !kitById(kitId)) problems.push(`There is no kit ${o.kitId}.`);
-                    else if (kitId !== (x.kitId ?? null)) { x = { ...x, kitId }; relayout = true; }
+                    // A replay has no plates or board to lay out again: the kit dresses its table.
+                    else if (kitId !== (x.kitId ?? null)) {
+                        if (x.replay) x = withKit(x, kitById(kitId));
+                        else { x = { ...x, kitId }; relayout = true; }
+                    }
                 }
                 const unit = (v: number) => Math.max(0, Math.min(1, v));
                 if (o.density !== undefined) x = { ...x, density: unit(o.density) };

@@ -82,19 +82,20 @@ import { RecordPanel } from '@/components/hand/record-panel';
 import { VoiceSheet } from '@/components/hand/voice-sheet';
 import { ReplayTable } from '@/components/replay/replay-table';
 import { LookSheet, NamesSheet, SoundsSheet } from '@/components/replay/edit-sheets';
-import { isTableSound, withReplay } from '@/lib/replay/draft';
+import { isTableSound, lineUpVoices, withKit, withReplay, withStyle } from '@/lib/replay/draft';
 import { replayStory } from '@/lib/replay/voice';
 import { setPendingHand } from '@/lib/replay/pending';
 import { REPLAY_ROUTES } from '@/lib/replay/routes';
 import { tableVideo } from '@/lib/replay/api';
-import type { ReplayDoc } from '@/lib/replay/web/replay';
+import { replayLength, type ReplayDoc } from '@/lib/replay/web/replay';
 import { captionBox } from '@/components/hand/reel-overlay';
 import { captionCuts, captionsAt, type CaptionShot } from '@/lib/hand/captions';
 import { storyOf, subtitlesFor, type VoiceOver } from '@/lib/hand/voice';
 import { ensureSfx, keepSoundEffect, type SoundChoice } from '@/lib/hand/sfx';
 import { endCardFrames, normalizeDesign } from '@/lib/hand/end-card-design';
 import { endCardSoundFile, useEndCardSounds } from '@/lib/hand/end-card-music';
-import { SOUND_STOPS, presentSounds, roleOf, sameSounds, soundsLabel, soundsOf } from '@/lib/hand/autosound';
+import { presentSounds, roleOf, sameSounds, soundsOf } from '@/lib/hand/autosound';
+import { MAX_LEVEL, fxLevel, heard, soundRows, withFxLevel, withRowLevel, type SoundRow } from '@/lib/hand/sound-levels';
 import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { GifSheet } from '@/components/editor/sheets';
 import { TextComposer } from '@/components/editor/text-composer';
@@ -239,6 +240,12 @@ function spanned(l: ReelLayer, from: number, to: number, edge: SpanEdge, dur: nu
     return { ...l, from: f, to: f + len };
 }
 
+/** A kit on the draft: a replay's table dressed with it, a filmed hand laid out again with its pieces. */
+function kitOn(x: HandDraft, kid: string | null): HandDraft {
+    if (x.replay) return withKit(x, kitById(kid));
+    return withAutoEdit({ ...x, kitId: kid }, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(kid) });
+}
+
 function HandEditor() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
@@ -361,25 +368,36 @@ function HandEditor() {
     }, [playing, player, canPlay, duration]);
     // A replay's table is drawn for any moment: its playhead runs smoothly.
     const frameRate = d?.replay ? 30 : d?.frames?.fps ?? 6;
+    // Both clocks below follow the wall clock, not their ticks: on a busy phone the ticks
+    // come late, and a playhead counting them falls behind the sounds, which are then
+    // seeked back again and again (a stutter). A jump made elsewhere (a seek) is taken up.
     useEffect(() => {
         if (canPlay || !playing) return;
-        const timer = setInterval(() => setTime((x) => {
-            if (x >= duration) return x;
-            const next = Math.min(duration, x + 1 / frameRate);
+        let base = timeRef.current, at = performance.now(), last = base;
+        const timer = setInterval(() => {
+            const now = timeRef.current;
+            if (now >= duration) return;
+            if (Math.abs(now - last) > 0.3) { base = now; at = performance.now(); }
+            const next = Math.min(duration, base + (performance.now() - at) / 1000);
+            last = next;
+            setTime(next);
             if (next >= duration && !hold) setPlaying(false);
-            return next;
-        }), 1000 / frameRate);
+        }, 1000 / frameRate);
         return () => clearInterval(timer);
     }, [canPlay, playing, frameRate, duration, hold]);
     // The end card: once the clip has played out, the playhead runs on through the hold.
     useEffect(() => {
         if (!playing || !hold) return;
-        const timer = setInterval(() => setTime((x) => {
-            if (x < duration - 0.05) return x;
-            const next = Math.min(total, Math.max(x, duration) + 1 / 30);
+        let base = -1, at = 0, last = -1;
+        const timer = setInterval(() => {
+            const now = timeRef.current;
+            if (now < duration - 0.05) return;
+            if (base < 0 || Math.abs(now - last) > 0.3) { base = Math.max(now, duration); at = performance.now(); }
+            const next = Math.min(total, base + (performance.now() - at) / 1000);
+            last = next;
+            setTime(next);
             if (next >= total) setPlaying(false);
-            return next;
-        }), 1000 / 30);
+        }, 1000 / 30);
         return () => clearInterval(timer);
     }, [playing, hold, duration, total]);
     // A voice-over being recorded: where it started. The clip and the other sounds play muted meanwhile.
@@ -392,7 +410,9 @@ function HandEditor() {
     const soundLayers = presentSounds((d?.layers ?? []).filter((l): l is AudioLayer => l.kind === 'audio'), soundsLevel);
     // The end card's music and sounds, after the clip.
     const endSounds = useEndCardSounds(hold > 0 ? endDesign : null, d?.clip.duration ?? 0);
-    useLayerSounds([...soundLayers, ...endSounds], time, playing, !!voice);
+    // At the levels the Audio panel set (lib/hand/sound-levels), as the export mixes them.
+    const heardLayers = d ? soundLayers.map((l) => ({ ...l, volume: heard(d, l, true) })) : [];
+    useLayerSounds([...heardLayers, ...endSounds], time, playing, !!voice);
     // Auto sounds play shared copies of the bundled effects: made once, here.
     useEffect(() => { void ensureSfx().catch(() => {}); }, []);
     useEffect(() => {
@@ -489,7 +509,7 @@ function HandEditor() {
         past.current = [...past.current.slice(-(HISTORY - 1)), cur];
         future.current = [];
         setTick((n) => n + 1);
-        updateHandDraft((x) => withAutoEdit({ ...x, kitId: pendingKit }, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(pendingKit) }), cur.id);
+        updateHandDraft((x) => kitOn(x, pendingKit), cur.id);
     }, [pendingKit, pendingStatus]);
 
     if (!d) {
@@ -854,6 +874,8 @@ function HandEditor() {
             id: sid, kind: 'audio', uri, name: tr.hand.ownVoice.layerName(n + 1), offset: 0, length, volume: 1, from, to: Math.min(end, from + length),
             role: 'voice', words: v.words, captions: true,
         });
+        // On a replay, each street the voice names is heard as its cards land (part of the same step).
+        if (draft.replay) updateHandDraft((x) => lineUpVoices(x), draft.id);
         seek(from);
     }
 
@@ -1053,7 +1075,7 @@ function HandEditor() {
             // Auto sounds may run on into the end card (its whoosh); what the user added stops with the clip.
             if (ls.some((l) => l.kind === 'audio' && l.auto)) await Promise.all([ensureSfx(), ensureKitSounds(kitById(cur.kitId))]);
             const sounds: SoundMix[] = ls.flatMap((l) => (l.kind === 'audio'
-                ? [{ uri: l.uri, at: l.from, offset: l.offset, length: (l.auto ? l.to : Math.min(l.to, dur)) - l.from, volume: l.volume, role: roleOf(l) }]
+                ? [{ uri: l.uri, at: l.from, offset: l.offset, length: (l.auto ? l.to : Math.min(l.to, dur)) - l.from, volume: heard(cur, l), role: roleOf(l) }]
                 : []));
             // The end card's music and sounds after the clip. As effects, so the bed's fade under
             // the end card (lib/hand/mix) doesn't silence them; the music fades out on its own.
@@ -1071,6 +1093,8 @@ function HandEditor() {
             stopped();
             const out = await compositeAndSave(clipUri, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1, captions: subtitles,
+                // A replay's table video stops with the hand; the reel may run on while its voice finishes.
+                ...(cur.replay ? { clipPad: Math.max(0, dur - replayLength(cur.replay)) } : {}),
                 outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
             }, dir,
                 (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
@@ -1159,7 +1183,7 @@ function HandEditor() {
         // The auto sounds' row: the Sounds slider, in Audio.
         if (key === 'sfx') { openPanel('audio'); return; }
         // A replay's table sounds: its Sounds sheet, each moment's sound.
-        if (key === 'table-sounds') { setPlaying(false); setReplaySheet('sounds'); return; }
+        if (key === 'table-sounds') { setPlaying(false); openPanel('audio'); return; }
         // With Style open, tapping an element keeps the panel and shows that element's tab.
         if (panel === 'style' && (l?.kind === 'text' || l?.kind === 'runout' || key === 'stamp')) {
             setSelected(key);
@@ -1274,7 +1298,9 @@ function HandEditor() {
                 : !l.auto && roleOf(l) !== 'fx'
                     ? [{ key: 'add-subtitles', label: hearing === l.id ? tr.hand.ownVoice.listening : names.subtitles, icon: 'type', disabled: !!hearing }]
                     : [];
-            return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...subs, ...spanTools, del];
+            // A replay's voice-over: cut where it names each street, each piece where that street's cards land.
+            const lineUp: ToolItem[] = draft.replay && roleOf(l) === 'voice' && l.words?.length ? [{ key: 'line-up', label: names.lineUp, icon: 'wand' }] : [];
+            return [{ key: 'volume', label: names.volume, icon: 'volume' }, ...lineUp, ...subs, ...spanTools, del];
         }
         const fade: ToolItem = { key: 'fade', label: names.fade, icon: 'fade', active: hasFade(l) };
         if (l.kind === 'text') return [{ key: 'edit-text', label: tr.common.edit, icon: 'pencil' }, { key: 'style-text', label: names.style, icon: 'palette' }, fade, ...spanTools, fwd, reset, del];
@@ -1298,6 +1324,8 @@ function HandEditor() {
             router.push(REPLAY_ROUTES.check);
             return;
         }
+        // A replay's sounds are set where every reel's are: the Audio panel (its effects, from there, in the sheet).
+        if (key === 'r-sounds') { setPlaying(false); setPanel('audio'); return; }
         if (key.startsWith('r-')) { setPlaying(false); setReplaySheet(key.slice(2) as ReplaySheetKey); return; }
         if (key === 'action') return openHandSheet();
         if (key === 'auto') return autoLayout();
@@ -1321,6 +1349,7 @@ function HandEditor() {
         if (key === 'reset' && sel && isVisual(sel)) return resetPlace(sel);
         if (key === 'reset' && sel?.kind === 'audio') return patchLayer(sel.id, { captionAt: undefined } as Partial<AudioLayer>);
         if (key === 'subtitles' && sel?.kind === 'audio') return patchLayer(sel.id, { captions: sel.captions === false } as Partial<AudioLayer>);
+        if (key === 'line-up') { void Haptics.selectionAsync(); edit((x) => lineUpVoices(x)); return; }
         if (key === 'add-subtitles' && sel?.kind === 'audio') {
             const l = sel;
             Alert.alert(tr.hand.ownVoice.addSubtitlesTitle, tr.hand.ownVoice.addSubtitlesBody, [
@@ -1354,10 +1383,13 @@ function HandEditor() {
             const tl = ls.find((l): l is TextLayer => l.id === textId && l.kind === 'text');
             const eff = tl?.look ? { ...base, hook: tl.look } : base;
             const next = fn(eff);
+            // On a replay a new style, or new overlay, stamp or hook-box colours (the card backs), dress the table as well as the texts.
+            const recolour = next.id !== eff.id || next.overlay !== base.overlay || next.stamp !== base.stamp || (!tl && next.hook.bg !== base.hook.bg);
+            const dress = (y: HandDraft) => (y.replay && recolour ? withStyle(y, next) : y);
             if (next.id !== eff.id) {
-                return { ...x, style: next, layers: ls.map((l) => (l.kind === 'text' && l.look ? { ...l, look: undefined } : l)) };
+                return dress({ ...x, style: next, layers: ls.map((l) => (l.kind === 'text' && l.look ? { ...l, look: undefined } : l)) });
             }
-            if (!tl) return { ...x, style: next };
+            if (!tl) return dress({ ...x, style: next });
             return {
                 ...x,
                 style: { ...next, hook: base.hook },
@@ -1601,7 +1633,7 @@ function HandEditor() {
                                 textScope={selText ? 'one' : 'all'}
                                 onEquityAnim={showEquityAnim}
                                 kitId={draft.kitId ?? null}
-                                onKit={(kid) => edit((x) => withAutoEdit({ ...x, kitId: kid }, buildStates(x), { style: styleOf(x), creator: getCreator(), kit: kitById(kid) }))}
+                                onKit={(kid) => edit((x) => kitOn(x, kid))}
                                 density={density}
                                 onDensity={(v) => updateHandDraft((x) => ({ ...x, density: v }), draft.id)}
                                 pieces={{ total: layers.filter((l) => l.priority !== undefined).length, shown: presentLayers(layers.filter((l) => l.priority !== undefined), density).length }}
@@ -1651,9 +1683,11 @@ function HandEditor() {
                                 onSfx={() => setPanel('sfx')}
                                 onRecord={() => { setPlaying(false); setPanel('record'); }}
                                 onOwnVoice={() => { setPlaying(false); setVoiceOpen(true); }}
-                                sounds={soundsLevel}
-                                soundCount={{ shown: autoFx.length, total: layers.filter((l) => l.kind === 'audio' && l.auto).length }}
-                                onSounds={(v) => updateHandDraft((x) => ({ ...x, sounds: v }), draft.id)}
+                                fx={fxLevel(draft)}
+                                rows={soundRows(draft, soundLayers)}
+                                onFx={(v) => updateHandDraft((x) => withFxLevel(x, v), draft.id)}
+                                onRow={(row, v) => updateHandDraft((x) => withRowLevel(x, row, v), draft.id)}
+                                onChangeSounds={draft.replay ? () => { setPlaying(false); setReplaySheet('sounds'); } : undefined}
                                 fade={sel && isVisual(sel) ? { fadeIn: sel.fadeIn ?? 0, fadeOut: sel.fadeOut ?? 0, max: Math.max(0.1, Math.min(MAX_FADE, (Math.min(sel.to, end) - sel.from) / 2)) } : null}
                                 onFade={(which, v, live) => { if (sel) patchLayer(sel.id, { [which]: v > 0 ? v : undefined } as Partial<ReelLayer>, live); }}
                             />
@@ -1759,7 +1793,10 @@ function HandEditor() {
                 onApply={(ops) => edit((x) => {
                     // A kit change or "start the edit over" lays the reel out again, as the Style panel's kit picker does.
                     const { next, relayout } = applyOps(x, ops);
-                    return relayout ? withAutoEdit(next, buildStates(next), { style: styleOf(next), creator: getCreator(), kit: kitById(next.kitId) }) : next;
+                    if (!relayout) return next;
+                    // On a replay the kit dresses the table (there's no filmed hand to lay out again).
+                    if (next.replay) return next.kitId !== x.kitId ? withKit(next, kitById(next.kitId)) : next;
+                    return withAutoEdit(next, buildStates(next), { style: styleOf(next), creator: getCreator(), kit: kitById(next.kitId) });
                 })}
                 onRestore={(before) => edit(() => before)}
                 onKitStarted={setPendingKit}
@@ -1865,7 +1902,7 @@ function HandEditor() {
 /** Cards, Text, Overlay, Stamp, Audio and Volume as CapCut-style drawers in the bottom area. */
 function HandPanel({
     panel, onDone, draft, reading, unsure, slotView, onUnknown, onRunout,
-    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, onSfx, onRecord, onOwnVoice, sounds, soundCount, onSounds, fade, onFade,
+    onStamp, soundVolume, volume, volumeLabel, onVolume, onSlide, onAddSound, onSfx, onRecord, onOwnVoice, fx, rows, onFx, onRow, onChangeSounds, fade, onFade,
 }: {
     panel: PanelKey; onDone: () => void;
     draft: HandDraft; reading: boolean; unsure: number;
@@ -1879,14 +1916,19 @@ function HandPanel({
     onRecord: () => void;
     /** Voice-overs in the creator's own voice (components/hand/voice-sheet). */
     onOwnVoice: () => void;
-    /** The reel's Sounds level, 0..1 (lib/hand/autosound), live while the slider moves (onSlide brackets it). */
-    sounds: number; soundCount: { shown: number; total: number }; onSounds: (v: number) => void;
+    /**
+     * The sound effects all together and each sound on its own (lib/hand/sound-levels),
+     * live while a slider moves (onSlide brackets it). On a replay, its effects are changed in a sheet.
+     */
+    fx: number; rows: SoundRow[]; onFx: (v: number) => void; onRow: (row: SoundRow, v: number) => void; onChangeSounds?: () => void;
     /** The selected element's fades in seconds, and the most its span allows; null without one. */
     fade: { fadeIn: number; fadeOut: number; max: number } | null;
     onFade: (which: 'fadeIn' | 'fadeOut', seconds: number, live: boolean) => void;
 }) {
     const { c } = useTheme();
     const tab = tr.hand.editor.panel[panel];
+    // The Audio panel's list of each sound, folded away until asked for.
+    const [each, setEach] = useState(false);
 
     return (
         <Panel tabs={[{ key: panel, label: tab }]} tab={panel} onTab={() => {}} onDone={onDone}>
@@ -1939,37 +1981,48 @@ function HandPanel({
             ) : null}
 
             {panel === 'audio' ? (
-                <View style={{ gap: 6 }}>
-                    {soundCount.total ? (
+                <ScrollView contentContainerStyle={{ gap: 6 }} showsVerticalScrollIndicator={false}>
+                    {rows.length ? (
                         <View style={{ paddingTop: 12 }}>
                             <View style={styles.soundsHead}>
                                 <Text style={[styles.cardLabel, { color: c.textSecondary }]}>{tr.hand.editor.soundEffects}</Text>
-                                <Text style={[styles.count, { color: c.textTertiary }]}>{tr.hand.editor.soundsOf(soundCount.shown, soundCount.total)}</Text>
+                                {onChangeSounds ? (
+                                    <Pressable onPress={onChangeSounds} hitSlop={8} accessibilityRole="button">
+                                        <Text style={[styles.changeLink, { color: c.accentInk }]}>{tr.hand.editor.changeSounds}</Text>
+                                    </Pressable>
+                                ) : null}
                             </View>
-                            <Slider value={sounds} min={0} max={1} step={0.05} format={pct} onChange={onSounds} onSlide={onSlide} />
-                            <View style={styles.stops}>
-                                {SOUND_STOPS.map((st) => {
-                                    const on = soundsLabel(sounds) === st.label;
-                                    return (
-                                        <Pressable key={st.label} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }}
-                                            onPress={() => { void Haptics.selectionAsync(); onSlide(true); onSounds(st.value); onSlide(false); }}>
-                                            <Text style={[styles.stop, { color: on ? c.accentInk : c.textTertiary }, on && styles.stopOn]}>{st.label}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
+                            {/* All the sound effects together: 100 % as made. */}
+                            <Slider value={fx} min={0} max={MAX_LEVEL} step={0.05} mark={1} format={pct} onChange={onFx} onSlide={onSlide} />
+                            <Pressable onPress={() => { void Haptics.selectionAsync(); setEach((x) => !x); }} style={styles.eachHead} accessibilityRole="button" accessibilityState={{ expanded: each }}>
+                                <Text style={[styles.cardLabel, { color: c.textSecondary, flex: 1 }]}>{tr.hand.editor.eachSound}</Text>
+                                <Icon name={each ? 'chevron-up' : 'chevron-down'} size={16} color={c.textTertiary} />
+                            </Pressable>
+                            {each ? rows.map((row) => (
+                                <View key={row.key} style={styles.eachRow}>
+                                    <Text style={[styles.eachName, { color: c.text }]} numberOfLines={1}>
+                                        {row.kind === 'cue' ? tr.replay.sounds.kinds[row.cue] : row.name}
+                                    </Text>
+                                    <View style={{ flex: 1 }}>
+                                        <Slider value={row.value} min={0} max={MAX_LEVEL} step={0.05} mark={1} format={pct} onChange={(v) => onRow(row, v)} onSlide={onSlide} />
+                                    </View>
+                                </View>
+                            )) : null}
                         </View>
                     ) : null}
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.roundRow, soundCount.total ? { paddingTop: 4 } : null]}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.roundRow, rows.length ? { paddingTop: 4 } : null]}>
                         <RoundTool icon="zap" label={tr.hand.editor.soundFx} on={false} onPress={onSfx} />
                         <RoundTool icon="mic" label={tr.hand.editor.recordVoice} on={false} onPress={onRecord} />
                         <RoundTool icon="sparkles" label={tr.hand.ownVoice.entry} on={false} onPress={onOwnVoice} />
                         <RoundTool icon="film" label={tr.hand.editor.fromVideo} on={false} onPress={onAddSound} />
-                        <RoundTool icon="volume" label={soundVolume === 0 ? tr.hand.editor.unmuteClip : tr.hand.editor.muteClip} on={soundVolume === 0}
-                            onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
+                        {/* A replay has no clip of its own to hear. */}
+                        {draft.replay ? null : (
+                            <RoundTool icon="volume" label={soundVolume === 0 ? tr.hand.editor.unmuteClip : tr.hand.editor.muteClip} on={soundVolume === 0}
+                                onPress={() => onVolume(soundVolume === 0 ? 1 : 0, false)} />
+                        )}
                     </ScrollView>
-                    {soundCount.total ? null : <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.audioHint}</Text>}
-                </View>
+                    {rows.length ? null : <Text style={[styles.hint, { color: c.textSecondary }]}>{tr.hand.editor.audioHint}</Text>}
+                </ScrollView>
             ) : null}
 
             {panel === 'volume' ? (
@@ -2049,10 +2102,10 @@ const styles = StyleSheet.create({
     cardGroups: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 12 },
     cardLabel: { fontFamily: font.sansMedium, fontSize: 12 },
     soundsHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-    count: { fontFamily: font.monoMedium, fontSize: 11 },
-    stops: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -8, paddingRight: 60 },
-    stop: { fontFamily: font.sansMedium, fontSize: 12 },
-    stopOn: { fontFamily: font.sansSemiBold },
+    eachHead: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, marginTop: 4 },
+    changeLink: { fontFamily: font.sansSemiBold, fontSize: 13 },
+    eachRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    eachName: { width: 96, fontFamily: font.sansMedium, fontSize: 13 },
     roundRow: { flexDirection: 'row', gap: 4, paddingTop: 18, paddingRight: 8 },
     busy: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
     busyCard: { alignSelf: 'stretch', gap: 12, padding: 20, borderRadius: radius.lg },
