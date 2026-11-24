@@ -16,7 +16,7 @@ Last updated 2026-11-03. **Read this first in a new session**, then the root
 | Supabase | **Chip Story App** `tjadjjtogvjmjmaltyqd` (migrations `supabase/app/migrations`) and **Chip Story API Portal** `bapjasproxdorykaqxjq` (migrations `supabase/portal/migrations`). |
 | Docs | `docs/pipeline.md`, `docs/value-errors.md`, `docs/eval.md`, `docs/api-portal.md` (code paths in them are relative to `apps/backend/`). |
 | Tools | `tools/roboflow` (training-set uploads), `tools/generate-apple-oauth-key.rb`. |
-| Marketing | `marketing/app-store` — the current Poker Creator listing screenshots (`screenshots-2026-11-23`, 6.9" and 6.5", with how they were made), the older Chips Story set and on-device onboarding shots from 2026-10-25, with the scripts that made them. |
+| Marketing | `marketing/app-store` — the current Poker Creator listing screenshots (`screenshots-2026-11-23`, 6.9", 6.5" and 6.3", with how they were made), the iOS 27 header and search result assets (`creative-assets-2026-11-24`), the older Chips Story set and on-device onboarding shots from 2026-10-25, with the scripts that made them. |
 
 ## How to run
 
