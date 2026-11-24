@@ -1,0 +1,18 @@
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewModule.mm b/node_modules/react-native-webview/apple/RNCWebViewModule.mm
+index 547b95f..9e0e7e5 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewModule.mm
++++ b/node_modules/react-native-webview/apple/RNCWebViewModule.mm
+@@ -18,7 +18,12 @@ @implementation RNCWebViewModule
+ 
+ RCT_EXPORT_METHOD(shouldStartLoadWithLockIdentifier:(BOOL)shouldStart lockIdentifier:(double)lockIdentifier)
+ {
+-    [[RNCWebViewDecisionManager getInstance] setResult:shouldStart forLockIdentifier:(int)lockIdentifier];
++    // Chips Story: the decision manager's handlers are stored on the main thread (WebKit asks there)
++    // in a plain NSMutableDictionary; answering from this module's queue raced with that and aborted
++    // the app as web views came and went. Its dictionary is now only touched on the main thread.
++    dispatch_async(dispatch_get_main_queue(), ^{
++        [[RNCWebViewDecisionManager getInstance] setResult:shouldStart forLockIdentifier:(int)lockIdentifier];
++    });
+ }
+ 
+ #ifdef RCT_NEW_ARCH_ENABLED

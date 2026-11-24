@@ -53,8 +53,9 @@ export function TimelineStrip({ duration, t, frames, markers, onScrub, onMove, o
     const responder = useRef(PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
-        // A second finger is a pinch: the zoom takes over.
-        onPanResponderTerminationRequest: (e) => e.nativeEvent.touches.length > 1,
+        // A second finger is a pinch: the zoom takes over. The request can come with no touches at all
+        // (another responder asking), which a release build turned into a crash.
+        onPanResponderTerminationRequest: (e) => (e.nativeEvent.touches?.length ?? 0) > 1,
         onPanResponderGrant: (e) => {
             const { width: w, duration: d, markers: ms, onScrub: scrub, onDragging: dragging } = latest.current;
             const x = e.nativeEvent.locationX;

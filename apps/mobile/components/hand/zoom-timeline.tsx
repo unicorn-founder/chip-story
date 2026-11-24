@@ -111,7 +111,7 @@ export function ZoomTimeline({ duration, t, zoom, onZoom, locked, scrollX, strip
     const live = useRef({ zoom, view, inner, duration, top, zoomAbout, scrollX });
     live.current = { zoom, view, inner, duration, top, zoomAbout, scrollX };
     const pinch = useRef<{ d0: number; z0: number; at: number; fx: number } | null>(null);
-    const two = (ev: { nativeEvent: { touches: unknown[] } }) => ev.nativeEvent.touches.length >= 2;
+    const two = (ev: { nativeEvent: { touches?: unknown[] } }) => (ev.nativeEvent.touches?.length ?? 0) >= 2;
     const responder = useRef(PanResponder.create({
         onStartShouldSetPanResponderCapture: two,
         onMoveShouldSetPanResponderCapture: two,
@@ -119,7 +119,7 @@ export function ZoomTimeline({ duration, t, zoom, onZoom, locked, scrollX, strip
         onPanResponderGrant: () => { pinch.current = null; setPinching(true); },
         onPanResponderMove: (ev) => {
             const ts = ev.nativeEvent.touches;
-            if (ts.length < 2) return;
+            if (!ts || ts.length < 2) return;
             const L = live.current;
             const d = Math.abs(ts[0].pageX - ts[1].pageX);
             const fx = (ts[0].pageX + ts[1].pageX) / 2 - L.view.x;
@@ -152,8 +152,8 @@ export function ZoomTimeline({ duration, t, zoom, onZoom, locked, scrollX, strip
 
     return (
         <View ref={box} style={{ flex: 1 }} {...responder.panHandlers}
-            onTouchStart={(ev) => { if (ev.nativeEvent.touches.length >= 2) setMulti(true); }}
-            onTouchEnd={(ev) => { if (ev.nativeEvent.touches.length < 2) setMulti(false); }}
+            onTouchStart={(ev) => { if ((ev.nativeEvent.touches?.length ?? 0) >= 2) setMulti(true); }}
+            onTouchEnd={(ev) => { if ((ev.nativeEvent.touches?.length ?? 0) < 2) setMulti(false); }}
             onTouchCancel={() => setMulti(false)}
             onLayout={(ev) => {
                 const { width, height } = ev.nativeEvent.layout;

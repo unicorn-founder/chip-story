@@ -121,8 +121,9 @@ function SpanBar({ track, width, duration, snaps, onSpan, onDragging }: {
     const responder = (edge: SpanEdge) => PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
-        // A second finger is a pinch: the timeline's zoom takes over.
-        onPanResponderTerminationRequest: (e) => e.nativeEvent.touches.length > 1,
+        // A second finger is a pinch: the timeline's zoom takes over. The request can come with no
+        // touches at all (another responder asking), which a release build turned into a crash.
+        onPanResponderTerminationRequest: (e) => (e.nativeEvent.touches?.length ?? 0) > 1,
         onPanResponderGrant: () => {
             g.current = { from: live.current.span.from, to: live.current.span.to, snapped: false };
             live.current.onDragging(true);

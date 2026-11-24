@@ -103,7 +103,7 @@ export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, lab
             const s = g.current.start;
             const at = g.current.at;
             if (!s || !at) return;
-            const touches = e.nativeEvent.touches;
+            const touches = e.nativeEvent.touches ?? [];
             if (touches.length >= 2) {
                 // Pinch and twist about the layer's centre.
                 const dist = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
