@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: 23 November 2026</p>
+          }}>Last updated: 25 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -167,7 +167,9 @@ export default function Page() {
                 <strong style={{ color: COLORS.white }}>Usage analytics</strong> — what you do in the app and
                 the studio, collected via Mixpanel: for example opening the app, signing in (and how), onboarding
                 steps, starting and reading a hand, exporting a reel, asking for a change, making a drawing or a
-                style kit, reaching a plan&rsquo;s limit, whether each worked, and what it cost us to run. These
+                style kit, reaching a plan&rsquo;s limit, whether each worked, and what it cost us to run. When
+                the app crashes, the next time you open it sends what went wrong: the error message, where in
+                the app&rsquo;s code it happened, the app version, and whether the app was open or closing. These
                 events are linked to your account id, so the app and the studio count as one person. Your name,
                 email, clips, chip photos, hands and stack counts are <em>never</em> sent to Mixpanel.
               </>,

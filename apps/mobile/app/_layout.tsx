@@ -17,6 +17,7 @@ import { palettes } from '@/constants/design';
 import { useAuth } from '@/hooks/use-auth';
 import { useSubscription } from '@/hooks/use-subscription';
 import { analytics, initAnalytics } from "@/services/mixpanel";
+import { reportLastCrash } from '@/services/crash-report';
 import { consumePostPurchaseWelcome, syncOnboardingAnswers } from '@/services/onboarding';
 import { SCREENSHOT_MODE } from '@/services/screenshot-mode';
 import { GiphySDK } from '@giphy/react-native-sdk';
@@ -105,6 +106,8 @@ export default function RootLayout() {
 
     useEffect(() => {
         initAnalytics();
+        // Why the last run died, when an uncaught exception ended it.
+        reportLastCrash();
         // A hand read cut off when the app was last suspended or closed.
         void resumeReads();
         // app_opened: Mixpanel's automatic events are off (services/mixpanel.ts), so this is the
