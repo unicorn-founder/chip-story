@@ -6,7 +6,7 @@ export const es: ReplayMessages = {
     tell: {
         title: 'Cuenta la mano',
         intro: 'Cuéntala como se la contarías a un amigo: posiciones, stacks, tamaños, el board. Completamos lo que falta y te mostramos lo que supusimos.',
-        placeholder: 'Mano de torneo: el HJ abre con 15 ciegas efectivas y yo pago con 66 en la ciega grande. Flop A72 arcoíris…',
+        placeholder: 'Ciegas 500/1000/1000. El HJ abre a 2 ciegas con 30 ciegas efectivas y yo pago con 66 en la ciega grande. Flop 762 arcoíris…',
         hold: 'Mantén pulsado para hablar',
         listening: 'Escuchando… suelta cuando termines',
         writing: 'Escribiéndolo…',

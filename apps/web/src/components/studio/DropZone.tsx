@@ -31,7 +31,8 @@ import { createReplayReel } from '@/app/(studio)/replay-actions';
 import { DEMO_TOLD } from '@/lib/demo';
 import styles from './Uploader.module.css';
 
-const EXAMPLE = 'Tournament hand: HJ opens at 15bb effective and I call 66 in the BB. Flop A72 rainbow, I check, HJ bets 3/4 pot, I call. Turn J, I check, HJ jams and I call. River is Q.';
+/** What Try an example fills in: the demo hand's text (lib/demo.ts). */
+const EXAMPLE = DEMO_TOLD.text;
 
 export function DropZone({ autoOpen = false, demo = false }: { autoOpen?: boolean; demo?: boolean }) {
     const [source, setSource] = useState<'clip' | 'tell'>('clip');
@@ -77,7 +78,7 @@ function TellCard({ demo, onSource }: { demo: boolean; onSource: (s: 'clip' | 't
             </div>
             <textarea
                 className={`input ${styles.tellText}`} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
-                placeholder="HJ opens, I call 66 in the BB. Flop A72 rainbow, I check, HJ bets 3/4 pot…" aria-label="The hand, in your words"
+                placeholder="HJ opens 2bb, I call 66 in the BB. Flop 762 rainbow, I check, HJ bets half pot…" aria-label="The hand, in your words"
                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void build(); }}
             />
             <div className="row gap-10" style={{ flexWrap: 'wrap' }}>

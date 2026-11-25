@@ -6,7 +6,7 @@ export const de: ReplayMessages = {
     tell: {
         title: 'Erzähl die Hand',
         intro: 'Sag es, wie du es einem Freund erzählen würdest: Positionen, Stacks, Größen, das Board. Was fehlt, ergänzen wir und zeigen dir, was wir angenommen haben.',
-        placeholder: 'Turnierhand: HJ eröffnet bei 15 BB effektiv und ich calle 66 im BB. Flop A72 Rainbow…',
+        placeholder: 'Blinds 500/1000/1000. HJ eröffnet auf 2 BB bei 30 BB effektiv und ich calle 66 im BB. Flop 762 Rainbow…',
         hold: 'Gedrückt halten zum Sprechen',
         listening: 'Ich höre zu… lass los, wenn du fertig bist',
         writing: 'Ich schreibe mit…',

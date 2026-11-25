@@ -6,7 +6,7 @@ export const fr: ReplayMessages = {
     tell: {
         title: 'Raconte la main',
         intro: 'Raconte-la comme à un ami : positions, tapis, mises, le board. On complète ce qui manque et on te montre ce qu’on a supposé.',
-        placeholder: 'Main de tournoi : le HJ ouvre à 15 BB effectives et je paie avec 66 en grosse blinde. Flop A72 arc-en-ciel…',
+        placeholder: 'Blindes 500/1000/1000. Le HJ ouvre à 2 BB avec 30 BB effectives et je paie avec 66 en grosse blinde. Flop 762 arc-en-ciel…',
         hold: 'Maintiens pour parler',
         listening: 'J’écoute… relâche quand tu as fini',
         writing: 'Je note…',

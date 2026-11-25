@@ -6,7 +6,7 @@ export const it: ReplayMessages = {
     tell: {
         title: 'Racconta la mano',
         intro: 'Raccontala come la racconteresti a un amico: posizioni, stack, puntate, il board. Completiamo ciò che manca e ti mostriamo cosa abbiamo ipotizzato.',
-        placeholder: 'Mano di torneo: l’HJ apre con 15 bui effettivi e io chiamo con 66 dal big blind. Flop A72 rainbow…',
+        placeholder: 'Bui 500/1000/1000. L’HJ apre a 2 bui con 30 bui effettivi e io chiamo con 66 dal big blind. Flop 762 rainbow…',
         hold: 'Tieni premuto per parlare',
         listening: 'Ti ascolto… rilascia quando hai finito',
         writing: 'Sto trascrivendo…',

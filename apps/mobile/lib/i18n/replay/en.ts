@@ -15,7 +15,7 @@ export const en = {
     tell: {
         title: 'Tell the hand',
         intro: 'Say it like you would tell a friend: positions, stacks, sizes, the board. We fill in what’s missing and show you what we assumed.',
-        placeholder: 'Tournament hand: HJ opens at 15bb effective and I call 66 in the BB. Flop A72 rainbow…',
+        placeholder: 'Blinds 500/1000/1000. HJ opens 2bb at 30bb effective and I call 66 in the BB. Flop 762 rainbow…',
         hold: 'Hold to talk',
         listening: 'Listening… let go when you’re done',
         writing: 'Writing it down…',

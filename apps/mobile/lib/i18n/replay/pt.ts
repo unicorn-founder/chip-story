@@ -6,7 +6,7 @@ export const pt: ReplayMessages = {
     tell: {
         title: 'Conte a mão',
         intro: 'Conte como contaria para um amigo: posições, stacks, apostas, o board. Completamos o que faltar e mostramos o que supusemos.',
-        placeholder: 'Mão de torneio: o HJ abre com 15 big blinds efetivos e eu pago com 66 no big blind. Flop A72 rainbow…',
+        placeholder: 'Blinds 500/1000/1000. O HJ abre para 2 big blinds com 30 big blinds efetivos e eu pago com 66 no big blind. Flop 762 rainbow…',
         hold: 'Segure para falar',
         listening: 'Ouvindo… solte quando terminar',
         writing: 'Anotando…',
