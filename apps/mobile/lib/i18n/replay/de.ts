@@ -74,6 +74,13 @@ export const de: ReplayMessages = {
         drawFailed: 'Das ließ sich nicht zeichnen. Versuch andere Worte.',
         drawn: 'Gezeichnet',
         remove: 'Entfernen',
+        feltName: 'Turniername',
+        feltNameHint: (title: string) => `Auf dem Filz statt „${title}“.`,
+        place: 'Wo er steht',
+        move: 'Tisch verschieben',
+        moveHint: 'Im Reel ziehen. Mit zwei Fingern oder an der Ecke größer oder kleiner machen.',
+        resetPlace: 'Zurück an seinen Platz',
+        lookTool: 'Aussehen',
         colours: {
             brand: 'Marke', green: 'Grün', blue: 'Blau', red: 'Rot', black: 'Schwarz', teal: 'Petrol', wood: 'Holz', cream: 'Creme',
             wine: 'Weinrot', night: 'Nacht', midnight: 'Mitternacht', smoke: 'Rauch', orange: 'Orange', pink: 'Pink', gold: 'Gold', white: 'Weiß',

@@ -74,6 +74,13 @@ export const fr: ReplayMessages = {
         drawFailed: 'Impossible de le dessiner. Essaie d’autres mots.',
         drawn: 'Dessiné',
         remove: 'Retirer',
+        feltName: 'Nom du tournoi',
+        feltNameHint: (title: string) => `Sur le tapis à la place de « ${title} ».`,
+        place: 'Où elle se trouve',
+        move: 'Déplacer la table',
+        moveHint: 'Faites-la glisser dans le reel. Pincez ou tirez le coin pour l’agrandir ou la réduire.',
+        resetPlace: 'Remettre en place',
+        lookTool: 'Allure',
         colours: {
             brand: 'Marque', green: 'Vert', blue: 'Bleu', red: 'Rouge', black: 'Noir', teal: 'Bleu canard', wood: 'Bois', cream: 'Crème',
             wine: 'Bordeaux', night: 'Nuit', midnight: 'Minuit', smoke: 'Fumée', orange: 'Orange', pink: 'Rose', gold: 'Or', white: 'Blanc',

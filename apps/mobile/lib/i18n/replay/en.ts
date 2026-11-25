@@ -83,6 +83,13 @@ export const en = {
         drawFailed: 'That couldn’t be drawn. Try other words.',
         drawn: 'Drawn',
         remove: 'Remove',
+        feltName: 'Tournament name',
+        feltNameHint: (title: string) => `On the felt instead of “${title}”.`,
+        place: 'Where it sits',
+        move: 'Move the table',
+        moveHint: 'Drag it on the reel. Pinch, or pull the corner, to make it bigger or smaller.',
+        resetPlace: 'Back in place',
+        lookTool: 'Look',
         colours: {
             brand: 'Brand', green: 'Green', blue: 'Blue', red: 'Red', black: 'Black', teal: 'Teal', wood: 'Wood', cream: 'Cream',
             wine: 'Wine', night: 'Night', midnight: 'Midnight', smoke: 'Smoke', orange: 'Orange', pink: 'Pink', gold: 'Gold', white: 'White',

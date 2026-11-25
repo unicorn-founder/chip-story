@@ -81,6 +81,7 @@ export const en = {
         export: 'Export',
         format: 'Format',
         previewFullScreen: 'Preview full screen',
+        preview: 'Preview',
         play: 'Play',
         pause: 'Pause',
         undo: 'Undo',

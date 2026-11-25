@@ -18,8 +18,12 @@ import type { AudioLayer, ReelLayer } from '@/lib/hand/store';
 
 export type CaptionWord = NonNullable<AudioLayer['words']>[number];
 export interface CaptionLine { words: CaptionWord[]; from: number; to: number }
-/** The subtitles of one voice-over at one moment: the line, which word is being said, and where it was moved to, if it was. */
-export interface CaptionShot { id: string; words: { text: string; on: boolean }[]; at?: { x: number; y: number } }
+/**
+ * The subtitles of one voice-over at one moment: the line, which word is being
+ * said, where it was moved to, if it was, and else the height it sits at when
+ * that isn't CAPTION_Y (a replay's, across the felt).
+ */
+export interface CaptionShot { id: string; words: { text: string; on: boolean }[]; at?: { x: number; y: number }; y?: number }
 
 /** Where subtitles sit when not moved, as a fraction of the height: the web's for a clip reel (render.ts CAPTION_Y), above every platform's caption area. */
 export const CAPTION_Y = 0.68;
@@ -60,7 +64,7 @@ function linesOf(l: AudioLayer): CaptionLine[] {
 }
 
 /** The subtitles showing at `t` (seconds on the clip): for every voice-over playing then, the line being said. */
-export function captionsAt(layers: ReelLayer[], t: number): CaptionShot[] {
+export function captionsAt(layers: ReelLayer[], t: number, y?: number): CaptionShot[] {
     const out: CaptionShot[] = [];
     for (const l of layers) {
         if (!captionsOn(l) || t < l.from || t >= l.to) continue;
@@ -73,7 +77,7 @@ export function captionsAt(layers: ReelLayer[], t: number): CaptionShot[] {
                 const next = line.words[i + 1];
                 return { text: w.text, on: ft >= w.from && (next ? ft < next.from : true) };
             }),
-            ...(l.captionAt ? { at: l.captionAt } : {}),
+            ...(l.captionAt ? { at: l.captionAt } : y !== undefined ? { y } : {}),
         });
     }
     return out;

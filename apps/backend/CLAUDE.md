@@ -31,6 +31,15 @@ edit the web files, then run `npm run sync:renderer` here (`npm run check:render
 fails if the copy is stale). The native binaries and fonts reach the function only
 through `outputFileTracingIncludes` in `next.config.ts`.
 
+The phone's table replays render their table here too, as a **job** (`job` in the
+body): the render outlives the request, because iOS drops the app's connection
+as soon as it goes to the background, and its state, video and cancel mark live in
+`reel-exports/{uid}/render-jobs/` (`src/app/lib/render-jobs.ts`; `GET ?job=` to
+collect, `DELETE ?job=` to cancel). The bucket only takes that JSON once
+`supabase/app/migrations/20261125120000_reel_exports_render_jobs.sql` is applied;
+without it the render still works while the app stays open, but can't be
+collected after the app went away.
+
 ## Plans and usage limits
 
 Every AI route and the MP4 export take a use from `ai_usage` (`src/app/lib/usage.ts`)

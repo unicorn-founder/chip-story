@@ -17,15 +17,19 @@
 // the editor knows (players, board, when each street lands) follows the replay
 // for Ask and the hook; the replay itself is what's drawn.
 
-import { newDraft, newLayerId, type AudioLayer, type HandDraft, type HandPlayer, type ReelLayer } from '@/lib/hand/store';
+import { BOX, centredInSafe, fitSafe, newDraft, newLayerId, type AudioLayer, type HandDraft, type HandPlayer, type ReelLayer, type TextLayer } from '@/lib/hand/store';
 import { soundEffect, sfxPath } from '@/lib/hand/sfx';
-import { autoEditHook } from '@/lib/hand/autoedit';
+import { autoEditHook, textHeight } from '@/lib/hand/autoedit';
 import { getCreator } from '@/lib/hand/creator';
+import { SAFE } from '@/lib/hand/platforms';
 import { preferredStyle, type ReelStyle } from '@/lib/hand/style';
 import { kitLook, newReplay, retold } from '@/lib/replay/web/replay-doc';
 import type { KitDef as WebKitDef } from '@/lib/replay/web/kit';
 import type { KitDef } from '@/lib/hand/kits';
-import { heroIndex, replayHook, replayLength, replaySounds, timelineOf, type ReplayDoc, type ReplayLook, type ToldHand } from '@/lib/replay/web/replay';
+import {
+    TABLE_SCALE, heroIndex, replayHook, replayLength, replaySounds, tableRect, timelineOf,
+    type ReplayDoc, type ReplayLook, type TablePlace, type ToldHand,
+} from '@/lib/replay/web/replay';
 import type { ReelDoc } from '@/lib/replay/web/types';
 
 /** Ids of the table's own sound layers: laid out again from the replay, never edited one by one. */
@@ -92,12 +96,85 @@ export function withReplay(d: HandDraft, replay: ReplayDoc): HandDraft {
 /** The same replay, told differently (an assumption changed): played through again, on the draft. */
 export const withTold = (d: HandDraft, told: ToldHand): HandDraft => (d.replay ? withReplay(d, retold(d.replay, told)) : d);
 
+// ── Where things sit on a replay ──────────────────────────────────────
+// Canvas points (360 × 640) unless said; the table's own numbers are frame pixels (1080 × 1920).
+
+/** A replay's hook: smaller than a filmed reel's, as the web draws it, so the table keeps its room. */
+const HOOK_SCALE = 0.6;
+/** The hook's tallest, two lines at HOOK_SCALE: a longer one is drawn smaller. */
+const HOOK_MAX_H = textHeight('x'.repeat(34), HOOK_SCALE);
+/** Between the hook and the seats along the top of the table. */
+const HOOK_GAP = 5;
+/** The watermark's line under the table, gap included. */
+const WATERMARK_H = 16;
+/** The subtitles' row under that: a line at full size (components/hand/reel-overlay captionBox). */
+const CAPTION_ROW = 32;
+/** The table under the hook at most this large: a touch smaller than the web lays it out. */
+const TABLE_UNDER_SCALE = 0.96;
+
+/** The hook on a draft: the text layer that starts with the reel and says the draft's hook. */
+export const hookLayerOf = (d: Pick<HandDraft, 'layers' | 'hook'>): TextLayer | undefined =>
+    (d.layers ?? []).find((l): l is TextLayer => l.kind === 'text' && l.from < 0.1 && !!d.hook && l.text === d.hook);
+
+/**
+ * The table right under `hookBottom` (canvas points), as large as TABLE_UNDER_SCALE
+ * or smaller when that would push it, with the watermark and the subtitles' row
+ * under it, past the safe area's foot. A new replay's table goes there, and the
+ * Table tool's "back in place".
+ */
+export function tableUnder(replay: ReplayDoc, hookBottom: number): TablePlace {
+    const top = (hookBottom + HOOK_GAP) * 3;
+    const room = (SAFE.bottom * 640 - WATERMARK_H - CAPTION_ROW) * 3 - top;
+    const laid = tableRect({ hand: replay.hand });
+    const scale = Math.max(TABLE_SCALE[0], Math.min(TABLE_UNDER_SCALE, room / laid.h));
+    const r = tableRect({ hand: replay.hand, table: { x: 0, y: 0, scale } });
+    return { x: 0, y: (top - r.y) / 1920, scale };
+}
+
+/** Where a replay's table goes when put back: under its hook, else where the web lays it out. */
+export function tableHome(d: Pick<HandDraft, 'layers' | 'hook' | 'replay'>): TablePlace | undefined {
+    const hook = hookLayerOf(d);
+    if (!d.replay || !hook) return undefined;
+    return tableUnder(d.replay, hook.place.y * 640 + textHeight(hook.text, hook.place.scale));
+}
+
+/**
+ * Where the watermark goes on a replay: centred right under the table, wherever
+ * it was moved; under a table moved down past the safe area too (where a
+ * platform's caption may cover it), never on it. Its middle and top.
+ */
+export function watermarkUnder(replay: ReplayDoc): { x: number; y: number } {
+    const r = tableRect(replay);
+    return {
+        x: Math.max(SAFE.left * 360 + 60, Math.min(SAFE.right * 360 - 60, (r.x + r.w / 2) / 3)),
+        y: Math.min(640 - WATERMARK_H - 8, (r.y + r.h) / 3 + 3),
+    };
+}
+
+/**
+ * Where a replay's subtitles sit when not moved, as a fraction of the height:
+ * the row under the table and its watermark, wherever the table was moved. Not
+ * across the felt as on the web (render.ts CAPTION_Y_REPLAY), where a line
+ * covers the top of the board's cards.
+ */
+export function replayCaptionY(replay: ReplayDoc, watermark: boolean): number {
+    const r = tableRect(replay);
+    const under = watermark ? watermarkUnder(replay).y + WATERMARK_H : (r.y + r.h) / 3 + 3;
+    return Math.min(640 - CAPTION_ROW / 2 - 4, under + CAPTION_ROW / 2) / 640;
+}
+
 /** A new replay draft from a told hand: the hook over the table, the table's sounds. Throws when the hand can't be played through. */
 export function replayDraft(id: string, told: ToldHand, event: HandDraft['event']): HandDraft {
-    const replay = newReplay({ ...told, text: told.text.slice(0, 2000) });
-    const base = newDraft(id, { uri: '', duration: replayLength(replay), createdAt: Date.now() });
+    const played = newReplay({ ...told, text: told.text.slice(0, 2000) });
+    const base = newDraft(id, { uri: '', duration: replayLength(played), createdAt: Date.now() });
     const style = preferredStyle();
-    const hook = autoEditHook(replayHook(replay.hand), style, getCreator(), replayLength(replay), 0.158);
+    // The hook at the top of the safe area, as large as fits two lines; the table right under it.
+    const text = replayHook(played.hand);
+    const scale = Math.min(fitSafe(BOX.hook, HOOK_SCALE), HOOK_SCALE * HOOK_MAX_H / textHeight(text, HOOK_SCALE));
+    const hook = { ...autoEditHook(text, style, getCreator(), replayLength(played)), place: centredInSafe(BOX.hook, SAFE.top, scale) };
+    // On an event, its name on the felt (the Table tool changes or clears it).
+    const name = event?.name.trim();
+    const replay: ReplayDoc = { ...played, table: tableUnder(played, SAFE.top * 640 + textHeight(text, scale)), ...(name ? { feltName: name } : {}) };
     const d: HandDraft = {
         ...base,
         read: { step: 'done' },

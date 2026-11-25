@@ -52,6 +52,8 @@ import { actionLabel, poker } from '@/lib/i18n/poker';
 
 export const CANVAS_W = 360;
 export const CANVAS_H = 640;
+/** The watermark's box when placed (watermarkAt): wide enough for it, centred on the point. */
+const WATERMARK_W = 120;
 /** Box widths before scaling; the editor's handles use the same numbers. */
 export const PART_W = {
     hook: 312, card: 332, strip: 340, badge: 240, board: KIT_W.board, players: KIT_W.plate, bubble: KIT_W.bubble,
@@ -98,7 +100,7 @@ function tokens(st: ReelStyle) {
 }
 type Tokens = ReturnType<typeof tokens>;
 
-export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, reelStyle = DEFAULT_STYLE, kit = null, onMeasure, fadeAt, counting, captions, captionColor = DEFAULT_SECONDARY, style }: {
+export function ReelOverlay({ state, layers, stamp, eventName, location, watermark, watermarkAt, reelStyle = DEFAULT_STYLE, kit = null, onMeasure, fadeAt, counting, captions, captionColor = DEFAULT_SECONDARY, style }: {
     state: OverlayState | null;
     /** The layers showing right now, bottom first. */
     layers: VisualLayer[];
@@ -107,6 +109,8 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
     eventName: string | null;
     location: string | null;
     watermark: boolean;
+    /** Where the watermark goes instead of the lower right, its middle and top: on a replay, under the table (lib/replay/draft watermarkUnder). */
+    watermarkAt?: { x: number; y: number } | null;
     reelStyle?: ReelStyle;
     /** The style kit the reel is drawn in: its board, plates, bubbles and stickers are art. */
     kit?: Kit | null;
@@ -234,7 +238,7 @@ export function ReelOverlay({ state, layers, stamp, eventName, location, waterma
                 {captions?.length ? <Captions shots={captions} color={captionColor} /> : null}
                 {/* The card, the strip and a kit's board carry the brand; without one showing it goes where the web puts it. */}
                 {watermark && !layers.some((l) => l.kind === 'runout' && !(l.variant === 'board' && !kit && !l.kitPart))
-                    ? <Text style={styles.watermark}>PokerCreator.ai</Text> : null}
+                    ? <Text style={[styles.watermark, watermarkAt && { right: undefined, left: watermarkAt.x - WATERMARK_W / 2, top: watermarkAt.y, width: WATERMARK_W, textAlign: 'center' }]}>PokerCreator.ai</Text> : null}
             </View>
         </DarkTheme>
     );
@@ -264,7 +268,7 @@ export function captionBox(s: CaptionShot): { cx: number; cy: number; w: number;
     const w = Math.min(room, chars * CAPTION_EM * size) + 16;
     const h = Math.round(size * 1.3);
     const cx = s.at ? s.at.x * CANVAS_W : Math.max(SAFE.left * CANVAS_W + w / 2, Math.min(CANVAS_W / 2, SAFE.right * CANVAS_W - w / 2));
-    const cy = (s.at?.y ?? CAPTION_Y) * CANVAS_H;
+    const cy = (s.at?.y ?? s.y ?? CAPTION_Y) * CANVAS_H;
     return { cx, cy, w, h, size, room };
 }
 

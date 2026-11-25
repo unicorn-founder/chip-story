@@ -8,6 +8,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
+import { whenActive } from '@/lib/foreground';
 import { workDir } from '@/lib/hand/read';
 import { ExportCancelled, composite, compositeCancelled, posterFrame, toUri, type CompositeExtras, type OverlayLayer } from '@/lib/hand/video';
 import { t } from '@/lib/i18n';
@@ -25,6 +26,8 @@ export async function exportDir(id: string): Promise<string> {
 }
 
 async function saveToPhotos(uri: string): Promise<void> {
+    // In front, where the Photos permission can ask (a composite may finish just as the app leaves).
+    await whenActive();
     const p = await MediaLibrary.requestPermissionsAsync(true);
     if (!p.granted) throw new Error(t.reel.errors.photos);
     await MediaLibrary.saveToLibraryAsync(uri);

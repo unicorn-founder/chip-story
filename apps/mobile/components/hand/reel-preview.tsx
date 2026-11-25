@@ -35,7 +35,7 @@ export function frameAt(frames: FrameSet | null, t: number): string | null {
     return frameUri(frames.dir, i);
 }
 
-export function ReelPreview({ width, frames, player, background, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, captions, captionColor, children }: {
+export function ReelPreview({ width, frames, player, background, fallbackUri, t, duration, outro, platform, hot, counting, state, layers, stamp, eventName, location, watermark, watermarkAt, playing, onTogglePlay, bare = false, reelStyle, kit = null, onMeasure, captions, captionColor, children }: {
     width: number;
     frames: FrameSet | null;
     /** The clip's player; its picture replaces the sampled frames. */
@@ -61,6 +61,8 @@ export function ReelPreview({ width, frames, player, background, fallbackUri, t,
     eventName: string | null;
     location: string | null;
     watermark: boolean;
+    /** Where the watermark goes instead of the lower right (a replay's, under its table). */
+    watermarkAt?: { x: number; y: number } | null;
     playing: boolean;
     onTogglePlay: () => void;
     /** No frame or play disc: the CapCut-style editor draws its own play button. */
@@ -99,7 +101,7 @@ export function ReelPreview({ width, frames, player, background, fallbackUri, t,
             >
                 {outro
                     ? <EndCard creator={outro.creator} reelStyle={reelStyle} t={outro.t} playing={playing} />
-                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} captions={captions} captionColor={captionColor} />}
+                    : <ReelOverlay state={state} layers={layers} stamp={stamp} eventName={eventName} location={location} watermark={watermark} watermarkAt={watermarkAt} reelStyle={reelStyle} kit={kit} onMeasure={onMeasure} fadeAt={duration ? { t, end: duration } : undefined} counting={counting} captions={captions} captionColor={captionColor} />}
                 {platform ? <PlatformMock platform={platform} hot={hot} /> : null}
             </View>
             {children}

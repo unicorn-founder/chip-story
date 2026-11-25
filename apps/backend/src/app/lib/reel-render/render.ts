@@ -60,7 +60,7 @@ import { FRAME_H, FRAME_W, coverage, safeFor, zonesOf, type Rect } from './platf
 import { normalizeStyle, type HookFont, type ReelStyle } from './style';
 import { densityOf, presentLayers, shownScale } from './density';
 import { ASPECT, KIT_W, PLATE_GAP, pieceAspect, platesHeight, type BubbleKind } from './kit-layout';
-import { REPLAY_BADGE_TOP, drawReplay, replayLength, replayPictures } from './replay';
+import { REPLAY_BADGE_TOP, drawReplay, onTable, replayLength, replayPictures } from './replay';
 
 export { FRAME_H, FRAME_W };
 
@@ -457,7 +457,10 @@ export function captionLines(words: CaptionWord[]): { words: CaptionWord[]; from
 }
 
 function captionPlace(l: ReelLayer, e: Env): { cx: number; cy: number } {
-    return { cx: (l.x ?? 0.5) * W, cy: (l.y ?? (e.draft.doc.replay ? CAPTION_Y_REPLAY : CAPTION_Y)) * H };
+    const replay = e.draft.doc.replay;
+    // On a replay, the felt's free row wherever the player moved the table.
+    const y = l.y != null ? l.y * H : replay ? onTable(replay, W / 2, CAPTION_Y_REPLAY * H)[1] : CAPTION_Y * H;
+    return { cx: (l.x ?? 0.5) * W, cy: y };
 }
 
 /** A line's words laid out: the size that fits the frame, each word's width. */
@@ -650,7 +653,7 @@ function playersRect(read: ReadResult, l: Pick<ReelLayer, 'x' | 'y'>): Rect {
 /** Where the badge goes: under the plates (in their default place; a kit's, where its layout put them). */
 function badgeTop(e: Env): number {
     const { read, doc } = e.draft;
-    if (doc.replay) return REPLAY_BADGE_TOP;
+    if (doc.replay) return onTable(doc.replay, 0, REPLAY_BADGE_TOP)[1];
     const kitPlates = read ? doc.layers.find((l) => l.kind === 'players' && pieceArt(l, e.kit)) : undefined;
     const r = kitPlates && read ? kitPlatesRect(kitPlates, e.kit, read) : read ? playersRect(read, {}) : { y: PLATE.top, h: 2 * PLATE.h + PLATE.gap };
     return r.y + r.h + 26;

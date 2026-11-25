@@ -131,6 +131,27 @@ export interface ReplayDoc {
     sounds?: Partial<Record<CueKind, { fx: string | null; volume: number }>>;
     /** All the table's sounds louder or quieter together, over each moment's own (1 as made; 0 silent). */
     volume?: number;
+    /** Where the player moved the table to (tablePlace); unset, it sits in TABLE_BOX as laid out. */
+    table?: TablePlace;
+    /** The felt's first line as the player named it, the tournament ("WSOP Main Event"), in place of "TOURNAMENT · 9-MAX". */
+    feltName?: string;
+}
+
+/**
+ * The table moved and resized as one, seats and all: its centre's offset from
+ * where TABLE_BOX lays it out, as fractions of the frame's width and height,
+ * and its size (1 as laid out). The room behind it stays where it is.
+ */
+export interface TablePlace { x: number; y: number; scale: number }
+
+/** How small and how large the table can be made. */
+export const TABLE_SCALE: [number, number] = [0.6, 1.25];
+
+/** The table's move as drawn: a saved one held to what keeps the table on the frame, else none. */
+export function tablePlace(d: Pick<ReplayDoc, 'table'>): TablePlace {
+    const p = d.table;
+    const num = (v: unknown, lo: number, hi: number, none: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : none);
+    return p ? { x: num(p.x, -0.5, 0.5, 0), y: num(p.y, -0.5, 0.5, 0), scale: num(p.scale, TABLE_SCALE[0], TABLE_SCALE[1], 1) } : { x: 0, y: 0, scale: 1 };
 }
 
 /** A seat's name on its plate: the player's own name for it, else the told one. */
@@ -774,6 +795,37 @@ const LAYOUT: Record<number, [number, number][]> = {
 export const TABLE_BOX = { x: 56, w: 848, top: 360, bottom: 1320 };
 /** Where render.ts puts the creator's badge on a replay: under the table, above every platform's caption. */
 export const REPLAY_BADGE_TOP = 1338;
+/** The middle of TABLE_BOX: what the player's move shifts, and scales about. */
+const TABLE_MID = { x: TABLE_BOX.x + TABLE_BOX.w / 2, y: (TABLE_BOX.top + TABLE_BOX.bottom) / 2 };
+
+/** A point of the table as laid out (frame pixels), where the player's move took it. */
+export function onTable(d: Pick<ReplayDoc, 'table'>, x: number, y: number): [number, number] {
+    const p = tablePlace(d);
+    return [TABLE_MID.x + p.x * 1080 + (x - TABLE_MID.x) * p.scale, TABLE_MID.y + p.y * 1920 + (y - TABLE_MID.y) * p.scale];
+}
+
+/**
+ * The table as drawn, rail and seats with their avatars and cards, in frame
+ * pixels after the player's move: what the watermark sits under, the hook
+ * above, and the editor's handle goes round.
+ */
+export function tableRect(d: Pick<ReplayDoc, 'hand' | 'table'>): { x: number; y: number; w: number; h: number } {
+    const g = geometry(d.hand);
+    const k = g.k;
+    let l = g.rail.x, r = g.rail.x + g.rail.w, t = g.rail.y, b = g.rail.y + g.rail.h;
+    // A plate is 190 by 76 (plate()); its avatar's ring reaches 116 above its middle.
+    for (const [x, y] of g.plate) { l = Math.min(l, x - 95 * k); r = Math.max(r, x + 95 * k); t = Math.min(t, y - 116 * k); b = Math.max(b, y + 38 * k); }
+    const [x0, y0] = onTable(d, l, t), [x1, y1] = onTable(d, r, b);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** The move that puts the middle of the drawn table (tableRect) at frame pixels x, y, at `scale`: what an editor's drag and pinch set. */
+export function tableMove(d: Pick<ReplayDoc, 'hand'>, x: number, y: number, scale: number): TablePlace {
+    const r = tableRect({ hand: d.hand });
+    const s = Math.min(TABLE_SCALE[1], Math.max(TABLE_SCALE[0], scale));
+    const mx = r.x + r.w / 2, my = r.y + r.h / 2;
+    return tablePlace({ table: { x: (x - TABLE_MID.x - (mx - TABLE_MID.x) * s) / 1080, y: (y - TABLE_MID.y - (my - TABLE_MID.y) * s) / 1920, scale: s } });
+}
 
 const geoCache = new WeakMap<ReplayHand, Geo>();
 
@@ -890,6 +942,12 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: P
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, W, H);
     }
+    // Everything after the room is the table: moved and resized together where the player put it (onTable).
+    const place = tablePlace(doc);
+    ctx.save();
+    ctx.translate(TABLE_MID.x + place.x * W, TABLE_MID.y + place.y * H);
+    ctx.scale(place.scale, place.scale);
+    ctx.translate(-TABLE_MID.x, -TABLE_MID.y);
     const cx = g.rail.x + g.rail.w / 2, cy = g.rail.y + g.rail.h / 2;
     ctx.save();
     ctx.translate(cx, cy);
@@ -963,8 +1021,20 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: P
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = look.feltText;
-    ctx.font = `600 ${Math.round(23 * k)}px ${f.sans}`;
-    ctx.fillText(h.title, cx, cy - 175 * k);
+    const named = doc.feltName?.trim().toUpperCase();
+    if (named) {
+        // The tournament's name, as large as fits across the felt there, cut short past the smallest size.
+        const room = 300 * k;
+        let size = 25;
+        ctx.font = `700 ${Math.round(size * k)}px ${f.sans}`;
+        while (size > 16 && ctx.measureText(named).width > room) { size--; ctx.font = `700 ${Math.round(size * k)}px ${f.sans}`; }
+        let line = named;
+        while (line.length > 1 && ctx.measureText(line).width > room) line = line.slice(0, -2) + '…';
+        ctx.fillText(line, cx, cy - 175 * k);
+    } else {
+        ctx.font = `600 ${Math.round(23 * k)}px ${f.sans}`;
+        ctx.fillText(h.title, cx, cy - 175 * k);
+    }
     ctx.fillStyle = hexA(look.feltText, 0.8);
     ctx.font = `500 ${Math.round(22 * k)}px ${f.sans}`;
     ctx.fillText(`${chips(h, h.sb)}/${chips(h, h.bb)}${h.ante ? `  ·  ${h.anteMode === 'bb' ? 'BB ANTE' : 'ANTE'} ${chips(h, h.ante)}` : ''}`, cx, cy - 142 * k);
@@ -1079,6 +1149,7 @@ export function drawReplay(ctx: Ctx, doc: ReplayDoc, t: number, f: Fonts, img: P
         const [x, y, side] = g.pill[p.seat];
         pill(ctx, x, y, side, p.text, p.kind, look, f, k, a, sc);
     }
+    ctx.restore();
 }
 
 export const villainIndex = (h: ReplayHand): number => {

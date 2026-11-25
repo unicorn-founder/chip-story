@@ -11,7 +11,7 @@
 // video or on a coloured track bar stays white.
 
 import React, { useMemo, useRef, useState } from 'react';
-import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
 import { font } from '@/constants/design';
@@ -48,12 +48,19 @@ function useS() {
 
 // ── Top bar ───────────────────────────────────────────────────────────
 
-export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport, onSave, exportLabel, title }: {
+/** An export under way, in place of Save and Export: what it's doing, how far along (0–1), and a tap for more. */
+export type TopBarBusy = { label: string; progress: number; onPress: () => void };
+
+export function TopBar({ format, textOpen = false, exportDisabled = false, onClose, onFormat, onExport, onSave, onPreview, busy, exportLabel, title }: {
     /** Omit for a fixed-format editor (the 9:16 hand reel). */
     format?: Format; textOpen?: boolean; exportDisabled?: boolean;
     onClose: () => void; onFormat?: () => void; onExport: () => void;
     /** A quieter Save before Export (the hand reel: render it into the app without Photos). */
     onSave?: () => void;
+    /** Watch the whole reel full screen first (the hand reel). */
+    onPreview?: () => void;
+    /** An export running in the background: a progress pill instead of Save and Export. */
+    busy?: TopBarBusy | null;
     /** The main button's word, when it isn't Export (the end card editor's Save). */
     exportLabel?: string;
     /** A title in the middle (the end card editor). */
@@ -75,15 +82,41 @@ export function TopBar({ format, textOpen = false, exportDisabled = false, onClo
                     <Icon name="chevron-down" size={12} color={e.fg} />
                 </Pressable>
             ) : null}
-            {onSave && !textOpen ? (
-                <Pressable onPress={onSave} disabled={exportDisabled} style={[s.export, { backgroundColor: e.track, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
-                    <Text style={[s.exportText, { color: e.fg }]}>{t.common.save}</Text>
+            {onPreview && !textOpen ? (
+                <Pressable onPress={onPreview} style={[s.export, s.previewButton, { backgroundColor: e.track }]} accessibilityRole="button">
+                    <Icon name="play" size={12} color={e.fg} />
+                    <Text style={[s.exportText, { color: e.fg }]}>{t.editor.chrome.preview}</Text>
                 </Pressable>
             ) : null}
-            <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
-                <Text style={s.exportText}>{textOpen ? t.common.done : exportLabel ?? t.editor.chrome.export}</Text>
-            </Pressable>
+            {busy && !textOpen ? <BusyPill busy={busy} /> : (
+                <>
+                    {onSave && !textOpen ? (
+                        <Pressable onPress={onSave} disabled={exportDisabled} style={[s.export, { backgroundColor: e.track, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
+                            <Text style={[s.exportText, { color: e.fg }]}>{t.common.save}</Text>
+                        </Pressable>
+                    ) : null}
+                    <Pressable onPress={onExport} disabled={exportDisabled} style={[s.export, { backgroundColor: c.accent, opacity: exportDisabled ? 0.4 : 1 }]} accessibilityRole="button">
+                        <Text style={s.exportText}>{textOpen ? t.common.done : exportLabel ?? t.editor.chrome.export}</Text>
+                    </Pressable>
+                </>
+            )}
         </View>
+    );
+}
+
+/** An export running while the editor stays usable: a spinner, the step (not when `compact`), the percentage and a bar along its foot. */
+export function BusyPill({ busy, compact = false }: { busy: TopBarBusy; compact?: boolean }) {
+    const { c } = useTheme();
+    const e = useEditorColors();
+    const s = useS();
+    const pct = Math.round(Math.max(0, Math.min(1, busy.progress)) * 100);
+    return (
+        <Pressable onPress={busy.onPress} style={[s.export, s.busy, { backgroundColor: e.track }]} accessibilityRole="button" accessibilityLabel={`${busy.label}, ${pct}%`}>
+            <ActivityIndicator size="small" color={e.fg} style={s.busySpinner} />
+            {compact ? null : <Text style={[s.exportText, s.busyLabel, { color: e.fg }]} numberOfLines={1}>{busy.label}</Text>}
+            <Text style={[s.exportText, s.busyPct, { color: e.muted }]}>{pct}%</Text>
+            <View style={[s.busyBar, { width: `${pct}%`, backgroundColor: c.accent }]} />
+        </Pressable>
     );
 }
 
@@ -450,6 +483,12 @@ const makeS = (e: EditorColors) => StyleSheet.create({
     formatText: { fontFamily: font.sansSemiBold, fontSize: 12, color: e.fg },
     export: { height: 32, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
     exportText: { fontFamily: font.sansSemiBold, fontSize: 14, color: WHITE },
+    previewButton: { flexDirection: 'row', gap: 6, paddingHorizontal: 12 },
+    busy: { flexDirection: 'row', gap: 7, flexShrink: 1, overflow: 'hidden', paddingLeft: 10, paddingRight: 12 },
+    busySpinner: { transform: [{ scale: 0.8 }] },
+    busyLabel: { flexShrink: 1, fontSize: 13 },
+    busyPct: { fontSize: 13, fontVariant: ['tabular-nums'] },
+    busyBar: { position: 'absolute', left: 0, bottom: 0, height: 3 },
     playback: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
     playbackLabel: { fontFamily: font.mono, fontSize: 12, color: e.muted },
     play: { position: 'absolute', left: '50%', marginLeft: -16, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

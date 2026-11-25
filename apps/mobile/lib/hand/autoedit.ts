@@ -64,7 +64,7 @@ const fadeInAt = (from: number, seconds: number) => (from > 0.05 ? seconds : und
 const centred = (y: number, scale: number) => centredInSafe(BOX.hook, y, fitSafe(BOX.hook, scale));
 
 /** The hook's box height in canvas points, guessed from its length (it wraps at three lines). */
-function textHeight(text: string, scale: number): number {
+export function textHeight(text: string, scale: number): number {
     const lines = Math.min(3, Math.max(1, Math.ceil(text.length / CHARS_PER_LINE)));
     return (lines * LINE_H + BOX_PAD) * scale;
 }

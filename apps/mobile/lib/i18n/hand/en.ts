@@ -211,14 +211,21 @@ export const en = {
 
     editor: {
         phase: {
-            /** A table replay's table, drawn by the backend first. */
+            /** A table replay's table, drawn by the backend while the phone draws the overlays. */
             table: 'Drawing the table',
             render: 'Drawing the overlays',
             compose: 'Putting it on the video',
             save: 'Saving to Photos',
         },
-        keepOpen: 'Keep the app open — it’s all on your phone.',
-        keepOpenTable: 'Keep the app open. The table takes about a minute.',
+        /** The export runs in the background: a line for its first seconds, and the busy pill's explanation. */
+        exportHint: 'No need to wait here. Preview the reel or leave the app — it carries on when you’re back.',
+        exportBusy: 'You can preview the reel, keep editing or leave the app: it carries on when you’re back. What you change now goes in the next export.',
+        keepGoing: 'Keep going',
+        stopExport: 'Stop export',
+        /** Leaving the editor while an export runs. */
+        leaveTitle: 'Stop the export?',
+        leaveBody: 'Leaving the editor stops the reel being made.',
+        stopAndLeave: 'Stop and leave',
         /** Layer names on the tracks and the preview. */
         runoutCard: 'Runout card',
         runoutStrip: 'Runout strip',

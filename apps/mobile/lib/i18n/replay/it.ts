@@ -74,6 +74,13 @@ export const it: ReplayMessages = {
         drawFailed: 'Non è stato possibile disegnarlo. Prova con altre parole.',
         drawn: 'Disegnato',
         remove: 'Rimuovi',
+        feltName: 'Nome del torneo',
+        feltNameHint: (title: string) => `Sul panno al posto di “${title}”.`,
+        place: 'Dove si trova',
+        move: 'Sposta il tavolo',
+        moveHint: 'Trascinalo nel reel. Pizzica o tira l’angolo per ingrandirlo o rimpicciolirlo.',
+        resetPlace: 'Rimetti a posto',
+        lookTool: 'Aspetto',
         colours: {
             brand: 'Brand', green: 'Verde', blue: 'Blu', red: 'Rosso', black: 'Nero', teal: 'Ottanio', wood: 'Legno', cream: 'Crema',
             wine: 'Bordeaux', night: 'Notte', midnight: 'Mezzanotte', smoke: 'Fumo', orange: 'Arancione', pink: 'Rosa', gold: 'Oro', white: 'Bianco',

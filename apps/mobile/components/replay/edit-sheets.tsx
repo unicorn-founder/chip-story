@@ -86,7 +86,16 @@ function Swatches({ label, items, value, onPick }: { label: string; items: Swatc
 /** A style kit as the table would wear it: its card back and the look its palette gives. */
 interface KitTable { id: string; name: string; url: string; look: Partial<ReplayLook> }
 
-export function LookSheet({ visible, replay, onChange, onClose }: { visible: boolean; replay: ReplayDoc; onChange: (r: ReplayDoc) => void; onClose: () => void }) {
+/**
+ * The Table tool. Besides the table's colours and pictures: the tournament's
+ * name on the felt, and where the table sits — Move closes the sheet and puts
+ * the editor's handle on the table (app/hand/editor.tsx), Back in place puts it
+ * under the hook again.
+ */
+export function LookSheet({ visible, replay, onChange, onClose, onMove, onResetPlace }: {
+    visible: boolean; replay: ReplayDoc; onChange: (r: ReplayDoc) => void; onClose: () => void;
+    onMove?: () => void; onResetPlace?: () => void;
+}) {
     const { c, t } = useTheme();
     const s = useStyles(makeStyles);
     const copy = tr.replay.look;
@@ -139,6 +148,25 @@ export function LookSheet({ visible, replay, onChange, onClose }: { visible: boo
 
     return (
         <Sheet visible={visible} title={copy.title} onClose={onClose}>
+            <View style={{ gap: 8 }}>
+                <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.feltName.toUpperCase()}</Text>
+                <TextInput
+                    value={replay.feltName ?? ''} onChangeText={(v) => onChange({ ...replay, feltName: v.slice(0, 40) || undefined })}
+                    placeholder={replay.hand.title} placeholderTextColor={c.textTertiary} style={[t.bodyM, s.input]} maxLength={40}
+                    autoCapitalize="words" returnKeyType="done" accessibilityLabel={copy.feltName}
+                />
+                <Text style={[t.bodyS, { color: c.textTertiary }]}>{copy.feltNameHint(replay.hand.title)}</Text>
+            </View>
+            {onMove ? (
+                <View style={{ gap: 8 }}>
+                    <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.place.toUpperCase()}</Text>
+                    <View style={s.placeRow}>
+                        <View style={{ flex: 1 }}><Button label={copy.move} size="sm" variant="secondary" icon="maximize" onPress={onMove} /></View>
+                        {onResetPlace ? <View style={{ flex: 1 }}><Button label={copy.resetPlace} size="sm" variant="ghost" onPress={onResetPlace} /></View> : null}
+                    </View>
+                    <Text style={[t.bodyS, { color: c.textTertiary }]}>{copy.moveHint}</Text>
+                </View>
+            ) : null}
             {kits.length ? (
                 <View style={{ gap: 8 }}>
                     <Text style={[t.labelS, { color: c.textTertiary }]}>{copy.fromStyles.toUpperCase()}</Text>
@@ -298,6 +326,7 @@ const makeStyles = (c: Palette) => StyleSheet.create({
     drawnRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -8 },
     drawnThumb: { width: 36, height: 36, borderRadius: 8, backgroundColor: c.raised },
     switchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    placeRow: { flexDirection: 'row', gap: 10 },
     drawBox: { gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: c.accentSoft },
     drawHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     input: { color: c.text, backgroundColor: c.raised, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 11 },

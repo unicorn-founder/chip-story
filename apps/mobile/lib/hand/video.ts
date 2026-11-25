@@ -28,6 +28,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { FFmpegKit, FFprobeKit, ReturnCode, type FFmpegSession } from 'ffmpeg-kit-react-native';
+import { timesAway, whenActive } from '@/lib/foreground';
 import { mixGraph, type MixSound } from '@/lib/hand/mix';
 import { t } from '@/lib/i18n';
 
@@ -351,11 +352,22 @@ export async function composite(clipUri: string, layers: OverlayLayer[], out: st
     const common = ['-y', '-i', toPath(clipUri), ...inputs, '-filter_complex', chain.join(';'), '-map', '[out]', ...audioMap, '-t', total.toFixed(3)];
     const tail = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', toPath(out)];
     try {
-        await runCancellable([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
-    } catch (e) {
-        // Cancelled, not failed: no second try with the other encoder.
-        if (e instanceof ExportCancelled) throw e;
-        await runCancellable([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
+        // iOS takes the hardware encoder from an app in the background: a run the app left during
+        // goes again in H.264 once it's back (lib/foreground). Only one that failed in front falls back.
+        for (;;) {
+            await whenActive();
+            const away = timesAway();
+            try {
+                await runCancellable([...common, '-c:v', 'h264_videotoolbox', '-b:v', '10M', '-profile:v', 'high', ...tail]);
+                break;
+            } catch (e) {
+                // Cancelled, not failed: no second try with the other encoder.
+                if (e instanceof ExportCancelled) throw e;
+                if (timesAway() !== away) continue;
+                await runCancellable([...common, '-c:v', 'mpeg4', '-q:v', '3', ...tail]);
+                break;
+            }
+        }
     } finally {
         if (sequence) await FileSystem.deleteAsync(sequence, { idempotent: true });
         if (subtitles) await FileSystem.deleteAsync(subtitles, { idempotent: true });

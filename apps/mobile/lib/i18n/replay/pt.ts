@@ -74,6 +74,13 @@ export const pt: ReplayMessages = {
         drawFailed: 'Não deu para desenhar. Tente outras palavras.',
         drawn: 'Desenhado',
         remove: 'Remover',
+        feltName: 'Nome do torneio',
+        feltNameHint: (title: string) => `No feltro em vez de “${title}”.`,
+        place: 'Onde fica',
+        move: 'Mover a mesa',
+        moveHint: 'Arraste-a no reel. Belisque ou puxe o canto para deixá-la maior ou menor.',
+        resetPlace: 'Voltar ao lugar',
+        lookTool: 'Aparência',
         colours: {
             brand: 'Marca', green: 'Verde', blue: 'Azul', red: 'Vermelho', black: 'Preto', teal: 'Azul-petróleo', wood: 'Madeira', cream: 'Creme',
             wine: 'Vinho', night: 'Noite', midnight: 'Meia-noite', smoke: 'Fumaça', orange: 'Laranja', pink: 'Rosa', gold: 'Dourado', white: 'Branco',

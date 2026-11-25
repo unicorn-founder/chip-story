@@ -298,6 +298,8 @@ export interface ExportInput {
     draft: RenderDraft;
     profile: RenderProfile;
     clipUrl: string | null;
+    /** Where in reel-exports the MP4 goes, when not {uid}/{reelId}.mp4 (a job's video, app/lib/render-jobs). */
+    path?: string;
 }
 
 /** The background clips the renderer is drawing right now, by URL (provideClipSource is module-wide). */
@@ -308,8 +310,8 @@ provideClipSource((uri) => {
 });
 
 /**
- * Renders the reel to MP4 and stores it in reel-exports/{uid}/{reelId}.mp4,
- * replacing an earlier export in either format. `onStage` and `onProgress`
+ * Renders the reel to MP4 and stores it in reel-exports/{uid}/{reelId}.mp4
+ * (or `path`), replacing an earlier export in either format. `onStage` and `onProgress`
  * (0–1 over the frames) say how far it is; `signal` stops it.
  */
 export async function exportReel(o: ExportInput, onStage: (s: ExportStage) => void, onProgress: (f: number) => void, signal: AbortSignal, status?: ExportStatus): Promise<{ path: string; seconds: number; bytes: number }> {
@@ -319,12 +321,12 @@ export async function exportReel(o: ExportInput, onStage: (s: ExportStage) => vo
         onStage('save');
         if (status) status.step = 'upload';
         const body = await readFile(file);
-        const path = `${o.userId}/${o.reelId}.mp4`;
+        const path = o.path ?? `${o.userId}/${o.reelId}.mp4`;
         const storage = getSupabaseAdmin().storage.from('reel-exports');
         const { error } = await storage.upload(path, body, { upsert: true, contentType: 'video/mp4', cacheControl: '60' });
         if (error) throw new Error(`Couldn’t save the reel: ${error.message}`);
         // An earlier export from a browser that could only record WebM would linger otherwise.
-        await storage.remove([`${o.userId}/${o.reelId}.webm`]).catch(() => null);
+        if (!o.path) await storage.remove([`${o.userId}/${o.reelId}.webm`]).catch(() => null);
         return { path, seconds, bytes: body.length };
     } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => {});

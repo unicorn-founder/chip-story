@@ -66,6 +66,7 @@ export const de: EditorMessages = {
         export: 'Exportieren',
         format: 'Format',
         previewFullScreen: 'Vorschau im Vollbild',
+        preview: 'Vorschau',
         play: 'Abspielen',
         pause: 'Pause',
         undo: 'Rückgängig',

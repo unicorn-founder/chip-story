@@ -49,7 +49,7 @@ export interface LayerChange { cx: number; cy: number; scale: number; rotation: 
 
 export type Guides = { v: boolean; h: boolean };
 
-export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, label, onSelect, onChange, onEnd, onRemove, onGuides }: {
+export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, label, onSelect, onChange, onEnd, onRemove, onGuides, removable = true }: {
     box: LayerBox | null;
     /** The canvas size in pixels: its centre lines are where layers snap. */
     area: { w: number; h: number };
@@ -63,6 +63,8 @@ export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, lab
     onRemove: () => void;
     /** Which centre lines the layer sits on while it is dragged; null when the drag ends. */
     onGuides: (g: Guides | null) => void;
+    /** Whether it has the ✕ that removes it; a replay's table has not. */
+    removable?: boolean;
 }) {
     const live = useRef({ box, area, scaleRange, onSelect, onChange, onEnd, onGuides });
     live.current = { box, area, scaleRange, onSelect, onChange, onEnd, onGuides };
@@ -166,10 +168,12 @@ export function LayerHandle({ box, area, scaleRange = SCALE_RANGE, selected, lab
                 style={[StyleSheet.absoluteFill, selected && styles.selected]} />
             {selected ? (
                 <>
-                    <Pressable onPress={() => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); onRemove(); }}
-                        hitSlop={10} accessibilityLabel={t.editor.layer.delete(label)} style={[styles.badge, { left: -BADGE / 2, top: -BADGE / 2 }]}>
-                        <Icon name="close" size={12} color="#FFFFFF" />
-                    </Pressable>
+                    {removable ? (
+                        <Pressable onPress={() => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); onRemove(); }}
+                            hitSlop={10} accessibilityLabel={t.editor.layer.delete(label)} style={[styles.badge, { left: -BADGE / 2, top: -BADGE / 2 }]}>
+                            <Icon name="close" size={12} color="#FFFFFF" />
+                        </Pressable>
+                    ) : null}
                     <View {...corner.panHandlers} accessibilityLabel={t.editor.layer.resize(label)} hitSlop={10}
                         style={[styles.badge, styles.corner, { left: box.w - BADGE / 2, top: box.h - BADGE / 2 }]}>
                         <Icon name="maximize" size={11} color="#FFFFFF" />

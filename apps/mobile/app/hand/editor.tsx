@@ -19,6 +19,14 @@
 // reel ends on an end card after the clip; the timeline runs on through it and
 // the preview plays it, as the export does.
 //
+// The export runs in the background: a progress pill takes Save and Export's
+// place in the top bar (tap it to stop), the editor stays usable, and the app
+// may be left — the captures and ffmpeg wait until it's back (lib/foreground),
+// a replay's table is drawn on by the backend meanwhile. Only leaving the
+// editor asks first. Preview (the top bar, or fullscreen in the playback row)
+// plays the whole reel full screen from the start, with a playhead and Export
+// at its foot (components/hand/preview-bar).
+//
 // Audio → Your voice makes voice-overs in the creator's own (cloned) voice
 // (components/hand/voice-sheet, lib/hand/voice): each lands at the playhead as
 // a voice layer carrying its words, drawn as subtitles in the preview and the
@@ -36,22 +44,23 @@
 // moment's sound (components/replay/
 // edit-sheets.tsx) instead of Cards, Action, Auto layout and Overlay, which
 // work on a filmed hand's read. Its export has the backend render the table
-// as the clip first (lib/replay/api.ts tableVideo).
+// as the clip (lib/replay/api.ts tableVideo) while the phone captures the
+// overlays, and lays them over it once both are done.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Modal, PanResponder, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { Alert, AppState, Keyboard, PanResponder, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useNavigation, useRouter, type Href } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { captureRef } from 'react-native-view-shot';
+import { captureRef, type CaptureOptions } from 'react-native-view-shot';
 import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { GiphyMedia } from '@giphy/react-native-sdk';
 import { font, radius } from '@/constants/design';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
-import { Button } from '@/components/cs/controls';
 import { Icon } from '@/components/cs/icon';
 import { StatePanel } from '@/components/cs/layout';
 import { CardRow, PlayingCard } from '@/components/hand/playing-card';
@@ -82,12 +91,14 @@ import { RecordPanel } from '@/components/hand/record-panel';
 import { VoiceSheet } from '@/components/hand/voice-sheet';
 import { ReplayTable } from '@/components/replay/replay-table';
 import { LookSheet, NamesSheet, SoundsSheet } from '@/components/replay/edit-sheets';
-import { isTableSound, lineUpVoices, withKit, withReplay, withStyle } from '@/lib/replay/draft';
+import { isTableSound, lineUpVoices, replayCaptionY, tableHome, watermarkUnder, withKit, withReplay, withStyle } from '@/lib/replay/draft';
 import { replayStory } from '@/lib/replay/voice';
 import { setPendingHand } from '@/lib/replay/pending';
 import { REPLAY_ROUTES } from '@/lib/replay/routes';
 import { tableVideo } from '@/lib/replay/api';
-import { replayLength, type ReplayDoc } from '@/lib/replay/web/replay';
+import { timesAway, whenActive } from '@/lib/foreground';
+import { PREVIEW_BAR_H, PreviewBar } from '@/components/hand/preview-bar';
+import { TABLE_SCALE, replayLength, tableMove, tablePlace, tableRect, type ReplayDoc, type TablePlace } from '@/lib/replay/web/replay';
 import { captionBox } from '@/components/hand/reel-overlay';
 import { captionCuts, captionsAt, type CaptionShot } from '@/lib/hand/captions';
 import { storyOf, subtitlesFor, type VoiceOver } from '@/lib/hand/voice';
@@ -100,7 +111,7 @@ import { useLayerSounds } from '@/lib/hand/layer-sounds';
 import { GifSheet } from '@/components/editor/sheets';
 import { TextComposer } from '@/components/editor/text-composer';
 import type { ReelStyle } from '@/lib/hand/style';
-import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, useEditorColors } from '@/components/editor/chrome';
+import { Panel, PlaybackRow, RoundTool, Slider, Toolbar, TopBar, type ToolItem, type TopBarBusy, useEditorColors } from '@/components/editor/chrome';
 import { HAND_ROUTES } from '@/lib/hand/routes';
 import { startRead, workDir } from '@/lib/hand/read';
 import { compositeAndSave, exportDir, saveStill, type ExportedReel } from '@/lib/hand/export';
@@ -149,6 +160,8 @@ interface ExportJob {
     eventName: string | null;
     location: string | null;
     watermark: boolean;
+    /** A replay's watermark under its table (lib/replay/draft watermarkUnder). */
+    watermarkAt?: { x: number; y: number } | null;
     style: ReelStyle;
     kit: Kit | null;
     /** Set for the still fallback: the frame under the overlay. */
@@ -248,6 +261,7 @@ function kitOn(x: HandDraft, kid: string | null): HandDraft {
 
 function HandEditor() {
     const router = useRouter();
+    const navigation = useNavigation();
     const insets = useSafeAreaInsets();
     const { width: SW, height: SH } = useWindowDimensions();
     const { c, t } = useTheme();
@@ -264,11 +278,16 @@ function HandEditor() {
     const [gifOpen, setGifOpen] = useState(false);
     const [styleTab, setStyleTab] = useState<StyleTab>('kit');
     const [preview, setPreview] = useState(false);
+    /** Whether the reel was playing when a drag on the preview's playhead began. */
+    const scrubbedFrom = useRef(false);
     /** The deck's height, dragged taller with the handle above the playback row; never below BOTTOM_H. */
     const [bottomH, setBottomH] = useState(BOTTOM_H);
     const [slot, setSlotOpen] = useState<Slot | null>(null);
     const [kb, setKb] = useState(0);
+    /** The export under way, in the background: its step and how far the whole of it is (0–1). */
     const [phase, setPhase] = useState<{ step: ExportPhase; progress: number } | null>(null);
+    /** "No need to wait here", for the first seconds of an export. */
+    const [exportHint, setExportHint] = useState(false);
     const [job, setJob] = useState<ExportJob | null>(null);
     const [exported, setExported] = useState<ExportedReel | null>(null);
     const [ready, setReady] = useState(false);
@@ -289,6 +308,8 @@ function HandEditor() {
     const [hearing, setHearing] = useState<string | null>(null);
     /** Subtitles being dragged on the preview: whose, and where their centre is now (fractions of the canvas). */
     const [capDrag, setCapDrag] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+    /** A replay's table while its handle is dragged or pinched (selected 'table'); saved on release. */
+    const [tableDrag, setTableDrag] = useState<TablePlace | null>(null);
     /** A kit started from this reel (Style's New, or the chat): picked for it once it's drawn. */
     const [pendingKit, setPendingKit] = useState<string | null>(null);
     const kitsNow = useKits();
@@ -512,6 +533,25 @@ function HandEditor() {
         updateHandDraft((x) => kitOn(x, pendingKit), cur.id);
     }, [pendingKit, pendingStatus]);
 
+    // The export runs in the background: the editor stays usable, the app may even be left.
+    // For its first seconds a line says so; the busy pill in the top bar stays.
+    const exporting = !!phase;
+    useEffect(() => {
+        setExportHint(exporting);
+        if (!exporting) return;
+        const timer = setTimeout(() => setExportHint(false), 6000);
+        return () => clearTimeout(timer);
+    }, [exporting]);
+    /** Cancel: the capture stops at its next frame, the composite at once, a table being drawn on the backend too. */
+    const stopExport = () => { exportStopped.current = true; tableAbort.current?.abort(); cancelComposite(); };
+    // Leaving the editor would drop the export half made: ask first.
+    usePreventRemove(exporting, ({ data }) => {
+        Alert.alert(tr.hand.editor.leaveTitle, tr.hand.editor.leaveBody, [
+            { text: tr.hand.editor.keepGoing, style: 'cancel' },
+            { text: tr.hand.editor.stopAndLeave, style: 'destructive', onPress: () => { stopExport(); navigation.dispatch(data.action); } },
+        ]);
+    });
+
     if (!d) {
         return (
             <View style={[styles.screen, { backgroundColor: e.stage, justifyContent: 'center' }]}>
@@ -683,6 +723,34 @@ function HandEditor() {
         if (time >= total - 0.05) seek(0);
         setPlaying(true);
     }
+
+    // ── Preview ────────────────────────────────────────────────────────
+    // The whole reel full screen, as it will be exported: from the start, playing, the
+    // end card included; tap to pause, drag the playhead, Export from there.
+    function openPreview() {
+        Keyboard.dismiss();
+        setSelected(null);
+        setPanel(null);
+        seek(0);
+        setPreview(true);
+        setPlaying(true);
+    }
+    function closePreview() {
+        setPlaying(false);
+        setPreview(false);
+    }
+    /** A drag on the preview's playhead pauses the reel, and plays it on from there if it was playing. */
+    function scrub(on: boolean) {
+        if (on) { scrubbedFrom.current = running; setPlaying(false); } else if (scrubbedFrom.current) setPlaying(true);
+    }
+    const busy: TopBarBusy | null = phase ? {
+        label: PHASE_LABEL[phase.step],
+        progress: phase.progress,
+        onPress: () => Alert.alert(PHASE_LABEL[phase.step], tr.hand.editor.exportBusy, [
+            { text: tr.hand.editor.keepGoing, style: 'cancel' },
+            { text: tr.hand.editor.stopExport, style: 'destructive', onPress: stopExport },
+        ]),
+    } : null;
 
     // ── Layer tools ────────────────────────────────────────────────────
     const canSplit = !!sel && time > sel.from + MIN_SPAN && time < Math.min(sel.to, end) - MIN_SPAN;
@@ -924,6 +992,8 @@ function HandEditor() {
         const profile = getCreator();
         const outro = !still && profile && endsOnCard(cur.outro, profile) ? profile : null;
         const captionColor = brandOf(profile, styleOf(cur)).secondary;
+        // A replay's subtitles sit under its table and watermark unless moved.
+        const capY = cur.replay ? replayCaptionY(cur.replay, cur.watermark) : undefined;
         const all = buildStates(cur);
         // As busy as the reel is set: what's hidden isn't drawn, what's smaller is captured smaller.
         const ls = presentSounds(presentLayers(layersOf(cur), densityOf(cur)), soundsOf(cur));
@@ -934,6 +1004,7 @@ function HandEditor() {
             eventName: cur.event?.name ?? null,
             location: cur.event?.location ?? null,
             watermark: cur.watermark,
+            watermarkAt: cur.replay ? watermarkUnder(cur.replay) : null,
             style: styleOf(cur),
             kit: kitById(cur.kitId),
             background: null,
@@ -946,33 +1017,59 @@ function HandEditor() {
             ...base, state: stateAt(all, at), stamp: stampAt(at), counting: { states: all, t: at, mode },
             layers: only ? (shownAt(only, at) ? [only] : []) : visibleAt(steady, at, still),
             // A still shows the subtitles of its moment; the video lays them over as frames of their own (below).
-            ...(still ? { captions: captionsAt(ls, at), captionColor } : {}),
+            ...(still ? { captions: captionsAt(ls, at, capY), captionColor } : {}),
         });
-        const stopped = () => { if (exportStopped.current) throw new ExportCancelled(); };
+        // The canvas as set. A capture the app went to the background during may come back blank
+        // (lib/foreground): taken again once it's back, after the same `settle` for photos to decode.
+        const shoot = async (opts: CaptureOptions, settle = 0): Promise<string> => {
+            for (;;) {
+                const away = timesAway();
+                const uri = await captureRef(canvas, opts);
+                if (timesAway() === away && AppState.currentState === 'active') return uri;
+                await whenActive();
+                await nextPaint();
+                if (settle) await wait(settle);
+            }
+        };
+        // A replay's table, drawn by the backend while the phone captures the overlays (lib/replay/api.ts tableVideo).
+        const needTable = !!cur.replay && !still;
+        let tableErr: unknown = null;
+        const stopped = () => {
+            if (exportStopped.current) throw new ExportCancelled();
+            if (tableErr) throw tableErr;
+        };
+        // One bar for the whole export: a replay's table is most of its wait, then the captures, then ffmpeg.
+        let live = true, tableP = 0, renderP = 0, tableDone = !needTable;
+        const report = () => {
+            if (live) setPhase({ step: tableDone ? 'render' : 'table', progress: needTable ? 0.6 * tableP + 0.2 * renderP : 0.7 * renderP });
+        };
         // The phone renders on the device, so the backend never hears of these exports.
         const tracked = (result: 'ok' | 'error' | 'cancelled') => void analytics.track('reel_exported', {
             result, kind: still ? 'still' : 'video', to: inApp ? 'app' : 'photos', seconds: Math.round(dur),
         });
         try {
             exportStopped.current = false;
-            setPhase({ step: cur.replay && !still ? 'table' : 'render', progress: 0 });
+            report();
             const dir = await exportDir(cur.id);
-            // A replay's table, drawn by the backend, is the clip the reel goes over (lib/replay/api.ts tableVideo).
-            let clipUri = cur.clip.uri;
-            if (cur.replay && !still) {
+            // The backend draws on when the app is in the background; the captures and ffmpeg wait until it's back (whenActive).
+            let table: Promise<string> | null = null;
+            if (needTable && cur.replay) {
                 const ctl = new AbortController();
                 tableAbort.current = ctl;
-                clipUri = await tableVideo({ id: cur.id, replay: cur.replay, dir, signal: ctl.signal, onProgress: (p) => setPhase({ step: 'table', progress: p }) })
-                    .finally(() => { tableAbort.current = null; });
-                if (exportStopped.current) throw new Error('cancelled');
+                table = tableVideo({ id: cur.id, replay: cur.replay, dir, signal: ctl.signal, onProgress: (p) => { tableP = p; report(); } })
+                    .then((uri) => { tableP = 1; tableDone = true; report(); return uri; }, (err) => { tableErr = err; throw err; })
+                    .finally(() => { if (tableAbort.current === ctl) tableAbort.current = null; });
+                // Awaited before the composite; failing earlier, it stops the captures (stopped).
+                table.catch(() => {});
             }
             if (still) {
                 const at = Math.max(0, dur - 0.05);
+                await whenActive();
                 setJob({ ...frameFor(at), background: frameAt(cur.frames, at) ?? cur.clip.thumbUri ?? null });
                 await nextPaint();
                 // Give the background frame time to decode before the capture.
                 await wait(400);
-                const uri = await captureRef(canvas, { format: 'jpg', quality: 0.92, ...shotSize(), result: 'tmpfile' });
+                const uri = await shoot({ format: 'jpg', quality: 0.92, ...shotSize(), result: 'tmpfile' }, 400);
                 setPhase({ step: 'save', progress: 1 });
                 await saveStill(uri);
                 tracked('ok');
@@ -1006,23 +1103,26 @@ function HandEditor() {
                 const { a, b, only } = jobs[i];
                 const frame = frameFor((a + b) / 2, only);
                 if (frame.layers.length) {
+                    await whenActive();
                     setJob(frame);
                     await nextPaint();
                     // Photos decode asynchronously; give them a moment before the capture.
-                    if (frame.layers.some((l) => l.kind === 'image' || (frame.kit && (l.kind === 'players' || (l.kind === 'runout' && l.variant === 'board') || (l.kind === 'text' && l.bubble))))) await wait(250);
-                    const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                    const settle = frame.layers.some((l) => l.kind === 'image' || (frame.kit && (l.kind === 'players' || (l.kind === 'runout' && l.variant === 'board') || (l.kind === 'text' && l.bubble)))) ? 250 : 0;
+                    if (settle) await wait(settle);
+                    const uri = await shoot({ format: 'png', ...shotSize(), result: 'tmpfile' }, settle);
                     const to = b >= dur ? dur + 1 : b;
                     pngs.push(only ? { uri, from: a, to, fade: { from: only.from, to: Math.min(only.to, dur), ...fadesOf(only, dur) } } : { uri, from: a, to });
                 }
                 stopped();
-                setPhase({ step: 'render', progress: (i + 1) / total });
+                renderP = (i + 1) / total;
+                report();
             }
             const subFrames: { uri: string; from: number; to: number }[] = [];
             let blank: string | null = null;
             let shown = '';
             for (let i = 0; i < subSpans.length; i++) {
                 const [a, b] = subSpans[i];
-                const shots = captionsAt(ls, (a + b) / 2);
+                const shots = captionsAt(ls, (a + b) / 2, capY);
                 const key = JSON.stringify(shots);
                 const last = subFrames[subFrames.length - 1];
                 if (last && key === shown) {
@@ -1030,16 +1130,18 @@ function HandEditor() {
                 } else {
                     let uri: string | null = shots.length ? null : blank;
                     if (!uri) {
+                        await whenActive();
                         setJob({ ...base, state: null, stamp: null, layers: [], watermark: false, captions: shots, captionColor });
                         await nextPaint();
-                        uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                        uri = await shoot({ format: 'png', ...shotSize(), result: 'tmpfile' });
                         if (!shots.length) blank = uri;
                     }
                     subFrames.push({ uri, from: a, to: b });
                     shown = key;
                 }
                 stopped();
-                setPhase({ step: 'render', progress: (jobs.length + i + 1) / total });
+                renderP = (jobs.length + i + 1) / total;
+                report();
             }
             // Back to back from the clip's start to its end: a sliver too short to capture goes to the frame before it.
             subFrames.forEach((f, i) => { f.from = i ? subFrames[i - 1].to : 0; });
@@ -1052,11 +1154,13 @@ function HandEditor() {
             if (outro && outroDesign) {
                 const frames = endCardFrames(outroDesign);
                 for (let i = 0; i < frames.length; i++) {
+                    await whenActive();
                     setJob({ ...base, state: null, stamp: null, layers: [], endCard: outro, endCardT: frames[i].t });
                     await nextPaint();
                     // Photos decode asynchronously: the first frame waits for them.
-                    if (i === 0 && (outro.avatar || outro.art || outroDesign.kitId || outroDesign.extras.some((x) => x.kind === 'image'))) await wait(300);
-                    const uri = await captureRef(canvas, { format: 'png', ...shotSize(), result: 'tmpfile' });
+                    const settle = i === 0 && (outro.avatar || outro.art || outroDesign.kitId || outroDesign.extras.some((x) => x.kind === 'image')) ? 300 : 0;
+                    if (settle) await wait(settle);
+                    const uri = await shoot({ format: 'png', ...shotSize(), result: 'tmpfile' }, settle);
                     outroFrames.push({ uri, from: frames[i].from, to: frames[i].to });
                     stopped();
                 }
@@ -1091,13 +1195,18 @@ function HandEditor() {
                 }
             }
             stopped();
-            const out = await compositeAndSave(clipUri, pngs, {
+            renderP = 1;
+            report();
+            const clipFile = table ? await table : cur.clip.uri;
+            stopped();
+            await whenActive();
+            const out = await compositeAndSave(clipFile, pngs, {
                 duration: dur, gifs, sounds, soundVolume: cur.soundVolume ?? 1, captions: subtitles,
                 // A replay's table video stops with the hand; the reel may run on while its voice finishes.
                 ...(cur.replay ? { clipPad: Math.max(0, dur - replayLength(cur.replay)) } : {}),
                 outro: outroFrames.length && outro && outroDesign ? { frames: outroFrames, hold: outroDesign.duration, blur: endCardOf(outro.outro).blur, clip: outroDesign.bg.video?.uri } : undefined,
             }, dir,
-                (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.6 }), !inApp);
+                (p) => setPhase({ step: p, progress: p === 'save' ? 0.95 : 0.85 }), !inApp);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             tracked('ok');
             setExported(out);
@@ -1112,6 +1221,8 @@ function HandEditor() {
             }
             setReady(true);
         } catch (err) {
+            // A table still being drawn is stopped, and its export given back.
+            tableAbort.current?.abort();
             // Cancelled: back to the editor, nothing to say.
             if (err instanceof ExportCancelled || exportStopped.current) { tracked('cancelled'); return; }
             tracked('error');
@@ -1121,6 +1232,7 @@ function HandEditor() {
             Alert.alert(still ? tr.hand.editor.saveFailed : tr.hand.editor.makeFailed, offerStill ? `${message.slice(0, 240)}\n\n${tr.hand.editor.stillInstead}` : message,
                 offerStill ? [{ text: tr.common.cancel, style: 'cancel' }, { text: tr.hand.editor.saveStill, onPress: () => setTimeout(() => void runExport(true), 300) }] : [{ text: tr.common.ok }]);
         } finally {
+            live = false;
             setJob(null);
             setPhase(null);
         }
@@ -1307,12 +1419,23 @@ function HandEditor() {
         if (l.kind === 'runout') return [{ key: 'style-overlay', label: names.style, icon: 'palette' }, { key: 'variant', label: tr.hand[nextStyle(l)], icon: 'layers' }, fade, ...spanTools, fwd, reset, del];
         return [fade, ...spanTools, fwd, reset, del];
     };
+    // A replay's table back in place: under the hook (lib/replay/draft tableHome); moved when it's anywhere else.
+    const home = draft.replay ? tableHome(draft) : undefined;
+    const tableAt = draft.replay ? tablePlace(draft.replay) : null;
+    const homeAt = tablePlace({ table: home });
+    const tableMoved = !!tableAt && (Math.abs(tableAt.x - homeAt.x) > 0.002 || Math.abs(tableAt.y - homeAt.y) > 0.002 || Math.abs(tableAt.scale - homeAt.scale) > 0.005);
+    function tableBack() {
+        if (draft.replay) setReplay({ ...draft.replay, table: home });
+    }
+
     const fixedTools: Record<string, ToolItem[]> = {
         streets: [{ key: 'cards', label: names.cards, icon: 'spade' }],
         action: [{ key: 'action', label: tr.common.edit, icon: 'pencil' }],
         stamp: [{ key: 'stamp', label: names.change, icon: 'trophy' }, { key: 'style-stamp', label: names.style, icon: 'palette' }, { key: 'delete-stamp', label: tr.common.delete, icon: 'trash', danger: true }],
         sound: [{ key: 'volume', label: names.volume, icon: 'volume' }, { key: 'mute', label: soundVolume === 0 ? names.unmute : names.mute, icon: 'volume' }],
         outro: [{ key: 'endcard', label: tr.common.edit, icon: 'pencil' }, { key: 'outro-off', label: tr.common.remove, icon: 'trash', danger: true }],
+        // A replay's table, picked by the Table tool's Move.
+        table: [{ key: 'r-table', label: tr.replay.look.lookTool, icon: 'palette' }, ...(tableMoved ? [{ key: 'table-home', label: tr.common.reset, icon: 'undo' } as ToolItem] : [])],
     };
     const selectedTools = sel ? layerTools(sel) : selected ? fixedTools[selected] ?? null : null;
 
@@ -1326,6 +1449,7 @@ function HandEditor() {
         }
         // A replay's sounds are set where every reel's are: the Audio panel (its effects, from there, in the sheet).
         if (key === 'r-sounds') { setPlaying(false); setPanel('audio'); return; }
+        if (key === 'table-home') return tableBack();
         if (key.startsWith('r-')) { setPlaying(false); setReplaySheet(key.slice(2) as ReplaySheetKey); return; }
         if (key === 'action') return openHandSheet();
         if (key === 'auto') return autoLayout();
@@ -1404,7 +1528,7 @@ function HandEditor() {
     const bottomSafe = Math.max(insets.bottom, 8);
     /** Where the text composer sits: on the keyboard, or on the screen's edge (it fills the safe area itself). */
     const textBottom = kb;
-    const stageH = preview ? SH - insets.top - bottomSafe
+    const stageH = preview ? SH - insets.top - bottomSafe - PREVIEW_BAR_H
         // Writing: the preview fits between the top bar and the composer, above the keyboard.
         : writing ? SH - insets.top - TOP_H - composerH - textBottom - 12
             : SH - insets.top - TOP_H - HANDLE_H - PLAYBACK_H - bottomH - bottomSafe;
@@ -1412,6 +1536,13 @@ function HandEditor() {
     const previewH = Math.round((previewW * 16) / 9);
 
     const k = previewW / CANVAS_W;
+    /** Preview pixels per pixel of the 1080 × 1920 frame, which a replay's table is laid out in. */
+    const fk = previewW / 1080;
+    /** A replay's table as its handle goes round it: the drawn table (seats included), its size the move's. */
+    const tableBox = (r: ReplayDoc): LayerBox => {
+        const b = tableRect(r);
+        return { cx: (b.x + b.w / 2) * fk, cy: (b.y + b.h / 2) * fk, w: b.w * fk, h: b.h * fk, rotation: 0, scale: tablePlace(r).scale };
+    };
     /** A layer's box in preview pixels, from where it measured on the canvas. */
     const boxOf = (l: VisualLayer): LayerBox | null => {
         const r = rects[l.id];
@@ -1446,7 +1577,9 @@ function HandEditor() {
     const present = presentLayers(live, density, selected);
     const onScreen = inOutro ? [] : visibleAt(dragging ? present.map((l) => (l.id === dragging.id && isVisual(l) ? { ...l, place: dragging.place } : l)) : present, viewT);
     // The subtitles at the playhead; ones being dragged where the finger has them.
-    const captionShots = inOutro ? [] : captionsAt(capDrag ? present.map((l) => (l.id === capDrag.id && l.kind === 'audio' ? { ...l, captionAt: capDrag.at } : l)) : present, viewT);
+    // A replay's table as shown: where its handle has it while dragged.
+    const shownReplay = draft.replay && tableDrag ? { ...draft.replay, table: tableDrag } : draft.replay;
+    const captionShots = inOutro ? [] : captionsAt(capDrag ? present.map((l) => (l.id === capDrag.id && l.kind === 'audio' ? { ...l, captionAt: capDrag.at } : l)) : present, viewT, shownReplay ? replayCaptionY(shownReplay, draft.watermark) : undefined);
     const captionColor = brandOf(creator, reelStyle).secondary;
     const clampFrac = (v: number) => Math.round(Math.max(0.05, Math.min(0.95, v)) * 1e4) / 1e4;
     /** Where a drag has taken subtitles: their centre as fractions of the canvas, kept on it. */
@@ -1463,7 +1596,7 @@ function HandEditor() {
             frames={draft.frames}
             // The sampled frames show until the video is ready, and instead of it if it can't play.
             player={canPlay ? player : null}
-            background={draft.replay ? <ReplayTable replay={draft.replay} t={Math.min(time, duration)} /> : undefined}
+            background={shownReplay ? <ReplayTable replay={shownReplay} t={Math.min(time, duration)} /> : undefined}
             fallbackUri={draft.clip.thumbUri}
             t={time}
             duration={end}
@@ -1478,8 +1611,9 @@ function HandEditor() {
             eventName={draft.event?.name ?? null}
             location={draft.event?.location ?? null}
             watermark={draft.watermark}
+            watermarkAt={shownReplay ? watermarkUnder(shownReplay) : null}
             playing={running}
-            onTogglePlay={preview ? () => setPreview(false) : () => { if (selected) setSelected(null); else togglePlay(); }}
+            onTogglePlay={preview ? togglePlay : () => { if (selected) setSelected(null); else togglePlay(); }}
             bare
             reelStyle={reelStyle}
             kit={kit}
@@ -1487,9 +1621,30 @@ function HandEditor() {
             captions={captionShots}
             captionColor={captionColor}
         >
-            {preview ? null : (
+            {preview ? (running ? null : (
+                <View style={styles.previewPlay} pointerEvents="none">
+                    <View style={styles.previewPlayDisc}><Icon name="play" size={28} color="#FFFFFF" /></View>
+                </View>
+            )) : (
                 <>
                     <CenterGuides guides={guides} area={{ w: previewW, h: previewH }} />
+                    {/* A replay's table, once the Table tool's Move picked it: drag it, pinch or pull the corner to size it. Under the layers' handles. */}
+                    {shownReplay && selected === 'table' && !writing ? (
+                        <LayerHandle
+                            key="table"
+                            box={tableBox(shownReplay)}
+                            area={{ w: previewW, h: previewH }}
+                            scaleRange={TABLE_SCALE}
+                            selected
+                            removable={false}
+                            label={rt.look}
+                            onSelect={() => {}}
+                            onChange={(ch) => { setPlaying(false); setTableDrag(tableMove(shownReplay, ch.cx / fk, ch.cy / fk, ch.scale)); }}
+                            onEnd={(ch) => { setTableDrag(null); if (draft.replay) setReplay({ ...draft.replay, table: tableMove(draft.replay, ch.cx / fk, ch.cy / fk, ch.scale) }); }}
+                            onRemove={() => {}}
+                            onGuides={setGuides}
+                        />
+                    ) : null}
                     {onScreen.map((l) => (l.kind === 'runout' && !state ? null : (
                         <LayerHandle
                             key={l.id}
@@ -1558,7 +1713,7 @@ function HandEditor() {
                     {job.background ? <Image source={{ uri: job.background }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
                     {job.endCard
                         ? <EndCard creator={job.endCard} reelStyle={job.style} t={job.endCardT} clip={false} />
-                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} reelStyle={job.style} kit={job.kit} counting={job.counting}
+                        : <ReelOverlay state={job.state} layers={job.layers} stamp={job.stamp} eventName={job.eventName} location={job.location} watermark={job.watermark} watermarkAt={job.watermarkAt} reelStyle={job.style} kit={job.kit} counting={job.counting}
                             captions={job.captions} captionColor={job.captionColor} />}
                 </View>
             ) : null}
@@ -1571,19 +1726,46 @@ function HandEditor() {
             <View style={[StyleSheet.absoluteFill, { backgroundColor: e.stage }]} />
 
             {preview ? (
-                <View style={styles.stage}>
-                    {reel}
-                    <View style={styles.previewChip}>
-                        <Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.editor.previewUi(platform ? platformOf(platform).name : null)}
-                            style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
-                            <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
-                            <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : tr.hand.editor.appUi}</Text>
+                <>
+                    <View style={styles.stage}>
+                        {reel}
+                        <Pressable onPress={closePreview} hitSlop={10} style={styles.previewClose} accessibilityRole="button" accessibilityLabel={tr.editor.closePreview}>
+                            <Icon name="close" size={20} color="#FFFFFF" />
                         </Pressable>
+                        <View style={styles.previewChip}>
+                            <Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.editor.previewUi(platform ? platformOf(platform).name : null)}
+                                style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
+                                <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
+                                <Text style={[styles.uiChipText, { color: platform ? c.onAccent : e.fg }]}>{platform ? platformOf(platform).short : tr.hand.editor.appUi}</Text>
+                            </Pressable>
+                        </View>
                     </View>
-                </View>
+                    <View style={{ paddingBottom: bottomSafe }}>
+                        <PreviewBar
+                            t={time} total={total} playing={running}
+                            onPlay={togglePlay} onSeek={seek} onScrub={scrub}
+                            onExport={() => void runExport()} exportDisabled={reading}
+                            busy={busy}
+                        />
+                    </View>
+                </>
             ) : (
                 <>
-                    <TopBar textOpen={!!writing} onClose={() => (writing ? finishWriting() : router.dismissAll())} onExport={() => (writing ? finishWriting() : void runExport())} onSave={() => void runExport(false, false, true)} exportDisabled={!writing && (reading || !!phase)} />
+                    <TopBar
+                        textOpen={!!writing}
+                        onClose={() => (writing ? finishWriting() : router.dismissAll())}
+                        onExport={() => (writing ? finishWriting() : void runExport())}
+                        onSave={() => void runExport(false, false, true)}
+                        onPreview={openPreview}
+                        busy={busy}
+                        exportDisabled={!writing && reading}
+                    />
+                    {exportHint && !writing ? (
+                        <Pressable onPress={() => setExportHint(false)} style={[styles.exportHint, { top: insets.top + TOP_H + 6, backgroundColor: e.panel, borderColor: e.line }]} accessibilityRole="text">
+                            <Icon name="info" size={14} color={e.muted} />
+                            <Text style={[styles.exportHintText, { color: e.fg }]}>{tr.hand.editor.exportHint}</Text>
+                        </Pressable>
+                    ) : null}
                     {/* Writing: the stage ends where the composer starts, so the reel stays in view. */}
                     <View style={[styles.stage, writing && { marginBottom: composerH + textBottom }]} pointerEvents={writing ? 'none' : 'auto'}>
                         {reel}
@@ -1604,7 +1786,7 @@ function HandEditor() {
                         canRedo={future.current.length > 0}
                         onUndo={() => travel('undo')}
                         onRedo={() => travel('redo')}
-                        onFullscreen={() => { setPlaying(false); setPreview(true); }}
+                        onFullscreen={openPreview}
                         extra={<Pressable onPress={cyclePlatform} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr.hand.editor.previewUi(platform ? platformOf(platform).name : null)}
                             style={[styles.uiChip, { backgroundColor: platform ? c.accent : e.track }]}>
                             <Icon name="smartphone" size={13} color={platform ? c.onAccent : e.fg} />
@@ -1769,7 +1951,9 @@ function HandEditor() {
 
             {draft.replay ? (
                 <>
-                    <LookSheet visible={replaySheet === 'table'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
+                    <LookSheet visible={replaySheet === 'table'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)}
+                        onMove={() => { setReplaySheet(null); setPanel(null); setPlaying(false); setSelected('table'); }}
+                        onResetPlace={tableMoved ? () => { tableBack(); setReplaySheet(null); } : undefined} />
                     <NamesSheet visible={replaySheet === 'players'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
                     <SoundsSheet visible={replaySheet === 'sounds'} replay={draft.replay} onChange={setReplay} onClose={() => setReplaySheet(null)} />
                 </>
@@ -1848,20 +2032,6 @@ function HandEditor() {
 
             {gifOpen ? <GifSheet onPick={(m) => { setGifOpen(false); void addGif(m); }} onClose={() => setGifOpen(false)} /> : null}
 
-            <Modal visible={!!phase} transparent animationType="fade">
-                <View style={[styles.busy, { backgroundColor: c.overlay }]}>
-                    <View style={[styles.busyCard, { backgroundColor: c.raised }]}>
-                        <Text style={t.titleM}>{phase ? PHASE_LABEL[phase.step] : ''}</Text>
-                        <View style={[styles.bar, { backgroundColor: c.surface }]}><View style={[styles.barFill, { backgroundColor: c.accent, width: `${Math.round((phase?.progress ?? 0) * 100)}%` }]} /></View>
-                        <Text style={[t.bodyS, { color: c.textTertiary }]}>{phase?.step === 'table' ? tr.hand.editor.keepOpenTable : tr.hand.editor.keepOpen}</Text>
-                        <Button
-                            label={tr.common.cancel} variant="secondary" size="sm"
-                            onPress={() => { exportStopped.current = true; tableAbort.current?.abort(); cancelComposite(); }}
-                            style={{ alignSelf: 'center', marginTop: 4 }}
-                        />
-                    </View>
-                </View>
-            </Modal>
 
             <ReadySheet
                 visible={ready}
@@ -2107,8 +2277,12 @@ const styles = StyleSheet.create({
     eachRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     eachName: { width: 96, fontFamily: font.sansMedium, fontSize: 13 },
     roundRow: { flexDirection: 'row', gap: 4, paddingTop: 18, paddingRight: 8 },
-    busy: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
-    busyCard: { alignSelf: 'stretch', gap: 12, padding: 20, borderRadius: radius.lg },
-    bar: { height: 6, borderRadius: 3, overflow: 'hidden' },
-    barFill: { height: 6, borderRadius: 3 },
+    previewClose: { position: 'absolute', top: 8, left: 12, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
+    previewPlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+    previewPlayDisc: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)', paddingLeft: 3 },
+    exportHint: {
+        position: 'absolute', left: 16, right: 16, zIndex: 5, flexDirection: 'row', alignItems: 'center', gap: 8,
+        paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth,
+    },
+    exportHintText: { flex: 1, fontFamily: font.sans, fontSize: 13, lineHeight: 18 },
 });
