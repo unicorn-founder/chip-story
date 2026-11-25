@@ -150,3 +150,5 @@ client_secret_*.json
 /marketing/reel-recreation/**/*.jpg
 /marketing/reel-recreation/**/*.m4a
 /marketing/reel-recreation/**/*.mp3
+.vercel
+.env*
