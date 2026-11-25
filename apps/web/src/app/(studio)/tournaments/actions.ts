@@ -16,6 +16,7 @@
 // can toast and stay where it is.
 
 import { redirect } from 'next/navigation';
+import { stillPath, type StillKind } from '@/lib/stills';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { safeNextPath } from '@/lib/safe-redirect';
@@ -294,6 +295,28 @@ export async function addNote(eventId: string, body: string): Promise<ActionResu
         return { error: 'Could not add the note. Try again.' };
     }
     revalidatePath(`/tournaments/${eventId}`);
+    return { error: null };
+}
+
+/**
+ * A Stack story or Stack update was made (drawn and saved in the browser), for
+ * the tournament's Post from today card, Home's Last 7 days and the Reels
+ * library. `snapshotId` is the newest stack it showed; `stillId` names the row
+ * and its image; `path` is where the browser uploaded it in the stills bucket
+ * (lib/stills.ts), or null when that failed. The image is already saved, so a
+ * failure here only leaves the row unticked; it's logged, not shown.
+ */
+export async function recordStill(eventId: string, kind: StillKind, snapshotId: string | null, stillId: string, path: string | null): Promise<ActionResult> {
+    if (!UUID.test(eventId) || !UUID.test(stillId) || (kind !== 'stack_story' && kind !== 'stack_update') || (snapshotId != null && !UUID.test(snapshotId))) return { error: 'Unknown still.' };
+    const s = await session();
+    if (!s) return { error: 'Sign in to keep track of what you made.' };
+    if (path != null && path !== stillPath(s.user.id, eventId, stillId)) return { error: 'Unknown still.' };
+    const { error } = await s.supabase.from('event_stills').insert({ id: stillId, event_id: eventId, user_id: s.user.id, kind, snapshot_id: snapshotId, path });
+    if (error) {
+        console.error('[web] record still failed', error);
+        return { error: 'Could not record it.' };
+    }
+    revalidatePath('/', 'layout'); // the tournament, Home's count and the library
     return { error: null };
 }
 

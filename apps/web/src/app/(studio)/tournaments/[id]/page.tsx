@@ -2,7 +2,8 @@
 //
 // A tournament (Figma 254:4646): where it stands, the stack chart with its
 // hand reels on it, the timeline of stacks, reels, photos and notes, what to
-// make from it, the numbers, and the chips in play. Add stack and Finish are
+// post from it (Post from today, Figma 372:6062), the numbers, and the chips in
+// play. On a phone Post from today comes first, under the head. Add stack and Finish are
 // their own pages; counting a photo and editing chips are dialogs
 // (components/tournaments/TournamentDialogs.tsx), and ?count=1 opens the count
 // straight away for Snap stack on Tournaments.
@@ -12,7 +13,6 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getEvent } from '@/lib/data/events';
 import { listReels } from '@/lib/data/reels';
-import { isEnabled } from '@/lib/flags';
 import { RESULT_LABEL, isLive, netResult, stackStats, type EventWithSnapshots } from '@/lib/events';
 import { abbreviate, formatNumber, inBlinds, money } from '@/lib/format';
 import type { ReelDraft } from '@/lib/reel/types';
@@ -21,12 +21,13 @@ import { ChipDisc } from '@/components/tournaments/ChipDisc';
 import { EventChart, type ChartPoint } from '@/components/tournaments/EventChart';
 import { Timeline, type TimelineItem } from '@/components/tournaments/Timeline';
 import { OpenDialog, TournamentDialogs } from '@/components/tournaments/TournamentDialogs';
-import { StackStory, type StoryData } from '@/components/tournaments/StackStory';
-import { Sparkline } from '@/components/tournaments/Sparkline';
+import { PostFromToday } from '@/components/tournaments/PostFromToday';
+import { postPlan } from '@/components/tournaments/post-plan';
 import {
-    blindLabel, blindsOf, dayOf, eventDay, finishLabel, formatDuration, playedMs, shortDay, stackSeries,
+    blindLabel, blindsOf, dayOf, eventDay, finishLabel, formatDuration, playedMs, shortDay,
     type EventChip, type Moment,
 } from '@/components/tournaments/lib';
+import { listStills } from '@/lib/data/stills';
 import { getChipsCounted, getEventChips, getMoments } from '../data';
 import styles from './page.module.css';
 
@@ -42,11 +43,12 @@ export default async function TournamentPage({ params, searchParams }: PageProps
     const event = await getEvent(id);
     if (!event) notFound();
 
-    const [{ reels }, chips, moments, counted] = await Promise.all([
+    const [{ reels }, chips, moments, counted, stills] = await Promise.all([
         listReels({ eventId: event.id }),
         getEventChips(event.id),
         getMoments([event.id]),
         getChipsCounted(event.id),
+        listStills({ eventId: event.id }),
     ]);
 
     const live = isLive(event);
@@ -96,12 +98,12 @@ export default async function TournamentPage({ params, searchParams }: PageProps
             </div>
 
             <div className={styles.columns}>
-                <div className="stack gap-24">
+                <div className={`stack gap-24 ${styles.column}`}>
                     <EventChart points={chartPoints(event, blinds)} start={event.starting_stack} reels={reels.map((r) => ({ id: r.id, title: r.title, at: r.createdAt }))} />
                     <Timeline eventId={event.id} items={timeline(event, blinds, reels, moments, counted)} multiDay={dayOf(event) > 1} />
                 </div>
-                <div className="stack gap-24">
-                    <MakeCard event={event} story={story(event, live)} />
+                <div className={`stack gap-24 ${styles.column}`}>
+                    <PostFromToday eventId={event.id} plan={postPlan(event, reels, stills)} className={styles.post} />
                     <Numbers event={event} played={played} />
                     <ChipsCard chips={chips} />
                 </div>
@@ -191,76 +193,6 @@ function timeline(e: EventWithSnapshots, blinds: (number | null)[], reels: ReelD
 }
 
 /** What the Stack story poster says. */
-function story(e: EventWithSnapshots, live: boolean): StoryData {
-    const s = stackStats(e);
-    const values = stackSeries(e);
-    const peak = values.length ? Math.max(...values) : null;
-    const finish = e.result ? finishLabel(e, false) : null;
-    const net = netResult(e);
-    const headline = e.result
-        ? (e.game_type === 'tournament' && e.finish_place && e.result !== 'busted' ? finish!.text : net != null ? money(net, e.currency, true) : RESULT_LABEL[e.result])
-        : formatNumber(s.stack);
-    const sub = e.result
-        ? [RESULT_LABEL[e.result], e.game_type === 'tournament' && e.finish_place && e.result !== 'busted' && net != null ? money(net, e.currency, true) : null].filter(Boolean).join(' · ')
-        : [live ? 'Stack right now' : 'Last stack', s.bigBlind ? `${inBlinds(s.stack, s.bigBlind)} BB` : null].filter(Boolean).join(' · ');
-    return {
-        name: e.name,
-        where: [e.location, shortDay(eventDay(e))].filter(Boolean).join(' · '),
-        headline,
-        sub,
-        values,
-        start: e.starting_stack,
-        facts: [
-            { label: 'Start', value: e.starting_stack != null ? abbreviate(e.starting_stack) : '—' },
-            { label: 'Peak', value: peak != null ? abbreviate(peak) : '—' },
-            { label: e.result ? 'Stacks' : 'Players left', value: e.result || !s.players ? formatNumber(e.stack_snapshots.length) : formatNumber(s.players) },
-        ],
-        fileName: `${e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tournament'}-stack-story.png`,
-    };
-}
-
-function MakeCard({ event, story: data }: { event: EventWithSnapshots; story: StoryData }) {
-    const recaps = isEnabled('tournamentRecaps');
-    const day = dayOf(event);
-    return (
-        <section className={`card ${styles.side}`} aria-label="Make from this tournament">
-            <h2 className="h-4">Make from this tournament</h2>
-            <div className="stack gap-14">
-                {recaps ? (
-                    <div className={styles.make}>
-                        <span className={`${styles.makeThumb} ${styles.thumbFilm}`}><Icon name="film" /></span>
-                        <div className="grow stack">
-                            <span className={styles.makeTitle}>Day {day} recap</span>
-                            <span className={styles.makeSub}>Your hands from the day, in one reel</span>
-                        </div>
-                        <button type="button" className="btn btn-secondary btn-s" disabled>Soon</button>
-                    </div>
-                ) : null}
-                <div className={styles.make}>
-                    <span className={`${styles.makeThumb} ${styles.thumbStory}`}>
-                        <Sparkline values={data.values.length ? data.values : [0, 0]} className={styles.thumbLine} label="Stack story preview" />
-                    </span>
-                    <div className="grow stack">
-                        <span className={styles.makeTitle}>Stack story</span>
-                        <span className={styles.makeSub}>Chart poster · 4:5</span>
-                    </div>
-                    <StackStory data={data} />
-                </div>
-                {recaps ? (
-                    <div className={styles.make}>
-                        <span className={`${styles.makeThumb} ${styles.thumbEmpty}`} />
-                        <div className="grow stack">
-                            <span className={styles.makeTitle}>Day {day} vlog</span>
-                            <span className={styles.makeSub}>Clips from the day, cut together</span>
-                        </div>
-                        <button type="button" className="btn btn-secondary btn-s" disabled>Soon</button>
-                    </div>
-                ) : null}
-            </div>
-        </section>
-    );
-}
-
 function Numbers({ event, played }: { event: EventWithSnapshots; played: number | null }) {
     const s = stackStats(event);
     const best = event.stack_snapshots.length ? Math.max(...event.stack_snapshots.map((x) => x.total_value)) : null;

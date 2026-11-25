@@ -1,13 +1,14 @@
 // src/app/(studio)/tournaments/data.ts
 //
 // The reads only the Tournaments pages need, beside lib/data/events.ts: an
-// event's chips (event_chips), its timeline moments (event_moments) and how
+// event's chips (event_chips), its timeline moments (event_moments), and how
 // many chips each scanned stack counted (stack_snapshots.chip_counts, which
 // lib/events.ts leaves out of its select). Through the user's session, or the
-// demo fixtures in demo mode.
+// demo fixtures in demo mode. The stills made from an event are in
+// lib/data/stills.ts, since Home and Reels read them too.
 //
 // event_moments may not be migrated yet; like the phone (services/moments.ts),
-// a failed read then means no moments rather than a broken page.
+// a failed read then means none rather than a broken page.
 
 import 'server-only';
 import { createClient } from '@/lib/supabase/server';

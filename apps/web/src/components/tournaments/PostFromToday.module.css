@@ -1,0 +1,71 @@
+/* src/components/tournaments/PostFromToday.module.css — Post from today (Figma 372:6227). */
+
+.card { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 22px; scroll-margin-top: 24px; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head :global(.h-4) { flex: 1; min-width: 0; }
+.count { flex: none; font-size: 11px; font-weight: 500; color: var(--text-3); }
+.lede { font-size: 12px; line-height: 16px; color: var(--text-2); margin: 0; }
+.foot { font-size: 12px; line-height: 16px; color: var(--text-3); margin: 0; }
+.more { width: fit-content; }
+
+/* ---- Progress ---- */
+
+.segments { display: flex; gap: 4px; }
+.segments > span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+.segments > span.on { background: var(--positive); }
+.bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--positive); border-radius: 2px; }
+
+/* ---- Rows ---- */
+
+.rows, .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.row, .step { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.meta { font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+.title { font-size: 14px; font-weight: 600; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
+.why { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+.action { flex: none; }
+
+.done .title { color: var(--text-2); }
+.done .why { color: var(--text-3); }
+.done .thumb { opacity: 0.55; }
+
+.tick { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--positive-soft); color: var(--positive); }
+.tick svg { stroke-width: 2.5; }
+
+/* ---- Thumbnails: 44 × 60, like the old Make rows ---- */
+
+.thumb { position: relative; flex: none; width: 44px; height: 60px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--raised); }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumbFilm { background: linear-gradient(160deg, #2A2350, #0C0C16); color: rgba(255, 255, 255, 0.8); }
+.thumbFilm svg { width: 18px; height: 18px; }
+.thumbStory { background: linear-gradient(160deg, #2A1A63, #0C0C16); padding: 18px 4px 10px; }
+.thumbStory svg path:first-child { fill: rgba(124, 92, 255, 0.35); }
+.thumbStory svg path:last-child { stroke: #A08CFF; }
+.thumbLine { width: 100%; height: 100%; }
+.thumbNight { background: linear-gradient(160deg, #22144F, #0C0C16); }
+.thumbNum {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 4px 4px;
+    font-size: 10px; font-weight: 500; color: #fff;
+    background: linear-gradient(to bottom, rgba(17, 20, 42, 0), rgba(17, 20, 42, 0.85));
+}
+
+/* ---- Capture list ---- */
+
+.box { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border-strong); background: var(--surface); display: grid; place-items: center; }
+.boxDone { border: 0; background: var(--positive); color: var(--on-accent); }
+.boxDone svg { stroke-width: 3; }
+.step :global(.link) { flex: none; }
+
+/* ---- Press-and-hold save (in-app browsers) ---- */
+
+.hold { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.hold img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 12px; -webkit-touch-callout: default; user-select: auto; }
+.hold p { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
+
+@media (max-width: 640px) {
+    .card { padding: 18px 16px; }
+    .action { height: 40px; }
+    .step :global(.link) { display: inline-flex; align-items: center; min-height: 40px; }
+    .more { display: inline-flex; align-items: center; min-height: 40px; }
+}

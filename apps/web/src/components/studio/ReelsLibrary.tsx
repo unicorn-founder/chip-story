@@ -2,30 +2,55 @@
 
 // src/components/studio/ReelsLibrary.tsx
 //
-// The Reels library's grid (Figma "Web · Reels", 252:4169): reel cards in
-// their groups, each with hover actions (Open in editor, Duplicate, Download
-// once exported, Delete), a select box, and the floating bar for what's
-// selected (Download, Move to tournament, Duplicate, Delete). On a touch
-// screen there's no hover: a tap on the preview opens the editor and the rest
-// goes through the select box and the bar (Library.module.css). The writes are
-// Server Actions in app/(studio)/reels/actions.ts; the page refreshes itself
-// when they revalidate.
+// The Reels library's grid (Figma "Web · Reels", 252:4169; images 382:6268):
+// reel cards and image cards (Stack stories, Stack updates) in their groups,
+// each with hover actions (a reel: Open in editor, Duplicate, Download once
+// exported, Delete; an image: View, Download, Delete), a select box, and the
+// floating bar for what's selected (Download, Move to tournament, Duplicate,
+// Delete; moving and duplicating are for reels, and act on the reels picked).
+// On a touch screen there's no hover: a tap on the preview opens the editor
+// (or the image) and the rest goes through the select box and the bar
+// (Library.module.css). The writes are Server Actions in
+// app/(studio)/reels/actions.ts; the page refreshes itself when they revalidate.
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Dialog, useToast } from '@/components/ui/client';
 import type { ReelDraft } from '@/lib/reel/types';
-import { deleteReels, downloadLinks, duplicateReels, moveReels, type ActionResult } from '@/app/(studio)/reels/actions';
+import type { LibraryStill } from '@/lib/stills';
+import { deleteReels, deleteStills, downloadLinks, duplicateReels, moveReels, stillLinks, type ActionResult } from '@/app/(studio)/reels/actions';
 import { ReelCard, type MetaTone } from './ReelCard';
+import { StillCard } from './StillCard';
+import { StillViewer } from './StillViewer';
 import styles from './Library.module.css';
+
+type Meta = { text: string; tone: MetaTone };
+export type LibraryItem = { kind: 'reel'; reel: ReelDraft; meta: Meta } | { kind: 'still'; still: LibraryStill; meta: Meta };
 
 export interface LibraryGroup {
     label: string | null;
-    items: { reel: ReelDraft; meta: { text: string; tone: MetaTone } }[];
+    items: LibraryItem[];
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Selection keys: a reel's id, or an image's id after "still:". */
+const keyOf = (i: LibraryItem) => (i.kind === 'reel' ? i.reel.id : `still:${i.still.id}`);
+const split = (keys: string[]) => ({
+    reels: keys.filter((k) => !k.startsWith('still:')),
+    stills: keys.filter((k) => k.startsWith('still:')).map((k) => k.slice(6)),
+});
+/** "2 reels and 1 image", "this reel", "3 images". */
+function what(keys: string[], one = false): string {
+    const { reels, stills } = split(keys);
+    if (one && keys.length === 1) return reels.length ? 'this reel' : 'this image';
+    return [reels.length ? plural(reels.length, 'reel') : null, stills.length ? plural(stills.length, 'image') : null].filter(Boolean).join(' and ');
+}
+
+async function both(reels: string[], stills: string[], forReels: (ids: string[]) => Promise<ActionResult>, forStills: (ids: string[]) => Promise<ActionResult>): Promise<ActionResult> {
+    const results = await Promise.all([reels.length ? forReels(reels) : null, stills.length ? forStills(stills) : null]);
+    return { error: results.find((r) => r?.error)?.error ?? null };
+}
 
 export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; events: { id: string; name: string }[] }) {
     const toast = useToast();
@@ -33,12 +58,14 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
     const [deleting, setDeleting] = useState<string[] | null>(null);
     const [moving, setMoving] = useState<string[] | null>(null);
     const [moveTo, setMoveTo] = useState('');
+    const [viewing, setViewing] = useState<LibraryStill | null>(null);
     const [pending, start] = useTransition();
 
-    const listed = new Map(groups.flatMap((g) => g.items.map((i) => [i.reel.id, i.reel] as const)));
-    // A reel deleted or filtered away drops out of the selection.
-    const selected = picked.filter((id) => listed.has(id));
-    const anyExported = selected.some((id) => listed.get(id)?.exportPath);
+    const listed = new Map(groups.flatMap((g) => g.items.map((i) => [keyOf(i), i] as const)));
+    // Anything deleted or filtered away drops out of the selection.
+    const selected = picked.filter((k) => listed.has(k));
+    const picks = split(selected);
+    const anyDownload = picks.stills.length > 0 || picks.reels.some((id) => { const i = listed.get(id); return i?.kind === 'reel' && !!i.reel.exportPath; });
 
     const toggle = (id: string) => setPicked((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]));
     const clear = useCallback(() => setPicked([]), []);
@@ -56,9 +83,11 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
         clear();
     });
 
-    const download = (reelIds: string[]) => start(async () => {
-        const r = await downloadLinks(reelIds);
-        if (r.error) { toast({ kind: 'error', message: r.error }); return; }
+    const download = (keys: string[]) => start(async () => {
+        const { reels, stills } = split(keys);
+        const [a, b] = await Promise.all([reels.length ? downloadLinks(reels) : null, stills.length ? stillLinks(stills) : null]);
+        const r = { error: a?.error ?? b?.error ?? null, links: [...(a?.links ?? []), ...(b?.links ?? [])], skipped: (a?.skipped ?? 0) + (b?.skipped ?? 0) };
+        if (!r.links.length && r.error) { toast({ kind: 'error', message: r.error }); return; }
         // The links answer with Content-Disposition: attachment, so following one downloads without leaving the page.
         r.links.forEach((l, i) => setTimeout(() => {
             const a = document.createElement('a');
@@ -68,8 +97,15 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
             a.click();
             a.remove();
         }, i * 400));
-        toast({ kind: 'success', message: r.skipped ? `Downloading ${plural(r.links.length, 'reel')}. ${r.skipped} isn’t exported yet.` : `Downloading ${plural(r.links.length, 'reel')}` });
+        const n = stills.length && !reels.length ? plural(r.links.length, 'image') : stills.length ? plural(r.links.length, 'file') : plural(r.links.length, 'reel');
+        toast({ kind: 'success', message: r.skipped ? `Downloading ${n}. ${r.skipped} isn’t exported yet.` : `Downloading ${n}` });
     });
+
+    const remove = (keys: string[]) => {
+        const { reels, stills } = split(keys);
+        run(() => both(reels, stills, deleteReels, deleteStills), keys.length === 1 ? 'Deleted' : `Deleted ${what(keys)}`);
+    };
+    const toDelete = deleting ? split(deleting) : null;
 
     return (
         <>
@@ -77,28 +113,55 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
                 <section key={g.label ?? 'all'} className="stack gap-14" aria-label={g.label ?? 'Reels'}>
                     {g.label ? <h2 className="h-4" style={{ fontSize: 17 }}>{g.label}</h2> : null}
                     <div className={styles.grid}>
-                        {g.items.map(({ reel, meta }) => {
-                            const isPicked = selected.includes(reel.id);
+                        {g.items.map((item) => {
+                            const key = keyOf(item);
+                            const isPicked = selected.includes(key);
+                            const title = item.kind === 'reel' ? item.reel.title : item.still.title;
+                            const corner = (
+                                <button type="button" className={styles.check} aria-pressed={isPicked} aria-label={isPicked ? `Deselect ${title}` : `Select ${title}`} onClick={() => toggle(key)}>
+                                    {isPicked ? <Icon name="check" /> : null}
+                                </button>
+                            );
+                            if (item.kind === 'still') {
+                                const still = item.still;
+                                return (
+                                    <div key={key} className={styles.item} data-picking={selected.length > 0 || undefined}>
+                                        <StillCard
+                                            still={still}
+                                            meta={item.meta}
+                                            onOpen={() => setViewing(still)}
+                                            selected={isPicked}
+                                            corner={corner}
+                                            actions={
+                                                <div className={styles.actions}>
+                                                    <button type="button" className={styles.open} onClick={() => setViewing(still)}><Icon name="maximize" /> View</button>
+                                                    <div className="row gap-8">
+                                                        <button type="button" className={styles.round} title="Download" aria-label={`Download ${title}`} disabled={pending} onClick={() => download([key])}><Icon name="download" /></button>
+                                                        <button type="button" className={styles.round} title="Delete" aria-label={`Delete ${title}`} disabled={pending} onClick={() => setDeleting([key])}><Icon name="trash" /></button>
+                                                    </div>
+                                                </div>
+                                            }
+                                        />
+                                    </div>
+                                );
+                            }
+                            const reel = item.reel;
                             const href = `/reels/${reel.id}/edit`;
                             return (
-                                <div key={reel.id} className={styles.item} data-picking={selected.length > 0 || undefined}>
+                                <div key={key} className={styles.item} data-picking={selected.length > 0 || undefined}>
                                     <ReelCard
                                         reel={reel}
-                                        meta={meta}
+                                        meta={item.meta}
                                         href={href}
                                         selected={isPicked}
-                                        corner={
-                                            <button type="button" className={styles.check} aria-pressed={isPicked} aria-label={isPicked ? `Deselect ${reel.title}` : `Select ${reel.title}`} onClick={() => toggle(reel.id)}>
-                                                {isPicked ? <Icon name="check" /> : null}
-                                            </button>
-                                        }
+                                        corner={corner}
                                         actions={
                                             <div className={styles.actions}>
                                                 <Link href={href} className={styles.open}><Icon name="type" /> Open in editor</Link>
                                                 <div className="row gap-8">
-                                                    <button type="button" className={styles.round} title="Duplicate" aria-label={`Duplicate ${reel.title}`} disabled={pending} onClick={() => run(() => duplicateReels([reel.id]), 'Duplicated')}><Icon name="copy" /></button>
-                                                    {reel.exportPath ? <button type="button" className={styles.round} title="Download" aria-label={`Download ${reel.title}`} disabled={pending} onClick={() => download([reel.id])}><Icon name="download" /></button> : null}
-                                                    <button type="button" className={styles.round} title="Delete" aria-label={`Delete ${reel.title}`} disabled={pending} onClick={() => setDeleting([reel.id])}><Icon name="trash" /></button>
+                                                    <button type="button" className={styles.round} title="Duplicate" aria-label={`Duplicate ${title}`} disabled={pending} onClick={() => run(() => duplicateReels([reel.id]), 'Duplicated')}><Icon name="copy" /></button>
+                                                    {reel.exportPath ? <button type="button" className={styles.round} title="Download" aria-label={`Download ${title}`} disabled={pending} onClick={() => download([key])}><Icon name="download" /></button> : null}
+                                                    <button type="button" className={styles.round} title="Delete" aria-label={`Delete ${title}`} disabled={pending} onClick={() => setDeleting([key])}><Icon name="trash" /></button>
                                                 </div>
                                             </div>
                                         }
@@ -111,21 +174,27 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
             ))}
 
             {selected.length ? (
-                <div className={styles.bulk} role="toolbar" aria-label="Selected reels">
+                <div className={styles.bulk} role="toolbar" aria-label="Selected">
                     <span className={styles.bulkCount}>{selected.length} selected</span>
                     <span className={styles.bulkRule} />
-                    {anyExported ? <button type="button" className={styles.bulkBtn} aria-label="Download" disabled={pending} onClick={() => download(selected)}><Icon name="download" /><span className={styles.bulkLabel}>Download</span></button> : null}
-                    <button type="button" className={styles.bulkBtn} aria-label="Move to tournament" disabled={pending || !events.length} onClick={() => { setMoveTo(''); setMoving(selected); }}><Icon name="trophy" /><span className={styles.bulkLabel}>Move to tournament</span></button>
-                    <button type="button" className={styles.bulkBtn} aria-label="Duplicate" disabled={pending} onClick={() => run(() => duplicateReels(selected), `Duplicated ${plural(selected.length, 'reel')}`)}><Icon name="copy" /><span className={styles.bulkLabel}>Duplicate</span></button>
+                    {anyDownload ? <button type="button" className={styles.bulkBtn} aria-label="Download" disabled={pending} onClick={() => download(selected)}><Icon name="download" /><span className={styles.bulkLabel}>Download</span></button> : null}
+                    {picks.reels.length ? (
+                        <>
+                            <button type="button" className={styles.bulkBtn} aria-label="Move to tournament" disabled={pending || !events.length} onClick={() => { setMoveTo(''); setMoving(picks.reels); }}><Icon name="trophy" /><span className={styles.bulkLabel}>Move to tournament</span></button>
+                            <button type="button" className={styles.bulkBtn} aria-label="Duplicate" disabled={pending} onClick={() => run(() => duplicateReels(picks.reels), `Duplicated ${plural(picks.reels.length, 'reel')}`)}><Icon name="copy" /><span className={styles.bulkLabel}>Duplicate</span></button>
+                        </>
+                    ) : null}
                     <button type="button" className={`${styles.bulkBtn} ${styles.bulkDanger}`} aria-label="Delete" disabled={pending} onClick={() => setDeleting(selected)}><Icon name="trash" /><span className={styles.bulkLabel}>Delete</span></button>
                     <button type="button" className={styles.bulkBtn} aria-label="Clear selection" onClick={clear}><Icon name="x" /></button>
                 </div>
             ) : null}
 
-            <Dialog open={!!deleting} onClose={() => setDeleting(null)} width={440} label="Delete reels">
-                <div className="dialog-head"><h2 className="h-3 grow">Delete {deleting?.length === 1 ? 'this reel' : plural(deleting?.length ?? 0, 'reel')}?</h2></div>
+            <Dialog open={!!deleting} onClose={() => setDeleting(null)} width={440} label="Delete">
+                <div className="dialog-head"><h2 className="h-3 grow">Delete {deleting ? what(deleting, true) : ''}?</h2></div>
                 <p className="body-s" style={{ padding: '0 24px 20px', fontSize: 14, color: 'var(--text-2)' }}>
-                    {deleting?.length === 1 ? 'The reel and its export go for good.' : 'The reels and their exports go for good.'} The original clips stay in your account’s storage.
+                    {toDelete?.reels.length ? (toDelete.reels.length === 1 ? 'The reel and its export go for good. The original clip stays in your account’s storage.' : 'The reels and their exports go for good. The original clips stay in your account’s storage.') : null}
+                    {toDelete?.reels.length && toDelete.stills.length ? ' ' : null}
+                    {toDelete?.stills.length ? `${toDelete.stills.length === 1 ? 'The image goes' : 'The images go'} from your library. Copies you saved to your phone stay.` : null}
                 </p>
                 <div className="dialog-foot">
                     <span className="grow" />
@@ -134,7 +203,7 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
                         type="button"
                         className="btn btn-danger"
                         disabled={pending}
-                        onClick={() => { const list = deleting ?? []; setDeleting(null); run(() => deleteReels(list), list.length === 1 ? 'Deleted' : `Deleted ${plural(list.length, 'reel')}`); }}
+                        onClick={() => { const list = deleting ?? []; setDeleting(null); remove(list); }}
                     >
                         <Icon name="trash" /> Delete
                     </button>
@@ -168,6 +237,8 @@ export function ReelsLibrary({ groups, events }: { groups: LibraryGroup[]; event
                     </button>
                 </div>
             </Dialog>
+
+            <StillViewer still={viewing} onClose={() => setViewing(null)} onDelete={(still) => { setViewing(null); setDeleting([`still:${still.id}`]); }} />
         </>
     );
 }

@@ -11,20 +11,6 @@
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 24px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px 22px; }
 
-/* ---- Make from this tournament ---- */
-
-.make { display: flex; align-items: center; gap: 14px; }
-.makeThumb { flex: none; width: 44px; height: 58px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; }
-.thumbStory { background: linear-gradient(160deg, #2A1A63, #0C0C16); padding: 18px 4px 10px; }
-.thumbStory svg path:first-child { fill: rgba(124, 92, 255, 0.35); }
-.thumbStory svg path:last-child { stroke: #A08CFF; }
-.thumbLine { width: 100%; height: 100%; }
-.thumbFilm { background: linear-gradient(160deg, #2A2350, #0C0C16); color: rgba(255, 255, 255, 0.8); }
-.thumbFilm svg { width: 18px; height: 18px; }
-.thumbEmpty { background: var(--raised); border: 1px dashed var(--border-strong); }
-.makeTitle { font-size: 14px; font-weight: 600; }
-.makeSub { font-size: 12px; color: var(--text-3); }
-
 /* ---- Numbers ---- */
 
 .numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin: 0; }
@@ -39,12 +25,15 @@
 .chip :global(.num) { font-size: 12px; font-weight: 500; }
 
 /* ---- Compact and phone -----------------------------------------------------------
- * Below 900 the side cards go under the chart and timeline. On a phone the
- * head's buttons share the width, the result card stretches, and the cards
- * tighten. */
+ * Below 900 the two columns become one: the columns' wrappers step aside
+ * (display: contents) so Post from today can lead, then the chart, timeline,
+ * numbers and chips in their usual order. On a phone the head's buttons share
+ * the width, the result card stretches, and the cards tighten. */
 
 @media (max-width: 900px) {
-    .columns { grid-template-columns: minmax(0, 1fr); }
+    .columns { display: flex; flex-direction: column; gap: 24px; }
+    .columns > .column { display: contents; } /* over the global .stack's flex */
+    .post { order: -1; }
 }
 
 @media (max-width: 640px) {
@@ -55,6 +44,5 @@
     .result :global(.btn) { height: 40px; }
     .resultText { white-space: normal; }
     .side { padding: 18px 16px; }
-    .make :global(.btn) { height: 40px; }
     .side :global(.link) { display: inline-flex; align-items: center; min-height: 40px; }
 }

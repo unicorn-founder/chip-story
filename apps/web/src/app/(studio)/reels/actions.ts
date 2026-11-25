@@ -12,10 +12,15 @@
 // clip stays in hand-clips: users can't delete there (only the service role
 // can, and the delete-account function clears the folder), and the clip is
 // what a support request or a re-read needs.
+//
+// The library also holds the images made from tournaments (event_stills, the
+// stills bucket; lib/stills.ts): they can be downloaded and deleted, and
+// deleting one deletes its row, the PNG and its thumbnail.
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { isDemo } from '@/lib/demo';
+import { STILLS_BUCKET, thumbPath } from '@/lib/stills';
 
 export type ActionResult = { error: string | null };
 
@@ -106,4 +111,40 @@ export async function downloadLinks(reelIds: string[]): Promise<DownloadLinks> {
     }));
     const ok = links.filter((l): l is { id: string; url: string } => !!l);
     return { error: ok.length || !list.length ? null : 'None of those reels is exported yet.', links: ok, skipped: list.length - ok.length };
+}
+
+export async function deleteStills(stillIds: string[]): Promise<ActionResult> {
+    if (isDemo()) return DEMO;
+    const list = ids(stillIds);
+    if (!list.length) return { error: 'Choose an image first.' };
+    const supabase = await signedIn();
+    if (!supabase) return { error: 'You’re signed out. Sign in again.' };
+    const { data, error: readError } = await supabase.from('event_stills').select('path').in('id', list);
+    if (readError) return { error: `Couldn’t delete: ${readError.message}` };
+    const { error } = await supabase.from('event_stills').delete().in('id', list);
+    if (error) return { error: `Couldn’t delete: ${error.message}` };
+    const files = (data ?? []).flatMap((r) => (r.path ? [r.path as string, thumbPath(r.path as string)] : []));
+    // Like an export: a file left behind costs storage, not correctness.
+    if (files.length) await supabase.storage.from(STILLS_BUCKET).remove(files).catch(() => null);
+    return done();
+}
+
+const fileSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'tournament';
+
+/** Signed links (10 minutes) that download each image under its tournament's name. */
+export async function stillLinks(stillIds: string[]): Promise<DownloadLinks> {
+    if (isDemo()) return { ...DEMO, links: [], skipped: 0 };
+    const list = ids(stillIds);
+    const supabase = await signedIn();
+    if (!supabase) return { error: 'You’re signed out. Sign in again.', links: [], skipped: 0 };
+    const { data, error } = await supabase.from('event_stills').select('id, kind, path, events ( name )').in('id', list);
+    if (error) return { error: `Couldn’t get the downloads: ${error.message}`, links: [], skipped: 0 };
+    const links = await Promise.all((data ?? []).filter((r) => r.path).map(async (r) => {
+        const event = (Array.isArray(r.events) ? r.events[0] : r.events) as { name?: string } | null;
+        const name = `${fileSlug(event?.name ?? '')}-${r.kind === 'stack_story' ? 'stack-story' : 'stack-update'}-${String(r.id).slice(0, 4)}.png`;
+        const { data: signed } = await supabase.storage.from(STILLS_BUCKET).createSignedUrl(r.path as string, 600, { download: name });
+        return signed?.signedUrl ? { id: r.id as string, url: signed.signedUrl } : null;
+    }));
+    const ok = links.filter((l): l is { id: string; url: string } => !!l);
+    return { error: ok.length || !list.length ? null : 'Couldn’t find those images.', links: ok, skipped: list.length - ok.length };
 }

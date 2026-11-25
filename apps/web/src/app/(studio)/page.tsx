@@ -1,10 +1,11 @@
 // src/app/(studio)/page.tsx
 //
-// The Studio home (Figma "Web · Studio — Home", 224:26; first run 244:1072):
-// the greeting, the drop zone, the live tournament, the hands waiting for a
-// check, the posting rhythm, and the latest reels. Everything here is read
-// from reel_drafts and events through the user's session; the drop zone and
-// the rows that are uploading are live from this tab's upload store.
+// The Studio home (Figma "Web · Studio — Home", 224:26; first run 244:1072;
+// with Post from today, 380:6013): the greeting, the drop zone, the live
+// tournament with what to post from it, the hands waiting for a check, the
+// posting rhythm, and the latest reels. Everything here is read from
+// reel_drafts, events and event_stills through the user's session; the drop
+// zone and the rows that are uploading are live from this tab's upload store.
 
 import Link from 'next/link';
 import { getViewer } from '@/lib/session';
@@ -12,6 +13,8 @@ import { isEnabled } from '@/lib/flags';
 import { isUpgradeMessage } from '@/lib/backend';
 import { listReels } from '@/lib/data/reels';
 import { listEvents } from '@/lib/data/events';
+import { listStills } from '@/lib/data/stills';
+import type { Still } from '@/lib/stills';
 import { pickLiveEvent, stackStats, type EventWithSnapshots } from '@/lib/events';
 import { formatDay, formatNumber, inBlinds } from '@/lib/format';
 import { clock, face, unsure } from '@/lib/reel/hand';
@@ -26,7 +29,8 @@ import { Greeting } from '@/components/studio/Greeting';
 import { QueueRow, type QueueItem } from '@/components/studio/QueueRow';
 import { ReelCard, ago, reelMeta } from '@/components/studio/ReelCard';
 import { ResumeReads } from '@/components/studio/ResumeReads';
-import { Rhythm } from '@/components/studio/Rhythm';
+import { Rhythm, type Post } from '@/components/studio/Rhythm';
+import { postPlan, type PostPlan } from '@/components/tournaments/post-plan';
 import styles from './page.module.css';
 
 const RECENT = { all: 'All', drafts: 'Drafts', posted: 'Posted' } as const;
@@ -34,6 +38,12 @@ type RecentFilter = keyof typeof RECENT;
 
 /** Waiting on the user: being read, read and unchecked, failed, or read and never exported. */
 const isQueued = (r: ReelDraft) => r.status !== 'ready' || (!r.exportPath && !r.exportedAt);
+
+/** What Last 7 days counts: reels exported, and Stack stories and Stack updates saved. */
+const posts = (reels: ReelDraft[], stills: Still[]): Post[] => [
+    ...reels.flatMap((r) => (r.exportedAt ? [{ at: r.exportedAt, kind: 'reel' as const }] : [])),
+    ...stills.map((s) => ({ at: s.created_at, kind: s.kind })),
+];
 
 /** The time a page renders at; outside the component so it reads as the one impure call it is. */
 const renderedAt = () => Date.now();
@@ -70,10 +80,9 @@ function greetingLine(reels: ReelDraft[], firstRun: boolean): string {
 export default async function StudioHome({ searchParams }: PageProps<'/'>) {
     const { recent, upload } = await searchParams;
     const filter: RecentFilter = recent === 'drafts' || recent === 'posted' ? recent : 'all';
-    const [viewer, { reels, missing }, events] = await Promise.all([getViewer(), listReels({ limit: 200 }), listEvents()]);
+    const [viewer, { reels, missing }, events, stills] = await Promise.all([getViewer(), listReels({ limit: 200 }), listEvents(), listStills()]);
     const live = pickLiveEvent(events);
     const templates = isEnabled('templates');
-    const recaps = isEnabled('tournamentRecaps');
     const now = renderedAt();
 
     const firstRun = reels.length === 0 && !live;
@@ -96,7 +105,7 @@ export default async function StudioHome({ searchParams }: PageProps<'/'>) {
             <div className={styles.row}>
                 {/* /?upload=1: Welcome's "Drop your first hand clip" opens the picker here. */}
                 <DropZone autoOpen={upload === '1'} demo={isDemo()} />
-                {live ? <LiveCard event={live} reels={reels} recaps={recaps} /> : <NoTournament />}
+                {live ? <LiveCard event={live} reels={reels} plan={postPlan(live, reels.filter((r) => r.eventId === live.id), stills.filter((s) => s.event_id === live.id))} /> : <NoTournament />}
             </div>
 
             <div className={styles.row}>
@@ -119,7 +128,7 @@ export default async function StudioHome({ searchParams }: PageProps<'/'>) {
                         </div>
                     )}
                 </section>
-                <Rhythm exports={reels.flatMap((r) => (r.exportedAt ? [r.exportedAt] : []))} />
+                <Rhythm posts={posts(reels, stills)} />
             </div>
 
             <section className="stack gap-12" aria-labelledby="recent-title">
@@ -181,7 +190,7 @@ function timeline(event: EventWithSnapshots, reels: ReelDraft[]): Entry[] {
     return [...stacks, ...hands].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 2);
 }
 
-function LiveCard({ event, reels, recaps }: { event: EventWithSnapshots; reels: ReelDraft[]; recaps: boolean }) {
+function LiveCard({ event, reels, plan }: { event: EventWithSnapshots; reels: ReelDraft[]; plan: PostPlan }) {
     const s = stackStats(event);
     const change = s.delta != null && s.prev?.total_value ? (s.delta / s.prev.total_value) * 100 : null;
     const left = s.players && s.field ? `${formatNumber(s.players)} of ${formatNumber(s.field)} left` : s.players ? `${formatNumber(s.players)} left` : null;
@@ -220,11 +229,48 @@ function LiveCard({ event, reels, recaps }: { event: EventWithSnapshots; reels: 
                     ))}
                 </ul>
             ) : null}
+            <PostStrip eventId={event.id} plan={plan} />
             <div className="row gap-8" style={{ flexWrap: 'wrap', marginTop: 'auto' }}>
                 <Link href={`/tournaments/${event.id}?count=1`} className="btn btn-secondary btn-s"><Icon name="camera" /> Snap stack</Link>
-                {recaps ? <Link href={`/tournaments/${event.id}`} className="btn btn-secondary btn-s"><Icon name="sparkles" /> Day recap</Link> : null}
             </div>
         </section>
+    );
+}
+
+/**
+ * What to post from the live tournament, in one line (Figma 380:6013): how
+ * many are waiting, how many are out, and their names; the whole strip opens
+ * the tournament at its Post from today card. All out → one quiet line;
+ * nothing to suggest yet → nothing.
+ */
+function PostStrip({ eventId, plan }: { eventId: string; plan: PostPlan }) {
+    if (!plan.rows.length) return null;
+    const total = plan.rows.length;
+    const todo = plan.rows.filter((r) => !r.done);
+    const href = `/tournaments/${eventId}#post`;
+    if (!todo.length) {
+        return (
+            <Link href={href} className={`${styles.strip} ${styles.stripDone}`}>
+                <span className={styles.stripTick} aria-hidden><Icon name="check" size={12} /></span>
+                <span className="grow">{total === 1 ? 'It’s posted' : `All ${total} posted`} from {plan.from}</span>
+                <Icon name="arrow-right" size={16} />
+            </Link>
+        );
+    }
+    const done = total - todo.length;
+    const names = todo.map((r) => (r.kind === 'hand' ? r.title : r.kind === 'story' ? 'Stack story' : 'Stack update'));
+    return (
+        <Link href={href} className={styles.strip}>
+            <span className={styles.stripHead}>
+                <span className={styles.stripTitle}>{todo.length} to post from {plan.from}</span>
+                <span className={`num ${styles.stripCount}`}>{done} of {total} posted</span>
+                <Icon name="arrow-right" size={16} />
+            </span>
+            <span className={styles.stripBar} aria-hidden>
+                {total > 6 ? <span style={{ flex: 'none', width: `${(done / total) * 100}%` }} data-on /> : Array.from({ length: total }, (_, i) => <span key={i} data-on={i < done || undefined} />)}
+            </span>
+            <span className={styles.stripNames}>{names.join(' · ')}</span>
+        </Link>
     );
 }
 

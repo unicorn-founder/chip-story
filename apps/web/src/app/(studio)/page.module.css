@@ -34,6 +34,24 @@
 .entryMeta { font-family: var(--mono); font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
 .entryValue { font-size: 13px; color: var(--text-2); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Post from today, in one line (Figma 380:6013): opens the tournament at its card. */
+.strip {
+    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px;
+    background: var(--raised); color: var(--text-2); min-width: 0; transition: background 120ms;
+}
+.strip:hover { background: var(--sunken); }
+.stripHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.stripTitle { flex: 1; min-width: 0; font-size: 14px; line-height: 17px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stripCount { flex: none; font-size: 11px; font-weight: 500; color: var(--text-3); }
+.stripBar { display: flex; gap: 4px; height: 4px; border-radius: 2px; overflow: hidden; }
+.stripBar > span { flex: 1; border-radius: 2px; background: var(--border); }
+.stripBar > span[data-on] { background: var(--positive); }
+.stripBar:has(> span:only-child) { background: var(--border); }
+.stripNames { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stripDone { flex-direction: row; align-items: center; gap: 10px; font-size: 13px; line-height: 17px; }
+.stripTick { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--positive-soft); color: var(--positive); }
+.stripTick svg { stroke-width: 3; }
+
 /* ---- Recent reels --------------------------------------------------------------- */
 
 .reels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; }

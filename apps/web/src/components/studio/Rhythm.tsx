@@ -2,10 +2,12 @@
 
 // src/components/studio/Rhythm.tsx
 //
-// The Studio home's posting rhythm (Figma 224:26 "Last 7 days"): reels
-// exported on each of the last seven days, and a streak of weeks with three
-// or more. Counted from each reel's exportedAt — the only thing we know for
-// sure; a reel posted by hand from a download leaves no trace here.
+// The Studio home's posting rhythm (Figma 224:26 "Last 7 days", counting
+// posts since 380:6013): posts made on each of the last seven days, and a
+// streak of weeks with three or more. A post is a reel exported (its
+// exportedAt) or a Stack story or Stack update saved (event_stills) — the
+// things we know for sure; a reel posted by hand from a download leaves no
+// trace here.
 //
 // Days are the viewer's. The server renders them in UTC and the browser
 // redraws them in its own time zone once it hydrates.
@@ -14,8 +16,22 @@ import { useSyncExternalStore } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import styles from './Home.module.css';
 
-/** Exports a week needs to count toward the streak. */
+/** Posts a week needs to count toward the streak. */
 const WEEKLY = 3;
+
+export interface Post { at: string; kind: 'reel' | 'stack_story' | 'stack_update' }
+
+const NOUN: Record<Post['kind'], [string, string]> = { reel: ['reel', 'reels'], stack_story: ['stack story', 'stack stories'], stack_update: ['stack update', 'stack updates'] };
+
+/** "4 reels and a stack update", "2 reels, a stack story and 3 stack updates". */
+function breakdown(posts: Post[]): string {
+    const parts = (['reel', 'stack_story', 'stack_update'] as const).flatMap((k) => {
+        const n = posts.filter((p) => p.kind === k).length;
+        return n ? [n === 1 ? `a ${NOUN[k][0]}` : `${n} ${NOUN[k][1]}`] : [];
+    });
+    if (parts.length < 2) return '';
+    return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
 const LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 const everyMinute = (onChange: () => void) => {
@@ -35,10 +51,10 @@ function calendar(stamp: string) {
     return { day, weekday };
 }
 
-export function Rhythm({ exports }: { exports: string[] }) {
+export function Rhythm({ posts }: { posts: Post[] }) {
     const stamp = useSyncExternalStore(everyMinute, localToday, utcToday);
     const { day, weekday } = calendar(stamp);
-    const times = exports.map((iso) => new Date(iso).getTime());
+    const times = posts.map((p) => new Date(p.at).getTime());
     const between = (from: number, to: number) => times.filter((t) => t >= from && t < to).length;
 
     const days = Array.from({ length: 7 }, (_, i) => {
@@ -57,12 +73,15 @@ export function Rhythm({ exports }: { exports: string[] }) {
     for (let n = 1; week(n) >= WEEKLY; n++) streak++;
     const toGo = Math.max(0, WEEKLY - thisWeek);
 
-    const title = total > 0 ? `${total} reel${total === 1 ? '' : 's'} exported` : times.length ? 'Nothing exported this week' : 'No reels yet';
-    const note = !times.length
-        ? `Export ${WEEKLY} reels in a week and your streak starts here.`
+    const week7 = posts.filter((_, i) => times[i] >= day(-6) && times[i] < day(1));
+    const split = breakdown(week7);
+    const title = total > 0 ? `${total} post${total === 1 ? '' : 's'}` : times.length ? 'Nothing posted this week' : 'No posts yet';
+    const streakNote = !times.length
+        ? `Post ${WEEKLY} times in a week and your streak starts here.`
         : toGo === 0
             ? 'This week counts toward your streak. Keep going.'
-            : `Export ${toGo} more by Sunday to ${streak > 0 ? 'keep the streak going' : 'start a streak'}.`;
+            : `Post ${toGo === 1 ? 'one' : toGo} more by Sunday to ${streak > 0 ? 'keep the streak going' : 'start a streak'}.`;
+    const note = split ? `${split[0].toUpperCase()}${split.slice(1)}. ${streakNote}` : streakNote;
 
     return (
         <section className={`card ${styles.rhythm}`} aria-label="Posting rhythm">
@@ -71,7 +90,7 @@ export function Rhythm({ exports }: { exports: string[] }) {
                 <h2 className="h-2" style={{ fontSize: 24, lineHeight: '30px' }}>{title}</h2>
                 {streak > 0 ? <span className="badge amber"><Icon name="zap" /> {streak}-week streak</span> : null}
             </div>
-            <div className={styles.bars} role="img" aria-label={days.map((x) => `${x.count}`).join(', ') + ' reels exported, oldest to newest'}>
+            <div className={styles.bars} role="img" aria-label={days.map((x) => `${x.count}`).join(', ') + ' posts, oldest to newest'}>
                 {days.map((x) => (
                     <div key={x.key} className={styles.barCol}>
                         <div className={styles.barSlot}>

@@ -58,6 +58,14 @@
 
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+/* ---- An image at full size (StillViewer.tsx) ---------------------------------- */
+
+.viewer { display: flex; flex-direction: column; }
+.viewerImage { display: grid; place-items: center; padding: 0 24px 20px; }
+.viewerImage img { display: block; max-width: 100%; max-height: min(62vh, 640px); border-radius: 12px; -webkit-touch-callout: default; user-select: auto; }
+.viewerImage p { padding: 40px 0; }
+.viewerHint { margin: 0; padding: 0 24px 16px; font-size: 14px; line-height: 20px; color: var(--text-2); text-align: center; }
+
 /* ---- Compact, phone and touch -----------------------------------------------------
  * Below 900 the grid goes three across and the bulk bar centres on the page
  * (there's no sidebar beside it) above the tab bar; on a phone two across, the
@@ -75,6 +83,8 @@
 
 @media (max-width: 640px) {
     .headBtn { flex: 1 1 auto; }
+    .viewerImage { padding: 0 16px 16px; }
+    .viewerImage img { max-height: 58vh; }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
     .menus { flex: 1 1 100%; min-width: 0; }
     .menus .menu { flex: 1 1 0; min-width: 0; height: 40px; }

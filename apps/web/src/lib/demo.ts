@@ -8,6 +8,7 @@
 // unless NODE_ENV is development.
 
 import type { EventWithSnapshots } from './events';
+import type { Still } from './stills';
 import type { ReadResult, ReelDraft } from './reel/types';
 import type { EndCardDesign } from './reel/end-card';
 import { firstDoc, captionsFor } from './reel/hand';
@@ -129,4 +130,10 @@ export const DEMO_EVENT_CHIPS = [
 
 export const DEMO_MOMENTS: { id: string; event_id: string; kind: 'photo' | 'note'; photo_url: string | null; body: string | null; created_at: string }[] = [
     { id: 'm1', event_id: 'demo-wsop', kind: 'note', photo_url: null, body: 'Moved tables. Two pros on my left.', created_at: hoursAgo(5) },
+];
+
+/** Images made from the live demo event, before its newest stack: in the Reels library, and counted on Home. */
+export const DEMO_STILLS: Still[] = [
+    { id: 'demo-still-1', event_id: 'demo-wsop', kind: 'stack_update', snapshot_id: 's5', path: null, created_at: hoursAgo(1.2) },
+    { id: 'demo-still-2', event_id: 'demo-wsop', kind: 'stack_story', snapshot_id: 's4', path: null, created_at: hoursAgo(3.5) },
 ];

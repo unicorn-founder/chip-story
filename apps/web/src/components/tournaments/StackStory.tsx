@@ -1,17 +1,13 @@
-'use client';
-
 // src/components/tournaments/StackStory.tsx
 //
-// "Stack story" in Make from this tournament: a 4:5 chart poster (1080 × 1350
-// PNG) drawn on a canvas in the browser and downloaded, so it needs no
-// renderer. The app's look: the violet stack line and wash on near-black, the
+// "Stack story" on a tournament's Post from today card: a 4:5 chart poster
+// (1080 × 1350 PNG) drawn on a canvas in the browser, so it needs no renderer.
+// The app's look: the violet stack line and wash on near-black, the
 // tournament's name, where and when, and the stack now (or how it ended), in
-// the Studio's own fonts.
+// the Studio's own fonts. Browser only; PostFromToday.tsx saves it.
 
-import { useState } from 'react';
-import { Icon } from '@/components/ui/Icon';
-import { useToast } from '@/components/ui/client';
 import { smoothPath, yScale, type Pt } from './lib';
+import { fonts, spaced, toPng, wordmark, wrap } from './still';
 
 export interface StoryData {
     name: string;
@@ -31,46 +27,10 @@ export interface StoryData {
 const W = 1080;
 const H = 1350;
 const M = 84;
-// Icon/spade from components/ui/Icon.tsx, on its 24px grid.
-const SPADE = 'M12 3c3 3.2 8 6.3 8 10.5A4.5 4.5 0 0 1 12.7 16c.4 1.8 1.2 3.4 2.3 5H9c1.1-1.6 1.9-3.2 2.3-5A4.5 4.5 0 0 1 4 13.5C4 9.3 9 6.2 12 3z';
 
-/** The page's own font stacks (next/font names them), so the poster matches the Studio. */
-function fonts(): { sans: string; mono: string } {
-    const probe = document.createElement('span');
-    probe.className = 'num';
-    document.body.appendChild(probe);
-    const mono = getComputedStyle(probe).fontFamily;
-    probe.remove();
-    return { sans: getComputedStyle(document.body).fontFamily, mono };
-}
-
-function spaced(ctx: CanvasRenderingContext2D, px: number) {
-    if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
-}
-
-/** Breaks `text` into at most `max` lines that fit `width`, ellipsing the last. */
-function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
-    const lines: string[] = [];
-    let line = '';
-    for (const word of text.split(/\s+/)) {
-        const next = line ? `${line} ${word}` : word;
-        if (ctx.measureText(next).width <= width || !line) line = next;
-        else {
-            lines.push(line);
-            line = word;
-        }
-    }
-    if (line) lines.push(line);
-    if (lines.length <= max) return lines;
-    const kept = lines.slice(0, max);
-    let last = kept[max - 1];
-    while (ctx.measureText(`${last}…`).width > width && last.length > 1) last = last.slice(0, -1);
-    kept[max - 1] = `${last.trimEnd()}…`;
-    return kept;
-}
-
-async function draw(d: StoryData): Promise<Blob> {
-    const { sans, mono } = fonts();
+export async function drawStackStory(d: StoryData): Promise<Blob> {
+    const f = fonts();
+    const { sans, mono } = f;
     await Promise.all([
         document.fonts.load(`800 76px ${sans}`), document.fonts.load(`600 30px ${sans}`), document.fonts.load(`500 150px ${mono}`),
     ]).catch(() => {});
@@ -93,32 +53,9 @@ async function draw(d: StoryData): Promise<Blob> {
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
 
-    // Wordmark and label.
-    ctx.fillStyle = '#5D3BE7';
-    ctx.beginPath();
-    ctx.roundRect(M, M, 52, 52, 14);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(M + 26 - 15, M + 26 - 15);
-    ctx.scale(30 / 24, 30 / 24);
-    ctx.fillStyle = '#fff';
-    ctx.fill(new Path2D(SPADE));
-    ctx.restore();
-    ctx.textBaseline = 'middle';
-    ctx.font = `700 30px ${sans}`;
-    ctx.fillStyle = '#fff';
-    ctx.fillText('PokerCreator', M + 70, M + 27);
-    ctx.fillStyle = '#A08CFF';
-    ctx.fillText('.ai', M + 70 + ctx.measureText('PokerCreator').width, M + 27);
-    ctx.font = `500 22px ${mono}`;
-    spaced(ctx, 4);
-    ctx.textAlign = 'right';
-    ctx.fillText('STACK STORY', W - M, M + 27);
-    ctx.textAlign = 'left';
-    spaced(ctx, 0);
+    wordmark(ctx, f, M, M + 26, W - M, 'STACK STORY');
 
     // Name, where.
-    ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#fff';
     ctx.font = `800 76px ${sans}`;
     const nameLines = wrap(ctx, d.name, W - 2 * M, 2);
@@ -199,37 +136,5 @@ async function draw(d: StoryData): Promise<Blob> {
     });
     spaced(ctx, 0);
 
-    return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
-}
-
-export function StackStory({ data, className = 'btn btn-secondary btn-s' }: { data: StoryData; className?: string }) {
-    const [busy, setBusy] = useState(false);
-    const toast = useToast();
-
-    async function make() {
-        setBusy(true);
-        try {
-            const blob = await draw(data);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = data.fileName;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            toast({ kind: 'success', message: 'Stack story downloaded' });
-        } catch (e) {
-            console.error('[web] stack story failed', e);
-            toast({ kind: 'error', message: 'Couldn’t make the poster. Try again.' });
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    return (
-        <button type="button" className={className} onClick={make} disabled={busy}>
-            {busy ? <span className="spinner" /> : <Icon name="download" />} Make
-        </button>
-    );
+    return toPng(canvas);
 }

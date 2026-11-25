@@ -42,6 +42,22 @@
 
 .title { font-size: 15px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title:hover { color: var(--accent-ink); }
+.titleButton { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+
+/* ---- Web/Still card (380:6011): an image in the library ------------------------- */
+
+.still { background: var(--dark); }
+.stillCover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stillPoster { position: absolute; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); }
+.standIn, .standInPoster {
+    position: absolute; display: flex; flex-direction: column; gap: 4px; padding: 12px; color: #fff;
+    background: radial-gradient(120% 60% at 80% 10%, rgba(124, 92, 255, 0.35), transparent 60%), linear-gradient(160deg, #22144F, #0C0C16);
+}
+.standIn { inset: 0; justify-content: flex-end; padding-bottom: 16px; }
+.standInPoster { left: 6%; right: 6%; top: 50%; aspect-ratio: 4 / 5; transform: translateY(-50%); border-radius: 6px; }
+.standInLabel { font-family: var(--mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
+.standInName { font-size: 13px; line-height: 16px; font-weight: 700; }
+.standInFigure { font-size: 26px; line-height: 30px; font-weight: 500; }
 .meta { font-size: 13px; line-height: 16px; color: var(--text-3); }
 .meta[data-tone='accent'] { color: var(--accent-ink); }
 .meta[data-tone='amber'] { color: var(--amber); }
@@ -51,6 +67,7 @@
  * five-card board at desktop size, so the cards drawn on it shrink a little. */
 @media (max-width: 640px) {
     .duration { top: 8px; right: 8px; }
+    .standInFigure { font-size: 20px; line-height: 24px; }
     .middle { left: 5%; right: 5%; gap: 10px; }
     .board { gap: 3px; }
     .board :global(.pcard), .hand :global(.pcard) { width: 22px; height: 31px; font-size: 11px; }
