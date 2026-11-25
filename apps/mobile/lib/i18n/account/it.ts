@@ -117,6 +117,7 @@ export const it: AccountMessages = {
         legalAfter: '.',
         googleFailed: 'Accesso con Google non riuscito. Riprova.',
         missingFields: 'Inserisci la tua email e la password.',
+        checkInbox: (email: string) => `Quasi fatto: ti abbiamo inviato un link a ${email}. Aprilo su questo telefono per completare la registrazione.`,
         errors: {
             invalidCredentials: 'Email o password errate.',
             emailExists: 'Esiste già un account con questa email. Accedi.',
@@ -165,7 +166,7 @@ export const it: AccountMessages = {
         title: 'Elimina account',
         permanent: 'Il tuo account e tutti i tuoi dati verranno eliminati per sempre. Non si può annullare.',
         failedTitle: 'Errore',
-        failedBody: 'Impossibile eliminare l’account. Scrivici a support@chipsstory.com',
+        failedBody: 'Impossibile eliminare l’account. Scrivici a development@unicornfounder.ai',
     },
 
     trialStarted: {

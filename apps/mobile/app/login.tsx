@@ -70,6 +70,8 @@ function Login() {
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    // After a sign-up that waits on its confirmation email: where to look, instead of a screen that does nothing.
+    const [notice, setNotice] = useState('');
     const [mode, setMode] = useState<'login' | 'signup'>(params.mode === 'signup' ? 'signup' : 'login');
 
     async function handleAppleLogin() {
@@ -141,6 +143,7 @@ function Login() {
 
     async function handleEmailAuth() {
         setError('');
+        setNotice('');
         if (!email.trim() || !password.trim()) {
             setError(copy.missingFields);
             return;
@@ -148,11 +151,22 @@ function Login() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         setLoading(true);
         try {
-            const { error: authError } = mode === 'login'
-                ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
-                : await supabase.auth.signUp({ email: email.trim(), password });
-
+            if (mode === 'login') {
+                const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+                if (authError) setError(authErrorText(authError));
+                return;
+            }
+            // With "Confirm email" off in Supabase the new account comes back signed in and the
+            // root layout takes over. With it on there is no session: the link in the email signs
+            // them in through auth/callback, and until then they're told where to look.
+            const { data, error: authError } = await supabase.auth.signUp({
+                email: email.trim(), password,
+                options: { emailRedirectTo: AuthSession.makeRedirectUri({ scheme: 'chipstory', path: 'auth/callback' }) },
+            });
             if (authError) setError(authErrorText(authError));
+            // An address that already has an account comes back as a user with no identities.
+            else if (!data.session && data.user?.identities?.length === 0) setError(copy.errors.emailExists);
+            else if (!data.session) setNotice(copy.checkInbox(email.trim()));
         } catch {
             setError(i18n.common.somethingWentWrongRetry);
         } finally {
@@ -245,9 +259,15 @@ function Login() {
                         error={error || null}
                     />
 
+                    {notice ? (
+                        <View style={styles.notice}>
+                            <Icon name="mail" size={18} color={c.accentInk} />
+                            <Text style={[t.bodyM, { flex: 1, color: c.text }]}>{notice}</Text>
+                        </View>
+                    ) : null}
                     <View style={{ gap: 14, paddingTop: 6, alignItems: 'center' }}>
                         <Button label={signup ? copy.createAccount : i18n.common.signIn} onPress={handleEmailAuth} loading={loading} disabled={loading} />
-                        <Pressable onPress={() => { setError(''); setMode((m) => (m === 'login' ? 'signup' : 'login')); }} hitSlop={8}>
+                        <Pressable onPress={() => { setError(''); setNotice(''); setMode((m) => (m === 'login' ? 'signup' : 'login')); }} hitSlop={8}>
                             <Text style={[t.bodyM, { color: c.textSecondary }]}>
                                 {signup ? copy.haveAccount : copy.noAccount}
                                 <Text style={{ fontFamily: font.sansSemiBold, color: c.accentInk }}>{signup ? i18n.common.signIn : copy.signUp}</Text>
@@ -279,6 +299,7 @@ const makeStyles = (c: Palette, _t: TypeScale) => StyleSheet.create({
     form: { gap: 12, paddingHorizontal: 24 },
     orRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
     orLine: { flex: 1, height: 1, backgroundColor: c.borderStrong },
+    notice: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, backgroundColor: c.accentSoft },
     legal: { color: c.textTertiary, textAlign: 'center', paddingHorizontal: 40 },
     legalLink: { color: c.textSecondary, textDecorationLine: 'underline' },
 });

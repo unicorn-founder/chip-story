@@ -137,6 +137,7 @@ export const en = {
         googleFailed: 'Google sign in failed. Please try again.',
         missingFields: 'Please enter your email and password.',
         /** Supabase's auth errors, by their code. */
+        checkInbox: (email: string) => `Almost there: we sent a link to ${email}. Open it on this phone to finish signing up.`,
         errors: {
             invalidCredentials: 'Wrong email or password.',
             emailExists: 'There’s already an account with this email. Sign in instead.',
@@ -190,7 +191,7 @@ export const en = {
         /** Followed by the paywall sheet's subscription note. */
         permanent: 'This will permanently delete your account and all data. This cannot be undone.',
         failedTitle: 'Error',
-        failedBody: 'Could not delete account. Please contact support@chipsstory.com',
+        failedBody: 'Could not delete account. Please contact development@unicornfounder.ai',
     },
 
     /** Right after subscribing: "Got a video already?" (app/trial-started.tsx). */

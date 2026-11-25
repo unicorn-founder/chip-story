@@ -117,6 +117,7 @@ export const de: AccountMessages = {
         legalAfter: ' zu.',
         googleFailed: 'Anmeldung mit Google fehlgeschlagen. Versuch es bitte nochmal.',
         missingFields: 'Gib bitte deine E-Mail und dein Passwort ein.',
+        checkInbox: (email: string) => `Fast geschafft: Wir haben dir einen Link an ${email} geschickt. Öffne ihn auf diesem Handy, um die Anmeldung abzuschließen.`,
         errors: {
             invalidCredentials: 'E-Mail oder Passwort falsch.',
             emailExists: 'Zu dieser E-Mail gibt es schon ein Konto. Melde dich stattdessen an.',
@@ -165,7 +166,7 @@ export const de: AccountMessages = {
         title: 'Konto löschen',
         permanent: 'Dein Konto und alle Daten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.',
         failedTitle: 'Fehler',
-        failedBody: 'Das Konto konnte nicht gelöscht werden. Schreib uns bitte an support@chipsstory.com',
+        failedBody: 'Das Konto konnte nicht gelöscht werden. Schreib uns bitte an development@unicornfounder.ai',
     },
 
     trialStarted: {

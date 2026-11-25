@@ -119,6 +119,7 @@ export const fr: AccountMessages = {
         legalAfter: '.',
         googleFailed: 'La connexion avec Google a échoué. Réessaie.',
         missingFields: 'Entre ton e-mail et ton mot de passe.',
+        checkInbox: (email: string) => `Presque fini : on t’a envoyé un lien à ${email}. Ouvre-le sur ce téléphone pour terminer l’inscription.`,
         errors: {
             invalidCredentials: 'E-mail ou mot de passe incorrect.',
             emailExists: 'Un compte existe déjà avec cet e-mail. Connecte-toi plutôt.',
@@ -167,7 +168,7 @@ export const fr: AccountMessages = {
         title: 'Supprimer le compte',
         permanent: 'Ton compte et toutes tes données seront supprimés définitivement. C’est irréversible.',
         failedTitle: 'Erreur',
-        failedBody: 'Impossible de supprimer le compte. Écris-nous à support@chipsstory.com',
+        failedBody: 'Impossible de supprimer le compte. Écris-nous à development@unicornfounder.ai',
     },
 
     trialStarted: {

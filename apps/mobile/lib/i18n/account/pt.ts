@@ -117,6 +117,7 @@ export const pt: AccountMessages = {
         legalAfter: '.',
         googleFailed: 'Não foi possível entrar com o Google. Tente de novo.',
         missingFields: 'Digite seu e-mail e sua senha.',
+        checkInbox: (email: string) => `Quase lá: enviamos um link para ${email}. Abra neste celular para concluir o cadastro.`,
         errors: {
             invalidCredentials: 'E-mail ou senha incorretos.',
             emailExists: 'Já existe uma conta com este e-mail. Entre nela.',
@@ -165,7 +166,7 @@ export const pt: AccountMessages = {
         title: 'Apagar conta',
         permanent: 'Sua conta e todos os seus dados serão apagados para sempre. Isso não pode ser desfeito.',
         failedTitle: 'Erro',
-        failedBody: 'Não foi possível apagar a conta. Fale com a gente em support@chipsstory.com',
+        failedBody: 'Não foi possível apagar a conta. Fale com a gente em development@unicornfounder.ai',
     },
 
     trialStarted: {
