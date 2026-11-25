@@ -62,8 +62,17 @@ export function purchaseLink(base: string | undefined, userId: string): string |
     }
 }
 
-/** NEXT_PUBLIC_RC_TRIAL_DAYS as a positive whole number of days, else null (no trial). */
+/**
+ * The free trial on the web plans, in days. Both Web Billing products in the
+ * default offering, poker_creator_pro_yearly_v3 and poker_creator_pro_monthly_v3,
+ * carry a 7-day trial (P1W), as the App Store ones do. RevenueCat's checkout
+ * applies it; this only says so, so it changes with those products (0: none).
+ * It used to come from NEXT_PUBLIC_RC_TRIAL_DAYS, which still said 30 after the
+ * products moved to a week.
+ */
+const TRIAL_DAYS = 7;
+
+/** The trial checkout offers, or null when the plans have none. */
 export function trialDays(): number | null {
-    const n = Number.parseInt(process.env.NEXT_PUBLIC_RC_TRIAL_DAYS ?? '', 10);
-    return Number.isFinite(n) && n > 0 ? n : null;
+    return TRIAL_DAYS > 0 ? TRIAL_DAYS : null;
 }
