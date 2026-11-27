@@ -104,7 +104,7 @@ export default async function StudioHome({ searchParams }: PageProps<'/'>) {
 
             <div className={styles.row}>
                 {/* /?upload=1: Welcome's "Drop your first hand clip" opens the picker here. */}
-                <DropZone autoOpen={upload === '1'} demo={isDemo()} />
+                <DropZone autoOpen={upload === '1'} demo={isDemo()} sample={firstRun && !isDemo()} />
                 {live ? <LiveCard event={live} reels={reels} plan={postPlan(live, reels.filter((r) => r.eventId === live.id), stills.filter((s) => s.event_id === live.id))} /> : <NoTournament />}
             </div>
 

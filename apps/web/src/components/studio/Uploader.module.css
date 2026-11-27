@@ -88,6 +88,18 @@
 }
 .formats { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-left: 8px; }
 
+/* The sample hand on the first run (DropZone SampleOffer). */
+.or { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px 12px 12px; border-radius: var(--r-md); background: var(--accent-soft); }
+/* The words keep a readable width; in a narrow card the button goes under them. */
+.sampleWords { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sampleTile { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 10px; background: var(--accent); color: #fff; }
+.sampleTile svg { width: 20px; height: 20px; }
+.sampleTitle { font-size: 15px; line-height: 20px; font-weight: 600; color: var(--text); }
+.sampleText { font-size: 13px; line-height: 18px; color: var(--text-2); }
+.sampleBtn { flex: none; margin-left: auto; }
+
 /* "Tell the hand": the card's second source. */
 .source { align-self: flex-start; }
 .source button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
@@ -117,6 +129,7 @@
     .zoneTile { width: 48px; height: 48px; }
     .zoneTitle { font-size: 22px; line-height: 28px; }
     .choose { width: 100%; height: 48px; }
+    .sampleBtn { width: 100%; height: 44px; margin-left: 0; }
     .formats { flex-basis: 100%; margin-left: 0; }
     .dropTitle { font-size: 24px; line-height: 30px; }
     /* A finished clip's buttons wrap under its name rather than squeeze it to nothing. */

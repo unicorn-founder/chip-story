@@ -1,0 +1,55 @@
+/* src/components/editor/tour.module.css
+ *
+ * The first reel's walkthrough (Tour.tsx; Figma "Web/Tour hint" 400:6802): a
+ * violet hint with a pointer facing what it is about, a ring around that, and
+ * the closing card. Fixed to the window, over the editor's panels and under
+ * its dialogs.
+ */
+
+.ring {
+    position: fixed; z-index: 70; pointer-events: none;
+    border: 2px solid var(--accent); border-radius: 12px;
+    box-shadow: 0 0 0 4px rgba(93, 59, 231, 0.18);
+    transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+
+.hint {
+    position: fixed; z-index: 71; width: 320px; max-width: calc(100vw - 24px);
+    display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+    border-radius: 14px; background: var(--accent); color: #fff;
+    box-shadow: 0 10px 28px rgba(20, 16, 50, 0.22);
+    transition: left 0.18s ease, top 0.18s ease;
+}
+
+.pointer { position: absolute; width: 14px; height: 14px; background: var(--accent); transform: rotate(45deg); border-radius: 2px; }
+.pointer[data-side='left'] { left: -6px; }
+.pointer[data-side='up'] { top: -6px; }
+.pointer[data-side='down'] { bottom: -6px; }
+
+.head { display: flex; align-items: center; gap: 8px; }
+.step { flex: 1; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.72); }
+.skip { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.78); padding: 2px 4px; border-radius: 6px; background: transparent; border: 0; box-shadow: none; }
+.skip:hover { color: #fff; }
+.title { font-size: 17px; line-height: 22px; font-weight: 700; color: #fff; }
+.body { font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, 0.88); }
+.foot { display: flex; justify-content: flex-end; }
+.next { padding: 8px 16px; border-radius: 999px; background: #fff; color: var(--accent-ink); font-size: 13px; font-weight: 600; border: 0; }
+.next:focus-visible, .skip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* After the last hint: their own hand next. */
+.turn {
+    position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 380px; max-width: calc(100vw - 32px);
+    display: flex; flex-direction: column; gap: 10px; padding: 20px;
+    border-radius: 16px; background: var(--surface); border: 1px solid var(--border);
+    box-shadow: 0 14px 36px rgba(20, 16, 50, 0.2);
+}
+.turnOver { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-ink); }
+.turnTitle { font-size: 20px; line-height: 26px; font-weight: 700; color: var(--text); }
+.turnBody { font-size: 14px; line-height: 20px; color: var(--text-2); }
+.turnActions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 6px; }
+
+@media (max-width: 640px) {
+    .turn { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); }
+    .turnActions > :global(.btn) { flex: 1 1 140px; }
+}

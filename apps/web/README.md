@@ -75,6 +75,13 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
   `20261127150000_web_guests_free.sql` keep guests' uploads to their own
   places, count the caps, and delete guests unused for 90 days. Their files in
   storage stay for now.
+- **The first reel** (Figma "First reel with a sample hand", 401:6764): on the
+  first run the Studio home offers the sample hand (`lib/reel/sample-hand.ts`,
+  its clip and poster in the public `chip-photos/samples/`). "Open the sample"
+  makes a copy as the viewer's own reel, clip included (`app/(studio)/sample-actions.ts`),
+  with no read spent, and the editor walks them through it once
+  (`components/editor/Tour.tsx`: the cards, Style, Export; done is
+  `tour_done` in the user's metadata). Exporting it is an ordinary export.
 - **`src/app/(studio)/layout.tsx`** and **`src/app/(editor)/layout.tsx`** gate on the
   plan: no Pro → `/checkout`.
 - **`src/lib/subscription.ts`** asks RevenueCat's REST API about the entitlement

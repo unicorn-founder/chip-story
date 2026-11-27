@@ -17,7 +17,7 @@ import styles from './editor.module.css';
 
 export type SaveLabel = { kind: 'saved' | 'saving' | 'failed' | 'offline' | 'demo'; text: string };
 
-export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, onExport, exportDisabled, rendering }: {
+export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, onExport, exportDisabled, rendering, sample = false }: {
     title: string;
     onTitle: (t: string) => void;
     save: SaveLabel;
@@ -25,6 +25,8 @@ export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, on
     askDisabled: boolean;
     onPreview: () => void;
     onExport: () => void;
+    /** A copy of the sample hand (lib/reel/sample-hand.ts): says so beside the title. */
+    sample?: boolean;
     exportDisabled: boolean;
     /** The export's progress, 0–1, while it renders. */
     rendering: number | null;
@@ -51,6 +53,7 @@ export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, on
                     {save.kind === 'saved' ? <Icon name="check" /> : save.kind === 'saving' ? <span className="spinner" /> : save.kind === 'offline' ? <Icon name="wifi-off" /> : save.kind === 'failed' ? <Icon name="alert" /> : null}
                     {save.text}
                 </span>
+                {sample ? <span className={styles.sampleChip}>Sample hand</span> : null}
             </nav>
             </div>
             <form
@@ -71,7 +74,7 @@ export function TopBar({ title, onTitle, save, onAsk, askDisabled, onPreview, on
             </form>
             <div className={styles.topActions}>
                 <button type="button" className={`btn btn-secondary ${styles.topIconBtn}`} onClick={onPreview} aria-label="Preview"><Icon name="play" /><span className={styles.wideOnly}>Preview</span></button>
-                <button type="button" className="btn btn-primary" onClick={onExport} disabled={exportDisabled}>
+                <button type="button" className="btn btn-primary" onClick={onExport} disabled={exportDisabled} data-tour="export">
                     {rendering != null ? <><span className="spinner" /><span className={styles.wideOnly}>Rendering </span>{Math.round(rendering * 100)}%</> : <><Icon name="download" />Export</>}
                 </button>
             </div>

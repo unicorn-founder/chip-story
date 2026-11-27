@@ -28,14 +28,17 @@ export interface Viewer {
     provider: Provider;
     /** Trying the studio without an account (an anonymous user): no email, nothing to sign in with. */
     guest: boolean;
+    /** Has had the first reel's walkthrough (components/editor/Tour.tsx; user metadata tour_done). */
+    tourDone: boolean;
 }
 
 export const getViewer = cache(async (): Promise<Viewer | null> => {
-    if (isDemo()) return { ...DEMO_USER, initials: 'F', providers: ['apple'], guest: false };
+    if (isDemo()) return { ...DEMO_USER, initials: 'F', providers: ['apple'], guest: false, tourDone: true };
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return null;
-    if (user.is_anonymous) return { id: user.id, email: '', name: 'Guest', initials: 'G', providers: [], provider: 'email', guest: true };
+    const tourDone = user.user_metadata?.tour_done === true;
+    if (user.is_anonymous) return { id: user.id, email: '', name: 'Guest', initials: 'G', providers: [], provider: 'email', guest: true, tourDone };
     const name = (user.user_metadata?.name ?? user.user_metadata?.full_name ?? user.email?.split('@')[0] ?? 'You') as string;
     const providers = [...new Set((user.identities ?? []).map((i) => i.provider as string))].map((p) => (p === 'apple' || p === 'google' ? p : 'email')) as Provider[];
     const last = (user.app_metadata?.provider as string | undefined) ?? providers[0] ?? 'email';
@@ -47,6 +50,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
         providers: providers.length ? providers : ['email'],
         provider: last === 'apple' || last === 'google' ? last : 'email',
         guest: false,
+        tourDone,
     };
 });
 

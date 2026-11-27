@@ -65,7 +65,7 @@ export function HandPanel({ read, names, status, unsure, player, onPick, onConfi
                 <span className={`num ${styles.panelSub}`}>{list.length} players · {read.board.filter(Boolean).length} board cards</span>
             </div>
 
-            <section className={styles.section}>
+            <section className={styles.section} data-tour="cards">
                 <h3 className={styles.sectionTitle}>Players</h3>
                 {list.map((seat, i) => {
                     const where = i === 0 ? 'near' : i === 1 ? 'far' : null;
@@ -94,7 +94,7 @@ export function HandPanel({ read, names, status, unsure, player, onPick, onConfi
                 })}
             </section>
 
-            <section className={styles.section}>
+            <section className={styles.section} data-tour="cards">
                 <h3 className={styles.sectionTitle}>Board</h3>
                 <div className={styles.board}>
                     {[{ label: 'Flop', idx: [0, 1, 2] }, { label: 'Turn', idx: [3] }, { label: 'River', idx: [4] }].map((g) => (

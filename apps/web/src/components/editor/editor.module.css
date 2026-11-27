@@ -33,6 +33,7 @@
 .titleInput:focus { outline: none; border-color: var(--accent-ink); background: var(--surface); }
 .saveState { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-3); white-space: nowrap; font-family: var(--mono); }
 .saveState svg { width: 13px; height: 13px; }
+.sampleChip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .saveState :global(.spinner) { width: 11px; height: 11px; border-width: 1.5px; }
 .save_failed { color: var(--amber); }
 .save_offline { color: var(--accent-ink); }

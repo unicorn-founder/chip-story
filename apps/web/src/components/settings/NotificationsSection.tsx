@@ -39,7 +39,7 @@ export function NotificationsSection({ notify: saved, posting }: { notify: Notif
             <header className={s.head}>
                 <div className="grow">
                     <h2 id="notifications-title">Notifications</h2>
-                    <p className="body-s">What we tell you about, by email, and on your phone once the iPhone app is out.</p>
+                    <p className="body-s">What we tell you about, by email, and on your phone in the iPhone app.</p>
                 </div>
                 {saver.state !== 'idle' ? <SaveStatus state={saver.state} onRetry={saver.retry} /> : null}
             </header>

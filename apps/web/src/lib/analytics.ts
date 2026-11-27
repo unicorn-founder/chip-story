@@ -20,6 +20,10 @@ export type AnalyticsEvents = {
     'Sign Up': { method: 'email' | 'apple' | 'google' | 'other'; guest: boolean };
     /** Someone starting to try the studio without an account (app/try). */
     'Guest Started': Record<string, never>;
+    /** "Open the sample" on the first run: a copy of the sample hand to edit (app/(studio)/sample-actions.ts). */
+    'Sample Opened': Record<string, never>;
+    /** The sample's walkthrough ending (components/editor/Tour.tsx): at which of its three hints, and whether by Skip. */
+    'Tour Finished': { step: number; skipped: boolean };
     'Hand Read': { result: CallResult };
     'Reel Export': { result: CallResult };
     'Ask Sent': { result: CallResult; where: 'reel' | 'end card' };

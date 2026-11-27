@@ -18,6 +18,11 @@
 // backend reads it (hand/replay), it becomes a table replay reel
 // (replay-actions.ts) and the editor opens on it. In demo mode there is no
 // backend, so the example hand is used whatever was typed.
+//
+// On the first run (`sample`: no reels yet, guests included) the clip card also
+// offers the sample hand (Figma 401:6764): "No clip at hand? Try our sample
+// hand" makes a copy of it as the viewer's own reel (sample-actions.ts) and
+// opens the editor on it, where its walkthrough starts.
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -28,15 +33,50 @@ import { UploadList, hasActiveJobs, uploadsHeading } from './UploadStatus';
 import { useToast } from '@/components/ui/client';
 import { readTold } from '@/lib/reel/replay-client';
 import { createReplayReel } from '@/app/(studio)/replay-actions';
+import { openSampleHand } from '@/app/(studio)/sample-actions';
+import { track } from '@/lib/analytics';
 import { DEMO_TOLD } from '@/lib/demo';
 import styles from './Uploader.module.css';
 
 /** What Try an example fills in: the demo hand's text (lib/demo.ts). */
 const EXAMPLE = DEMO_TOLD.text;
 
-export function DropZone({ autoOpen = false, demo = false }: { autoOpen?: boolean; demo?: boolean }) {
+export function DropZone({ autoOpen = false, demo = false, sample = false }: { autoOpen?: boolean; demo?: boolean; sample?: boolean }) {
     const [source, setSource] = useState<'clip' | 'tell'>('clip');
-    return source === 'tell' ? <TellCard demo={demo} onSource={setSource} /> : <ClipCard autoOpen={autoOpen} onSource={setSource} />;
+    return source === 'tell' ? <TellCard demo={demo} onSource={setSource} /> : <ClipCard autoOpen={autoOpen} onSource={setSource} sample={sample} />;
+}
+
+/** The first run's way in without a clip: the sample hand, as the viewer's own reel. */
+function SampleOffer() {
+    const router = useRouter();
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    async function open() {
+        setBusy(true);
+        const result = await openSampleHand().catch(() => ({ error: 'Couldn’t open the sample. Try again.' }));
+        if ('id' in result) {
+            track('Sample Opened', {});
+            router.push(`/reels/${result.id}/edit`);
+            return;
+        }
+        toast({ kind: 'error', message: result.error });
+        setBusy(false);
+    }
+    return (
+        <>
+            <div className={styles.or}><span>or</span></div>
+            <div className={styles.sample}>
+                <span className={styles.sampleTile}><Icon name="sparkles" /></span>
+                <div className={styles.sampleWords}>
+                    <span className={styles.sampleTitle}>No clip at hand? Try our sample hand</span>
+                    <span className={styles.sampleText}>A three on the river at 7%. It opens ready to edit, and doesn’t use your free reads.</span>
+                </div>
+                <button type="button" className={`btn btn-secondary btn-s ${styles.sampleBtn}`} onClick={() => void open()} disabled={busy}>
+                    {busy ? <><span className="spinner" /> Opening…</> : 'Open the sample'}
+                </button>
+            </div>
+        </>
+    );
 }
 
 function SourceTabs({ source, onSource }: { source: 'clip' | 'tell'; onSource: (s: 'clip' | 'tell') => void }) {
@@ -92,7 +132,7 @@ function TellCard({ demo, onSource }: { demo: boolean; onSource: (s: 'clip' | 't
     );
 }
 
-function ClipCard({ autoOpen, onSource }: { autoOpen: boolean; onSource: (s: 'clip' | 'tell') => void }) {
+function ClipCard({ autoOpen, onSource, sample }: { autoOpen: boolean; onSource: (s: 'clip' | 'tell') => void; sample: boolean }) {
     const uploads = useUploads();
     const router = useRouter();
     const zone = useRef<HTMLElement>(null);
@@ -143,6 +183,7 @@ function ClipCard({ autoOpen, onSource }: { autoOpen: boolean; onSource: (s: 'cl
                                 <span className={styles.step}><b>3</b> Post</span>
                                 <span className={styles.formats}>MP4, MOV or WebM · up to 5 min · 250 MB</span>
                             </div>
+                            {sample && !busy ? <SampleOffer /> : null}
                         </>
                     )}
                 </div>

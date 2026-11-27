@@ -164,6 +164,8 @@ export interface ReelDoc {
      * or by the phone for a reel read there.
      */
     poster?: string;
+    /** A copy of the sample hand (app/(studio)/sample-actions.ts): the editor shows its first-reel walkthrough on it. */
+    sample?: boolean;
     /**
      * A table replay (lib/reel/replay.ts): the hand as the player told it, drawn
      * as a table instead of a clip. The reel then has no clip; its length is the

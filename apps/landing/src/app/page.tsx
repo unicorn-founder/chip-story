@@ -20,7 +20,7 @@ import Image from 'next/image';
 import { SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
 import { TrackedLink } from '../components/tracked-link';
-import { TRY_URL } from '../components/links';
+import { APP_STORE_URL, TRY_URL } from '../components/links';
 import styles from './home.module.css';
 
 // Pro's prices, the same on the web (RevenueCat Web Billing, where the site's
@@ -441,7 +441,7 @@ function Pricing() {
                     <span>Your first reel is on us. Go Pro when you want more.</span>
                 </div>
                 <p className={`${styles.priceFoot} ${styles.reveal}`}>
-                    Prices in US dollars. The iPhone app is on its way.
+                    Prices in US dollars. Also on your phone: <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Poker Creator AI on the App Store</a>.
                 </p>
             </div>
         </section>
@@ -452,7 +452,7 @@ function Faq() {
     const faqs = [
         ['Who is PokerCreator.ai for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
         ['Do I need editing skills?', 'No. You capture, check the hand and pick the story. The formats are designed for you; making it yours is optional.'],
-        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included. The yearly plan starts with a 7-day free trial. The iPhone app is in review with Apple and comes later.`],
+        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included. The yearly plan starts with a 7-day free trial. One subscription works in the web studio and in the iPhone app.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
         ['When can I get it?', 'Now, in your browser. Sign up at app.pokercreator.ai and your first reel is free.'],

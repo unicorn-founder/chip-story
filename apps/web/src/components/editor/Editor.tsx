@@ -50,6 +50,7 @@
 // selected Layer lists every layer to pick one.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type SetStateAction } from 'react';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/client';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { clockTenths, firstDoc, hookIdeas, layerId, seats, unsure } from '@/lib/reel/hand';
@@ -97,6 +98,7 @@ import { stopAfter, stopBefore, streetStops, Timeline } from './Timeline';
 import { PhoneLayerBack, PhoneLayerList, PhoneStrip, PhoneTabs, useCompact, type PhoneTab } from './phone';
 import { CardPicker } from './CardPicker';
 import { ExportDialog } from './ExportDialog';
+import { Tour } from './Tour';
 import { Preview } from './Preview';
 import styles from './editor.module.css';
 
@@ -148,7 +150,7 @@ function ownSound(l: ReelLayer): ReelLayer {
 
 const KIT_POLL_MS = 5000;
 
-export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro }: {
+export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro, tour = false }: {
     draft: ReelDraft;
     profile: EditorProfile;
     /** The creator's style kits, for the Style panel and the kit the reel is drawn in. */
@@ -158,7 +160,10 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
     demo: boolean;
     /** Pro (paid); false is the Free plan. */
     pro: boolean;
+    /** Run the first reel's walkthrough (a copy of the sample hand, not yet walked through on this account). */
+    tour?: boolean;
 }) {
+    const router = useRouter();
     const toast = useToast();
     const mounted = useMounted();
     const reelId = draft.id;
@@ -730,6 +735,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
                 onAsk={openAsk} askDisabled={!editable}
                 onPreview={() => { setPreviewOpen(true); player.seek(0); player.play(); }}
                 onExport={() => setExportOpen(true)} exportDisabled={!editable} rendering={rendering}
+                sample={!!draft.doc?.sample}
             />
             <div ref={bodyRef} className={styles.body} style={bodyStyle} data-tab={phoneTab}>
                 <div className={styles.toolsPane}>
@@ -797,6 +803,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
                 onProgress={setRendering}
             />
             <Preview open={previewOpen} onClose={() => { setPreviewOpen(false); player.pause(); }} player={player} draft={renderDraft} profile={renderProfile} />
+            {tour ? <Tour onOwnHand={() => router.push('/?upload=1')} /> : null}
         </div>
     );
 }

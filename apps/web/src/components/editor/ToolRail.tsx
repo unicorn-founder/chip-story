@@ -34,7 +34,7 @@ export function ToolRail({ tool, onTool, safeCount }: { tool: Tool; onTool: (t: 
     const nav = useRef<HTMLElement>(null);
     useRevealPressed(nav, tool);
     const item = (t: { id: Tool; label: string; icon: IconName }, badge?: number) => (
-        <button key={t.id} type="button" className={styles.tool} aria-pressed={tool === t.id} onClick={() => onTool(t.id)}>
+        <button key={t.id} type="button" className={styles.tool} aria-pressed={tool === t.id} onClick={() => onTool(t.id)} data-tour={t.id === 'style' ? 'style' : undefined}>
             <span className={styles.toolIcon}>
                 <Icon name={t.icon} />
                 {badge ? <span className={styles.toolBadge}>{badge}</span> : null}

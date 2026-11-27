@@ -74,7 +74,7 @@ export function PhoneTabs({ tab, onTab, marked, badge }: { tab: PhoneTab; onTab:
     return (
         <nav className={styles.phoneTabs} role="tablist" aria-label="Editor panels">
             {TABS.map((t) => (
-                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={styles.phoneTab} onClick={() => onTab(t.id)}>
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={styles.phoneTab} onClick={() => onTab(t.id)} data-tour={t.id === 'tools' ? 'tools' : undefined}>
                     <span className={styles.toolIcon}>
                         <Icon name={t.icon} />
                         {t.id === 'tools' && badge ? <span className={styles.toolBadge}>{badge}</span> : null}

@@ -3,9 +3,8 @@
 // Welcome to Pro (Figma 239:908): where RevenueCat's Web Purchase Links send
 // people after paying — their success redirect should be set to
 // https://app.pokercreator.ai/welcome. The next step: drop the first hand clip
-// (the Studio opens its file picker for /?upload=1). The iPhone app is still in
-// App Store review, so its card says it is on the way rather than linking a
-// listing that doesn't exist yet.
+// (the Studio opens its file picker for /?upload=1), and the iPhone app, which
+// opens with the same account and the same Pro (APP_STORE_URL).
 //
 // Pro can take a moment to show up after the purchase (lib/subscription.ts
 // caches RevenueCat's answer for a minute), so this page doesn't gate on the
@@ -22,6 +21,9 @@ import { TrackSubscribed } from './TrackSubscribed';
 import s from './welcome.module.css';
 
 export const metadata: Metadata = { title: 'Welcome to Pro' };
+
+/** The iPhone app, Poker Creator AI, in the App Store (no country in the path, so Apple picks the visitor's store). */
+const APP_STORE_URL = 'https://apps.apple.com/app/id6761769142';
 
 function copyFor(plan: Plan | null, first: string): { overline: string; title: string; body: string } {
     if (plan?.status === 'active' && plan.trial) {
@@ -68,8 +70,12 @@ export default async function WelcomePage() {
 
                     <section className={`card ${s.card}`}>
                         <span className="tile" style={{ width: 46, height: 46, borderRadius: 12 }}><Icon name="smartphone" /></span>
-                        <h2 className="h-2" style={{ marginTop: 14 }}>The iPhone app is on its way</h2>
-                        <p className={s.text}>Apple is reviewing it now. Once it’s out, film at the table and post from your phone, with the same account and the same reels.</p>
+                        <h2 className="h-2" style={{ marginTop: 14 }}>Get the iPhone app</h2>
+                        <p className={s.text}>Film at the table and post from your phone. Sign in with this account and Pro and your reels are there too.</p>
+                        <div className="grow" />
+                        <a className="btn btn-secondary" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start' }}>
+                            <Icon name="smartphone" /> Download on the App Store
+                        </a>
                     </section>
                 </div>
 

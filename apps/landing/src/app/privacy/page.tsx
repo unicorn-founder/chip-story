@@ -215,8 +215,8 @@ export default function Page() {
             </P>
             <P>
               It also counts a few actions. On this website: clicking a &ldquo;Try it free&rdquo; button, and opening
-              the developer docs or portal. In the studio: starting the Free plan without an account, creating an
-              account when going Pro (whether with email, Apple or Google), reading a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit,
+              the developer docs or portal. In the studio: starting the Free plan without an account, opening the sample hand and how far
+              its walkthrough got, creating an account when going Pro (whether with email, Apple or Google), reading a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit,
               scanning a stack, whether each of these worked or hit the Free plan&rsquo;s limit, clicking
               &ldquo;Go Pro&rdquo; (and where), starting checkout (the plan, and whether with a free trial) and
               subscribing. These counts never include your name, email, account id, clips, hands or reels.
