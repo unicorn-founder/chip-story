@@ -12,8 +12,8 @@
 // same as a chat turn, and a replay has no clip to read.
 
 import { NextRequest } from 'next/server';
-import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
+import { signedInUser } from '@/app/lib/user-auth';
 import { readHand } from '@/app/lib/hand-replay';
 import { chatFailure } from '@/app/lib/chat-retry';
 import { clientOf, planOf } from '@/app/lib/plan';
@@ -25,16 +25,9 @@ export const maxDuration = 100;
 
 const MAX_TEXT = 2000;
 
-async function signedInUser(req: NextRequest): Promise<string | null> {
-    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization')?.trim() ?? '');
-    if (!m) return null;
-    const { data, error } = await getSupabaseAdmin().auth.getUser(m[1]);
-    return !error && data.user ? data.user.id : null;
-}
-
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    const userId = evalCaller ? null : await signedInUser(req);
+    const userId = evalCaller ? null : await signedInUser(req, { guests: true });
     if (!evalCaller && !userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));

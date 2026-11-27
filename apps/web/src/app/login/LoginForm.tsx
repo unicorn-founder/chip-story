@@ -29,11 +29,13 @@ import s from '@/components/auth/auth.module.css';
 
 type Errors = { email?: ReactNode; password?: string };
 
-export function LoginForm({ next, initialError, otherBrowser = false, inApp }: {
+export function LoginForm({ next, initialError, otherBrowser = false, inApp, guest = false }: {
     next: string;
     initialError: string | null;
     otherBrowser?: boolean;
     inApp?: InAppInfo;
+    /** Trying the studio as a guest: signing in leaves the guest's work behind. */
+    guest?: boolean;
 }) {
     const router = useRouter();
     const [email, setEmail] = useState('');
@@ -99,6 +101,11 @@ export function LoginForm({ next, initialError, otherBrowser = false, inApp }: {
         <>
             <FormHead overline="Welcome back" title="Sign in">With your PokerCreator.ai account.</FormHead>
 
+            {guest ? (
+                <Banner kind="info" title="Signing in leaves your guest session">
+                    What you made as a guest stays behind. To keep it, <Link className="link" href={withNext('/signup', next)}>create a free account</Link> instead.
+                </Banner>
+            ) : null}
             {error ? <Banner kind="error" title={error} /> : null}
             {notice ? <Banner kind="success" title="Check your email" icon="mail">We sent a link to {notice} to set a new password.</Banner> : null}
             {confirmed ? (
@@ -151,6 +158,7 @@ export function LoginForm({ next, initialError, otherBrowser = false, inApp }: {
 
             <p className={s.switchLine}>
                 New to PokerCreator.ai? <Link href={withNext('/signup', next)}>Create an account</Link>
+                {guest ? null : <> or <Link href="/try">try it first</Link></>}
             </p>
         </>
     );

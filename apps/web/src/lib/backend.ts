@@ -12,7 +12,8 @@ export function backendUrl(): string {
     return (process.env.BACKEND_URL?.trim() || DEFAULT_BACKEND).replace(/\/+$/, '');
 }
 
-export type BackendError = { error: string; limit?: number; used?: number; resetsAt?: string | null; upgrade?: boolean; plan?: 'free' | 'pro' };
+/** `account`: a guest (app/try) asked for something that needs an account; the message offers a free one. */
+export type BackendError = { error: string; limit?: number; used?: number; resetsAt?: string | null; upgrade?: boolean; account?: boolean; plan?: 'free' | 'pro' | 'guest' };
 
 /** Ends every limit message that Pro would lift; isUpgradeMessage tells one from other errors once only the text is left (a reel's read_error). */
 export const UPGRADE_HINT = 'Go Pro for more.';

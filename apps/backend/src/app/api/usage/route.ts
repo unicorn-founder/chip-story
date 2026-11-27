@@ -3,11 +3,11 @@
 // The caller's plan and what they've used of each limit (app/lib/usage.ts),
 // for the client they call from (x-pc-client: web, or the phone).
 //
-//   POST  →  { plan: 'free' | 'pro',
+//   POST  →  { plan: 'free' | 'pro' | 'guest',
 //              limits: { reel | export | ask | drawing | style:
 //                        { used, limit: number | null (unlimited), per: 'day' | 'month' | 'ever' } } }
 //
-// Auth: the app's Supabase session, or the eval secret with x-user-id (Pro).
+// Auth: the app's Supabase session (a guest's too), or the eval secret with x-user-id (Pro).
 
 import { NextRequest } from 'next/server';
 import { requestUser } from '@/app/lib/user-auth';
@@ -17,7 +17,7 @@ import { usageSummary } from '@/app/lib/usage';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-    const userId = await requestUser(req);
+    const userId = await requestUser(req, { guests: true });
     if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     const plan = await planOf(req, userId);
     try {

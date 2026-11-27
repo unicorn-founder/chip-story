@@ -95,7 +95,7 @@ export default function Page() {
 
           <p style={{
             fontSize: "0.9rem", color: COLORS.grey, marginBottom: 48, fontWeight: 400,
-          }}>Last updated: 25 November 2026</p>
+          }}>Last updated: 27 November 2026</p>
 
           {/* Intro card */}
           <div style={{
@@ -130,6 +130,14 @@ export default function Page() {
               <>
                 <strong style={{ color: COLORS.white }}>Account information</strong> — email address and display
                 name provided via Apple Sign-In or Google Sign-In.
+              </>,
+              <>
+                <strong style={{ color: COLORS.white }}>Trying the studio without an account</strong> — you can try
+                the PokerCreator.ai studio in your browser before you sign up. We then create a guest account with no
+                name, email or other contact details, kept in your browser&apos;s cookies, and store what you make with
+                it (the clip, the read hand and the reel) like any account&apos;s. If you create an account, all of it
+                moves into your account. If you don&apos;t, the guest account and its reels are deleted once nobody has
+                opened it for 30 days.
               </>,
               <>
                 <strong style={{ color: COLORS.white }}>Camera & chip stack photos</strong> — photos taken
@@ -206,8 +214,8 @@ export default function Page() {
             </P>
             <P>
               It also counts a few actions. On this website: clicking a &ldquo;Try it free&rdquo; button, and opening
-              the developer docs or portal. In the studio: creating an account (and whether with email, Apple or
-              Google), reading a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit,
+              the developer docs or portal. In the studio: starting to try it as a guest, creating an account
+              (whether with email, Apple or Google, and whether from a guest session), reading a hand, exporting a reel, asking for a change, making a drawing, a voice-over or a style kit,
               scanning a stack, whether each of these worked or hit the Free plan&rsquo;s limit, clicking
               &ldquo;Go Pro&rdquo; (and where), starting checkout (the plan, and whether with a free trial) and
               subscribing. These counts never include your name, email, account id, clips, hands or reels.

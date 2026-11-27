@@ -148,7 +148,7 @@ function ownSound(l: ReelLayer): ReelLayer {
 
 const KIT_POLL_MS = 5000;
 
-export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro }: {
+export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KITS, clipUrl: initialClipUrl, viewerId, demo, pro, guest = false }: {
     draft: ReelDraft;
     profile: EditorProfile;
     /** The creator's style kits, for the Style panel and the kit the reel is drawn in. */
@@ -158,6 +158,8 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
     demo: boolean;
     /** Pro (paid); false is the Free plan. */
     pro: boolean;
+    /** Trying the studio without an account (app/try): export and your own media ask for one. */
+    guest?: boolean;
 }) {
     const toast = useToast();
     const mounted = useMounted();
@@ -643,7 +645,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
     } else if (tool === 'players') {
         left = <PlayersPanel read={editable ? read : null} doc={doc} disabled={!editable} onDoc={setDoc} onBegin={begin} onEnd={end} />;
     } else if (tool === 'media') {
-        left = <MediaPanel doc={doc} player={player} clip={clip} reelId={reelId} viewerId={viewerId} demo={demo} selected={selected} disabled={!editable} onDoc={setDoc} onSelect={setSelected} />;
+        left = <MediaPanel doc={doc} player={player} clip={clip} reelId={reelId} viewerId={viewerId} demo={demo} guest={guest} selected={selected} disabled={!editable} onDoc={setDoc} onSelect={setSelected} />;
     } else if (tool === 'stamp') {
         left = <StampPanel doc={doc} read={read} clip={clip} disabled={!editable} onDoc={setDoc} onSelect={setSelected} />;
     } else if (tool === 'auto') {
@@ -655,7 +657,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
     } else if (tool === 'audio') {
         left = (
             <AudioPanel
-                doc={doc} clip={clip} kit={docKit} level={soundLevel} player={player} clipUrl={clipUrl} reelId={reelId} viewerId={viewerId} demo={demo} story={storyOf(doc, read)}
+                doc={doc} clip={clip} kit={docKit} level={soundLevel} player={player} clipUrl={clipUrl} reelId={reelId} viewerId={viewerId} demo={demo} guest={guest} story={storyOf(doc, read)}
                 selected={selected} disabled={!editable} onDoc={setDoc} onBegin={begin} onEnd={end} onSelect={setSelected}
             />
         );
@@ -791,7 +793,7 @@ export function Editor({ draft, profile: brandProfile, kits: initialKits = NO_KI
             <CardPicker target={picker} read={read} clipUrl={clipUrl} onClose={() => setPicker(null)} onUse={(card) => { if (picker) setCard(picker, card); setPicker(null); }} />
             <ExportDialog
                 open={exportOpen} onClose={() => setExportOpen(false)}
-                reelId={reelId} viewerId={viewerId} title={title} demo={demo} pro={pro} online={online}
+                reelId={reelId} viewerId={viewerId} title={title} demo={demo} pro={pro} guest={guest} online={online}
                 draft={renderDraft} profile={renderProfile} player={player} clipUrl={clipUrl} issues={issues} unsure={unsureCards}
                 onFix={fixIssue} onCheckCard={(t) => { setExportOpen(false); setPicker(t); }}
                 onProgress={setRendering}

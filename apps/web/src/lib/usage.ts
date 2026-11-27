@@ -6,7 +6,8 @@
 // proxy). The backend counts and enforces every limit; the web only shows them:
 // the sidebar's plan card, the export dialog (is the one free export used?),
 // Settings → Plan, and the upload's check before a clip goes up. Pro accounts
-// and demo mode never ask: nothing is limited there.
+// and demo mode never ask: nothing is limited there. A guest (app/try) is on
+// the backend's 'guest' plan: one read, no export, a few Ask messages.
 //
 // One answer is kept for 30 s and shared by everything on the page, so the
 // sidebar and the export dialog opening together make one call; forgetUsage()
@@ -25,7 +26,7 @@ export interface Limit {
 }
 
 export interface Usage {
-    plan: 'free' | 'pro';
+    plan: 'free' | 'pro' | 'guest';
     limits: Record<LimitKey, Limit>;
 }
 
@@ -52,7 +53,7 @@ let kept: { at: number; usage: Promise<Usage | null> } | null = null;
 export function fetchUsage(): Promise<Usage | null> {
     if (kept && Date.now() - kept.at < KEEP_MS) return kept.usage;
     const usage = callBackend<Usage>('usage', {})
-        .then((u) => (u && (u.plan === 'free' || u.plan === 'pro') && u.limits ? u : null))
+        .then((u) => (u && (u.plan === 'free' || u.plan === 'pro' || u.plan === 'guest') && u.limits ? u : null))
         .catch(() => null);
     kept = { at: Date.now(), usage };
     // A failed answer isn't kept: the next caller asks again.
@@ -70,9 +71,9 @@ export function left(l: Limit | undefined): number {
     return Math.max(0, l.limit - l.used);
 }
 
-/** Whether a Free account has used up `key` (false while unknown). */
+/** Whether a Free account (or a guest) has used up `key` (false while unknown). */
 export function usedUp(u: Usage | null, key: LimitKey): boolean {
-    return !!u && u.plan === 'free' && left(u.limits[key]) === 0;
+    return !!u && u.plan !== 'pro' && left(u.limits[key]) === 0;
 }
 
 /** "2 hand reads", "15 Ask messages a day": a limit in words, for the plan's list. */

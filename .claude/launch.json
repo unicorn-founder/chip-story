@@ -28,6 +28,12 @@
             "port": 3003
         },
         {
+            "name": "web-local-backend",
+            "runtimeExecutable": "sh",
+            "runtimeArgs": ["-c", "cd apps/web && BACKEND_URL=http://localhost:3001 npx next dev --port 3003"],
+            "port": 3003
+        },
+        {
             "name": "web-demo",
             "runtimeExecutable": "sh",
             "runtimeArgs": ["-c", "cd apps/web && WEB_DEMO=1 NEXT_DIST_DIR=.next-demo npx next dev --port 3004"],

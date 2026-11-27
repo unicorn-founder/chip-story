@@ -13,26 +13,31 @@
 // stays: Supabase's Apple web flow is a plain redirect to appleid.apple.com and
 // back, which works inside a web view (as Apple's own web form rather than the
 // Face ID sheet), and the PKCE verifier is in that same web view's cookies.
+//
+// For a guest signing up (`link`), the buttons link the provider to the guest's
+// account rather than signing in to another one (oauth.ts linkWith).
 
 import { useState } from 'react';
 import { IN_APP_NAME, type InAppInfo } from '@/lib/in-app-browser';
 import { AppleGlyph, GoogleGlyph } from './ProviderIcons';
 import { InAppNotice } from './InAppNotice';
-import { continueWith, type OAuthProvider } from './oauth';
+import { continueWith, linkWith, type OAuthProvider } from './oauth';
 import s from './auth.module.css';
 
-export function OAuthButtons({ next, disabled, onError, inApp }: {
+export function OAuthButtons({ next, disabled, onError, inApp, link = false }: {
     next: string;
     disabled?: boolean;
     onError: (message: string | null) => void;
     inApp?: InAppInfo;
+    /** A guest making their account permanent: link the provider instead of signing in. */
+    link?: boolean;
 }) {
     const [busy, setBusy] = useState<OAuthProvider | null>(null);
 
     async function go(provider: OAuthProvider) {
         setBusy(provider);
         onError(null);
-        const error = await continueWith(provider, next);
+        const error = await (link ? linkWith : continueWith)(provider, next);
         if (error) {
             onError(error);
             setBusy(null);

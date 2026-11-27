@@ -23,11 +23,18 @@
 // no Sign Up is counted for it.) /auth/confirm is the fix that signs them
 // straight in, in any browser; it needs a Supabase email template change,
 // written down in /auth/confirm/route.ts.
+//
+// A guest (app/try) signing up with Apple or Google comes back here too, from
+// linkIdentity: the guest cookie (lib/next-cookie.ts) says so, and it counts
+// as a Sign Up with `guest`. If that Apple ID or Google account already
+// belongs to another account, Supabase comes back with
+// error_code=identity_already_exists and no code; sign-up says so and offers
+// sign-in instead.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { safeNextPath } from '@/lib/safe-redirect';
-import { NEXT_COOKIE, clearNextCookie } from '@/lib/next-cookie';
+import { GUEST_LINK_COOKIE, NEXT_COOKIE, clearGuestLinkCookie, clearNextCookie } from '@/lib/next-cookie';
 import { trackServer } from '@/lib/analytics-server';
 import { trackMixpanel } from '@/lib/mixpanel-server';
 import { signUpMethod } from '../sign-up-method';
@@ -38,6 +45,17 @@ export async function GET(request: NextRequest) {
     const { searchParams, origin } = request.nextUrl;
     const code = searchParams.get('code');
     const next = safeNextPath(request.cookies.get(NEXT_COOKIE)?.value ?? searchParams.get('next'));
+    const linked = request.cookies.get(GUEST_LINK_COOKIE)?.value;
+    const guestLink = linked === 'apple' || linked === 'google' ? linked : null;
+
+    if (!code && guestLink) {
+        // A guest's Apple or Google sign-up that didn't go through: back to sign-up, still a guest.
+        const taken = searchParams.get('error_code') === 'identity_already_exists';
+        const back = NextResponse.redirect(`${origin}/signup?error=${taken ? 'identity_exists' : 'link_failed'}${next === '/' ? '' : `&next=${encodeURIComponent(next)}`}`);
+        back.headers.append('Set-Cookie', clearNextCookie());
+        back.headers.append('Set-Cookie', clearGuestLinkCookie());
+        return back;
+    }
 
     if (!code) {
         // Supabase comes back with ?error_code=otp_expired when the email link
@@ -55,6 +73,7 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.redirect(`${origin}${next}`);
     // One sign-in attempt, one use.
     response.headers.append('Set-Cookie', clearNextCookie());
+    if (linked) response.headers.append('Set-Cookie', clearGuestLinkCookie());
 
     const supabase = createServerClient(url, anonKey, {
         cookies: {
@@ -80,8 +99,15 @@ export async function GET(request: NextRequest) {
         return NextResponse.redirect(`${origin}/login?error=exchange_failed`);
     }
 
+    if (guestLink && data.user && !data.user.is_anonymous) {
+        // A guest who just linked Apple or Google: a new account, made from their guest one.
+        trackServer('Sign Up', { method: guestLink, guest: true }, request, request.url);
+        trackMixpanel(data.user.id, 'signed_in', { method: guestLink, new_account: true, from_guest: true, platform: 'web' });
+        return response;
+    }
+
     const method = data.user ? signUpMethod(data.user) : null;
-    if (method) trackServer('Sign Up', { method }, request, request.url);
+    if (method) trackServer('Sign Up', { method, guest: false }, request, request.url);
     // Every sign-in here, like the phone's signed_in; signUpMethod says it's a new account.
     if (data.user) trackMixpanel(data.user.id, 'signed_in', { method: data.user.app_metadata?.provider ?? 'unknown', new_account: !!method, platform: 'web' });
 

@@ -39,6 +39,7 @@
 import { NextRequest, after } from 'next/server';
 import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
+import { signedInUser } from '@/app/lib/user-auth';
 import { newReadUsage, readRunout } from '@/app/lib/runout/read-runout';
 import { runoutMulti, CardCode } from '@/app/lib/runout/equity';
 import { pushToUser } from '@/app/lib/push';
@@ -80,13 +81,6 @@ async function fetchMosaic(url: URL): Promise<Buffer> {
     return buf;
 }
 
-/** The signed-in user's id, or null when the bearer token is missing or invalid. */
-async function signedInUser(req: NextRequest): Promise<string | null> {
-    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization')?.trim() ?? '');
-    if (!m) return null;
-    const { data, error } = await getSupabaseAdmin().auth.getUser(m[1]);
-    return !error && data.user ? data.user.id : null;
-}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -138,7 +132,7 @@ async function keep(jobId: string | null, userId: string | null, outcome: { resu
 
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    const userId = evalCaller ? null : await signedInUser(req);
+    const userId = evalCaller ? null : await signedInUser(req, { guests: true });
     if (!evalCaller && !userId) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }

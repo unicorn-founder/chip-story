@@ -7,6 +7,14 @@
 // And one small one: /checkout?code=… keeps the discount code in a cookie, so it
 // is still there after sign-up (lib/checkout-code.ts).
 //
+// Guests. A new visitor opening the studio's home signed out goes to /try,
+// which makes them a guest (a Supabase anonymous user, app/try) and brings them
+// back: they can read a hand and edit the reel before making an account. A
+// browser that has had a real account before (RETURNING_COOKIE, set here when
+// one is seen) goes to /login instead, and so does every deep link, as before.
+// A guest may open /login and /signup (signing up there keeps the guest's work),
+// and is sent to /signup from the pages that need an account (ACCOUNT_PATHS).
+//
 // Whether a signed-in user is subscribed is decided in app/(app)/layout.tsx, not
 // here: it costs a RevenueCat round trip, which every asset request would pay.
 
@@ -17,13 +25,26 @@ import { CODE_COOKIE, CODE_COOKIE_MAX_AGE, CODE_SHAPE } from '@/lib/checkout-cod
 // Reachable without a session. `/auth` must be here: the OAuth and
 // confirmation-link callbacks arrive before there is one, and "check your
 // email" (/auth/check-email) is shown before it too.
-const PUBLIC_PATHS = ['/login', '/signup', '/auth'];
+const PUBLIC_PATHS = ['/login', '/signup', '/auth', '/try'];
+
+// Pages a guest can't use: they ask for an account first (/signup?next=…).
+// Exporting and downloading happen in the editor and on Ready; the editor's
+// Export dialog asks too (components/editor/ExportDialog.tsx).
+const ACCOUNT_PATHS = ['/checkout', '/welcome', '/settings', '/tournaments', '/brand', '/end-card', '/templates'];
+const ACCOUNT_REEL_PAGE = /^\/reels\/[^/]+\/(ready|post)(\/|$)/;
+
+/** Set once a browser has signed in with a real account: signed out later, it gets /login rather than a new guest. */
+const RETURNING_COOKIE = 'pc_returning';
 
 // Demo mode (lib/demo.ts) renders fixtures with no session, in development only.
 const DEMO = process.env.NODE_ENV === 'development' && process.env.WEB_DEMO === '1';
 
-const isPublic = (pathname: string) =>
-    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+const under = (paths: string[], pathname: string) =>
+    paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+const isPublic = (pathname: string) => under(PUBLIC_PATHS, pathname);
+
+const needsAccount = (pathname: string) => under(ACCOUNT_PATHS, pathname) || ACCOUNT_REEL_PAGE.test(pathname);
 
 /** The response, carrying /checkout's ?code= in its cookie when there is one. */
 function keepCode(request: NextRequest, response: NextResponse): NextResponse {
@@ -72,21 +93,47 @@ export async function proxy(request: NextRequest) {
     const { data: { user } } = await supabase.auth.getUser();
     const { pathname } = request.nextUrl;
 
-    // Carries the whole destination, query included: a stack's edit link is
-    // /events/<id>/stack?snapshot=<id>, and without it sign-in lands on a blank form.
+    const guest = !!user?.is_anonymous;
+    const dest = pathname + request.nextUrl.search;
+
     if (!user && !isPublic(pathname)) {
-        const dest = pathname + request.nextUrl.search;
+        // A new visitor at the studio's home: try it as a guest first.
+        if (pathname === '/' && !request.cookies.has(RETURNING_COOKIE)) {
+            const tryIt = request.nextUrl.clone();
+            tryIt.pathname = '/try';
+            tryIt.search = '';
+            return NextResponse.redirect(tryIt);
+        }
+        // Carries the whole destination, query included: a stack's edit link is
+        // /events/<id>/stack?snapshot=<id>, and without it sign-in lands on a blank form.
         const login = request.nextUrl.clone();
         login.pathname = '/login';
         login.search = dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
         return keepCode(request, NextResponse.redirect(login));
     }
 
-    if (user && (pathname === '/login' || pathname === '/signup')) {
+    if (guest && needsAccount(pathname)) {
+        const signup = request.nextUrl.clone();
+        signup.pathname = '/signup';
+        signup.search = `?next=${encodeURIComponent(dest)}`;
+        return keepCode(request, NextResponse.redirect(signup));
+    }
+
+    if (user && !guest && (pathname === '/login' || pathname === '/signup' || pathname === '/try')) {
         const home = request.nextUrl.clone();
         home.pathname = '/';
         home.search = '';
         return NextResponse.redirect(home);
+    }
+
+    if (user && !guest && !request.cookies.has(RETURNING_COOKIE)) {
+        response.cookies.set(RETURNING_COOKIE, '1', {
+            path: '/',
+            maxAge: 365 * 86_400,
+            sameSite: 'lax',
+            httpOnly: true,
+            secure: request.nextUrl.protocol === 'https:',
+        });
     }
 
     return keepCode(request, response);

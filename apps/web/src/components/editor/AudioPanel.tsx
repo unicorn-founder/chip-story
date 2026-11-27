@@ -36,6 +36,7 @@ import { Fold } from './Fold';
 import type { Player } from './player';
 import styles from './editor.module.css';
 import card from '@/components/endcard/endcard.module.css';
+import { AccountNote } from './AccountNote';
 
 const BUCKET = 'chip-photos';
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -64,8 +65,10 @@ export async function soundLength(src: string): Promise<number> {
     return 10;
 }
 
-export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, viewerId, demo, selected, disabled, story, onDoc, onBegin, onEnd, onSelect }: {
+export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, viewerId, demo, guest = false, selected, disabled, story, onDoc, onBegin, onEnd, onSelect }: {
     doc: ReelDoc;
+    /** Trying the studio without an account: your own voice and sounds need one. */
+    guest?: boolean;
     /** The hand in plain lines, for writing a voice-over (lib/reel/voice.ts storyOf). */
     story: string;
     clip: number;
@@ -193,12 +196,15 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
             </div>
             {error ? <p className={styles.warnLine} role="alert"><Icon name="alert" />{error}</p> : null}
 
-            <VoicePanel
-                story={story} seconds={Math.max(1, clip - at())} demo={demo} disabled={disabled || !!busy}
-                onVoiceOver={(v) => addSound({ src: v.url, name: 'Voice-over · your voice', offset: 0, length: v.length, volume: 1, role: 'voice', words: v.words })}
-            />
+            {guest ? null : (
+                <VoicePanel
+                    story={story} seconds={Math.max(1, clip - at())} demo={demo} disabled={disabled || !!busy}
+                    onVoiceOver={(v) => addSound({ src: v.url, name: 'Voice-over · your voice', offset: 0, length: v.length, volume: 1, role: 'voice', words: v.words })}
+                />
+            )}
 
             <Fold id="audio:own" icon="upload" title="Your own" summary="Record a voice-over, or upload a song or sound">
+                {guest ? <AccountNote reelId={reelId}>Your own voice-overs, songs and sounds come with an account.</AccountNote> : <>
                 <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f, 'file'); }} />
                 <button type="button" className={card.dashedRow} onClick={() => fileInput.current?.click()} disabled={disabled || !!busy}>
                     {busy === 'file' ? <span className="spinner" /> : <Icon name="upload" />}
@@ -213,6 +219,7 @@ export function AudioPanel({ doc, clip, kit, level, player, clipUrl, reelId, vie
                     />
                 )}
                 {!demo ? <span className="body-s">Your files are stored with an unlisted link, so the export can mix them.</span> : null}
+                </>}
             </Fold>
 
             <Fold id="audio:music" icon="music" title="Music" summary={musicOn.length ? `${musicOn.join(', ')} on the reel` : `${MUSIC_BEDS.length} beds, under the reel from the playhead`}>

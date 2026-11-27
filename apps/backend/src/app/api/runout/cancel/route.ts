@@ -26,7 +26,7 @@ export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
-    const userId = await signedInUser(req);
+    const userId = await signedInUser(req, { guests: true });
     if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     const body = await req.json().catch(() => ({}));
     const jobId = typeof body.jobId === 'string' && UUID.test(body.jobId) ? body.jobId : null;

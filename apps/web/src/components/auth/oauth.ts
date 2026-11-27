@@ -4,9 +4,14 @@
 // there). The destination rides in a cookie rather than on redirectTo — see
 // lib/next-cookie.ts for why — and /auth/callback exchanges the code. Used by
 // the sign-in and sign-up forms and the session-expired dialog.
+//
+// A guest (app/try) signing up with Apple or Google links it to the account
+// they already have instead (linkWith): the same user id, so everything they
+// made stays. It needs Authentication → "Allow manual linking" in the App
+// project, which Settings → Link Apple/Google needs too.
 
 import { createClient } from '@/lib/supabase/browser';
-import { rememberNextPath } from '@/lib/next-cookie';
+import { rememberGuestLink, rememberNextPath } from '@/lib/next-cookie';
 
 export type OAuthProvider = 'apple' | 'google';
 
@@ -26,6 +31,24 @@ export async function continueWith(provider: OAuthProvider, next: string): Promi
         console.warn(`[auth] ${provider} sign-in failed to start`, e);
     }
     return `Couldn’t start ${PROVIDER_NAME[provider]} sign-in. Try again.`;
+}
+
+/** Links Apple or Google to the guest signed in here, making the account permanent. Same contract as continueWith. */
+export async function linkWith(provider: OAuthProvider, next: string): Promise<string | null> {
+    try {
+        rememberNextPath(next);
+        rememberGuestLink(provider);
+        const { error } = await createClient().auth.linkIdentity({
+            provider,
+            options: { redirectTo: `${window.location.origin}/auth/callback` },
+        });
+        if (!error) return null;
+        console.warn(`[auth] linking ${provider} failed to start`, error);
+        if (error.code === 'manual_linking_disabled') return `${PROVIDER_NAME[provider]} sign-up isn’t available here yet. Use your email below.`;
+    } catch (e) {
+        console.warn(`[auth] linking ${provider} failed to start`, e);
+    }
+    return `Couldn’t start ${PROVIDER_NAME[provider]} sign-up. Try again.`;
 }
 
 /** The URL Supabase's confirmation and reset emails link back to. */

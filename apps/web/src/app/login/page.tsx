@@ -8,9 +8,14 @@
 // from the one it was asked from (see auth/callback/route.ts). Inside TikTok or
 // Instagram the form leaves Google out and shows the way out
 // (components/auth/InAppNotice.tsx).
+//
+// A guest (app/try) may sign in here to an account they already have; that
+// replaces the guest session, and the form says what they made as a guest
+// stays behind.
 
 import type { Metadata } from 'next';
 import { safeNextPath } from '@/lib/safe-redirect';
+import { getViewer } from '@/lib/session';
 import { AuthSplit } from '@/components/auth/AuthSplit';
 import { inAppFromRequest } from '@/components/auth/in-app-server';
 import { LoginForm } from './LoginForm';
@@ -30,7 +35,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
     const params = await searchParams;
     const error = one(params.error);
-    const inApp = await inAppFromRequest(params.inapp);
+    const [inApp, viewer] = await Promise.all([inAppFromRequest(params.inapp), getViewer()]);
     return (
         <AuthSplit>
             <LoginForm
@@ -38,6 +43,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
                 initialError={error ? (ERRORS[error] ?? 'Sign-in didn’t work. Try again.') : null}
                 otherBrowser={one(params.notice) === 'other_browser'}
                 inApp={inApp}
+                guest={!!viewer?.guest}
             />
         </AuthSplit>
     );

@@ -47,7 +47,8 @@ export interface Plan {
 interface RCEntitlement { expires_date: string | null; grace_period_expires_date?: string | null; product_identifier?: string }
 interface RCSubscription { period_type?: string; store?: string; unsubscribe_detected_at?: string | null; billing_issues_detected_at?: string | null; expires_date?: string | null; grace_period_expires_date?: string | null; refunded_at?: string | null }
 
-const INACTIVE: Plan = { status: 'inactive', name: 'Free', period: null, trial: false, store: 'unknown', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
+/** The Free plan, as for anyone without a paid subscription (and every guest: lib/session.ts never asks RevenueCat about one). */
+export const INACTIVE: Plan = { status: 'inactive', name: 'Free', period: null, trial: false, store: 'unknown', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
 const TEAM: Plan = { status: 'active', name: 'Pro', period: null, trial: false, store: 'team', expiresAt: null, willRenew: false, billingIssue: false, managementUrl: null };
 
 /** Whether `userId` is in TEAM_PRO_USER_IDS (Supabase user ids, separated by commas or spaces). */

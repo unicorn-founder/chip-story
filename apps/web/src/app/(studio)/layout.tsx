@@ -1,7 +1,8 @@
 // src/app/(studio)/layout.tsx
 //
 // Everything with the Studio sidebar. Signed-out visitors were already sent to
-// /login by the proxy. Everyone signed in gets in: without Pro it's the Free
+// /login (or, at the home page, to /try) by the proxy. A guest (app/try) gets
+// the guest bar above every page and a sidebar card that offers an account. Everyone signed in gets in: without Pro it's the Free
 // plan (lib/subscription.ts isPro — and a plan that couldn't be checked counts
 // as Free, so a RevenueCat outage locks nobody out). This builds the sidebar's
 // plan card and the bell's notifications, and mounts the pieces every Studio
@@ -19,12 +20,14 @@ import { Topbar } from '@/components/shell/Topbar';
 import { MobileNav } from '@/components/shell/MobileNav';
 import { CommandPalette } from '@/components/shell/CommandPalette';
 import { SessionWatcher } from '@/components/shell/SessionWatcher';
+import { GuestBar } from '@/components/shell/GuestBar';
 import { OfflineBanner } from '@/components/shell/OfflineBanner';
 import { Uploader } from '@/components/studio/Uploader';
 import { PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import type { Note } from '@/components/shell/Notifications';
 
-function planCard(plan: Plan): SidebarPlan {
+function planCard(plan: Plan, guest: boolean): SidebarPlan {
+    if (guest) return { title: 'Guest · trying it out', detail: 'Create a free account to export your reel and keep everything you make.', warn: false, guest: true };
     if (plan.status === 'error') return { title: 'Free for now', detail: 'We couldn’t check your plan. If you have Pro, it shows up in a minute.', warn: true, free: true };
     if (!isPro(plan)) return { title: 'Free · 1 reel to try', detail: 'Export one reel free, with the watermark.', warn: false, free: true };
     const end = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
@@ -62,9 +65,10 @@ export default async function StudioLayout({ children }: { children: ReactNode }
 
     return (
         <div className="app">
-            <Sidebar templates={flags.templates} viewer={viewer} plan={planCard(plan)} />
+            <Sidebar templates={flags.templates} viewer={viewer} plan={planCard(plan, viewer.guest)} />
             <main className="main">
                 <Topbar notes={notesFrom(plan, reels)} />
+                {viewer.guest ? <GuestBar /> : null}
                 {children}
             </main>
             <MobileNav />
@@ -74,7 +78,8 @@ export default async function StudioLayout({ children }: { children: ReactNode }
                 events={events.map((e) => ({ id: e.id, name: e.name, detail: [e.location, e.date].filter(Boolean).join(' · ') }))}
                 templates={flags.templates}
             />
-            <SessionWatcher email={viewer.email} provider={viewer.provider} />
+            {/* A guest has nothing to sign back in with, so there's no "you were signed out" for them. */}
+            {viewer.guest ? null : <SessionWatcher email={viewer.email} provider={viewer.provider} />}
             <OfflineBanner />
         </div>
     );

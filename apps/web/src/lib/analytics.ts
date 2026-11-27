@@ -16,8 +16,10 @@ import { track as vercelTrack } from '@vercel/analytics';
 export type CallResult = 'ok' | 'limit' | 'error';
 
 export type AnalyticsEvents = {
-    /** A new account: confirmed by email, or first in with Apple or Google. */
-    'Sign Up': { method: 'email' | 'apple' | 'google' | 'other' };
+    /** A new account: confirmed by email, or first in with Apple or Google. `guest`: a guest's account made permanent, their work kept. */
+    'Sign Up': { method: 'email' | 'apple' | 'google' | 'other'; guest: boolean };
+    /** Someone starting to try the studio without an account (app/try). */
+    'Guest Started': Record<string, never>;
     'Hand Read': { result: CallResult };
     'Reel Export': { result: CallResult };
     'Ask Sent': { result: CallResult; where: 'reel' | 'end card' };

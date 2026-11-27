@@ -40,5 +40,5 @@ export default async function EditPage(props: PageProps<'/reels/[id]/edit'>) {
         avatarUrl: profile.avatarUrl, endCardDesign: profile.endCardDesign, kit: kit ? { id: kit.id, pieces: kit.pieces } : null,
         density: profile.density, sounds: profile.sounds,
     };
-    return <Editor draft={draft} profile={p} kits={kits} clipUrl={clipUrl} viewerId={viewer.id} demo={isDemo()} pro={pro} />;
+    return <Editor draft={draft} profile={p} kits={kits} clipUrl={clipUrl} viewerId={viewer.id} demo={isDemo()} pro={pro} guest={viewer.guest} />;
 }

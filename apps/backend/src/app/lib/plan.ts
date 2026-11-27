@@ -1,7 +1,9 @@
 // app/lib/plan.ts
 //
-// Which plan a caller is on, for the usage limits (app/lib/usage.ts): 'pro' or
-// 'free'. Pro is sold through RevenueCat (App Store, Play, web checkout), whose
+// Which plan a caller is on, for the usage limits (app/lib/usage.ts): 'pro',
+// 'free', or 'guest' (the web studio's visitor without an account, see
+// app/lib/user-auth.ts — never looked up in RevenueCat, which would create a
+// customer for every visitor). Pro is sold through RevenueCat (App Store, Play, web checkout), whose
 // app user id IS the Supabase user id, so one REST call answers for every store.
 //
 // The two clients count it differently. The web studio counts only a
@@ -21,8 +23,9 @@
 
 import { NextRequest } from 'next/server';
 import { evalAuthed } from '@/app/lib/eval-auth';
+import { isGuest } from '@/app/lib/user-auth';
 
-export type Plan = 'pro' | 'free';
+export type Plan = 'pro' | 'free' | 'guest';
 export type Client = 'web' | 'phone';
 
 /** Must match the entitlement's identifier in RevenueCat (apps/mobile/services/purchases.ts). */
@@ -104,8 +107,9 @@ export function clientOf(req: NextRequest): Client {
     return req.headers.get('x-pc-client')?.trim().toLowerCase() === 'web' ? 'web' : 'phone';
 }
 
-/** The plan a request's caller is on: eval-key scripts are Pro, everyone else by planFor. */
+/** The plan a request's caller is on: eval-key scripts are Pro, guests 'guest', everyone else by planFor. */
 export async function planOf(req: NextRequest, userId: string): Promise<Plan> {
     if (evalAuthed(req)) return 'pro';
+    if (isGuest(req)) return 'guest';
     return planFor(userId, clientOf(req));
 }

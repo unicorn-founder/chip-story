@@ -17,8 +17,8 @@
 // ai_usage (kind 'ask', LIMIT_ASKS_PER_DAY) with its gateway cost.
 
 import { NextRequest } from 'next/server';
-import { getSupabaseAdmin } from '@/app/lib/supabase';
 import { evalAuthed } from '@/app/lib/eval-auth';
+import { signedInUser } from '@/app/lib/user-auth';
 import { handChat, type HandChatDraft, type HandChatTurn } from '@/app/lib/hand-chat';
 import { chatFailure } from '@/app/lib/chat-retry';
 import { clientOf, planOf } from '@/app/lib/plan';
@@ -33,13 +33,6 @@ const MAX_TURNS = 30;
 const MAX_TEXT = 2000;
 const MAX_PLAYERS = 10;
 
-/** The signed-in user's id, or null when the bearer token is missing or invalid. */
-async function signedInUser(req: NextRequest): Promise<string | null> {
-    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization')?.trim() ?? '');
-    if (!m) return null;
-    const { data, error } = await getSupabaseAdmin().auth.getUser(m[1]);
-    return !error && data.user ? data.user.id : null;
-}
 
 /** The parts of the body the chat uses, or a reason it can't. */
 function parse(body: Record<string, unknown>): { draft: HandChatDraft; turns: HandChatTurn[]; problems: string[] } | string {
@@ -56,7 +49,7 @@ function parse(body: Record<string, unknown>): { draft: HandChatDraft; turns: Ha
 
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    const userId = evalCaller ? null : await signedInUser(req);
+    const userId = evalCaller ? null : await signedInUser(req, { guests: true });
     if (!evalCaller && !userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));

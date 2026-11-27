@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
 
     if (type === 'email' || type === 'signup') {
         const method = data.user ? signUpMethod(data.user) : null;
-        if (method) trackServer('Sign Up', { method }, request, request.url);
+        if (method) trackServer('Sign Up', { method, guest: false }, request, request.url);
         if (data.user) trackMixpanel(data.user.id, 'signed_in', { method: data.user.app_metadata?.provider ?? 'email', new_account: !!method, platform: 'web' });
     }
 
