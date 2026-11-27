@@ -4,14 +4,12 @@
 //   1. Refresh the Supabase session. Server Components can't write cookies, so
 //      the refreshed tokens have to be set on a response somewhere that can.
 //   2. Bounce signed-out users to /login (and signed-in users away from it).
-// And one small one: /checkout?code=… keeps the discount code in a cookie, so it
-// is still there after sign-up (lib/checkout-code.ts).
 //
 // Guests. The Free plan needs no account: a visitor is a guest (a Supabase
 // anonymous user, made on /try), and the account is made only when they go Pro,
 // as checkout's first step. So a new visitor opening the studio's home or
 // checkout signed out goes to /try, which makes them a guest and brings them
-// back (a partner's /checkout?code=… too). A browser that has had a real account
+// back. A browser that has had a real account
 // before (RETURNING_COOKIE, set here when one is seen) goes to /login instead,
 // and so does every other deep link, as before. A guest may open /login, to sign
 // in to an account they have. There is no free sign-up any more: /signup goes to
@@ -22,7 +20,6 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { CODE_COOKIE, CODE_COOKIE_MAX_AGE, CODE_SHAPE } from '@/lib/checkout-code';
 
 // Reachable without a session. `/auth` must be here: the OAuth and
 // confirmation-link callbacks arrive before there is one, and "check your
@@ -42,21 +39,6 @@ const under = (paths: string[], pathname: string) =>
     paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 const isPublic = (pathname: string) => under(PUBLIC_PATHS, pathname);
-
-/** The response, carrying /checkout's ?code= in its cookie when there is one. */
-function keepCode(request: NextRequest, response: NextResponse): NextResponse {
-    const code = request.nextUrl.searchParams.get('code');
-    if (request.nextUrl.pathname === '/checkout' && code && CODE_SHAPE.test(code)) {
-        response.cookies.set(CODE_COOKIE, code, {
-            path: '/checkout',
-            maxAge: CODE_COOKIE_MAX_AGE,
-            sameSite: 'lax',
-            httpOnly: true,
-            secure: request.nextUrl.protocol === 'https:',
-        });
-    }
-    return response;
-}
 
 export async function proxy(request: NextRequest) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -101,14 +83,14 @@ export async function proxy(request: NextRequest) {
             const tryIt = request.nextUrl.clone();
             tryIt.pathname = '/try';
             tryIt.search = signup || dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
-            return keepCode(request, NextResponse.redirect(tryIt));
+            return NextResponse.redirect(tryIt);
         }
         // Carries the whole destination, query included: a stack's edit link is
         // /events/<id>/stack?snapshot=<id>, and without it sign-in lands on a blank form.
         const login = request.nextUrl.clone();
         login.pathname = '/login';
         login.search = signup || dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
-        return keepCode(request, NextResponse.redirect(login));
+        return NextResponse.redirect(login);
     }
 
     if (user && (signup || (!guest && (pathname === '/login' || pathname === '/try')))) {
@@ -128,7 +110,7 @@ export async function proxy(request: NextRequest) {
         });
     }
 
-    return keepCode(request, response);
+    return response;
 }
 
 export const config = {

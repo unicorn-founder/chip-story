@@ -92,3 +92,17 @@
     .stickyCta { flex: 1; min-width: 0; height: 48px; padding: 0 14px; font-size: 15px; }
     .stickyCta { overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* "Have a promo code?" under the plans (Checkout.tsx PromoField). */
+.promoToggle { align-self: flex-start; font-size: 14px; }
+.promo { display: flex; flex-direction: column; gap: 6px; }
+.promoLabel { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.promoRow { display: flex; gap: 8px; }
+.promoRow :global(.input) { flex: 1; min-width: 0; text-transform: uppercase; }
+.promoError { font-size: 13px; color: var(--negative); }
+.promoApplied {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-md);
+    background: var(--positive-soft); border: 1px solid rgba(22, 163, 74, 0.25); font-size: 14px; color: var(--text);
+}
+.promoApplied > svg { width: 16px; height: 16px; color: var(--positive); flex: none; }
+.promoApplied :global(.link) { font-size: 13px; }

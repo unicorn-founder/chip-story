@@ -39,13 +39,11 @@ function devInApp(): string {
 
 type Errors = { email?: ReactNode; password?: string };
 
-export function AccountStep({ next, initialError, inApp, children }: {
-    /** Checkout, to come back to once the account is made (with a partner's ?code= when there is one). */
+export function AccountStep({ next, initialError, inApp }: {
+    /** Checkout, to come back to once the account is made. */
     next: string;
     initialError: string | null;
     inApp?: InAppInfo;
-    /** Above the form: a partner's code that's waiting, say. */
-    children?: ReactNode;
 }) {
     const router = useRouter();
     const [email, setEmail] = useState('');
@@ -98,7 +96,6 @@ export function AccountStep({ next, initialError, inApp, children }: {
                 Pro comes with an account, so your reels are with you on every device and in the iPhone app. Everything you’ve made comes along.
             </FormHead>
 
-            {children}
             {error ? <Banner kind="error" title={error} /> : null}
 
             <OAuthButtons next={next} disabled={busy} onError={setError} inApp={inApp} link />

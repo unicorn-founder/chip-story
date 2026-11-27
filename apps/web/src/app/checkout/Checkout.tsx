@@ -12,31 +12,26 @@
 // There it moves into a bar fixed to the bottom of the screen, above the home
 // indicator, with what's due today beside it; the card keeps everything else.
 //
-// With a partner's code (page.tsx) its plan comes first, and while that plan is
+// Under the plans, "Have a promo code?" opens a field. The code is checked on
+// the server (actions.ts), so nobody sees one they didn't type. A good one
+// picks its plan, rides on that plan's purchase link, and while that plan is
 // picked the page talks about the code's free months instead of the free week:
 // RevenueCat applies one or the other, never both.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useTransition, type FormEvent } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Banner } from '@/components/ui/primitives';
 import { PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import { track } from '@/lib/analytics';
 import { IN_APP_NAME, type InAppInfo } from '@/lib/in-app-browser';
 import { InAppNotice } from '@/components/auth/InAppNotice';
+import { applyPromoCode } from './actions';
 import type { FreeMonthsCode } from './revenuecat';
+import type { CheckoutDates, PlanId } from './dates';
 import s from './checkout.module.css';
 
-type PlanId = 'yearly' | 'monthly';
-
-export interface CheckoutDates {
-    /** When the trial ends and the first charge happens, e.g. "Nov 17, 2026". */
-    trialEnd: string;
-    trialEndShort: string;
-    renew: Record<PlanId, string>;
-    /** When a code's free months end and the first charge happens. */
-    freeEnd: string;
-    freeEndShort: string;
-}
+/** A promo code the server accepted: its plan's link with the code on it, and when its free months end. */
+interface Promo { code: FreeMonthsCode; link: string | null; freeEnd: string; freeEndShort: string }
 
 const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: string }> = {
     yearly: { label: 'Yearly', price: '$99.99', per: 'per year', unit: 'year' },
@@ -54,20 +49,20 @@ const FEATURES = [
 
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
-export function Checkout({ trialDays, trialUsed, code = null, links, dates, inApp }: {
+export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
     /** The free trial on offer, or null: none configured, or this account had one. */
     trialDays: number | null;
     /** The trial this account already had (the offered length), or null. */
     trialUsed: number | null;
-    /** A partner's code that applies to this account, already on its plan's link. */
-    code?: FreeMonthsCode | null;
     links: Record<PlanId, string | null>;
     dates: CheckoutDates;
     /** The in-app browser this page is open in (TikTok, Instagram…), decided on the server. */
     inApp?: InAppInfo;
 }) {
-    const [plan, setPlan] = useState<PlanId>(code?.plan ?? 'yearly');
+    const [plan, setPlan] = useState<PlanId>('yearly');
     const [pending, setPending] = useState(false);
+    const [promo, setPromo] = useState<Promo | null>(null);
+    const code = promo?.code ?? null;
 
     // Coming back from RevenueCat with Back restores this page from the
     // back/forward cache with the spinner still going.
@@ -78,15 +73,15 @@ export function Checkout({ trialDays, trialUsed, code = null, links, dates, inAp
     }, []);
 
     const p = PLANS[plan];
-    const href = links[plan];
     // The code, while its plan is the one picked; it replaces the trial there.
     const coded = code?.plan === plan ? code : null;
+    const href = coded ? promo!.link : links[plan];
     // Both plans come with the same free trial, on the web as in the App Store.
     const trial = coded ? null : trialDays;
     const week = trial === 7;
     const months = coded ? `${coded.months} months` : '';
     // What's free before the first charge, if anything, and when that ends.
-    const freeUntil = coded ? { end: dates.freeEnd, short: dates.freeEndShort } : trial ? { end: dates.trialEnd, short: dates.trialEndShort } : null;
+    const freeUntil = coded ? { end: promo!.freeEnd, short: promo!.freeEndShort } : trial ? { end: dates.trialEnd, short: dates.trialEndShort } : null;
     const sub: Record<PlanId, string> = {
         yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
         monthly: trialDays ? `Billed every month · first ${days(trialDays)} free` : 'Billed every month · cancel any time',
@@ -154,6 +149,8 @@ export function Checkout({ trialDays, trialUsed, code = null, links, dates, inAp
                         </label>
                     ))}
                 </div>
+
+                <PromoField promo={promo} onApply={(next) => { setPromo(next); if (next) setPlan(next.code.plan); }} />
 
                 <div className="stack gap-10">
                     <span className={s.listHead}>Everything in Pro</span>
@@ -260,5 +257,66 @@ export function Checkout({ trialDays, trialUsed, code = null, links, dates, inAp
                 {cta(s.stickyCta)}
             </div>
         </div>
+    );
+}
+
+/**
+ * "Have a promo code?" under the plans: closed until asked for, so the full
+ * price is what most people see. The server says whether a code is good.
+ */
+function PromoField({ promo, onApply }: { promo: Promo | null; onApply: (promo: Promo | null) => void }) {
+    const [open, setOpen] = useState(false);
+    const [value, setValue] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [checking, startCheck] = useTransition();
+
+    if (promo) {
+        return (
+            <div className={s.promoApplied} role="status">
+                <Icon name="check" />
+                <span className="grow"><strong>{promo.code.code}</strong> · {promo.code.months} months of Pro free on {promo.code.plan === 'monthly' ? 'Monthly' : 'Yearly'}</span>
+                <button type="button" className="link" onClick={() => { onApply(null); setValue(''); }}>Remove</button>
+            </div>
+        );
+    }
+
+    if (!open) {
+        return <button type="button" className={`link ${s.promoToggle}`} onClick={() => setOpen(true)}>Have a promo code?</button>;
+    }
+
+    function apply(e: FormEvent) {
+        e.preventDefault();
+        const typed = value.trim();
+        if (!typed) return setError('Enter your code.');
+        setError(null);
+        startCheck(async () => {
+            const result = await applyPromoCode(typed).catch(() => ({ ok: false as const, error: 'Couldn’t check the code. Try again.' }));
+            if (result.ok) onApply({ code: result.code, link: result.link, freeEnd: result.freeEnd, freeEndShort: result.freeEndShort });
+            else setError(result.error);
+        });
+    }
+
+    return (
+        <form className={s.promo} onSubmit={apply} noValidate>
+            <label className={s.promoLabel} htmlFor="promo">Promo code</label>
+            <div className={s.promoRow}>
+                <input
+                    id="promo"
+                    className="input"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    autoFocus
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'promo-error' : undefined}
+                />
+                <button type="submit" className="btn btn-secondary" disabled={checking}>
+                    {checking ? <span className="spinner" /> : null} Apply
+                </button>
+            </div>
+            {error ? <p id="promo-error" className={s.promoError} role="alert">{error}</p> : null}
+        </form>
     );
 }

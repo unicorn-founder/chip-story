@@ -44,7 +44,7 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 | `/templates` | Behind the `templates` flag (off) |
 | `/login`, `/auth/*` | Apple, Google, email; check your email; password reset; the OAuth callback. There is no free sign-up: `/signup` goes to `/try` |
 | `/try` | Makes a new visitor a guest (the Free plan, no account) and opens the studio; the proxy sends them here from `/` and `/checkout` |
-| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing (for a guest, making the account comes first); after the purchase. `/checkout?code=POKERBASE` opens with a partner's discount code (known codes: `CODES` in `checkout/revenuecat.ts`) |
+| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing (for a guest, making the account comes first); after the purchase. A partner's promo code (POKERBASE) is typed into "Have a promo code?" under the plans and checked on the server (`checkout/actions.ts`; known codes: `CODES` in `checkout/revenuecat.ts`), so nobody sees a code they didn't type |
 
 ## Feature flags
 

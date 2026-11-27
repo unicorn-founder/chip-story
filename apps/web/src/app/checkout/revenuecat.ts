@@ -16,7 +16,6 @@
 // unlocks the phone too.
 
 import 'server-only';
-import { CODE_SHAPE } from '@/lib/checkout-code';
 
 export interface SubscriberFacts { hadSubscription: boolean; activeNow: boolean }
 
@@ -81,11 +80,13 @@ export function trialDays(): number | null {
 }
 
 /**
- * A discount code checkout knows how to describe: free months on one plan.
- * RevenueCat decides, as with the trial; this only says so, so each entry
- * changes with its RevenueCat Billing discount (Product catalog → Web
- * discounts). A code applies instead of the free trial, and only to someone who
- * never had a subscription.
+ * A promo code checkout knows: free months on one plan. Someone types it into
+ * checkout's promo code field (Checkout.tsx → actions.ts applyPromoCode), and
+ * it rides on that plan's purchase link to RevenueCat. RevenueCat decides, as
+ * with the trial; this only says so, so each entry changes with its RevenueCat
+ * Billing discount (Product catalog → Web discounts). A code applies instead of
+ * the free trial, and only to someone who never had a subscription. The list
+ * stays on the server: the page never learns a code it wasn't given.
  */
 export interface FreeMonthsCode {
     code: string;
@@ -100,6 +101,9 @@ const CODES: Record<string, Omit<FreeMonthsCode, 'code'>> = {
     // Pokerbase ELITE bundle (Black Friday 2026). Its card still has to be added.
     POKERBASE: { plan: 'monthly', months: 6, from: 'Pokerbase ELITE' },
 };
+
+/** What a code can look like (RevenueCat's own rule for discount codes). */
+const CODE_SHAPE = /^[A-Za-z0-9_]{1,40}$/;
 
 /** The known code `raw` names (codes are case-insensitive), or null. */
 export function freeMonthsCode(raw: string | null | undefined): FreeMonthsCode | null {
