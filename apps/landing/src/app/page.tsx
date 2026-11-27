@@ -20,7 +20,7 @@ import Image from 'next/image';
 import { SiteFooter, SiteNav } from '../components/chrome';
 import { Reel } from '../components/reel';
 import { TrackedLink } from '../components/tracked-link';
-import { SIGN_UP_URL } from '../components/links';
+import { TRY_URL } from '../components/links';
 import styles from './home.module.css';
 
 // Pro's prices, the same on the web (RevenueCat Web Billing, where the site's
@@ -113,7 +113,7 @@ function Hero() {
                         graphics and the full runout, ready before the break is over.
                     </p>
                     <div className={styles.heroForm}>
-                        <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'hero' }}>
+                        <TrackedLink href={TRY_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'hero' }}>
                             Try it free
                         </TrackedLink>
                     </div>
@@ -434,7 +434,7 @@ function Pricing() {
                     </article>
                 </div>
                 <div className={`${styles.priceCta} ${styles.reveal}`}>
-                    <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'pricing' }}>
+                    <TrackedLink href={TRY_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'pricing' }}>
                         Try it free
                     </TrackedLink>
                     <span>Your first reel is on us. Go Pro when you want more.</span>
@@ -487,7 +487,7 @@ function Closing() {
                 <h2 className={styles.display}>Your next deep run, <em>ready to post.</em></h2>
                 <p className={styles.lede}>Anyone with a phone can be a poker creator now. Your first reel is on us.</p>
                 <div className={styles.closingForm}>
-                    <TrackedLink href={SIGN_UP_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'closing' }}>
+                    <TrackedLink href={TRY_URL} className={styles.btnPrimary} event="Sign Up CTA Click" data={{ location: 'closing' }}>
                         Try it free
                     </TrackedLink>
                 </div>
