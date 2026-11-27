@@ -1,6 +1,7 @@
 // The nav and footer shared by every page. Section links are absolute
 // (`/#players`), so they work from the legal pages as well as the landing page.
 
+import Image from 'next/image';
 import Link from 'next/link';
 import styles from './chrome.module.css';
 import { ThemeToggle } from './theme-toggle';
@@ -9,16 +10,9 @@ import { TRY_URL } from './links';
 
 export const PORTAL = 'https://portal.chipsstory.com';
 
-export function Mark({ size = 22 }: { size?: number }) {
-    return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="12" cy="12" r="10.25" stroke="var(--accent-ink)" strokeWidth="1.5" />
-            <circle cx="12" cy="12" r="5.5" stroke="var(--accent-ink)" strokeWidth="1.5" />
-            {[0, 60, 120, 180, 240, 300].map(a => (
-                <rect key={a} x="11.1" y="1.8" width="1.8" height="3.4" rx="0.6" fill="var(--accent-ink)" transform={`rotate(${a} 12 12)`} />
-            ))}
-        </svg>
-    );
+/** The app's logo, the chip with the play button (apps/mobile assets/images/splash-logo.png, cut out to public/logo.png). */
+export function Mark({ size = 26 }: { size?: number }) {
+    return <Image src="/logo.png" alt="" width={size} height={size} unoptimized priority aria-hidden="true" />;
 }
 
 export function Wordmark() {

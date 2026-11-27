@@ -24,7 +24,8 @@ import { TRY_URL } from '../components/links';
 import styles from './home.module.css';
 
 // Pro's prices, the same on the web (RevenueCat Web Billing, where the site's
-// buttons lead) and in the iPhone app, each with a 7-day free trial.
+// buttons lead) and in the iPhone app. On the web only Yearly has a free trial
+// (7 days); Monthly starts paid.
 const PRO_MONTHLY = '$14.99';
 const PRO_YEARLY = '$99.99';
 const PRO_YEARLY_PER_MONTH = '$8.33';
@@ -408,7 +409,7 @@ function Pricing() {
                     <Overline>Pricing</Overline>
                     <h2 className={styles.h2}>One plan. <em>Everything unlocked.</em></h2>
                     <p className={styles.sectionLede}>
-                        PokerCreator.ai Pro is the whole studio. Try it free for 7 days, then pay monthly, or yearly and save over 40%.
+                        PokerCreator.ai Pro is the whole studio. Pay monthly, or go yearly, save over 40% and try it free for 7 days first.
                     </p>
                 </div>
 
@@ -416,7 +417,7 @@ function Pricing() {
                     <article className={`${styles.price} ${styles.reveal}`}>
                         <span className={styles.kicker}>Pro · Monthly</span>
                         <p className={styles.amount}>{PRO_MONTHLY}<span>/ month</span></p>
-                        <p className={styles.priceNote}>7 days free, then cancel any time.</p>
+                        <p className={styles.priceNote}>Billed every month. Cancel any time.</p>
                         <ul className={styles.priceList}>
                             {pro.map(f => <li key={f}>{f}</li>)}
                             <li className={styles.priceSoon}>AI hook and caption ideas <Soon /></li>
@@ -451,7 +452,7 @@ function Faq() {
     const faqs = [
         ['Who is PokerCreator.ai for?', 'Every poker player. You don’t need followers, editing skills or any qualification to be a creator: if you can film the all-in on your phone, you can post it. Vloggers and streamers save hours too.'],
         ['Do I need editing skills?', 'No. You capture, check the hand and pick the story. The formats are designed for you; making it yours is optional.'],
-        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included and a 7-day free trial on both. The iPhone app is in review with Apple and comes later.`],
+        ['What does it cost?', `PokerCreator.ai Pro is ${PRO_MONTHLY} a month or ${PRO_YEARLY} a year, with everything included. The yearly plan starts with a 7-day free trial. The iPhone app is in review with Apple and comes later.`],
         ['Can I film at the table?', 'At most events you can have your phone with you and film the all-in. Filming more than that, at events like the WSOP, Triton or PokerStars, usually needs a media pass. When in doubt, ask the floor.'],
         ['What if it reads a card or a stack wrong?', 'Anything uncertain is highlighted for you to check, and you can change any card or stack before you post. Nothing is shared until you confirm it.'],
         ['When can I get it?', 'Now, in your browser. Sign up at app.pokercreator.ai and your first reel is free.'],

@@ -50,7 +50,7 @@ const FEATURES = [
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
 export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
-    /** The free trial on offer, or null: none configured, or this account had one. */
+    /** The Yearly plan's free trial on offer, or null: none configured, or this account had one. Monthly has none. */
     trialDays: number | null;
     /** The trial this account already had (the offered length), or null. */
     trialUsed: number | null;
@@ -76,15 +76,15 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
     // The code, while its plan is the one picked; it replaces the trial there.
     const coded = code?.plan === plan ? code : null;
     const href = coded ? promo!.link : links[plan];
-    // Both plans come with the same free trial, on the web as in the App Store.
-    const trial = coded ? null : trialDays;
+    // Only Yearly comes with the free trial; Monthly starts paid (or with a code's free months).
+    const trial = coded || plan !== 'yearly' ? null : trialDays;
     const week = trial === 7;
     const months = coded ? `${coded.months} months` : '';
     // What's free before the first charge, if anything, and when that ends.
     const freeUntil = coded ? { end: promo!.freeEnd, short: promo!.freeEndShort } : trial ? { end: dates.trialEnd, short: dates.trialEndShort } : null;
     const sub: Record<PlanId, string> = {
         yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
-        monthly: trialDays ? `Billed every month · first ${days(trialDays)} free` : 'Billed every month · cancel any time',
+        monthly: 'Billed every month · cancel any time',
     };
     if (code) sub[code.plan] = `First ${code.months} months free with ${code.code}`;
 
@@ -122,7 +122,7 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                     <p className="body-l">
                         {coded
                             ? `Your ${coded.from} code ${coded.code} gives you ${months} of Pro: every reel, without the watermark. Cancel any time.`
-                            : trialUsed
+                            : trialUsed && plan === 'yearly'
                             ? `Free gives you one reel to try. Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
                             : trial
                                 ? 'Free gives you one reel to try. Pro makes every reel, without the watermark. Cancel any time.'

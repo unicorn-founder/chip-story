@@ -4,6 +4,7 @@
 // card, Logo/<platform>, Web/Banner, Web/Progress, skeleton bones. Server-safe.
 
 import type { ReactNode } from 'react';
+import Image from 'next/image';
 import { Icon, type IconName } from './Icon';
 
 const RED_SUITS = new Set(['♥', '♦']);
@@ -95,10 +96,11 @@ export function Empty({ icon, title, children, action, dashed }: { icon: IconNam
     );
 }
 
+/** The app's logo — the chip with the play button (apps/mobile assets/images/splash-logo.png, cut out to public/logo.png) — and the name. */
 export function Wordmark({ size = 17 }: { size?: number }) {
     return (
         <span className="brand" style={{ padding: 0, fontSize: size }}>
-            <span className="mark" style={{ width: size + 15, height: size + 15 }}><Icon name="spade" /></span>
+            <Image className="logo" src="/logo.png" alt="" width={size + 15} height={size + 15} unoptimized priority />
             <span>PokerCreator<span className="ai">.ai</span></span>
         </span>
     );
