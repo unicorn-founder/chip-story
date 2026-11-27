@@ -20,8 +20,16 @@
 // shows the page even though its user has Pro, so it can be checked in a
 // browser, and never asks RevenueCat about the demo user.
 //
+// A guest (app/try: the Free plan, no account) comes here from every Go Pro.
+// Pro comes with an account, so their first step is making it (AccountStep:
+// the guest's own account made permanent, reels and all), and the page then
+// reloads as the plans. A guest is never asked about in RevenueCat; they can't
+// have paid. ?account_error= comes back from /auth/callback when an Apple ID or
+// Google account was already someone's.
+//
 // A partner's discount code comes as a link, /checkout?code=POKERBASE (or from
-// the cookie src/proxy.ts keeps it in across sign-up). A code it knows
+// the cookie src/proxy.ts keeps it in across sign-up). Opened signed out, the
+// proxy makes the visitor a guest first and brings them back here. A code it knows
 // (revenuecat.ts) picks its plan, swaps the free-week copy for its free months,
 // and rides along on that plan's purchase link, so RevenueCat's page opens with
 // it applied. On an account that already had a subscription the code won't
@@ -38,6 +46,8 @@ import { Banner } from '@/components/ui/primitives';
 import { FlowHeader } from '@/components/auth/FlowHeader';
 import { CODE_COOKIE } from '@/lib/checkout-code';
 import { Checkout, type CheckoutDates } from './Checkout';
+import { AccountStep } from './AccountStep';
+import auth from '@/components/auth/auth.module.css';
 import { freeMonthsCode, purchaseLink, subscriberFacts, trialDays } from './revenuecat';
 import s from './checkout.module.css';
 
@@ -46,6 +56,12 @@ export const metadata: Metadata = { title: 'Go Pro' };
 const fmt = (d: Date, year = true) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** /auth/callback's ?account_error= when a guest's Apple or Google didn't link. */
+const ACCOUNT_ERRORS: Record<string, string> = {
+    identity_exists: 'That Apple ID or Google account already has a PokerCreator.ai account. Sign in with it instead — what you made without one won’t come along — or use your email here.',
+    link_failed: 'That didn’t go through. Try again, or use your email.',
+};
 
 function datesFrom(trial: number | null, freeMonths: number): CheckoutDates {
     const now = new Date();
@@ -75,8 +91,34 @@ export default async function CheckoutPage({ searchParams }: PageProps<'/checkou
     if (plan.status === 'active' && !isDemo()) redirect('/');
 
     const { error, inapp } = params;
-    const facts = isDemo() ? null : await subscriberFacts(viewer.id);
     const inApp = await inAppFromRequest(inapp);
+
+    if (viewer.guest) {
+        const accountError = one(params.account_error);
+        return (
+            <div className={s.page}>
+                <FlowHeader current={1} email="" />
+                <main className={s.main}>
+                    <div className={auth.form}>
+                        <AccountStep
+                            next={known ? `/checkout?code=${known.code}` : '/checkout'}
+                            initialError={accountError ? (ACCOUNT_ERRORS[accountError] ?? ACCOUNT_ERRORS.link_failed) : null}
+                            inApp={inApp}
+                        >
+                            {known ? (
+                                <Banner kind="info" title={`${known.code}: ${known.months} months of Pro free`}>
+                                    Your {known.from} code is applied on the next step, once your account is made.
+                                </Banner>
+                            ) : null}
+                        </AccountStep>
+                    </div>
+                    <Link href="/" className="link" style={{ fontSize: 14 }}>Not now, back to the studio</Link>
+                </main>
+            </div>
+        );
+    }
+
+    const facts = isDemo() ? null : await subscriberFacts(viewer.id);
     const offered = trialDays();
     const trialUsed = !!offered && !!facts?.hadSubscription;
     // A code is for new subscribers (its RevenueCat eligibility), so an account

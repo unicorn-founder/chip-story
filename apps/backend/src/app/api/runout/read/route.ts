@@ -132,7 +132,7 @@ async function keep(jobId: string | null, userId: string | null, outcome: { resu
 
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    const userId = evalCaller ? null : await signedInUser(req, { guests: true });
+    const userId = evalCaller ? null : await signedInUser(req);
     if (!evalCaller && !userId) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }

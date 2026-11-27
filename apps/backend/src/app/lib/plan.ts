@@ -1,9 +1,11 @@
 // app/lib/plan.ts
 //
 // Which plan a caller is on, for the usage limits (app/lib/usage.ts): 'pro',
-// 'free', or 'guest' (the web studio's visitor without an account, see
-// app/lib/user-auth.ts — never looked up in RevenueCat, which would create a
-// customer for every visitor). Pro is sold through RevenueCat (App Store, Play, web checkout), whose
+// 'free', or 'guest' — the web studio's Free plan without an account (see
+// app/lib/user-auth.ts). A guest can't have paid: going Pro makes the account
+// first. So a guest is never looked up in RevenueCat, whose lookup would create
+// a customer for every visitor. 'guest' has Free's limits plus caps on all
+// guests together. Pro is sold through RevenueCat (App Store, Play, web checkout), whose
 // app user id IS the Supabase user id, so one REST call answers for every store.
 //
 // The two clients count it differently. The web studio counts only a

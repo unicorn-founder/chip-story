@@ -27,7 +27,7 @@ const MAX_TEXT = 2000;
 
 export async function POST(req: NextRequest) {
     const evalCaller = evalAuthed(req);
-    const userId = evalCaller ? null : await signedInUser(req, { guests: true });
+    const userId = evalCaller ? null : await signedInUser(req);
     if (!evalCaller && !userId) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));

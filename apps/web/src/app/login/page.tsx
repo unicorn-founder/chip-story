@@ -9,9 +9,10 @@
 // Instagram the form leaves Google out and shows the way out
 // (components/auth/InAppNotice.tsx).
 //
-// A guest (app/try) may sign in here to an account they already have; that
-// replaces the guest session, and the form says what they made as a guest
-// stays behind.
+// A guest (app/try: the Free plan without an account) may sign in here to an
+// account they already have; that replaces the guest session, and the form
+// says what they made without one stays behind. Someone new is pointed at
+// /try: there is no free sign-up, the account is made when going Pro.
 
 import type { Metadata } from 'next';
 import { safeNextPath } from '@/lib/safe-redirect';

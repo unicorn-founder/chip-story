@@ -54,7 +54,7 @@ export async function linkWith(provider: OAuthProvider, next: string): Promise<s
 /** The URL Supabase's confirmation and reset emails link back to. */
 export const callbackUrl = () => `${window.location.origin}/auth/callback`;
 
-/** A link to another auth page that keeps the destination, e.g. withNext('/signup', '/reels'). */
+/** A link to another auth page that keeps the destination, e.g. withNext('/login', '/reels'). */
 export const withNext = (path: string, next: string) => (next === '/' ? path : `${path}?next=${encodeURIComponent(next)}`);
 
 /** Loose shape check before we spend a request on it; Supabase has the final word. */

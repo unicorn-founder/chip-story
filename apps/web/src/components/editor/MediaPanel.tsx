@@ -16,7 +16,6 @@ import { clockTenths, layerId } from '@/lib/reel/hand';
 import type { ReelDoc, ReelLayer } from '@/lib/reel/types';
 import type { Player } from './player';
 import styles from './editor.module.css';
-import { AccountNote } from './AccountNote';
 
 const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -35,15 +34,13 @@ function measure(src: string): Promise<number> {
     });
 }
 
-export function MediaPanel({ doc, player, clip, reelId, viewerId, demo, guest = false, selected, disabled, onDoc, onSelect }: {
+export function MediaPanel({ doc, player, clip, reelId, viewerId, demo, selected, disabled, onDoc, onSelect }: {
     doc: ReelDoc;
     player: Player;
     clip: number;
     reelId: string;
     viewerId: string;
     demo: boolean;
-    /** Trying the studio without an account: adding your own pictures needs one. */
-    guest?: boolean;
     selected: string | null;
     disabled: boolean;
     onDoc: (fn: (d: ReelDoc) => ReelDoc) => void;
@@ -100,15 +97,11 @@ export function MediaPanel({ doc, player, clip, reelId, viewerId, demo, guest = 
                 ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void add(f); }}
             />
-            {guest ? (
-                <AccountNote reelId={reelId}>Your own pictures go on with an account.</AccountNote>
-            ) : (
-                <button type="button" className={styles.dropTile} onClick={() => input.current?.click()} disabled={disabled || busy}>
-                    {busy ? <span className="spinner" /> : <Icon name="upload" />}
-                    <b>{busy ? 'Uploading…' : 'Add a picture'}</b>
-                    <span>PNG, JPG, WebP or GIF, up to 10 MB</span>
-                </button>
-            )}
+            <button type="button" className={styles.dropTile} onClick={() => input.current?.click()} disabled={disabled || busy}>
+                {busy ? <span className="spinner" /> : <Icon name="upload" />}
+                <b>{busy ? 'Uploading…' : 'Add a picture'}</b>
+                <span>PNG, JPG, WebP or GIF, up to 10 MB</span>
+            </button>
             {error ? <p className={styles.warnLine} role="alert"><Icon name="alert" />{error}</p> : null}
             <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>On the reel</h3>

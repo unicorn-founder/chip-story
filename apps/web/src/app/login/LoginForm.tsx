@@ -24,7 +24,7 @@ import { Banner } from '@/components/ui/primitives';
 import { FormHead } from '@/components/auth/AuthSplit';
 import { Field, describedBy } from '@/components/auth/Field';
 import { OAuthButtons } from '@/components/auth/OAuthButtons';
-import { looksLikeEmail, withNext } from '@/components/auth/oauth';
+import { looksLikeEmail } from '@/components/auth/oauth';
 import s from '@/components/auth/auth.module.css';
 
 type Errors = { email?: ReactNode; password?: string };
@@ -102,8 +102,8 @@ export function LoginForm({ next, initialError, otherBrowser = false, inApp, gue
             <FormHead overline="Welcome back" title="Sign in">With your PokerCreator.ai account.</FormHead>
 
             {guest ? (
-                <Banner kind="info" title="Signing in leaves your guest session">
-                    What you made as a guest stays behind. To keep it, <Link className="link" href={withNext('/signup', next)}>create a free account</Link> instead.
+                <Banner kind="info" title="What you made here stays here">
+                    Signing in opens your account. What you made on Free without one doesn’t come along.
                 </Banner>
             ) : null}
             {error ? <Banner kind="error" title={error} /> : null}
@@ -156,10 +156,11 @@ export function LoginForm({ next, initialError, otherBrowser = false, inApp, gue
                 Use Continue with Apple — there’s no password for that account.
             </Banner>
 
-            <p className={s.switchLine}>
-                New to PokerCreator.ai? <Link href={withNext('/signup', next)}>Create an account</Link>
-                {guest ? null : <> or <Link href="/try">try it first</Link></>}
-            </p>
+            {guest ? null : (
+                <p className={s.switchLine}>
+                    New here? <Link href="/try">Try it free</Link>, no account needed.
+                </p>
+            )}
         </>
     );
 }

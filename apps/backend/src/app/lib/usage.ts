@@ -3,20 +3,24 @@
 // What a user may spend on AI and exports (table ai_usage on the Chip Story App
 // project), by plan (app/lib/plan.ts):
 //
-//   kind       Pro (today's limits)                     Free                           Guest
-//   style      LIMIT_STYLES_PER_MONTH (3) a month       FREE_STYLES (0) ever           0
-//   drawing    LIMIT_DRAWINGS_PER_MONTH (30) a month    FREE_DRAWINGS (2) ever         0
-//   ask        LIMIT_ASKS_PER_DAY (200) a day           FREE_ASKS_PER_DAY (15) a day   GUEST_ASKS_PER_DAY (5) a day
-//   reel       LIMIT_REELS_PER_MONTH (20) a month       FREE_READS (2) ever            GUEST_READS (1) ever
-//   export     none                                     FREE_EXPORTS (1) ever          0
+//   kind       Pro (today's limits)                     Free
+//   style      LIMIT_STYLES_PER_MONTH (3) a month       FREE_STYLES (0) ever
+//   drawing    LIMIT_DRAWINGS_PER_MONTH (30) a month    FREE_DRAWINGS (2) ever
+//   ask        LIMIT_ASKS_PER_DAY (200) a day           FREE_ASKS_PER_DAY (15) a day
+//   reel       LIMIT_REELS_PER_MONTH (20) a month       FREE_READS (2) ever
+//   export     none                                     FREE_EXPORTS (1) ever
 //
-// A guest is the web studio's visitor without an account (app/lib/user-auth.ts).
-// Signing up keeps the same user id, so what a guest used counts against Free.
-// Guests' reads also share one cap a day, GUEST_READS_PER_DAY (200, about $40),
-// counted by public.guest_reads_today() (supabase/app/migrations/
-// 20261127130000_web_guests.sql): anonymous users are free to mint, and this
-// bounds what a script making them could spend. A guest's use that can't be
-// checked is refused rather than let through, unlike everyone else's.
+// A guest — the web studio's Free plan without an account (app/lib/user-auth.ts)
+// — has Free's limits, and saving the account later keeps the same user id and
+// what was used. Anonymous users are free to mint, so all guests together
+// also share a cap a day on what costs most: reads, GUEST_READS_PER_DAY (200,
+// about $40), and drawings (pictures, animations, voice-overs),
+// GUEST_DRAWINGS_PER_DAY (200). They're counted by public.guest_reads_today()
+// and public.guest_drawings_today() (supabase/app/migrations/
+// 20261127130000_web_guests.sql, 20261127150000_web_guests_free.sql). A guest's
+// use that can't be checked is refused rather than let through, unlike
+// everyone else's. Outside this file a guest is 'free': the 429s and /api/usage
+// say so, and a guest at a cap is told to Go Pro like anyone out of Free.
 //
 // `reel` is a hand reel read (/api/runout/read); `export` an MP4 render
 // (/api/reel/render). A drawing is a redrawn piece, a sticker, a lift or an
@@ -61,20 +65,29 @@ const LIMITS: Record<Plan, Record<UsageKind, { n: number; per: UsageWindow }>> =
         export: { n: limit(process.env.FREE_EXPORTS, 1), per: 'ever' },
     },
     guest: {
-        style: { n: 0, per: 'ever' },
-        drawing: { n: 0, per: 'ever' },
-        ask: { n: limit(process.env.GUEST_ASKS_PER_DAY, 5), per: 'day' },
-        reel: { n: limit(process.env.GUEST_READS, 1), per: 'ever' },
-        export: { n: 0, per: 'ever' },
+        style: { n: limit(process.env.FREE_STYLES, 0), per: 'ever' },
+        drawing: { n: limit(process.env.FREE_DRAWINGS, 2), per: 'ever' },
+        ask: { n: limit(process.env.FREE_ASKS_PER_DAY, 15), per: 'day' },
+        reel: { n: limit(process.env.FREE_READS, 2), per: 'ever' },
+        export: { n: limit(process.env.FREE_EXPORTS, 1), per: 'ever' },
     },
 };
 
-/** Reads every guest together may make in a UTC day. */
-const GUEST_READS_PER_DAY = limit(process.env.GUEST_READS_PER_DAY, 200);
+/** What all guests together may use in a UTC day, and the SQL function that counts it. */
+const GUEST_CAPS: Partial<Record<UsageKind, { n: number; count: string }>> = {
+    reel: { n: limit(process.env.GUEST_READS_PER_DAY, 200), count: 'guest_reads_today' },
+    drawing: { n: limit(process.env.GUEST_DRAWINGS_PER_DAY, 200), count: 'guest_drawings_today' },
+};
 
 export type UsageResult =
     | { ok: true; id: number }
-    | { ok: false; kind: UsageKind; plan: Plan; limit: number; used: number; resetsAt: string | null };
+    | { ok: false; kind: UsageKind; plan: Plan; limit: number; used: number; resetsAt: string | null; allGuests?: boolean };
+
+/** A guest's use turned down for all guests together (the day's cap, or a count that failed), until tomorrow (UTC). */
+function guestsPaused(kind: UsageKind): Extract<UsageResult, { ok: false }> {
+    const { n } = LIMITS.guest[kind];
+    return { ok: false, kind, plan: 'guest', limit: n, used: n, resetsAt: windowOf('day').end?.toISOString() ?? null, allGuests: true };
+}
 
 function windowOf(per: UsageWindow, now = new Date()): { start: Date | null; end: Date | null } {
     if (per === 'ever') return { start: null, end: null };
@@ -114,10 +127,10 @@ function ended(id: number, result: 'ok' | 'error' | 'cancelled', costUsd?: numbe
     });
 }
 
-/** How many reads guests have started today (UTC), all of them together. Throws when it can't tell. */
-async function guestReadsToday(): Promise<number> {
-    const { data, error } = await getSupabaseAdmin().rpc('guest_reads_today');
-    if (error) throw new Error(`Could not count guest reads: ${error.message}`);
+/** How many uses all guests together have made today (UTC), by the SQL function `fn`. Throws when it can't tell. */
+async function guestUsesToday(fn: string): Promise<number> {
+    const { data, error } = await getSupabaseAdmin().rpc(fn);
+    if (error) throw new Error(`Could not count guests' uses (${fn}): ${error.message}`);
     return Number(data ?? 0);
 }
 
@@ -135,17 +148,17 @@ export async function takeUsage(userId: string, kind: UsageKind, plan: Plan = 'p
         return await take(userId, kind, plan, platform);
     } catch (e) {
         console.error(`[usage] refused a guest's ${kind}: could not check it.`, e instanceof Error ? e.message : e);
-        const { n } = LIMITS.guest[kind];
-        return { ok: false, kind, plan, limit: n, used: n, resetsAt: null };
+        return guestsPaused(kind);
     }
 }
 
 async function take(userId: string, kind: UsageKind, plan: Plan, platform?: Client): Promise<UsageResult> {
     const { n, per } = LIMITS[plan][kind];
     const { start, end } = windowOf(per);
-    if (plan === 'guest' && kind === 'reel' && (await guestReadsToday()) >= GUEST_READS_PER_DAY) {
-        track(userId, 'limit_reached', { kind, plan, platform, limit: GUEST_READS_PER_DAY, used: GUEST_READS_PER_DAY, scope: 'all_guests' });
-        return { ok: false, kind, plan, limit: n, used: n, resetsAt: null };
+    const cap = plan === 'guest' ? GUEST_CAPS[kind] : undefined;
+    if (cap && (await guestUsesToday(cap.count)) >= cap.n) {
+        track(userId, 'limit_reached', { kind, plan, platform, limit: cap.n, used: cap.n, scope: 'all_guests' });
+        return guestsPaused(kind);
     }
     if (Number.isFinite(n)) {
         const used = await countUses(userId, kind, start);
@@ -195,6 +208,10 @@ export async function usageSummary(userId: string, plan: Plan): Promise<Record<U
 
 /** What a free user is told when a kind runs out. */
 function freeMessage(r: Extract<UsageResult, { ok: false }>): string {
+    if (r.allGuests) {
+        const what = r.kind === 'reel' ? 'hand reads' : r.kind === 'drawing' ? 'drawings' : 'uses';
+        return `Free ${what} are paused for today. Go Pro to keep going.`;
+    }
     switch (r.kind) {
         case 'export': return r.limit === 1 ? 'Your free reel is used. Go Pro to export as often as you like.' : `Your ${r.limit} free reels are used. Go Pro to export as often as you like.`;
         case 'reel': {
@@ -208,27 +225,13 @@ function freeMessage(r: Extract<UsageResult, { ok: false }>): string {
     }
 }
 
-/** What a guest is told: everything more starts with a free account, which keeps what they made. */
-function guestMessage(r: Extract<UsageResult, { ok: false }>): string {
-    switch (r.kind) {
-        case 'reel': return 'Create a free account to read this hand. It takes a few seconds, and your reels come with you.';
-        case 'export': return 'Create a free account to export your reel. Your reel and every edit come with you.';
-        case 'ask': return `You’ve used today’s ${r.limit} guest messages. Create a free account for more.`;
-        default: return 'Create a free account to use this. What you’ve made comes with you.';
-    }
-}
-
 /**
- * The 429 the routes answer when a limit is reached. A free user's also says
- * `upgrade: true` and `plan: 'free'`, and its message suggests Pro; a guest's
- * says `account: true` and `plan: 'guest'`, and its message suggests a free
- * account. `resetsAt` is null for a limit that never resets.
+ * The 429 the routes answer when a limit is reached. A free user's (a guest's
+ * too) also says `upgrade: true` and `plan: 'free'`, and its message suggests
+ * Pro; `resetsAt` is null for a limit that never resets.
  */
 export function limitResponse(r: Extract<UsageResult, { ok: false }>, what: string): Response {
-    if (r.plan === 'guest') {
-        return Response.json({ error: guestMessage(r), limit: r.limit, used: r.used, resetsAt: r.resetsAt, account: true, plan: 'guest' }, { status: 429 });
-    }
-    if (r.plan === 'free') {
+    if (r.plan === 'free' || r.plan === 'guest') {
         return Response.json({ error: freeMessage(r), limit: r.limit, used: r.used, resetsAt: r.resetsAt, upgrade: true, plan: 'free' }, { status: 429 });
     }
     return Response.json({ error: `You’ve used your ${r.limit} ${what}.`, limit: r.limit, used: r.used, resetsAt: r.resetsAt }, { status: 429 });

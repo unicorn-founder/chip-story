@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
     // Bookkeeping never stops an export: if usage can't be recorded, it's logged and the render goes ahead (watermarked when free).
     const use = await takeUsage(userId, 'export', plan, clientOf(req)).catch((e) => { console.error('[reel/render] could not record usage', e); return null; });
     if (use && !use.ok) return limitResponse(use, 'exports');
-    if (plan === 'free') draft.doc.watermark = true;
+    if (plan !== 'pro') draft.doc.watermark = true;
 
     // Without a job, the request going away stops the render; with one, only a cancel does.
     const stop = new AbortController();

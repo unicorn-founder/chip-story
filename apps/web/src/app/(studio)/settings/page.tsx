@@ -5,6 +5,8 @@
 // notifications, reel defaults and the danger zone, with a section list on the
 // left. The sidebar's plan card and the bell link to #plan and #notifications.
 // Reads on the server; each section saves on its own.
+// A guest (app/try: the Free plan without an account) gets an Account section
+// that says the account comes with Pro (GuestAccountSection).
 
 import type { Metadata } from 'next';
 import { getViewer, getViewerPlan } from '@/lib/session';
@@ -16,6 +18,7 @@ import { SectionNav } from '@/components/settings/SectionNav';
 import { PlanSection } from '@/components/settings/PlanSection';
 import { ConnectedAccounts } from '@/components/settings/ConnectedAccounts';
 import { AccountSection } from '@/components/settings/AccountSection';
+import { GuestAccountSection } from '@/components/settings/GuestAccountSection';
 import { NotificationsSection } from '@/components/settings/NotificationsSection';
 import { ReelsSection } from '@/components/settings/ReelsSection';
 import { DangerZone } from '@/components/settings/DangerZone';
@@ -51,7 +54,11 @@ export default async function SettingsPage() {
                 <div className={s.content}>
                     <PlanSection plan={plan!} />
                     {direct ? <ConnectedAccounts /> : null}
-                    <AccountSection name={viewer!.name} email={viewer!.email} providers={viewer!.providers} provider={viewer!.provider} />
+                    {viewer!.guest ? (
+                        <GuestAccountSection />
+                    ) : (
+                        <AccountSection name={viewer!.name} email={viewer!.email} providers={viewer!.providers} provider={viewer!.provider} />
+                    )}
                     <NotificationsSection notify={profile.notify} posting={direct} />
                     <ReelsSection currency={profile.currency} look={look} />
                     <DangerZone store={plan!.store} />

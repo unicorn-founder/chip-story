@@ -152,9 +152,7 @@ export async function addFiles(files: File[], ctx: UploadContext) {
         const usage = await fetchUsage();
         const reel = usage?.limits.reel;
         if (usage && reel && left(reel) === 0) {
-            if (usage.plan === 'guest') {
-                notify({ kind: 'info', title: 'Your guest read is used', body: 'Create a free account to read another hand. Everything you made comes with you.', action: { label: 'Create free account', href: '/signup' } });
-            } else if (usage.plan === 'free') {
+            if (usage.plan === 'free') {
                 notify({ kind: 'info', title: 'Your free hand reads are used', body: `Go Pro for ${PRO_REELS_PER_MONTH} hand reels a month. Clips you already uploaded still open in the editor.`, action: { label: 'Go Pro', href: CHECKOUT } });
             } else {
                 notify({ kind: 'info', title: `You’ve used this month’s ${reel.limit} hand reels`, body: `More on ${nextMonth()}. Clips you already uploaded still open in the editor.` });

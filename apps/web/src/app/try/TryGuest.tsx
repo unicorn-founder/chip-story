@@ -31,8 +31,8 @@ export function TryGuest({ next }: { next: string }) {
                 }
                 window.location.replace(next);
             } catch (e) {
-                console.warn('[try] could not start a guest session; going to sign-up', e);
-                window.location.replace(next === '/' ? '/signup' : `/signup?next=${encodeURIComponent(next)}`);
+                console.warn('[try] could not start a guest session; going to sign-in', e);
+                window.location.replace(next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`);
             }
         })();
     }, [next]);

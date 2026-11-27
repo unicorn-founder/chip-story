@@ -31,8 +31,6 @@ export interface SidebarPlan {
     warn: boolean;
     /** The Free plan (or a plan that couldn't be checked): the card offers Pro. */
     free?: boolean;
-    /** A guest without an account (app/try): the card offers a free account instead. */
-    guest?: boolean;
 }
 
 export interface SidebarProps {
@@ -73,8 +71,7 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
         { href: '/brand', label: 'Brand kit', icon: 'palette' },
     ];
     const current = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
-    const guest = !!plan.guest;
-    const free = !!plan.free && !guest;
+    const free = !!plan.free;
     const usage = useUsage(free);
     const card = free && !plan.warn && usedUp(usage, 'export') ? { ...plan, title: 'Free · reel used', detail: `Go Pro for ${PRO_REELS_PER_MONTH} reels a month without the watermark.` } : plan;
 
@@ -98,10 +95,9 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 ))}
             </nav>
             <div className="grow" />
-            <Link href={guest ? '/signup' : free ? CHECKOUT : '/settings#plan'} onClick={free ? () => track('Go Pro Click', { from: 'sidebar' }) : undefined} className="plan-card" style={card.warn ? { background: 'var(--amber-soft)' } : undefined}>
-                <span className="name" style={card.warn ? { color: 'var(--amber)' } : undefined}><Icon name={card.warn ? 'alert' : guest ? 'user' : 'sparkles'} /> {card.title}</span>
+            <Link href={free ? CHECKOUT : '/settings#plan'} onClick={free ? () => track('Go Pro Click', { from: 'sidebar' }) : undefined} className="plan-card" style={card.warn ? { background: 'var(--amber-soft)' } : undefined}>
+                <span className="name" style={card.warn ? { color: 'var(--amber)' } : undefined}><Icon name={card.warn ? 'alert' : 'sparkles'} /> {card.title}</span>
                 <p>{card.detail}</p>
-                {guest ? <span className="btn btn-primary btn-s" style={{ marginTop: 6, alignSelf: 'flex-start' }}>Create free account</span> : null}
                 {free ? <span className="btn btn-primary btn-s" style={{ marginTop: 6, alignSelf: 'flex-start' }}><Icon name="sparkles" /> Go Pro</span> : null}
             </Link>
             <div style={{ height: 8 }} />
@@ -113,10 +109,10 @@ export function Sidebar({ templates, viewer, plan }: SidebarProps) {
                 <span className="avatar">{viewer.initials}</span>
                 <span className="stack grow" style={{ minWidth: 0 }}>
                     <span style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{viewer.name}</span>
-                    <span style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{viewer.guest ? 'No account yet' : PROVIDER[viewer.provider]}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{viewer.guest ? 'Free · not signed in' : PROVIDER[viewer.provider]}</span>
                 </span>
                 {viewer.guest ? (
-                    // Signing out would lose a guest's work for good; signing in to an account is the way out.
+                    // A guest has nothing to sign out of (it would lose their work); someone with Pro signs in here.
                     <Link href="/login" className="btn btn-secondary btn-s">Sign in</Link>
                 ) : (
                     <form action={signOut}>

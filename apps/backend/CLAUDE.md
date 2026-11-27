@@ -51,15 +51,15 @@ Everyone else is Free: 2 hand reads and 1 export per account ever (watermarked),
 15 Ask messages a day, 2 drawings ever, no new styles. A free user's 429 carries
 `upgrade: true`; `POST /api/usage` returns the plan and what's left.
 
-Guests — the web studio's visitors trying it before making an account, Supabase
-anonymous users — are turned away by every route except `runout/read`,
-`runout/cancel`, `hand/replay` (a told hand, metered as Ask), `hand/chat` and `usage`, which opt in with
-`signedInUser(req, { guests: true })` (`src/app/lib/user-auth.ts`). They are on
-the `guest` plan, never looked up in RevenueCat: 1 read ever, no export, 5 Ask
-messages a day, nothing else. A guest's 429 carries `account: true`. All guests
-together get `GUEST_READS_PER_DAY` reads, counted by `public.guest_reads_today()`
-(`supabase/app/migrations/20261127130000_web_guests.sql`); a guest's use that
-can't be checked is refused.
+Guests — the web studio's Free plan without an account, Supabase anonymous
+users (`isGuest` in `src/app/lib/user-auth.ts`) — are on the `guest` plan: Free's
+limits, never looked up in RevenueCat (going Pro makes the account first, so a
+guest can't have paid). Outside `usage.ts` they're `free`: `/api/usage` and the
+429s say so. All guests together also get `GUEST_READS_PER_DAY` reads and
+`GUEST_DRAWINGS_PER_DAY` drawings, counted by `public.guest_reads_today()` and
+`public.guest_drawings_today()` (`supabase/app/migrations/20261127130000_web_guests.sql`,
+`20261127150000_web_guests_free.sql`); at a cap, or when it can't be counted, a
+guest is told Free is paused for today.
 
 Env vars:
 
@@ -71,8 +71,8 @@ Env vars:
   counts on the phone.
 - `FREE_READS` (2), `FREE_EXPORTS` (1), `FREE_ASKS_PER_DAY` (15), `FREE_DRAWINGS`
   (2), `FREE_STYLES` (0) — the Free limits.
-- `GUEST_READS` (1), `GUEST_ASKS_PER_DAY` (5), `GUEST_READS_PER_DAY` (200, all
-  guests together) — the guest limits.
+- `GUEST_READS_PER_DAY` (200), `GUEST_DRAWINGS_PER_DAY` (200) — what all guests
+  together may use in a day; otherwise guests have the Free limits.
 - `LIMIT_STYLES_PER_MONTH` (3), `LIMIT_DRAWINGS_PER_MONTH` (30), `LIMIT_ASKS_PER_DAY`
   (200), `LIMIT_REELS_PER_MONTH` (20) — the Pro limits; exports are unlimited.
   The web shows the reel cap as `PRO_REELS_PER_MONTH` in

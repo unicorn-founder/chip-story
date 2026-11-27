@@ -26,10 +26,11 @@
 //
 // A guest (app/try) signing up with Apple or Google comes back here too, from
 // linkIdentity: the guest cookie (lib/next-cookie.ts) says so, and it counts
-// as a Sign Up with `guest`. If that Apple ID or Google account already
-// belongs to another account, Supabase comes back with
-// error_code=identity_already_exists and no code; sign-up says so and offers
-// sign-in instead.
+// as a Sign Up with `guest`. That happens in checkout's account step
+// (app/checkout/AccountStep.tsx), so `next` is checkout. If that Apple ID or
+// Google account already belongs to another account, Supabase comes back with
+// error_code=identity_already_exists and no code; checkout says so
+// (?account_error=) and offers sign-in instead.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
@@ -49,9 +50,11 @@ export async function GET(request: NextRequest) {
     const guestLink = linked === 'apple' || linked === 'google' ? linked : null;
 
     if (!code && guestLink) {
-        // A guest's Apple or Google sign-up that didn't go through: back to sign-up, still a guest.
+        // A guest's Apple or Google that didn't link: back where they started (checkout's account step), still a guest.
         const taken = searchParams.get('error_code') === 'identity_already_exists';
-        const back = NextResponse.redirect(`${origin}/signup?error=${taken ? 'identity_exists' : 'link_failed'}${next === '/' ? '' : `&next=${encodeURIComponent(next)}`}`);
+        const target = new URL(next, origin);
+        target.searchParams.set('account_error', taken ? 'identity_exists' : 'link_failed');
+        const back = NextResponse.redirect(target);
         back.headers.append('Set-Cookie', clearNextCookie());
         back.headers.append('Set-Cookie', clearGuestLinkCookie());
         return back;

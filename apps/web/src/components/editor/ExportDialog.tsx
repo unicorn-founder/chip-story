@@ -14,13 +14,8 @@
 // The Free plan gets one export, with the watermark: the dialog says so before
 // it starts, and once it's used (the backend's usage, asked each time the
 // dialog opens, or the render's own 429) Export gives way to Go Pro.
-//
-// A guest (app/try) can't export: the dialog asks for a free account instead,
-// which keeps this reel and every edit (app/signup, guest mode) and comes back
-// here to export it.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Dialog, useCopy, useToast } from '@/components/ui/client';
 import { Icon } from '@/components/ui/Icon';
@@ -45,7 +40,7 @@ const STAGE_NAME: Record<Stage, string> = { prepare: 'preparing', encode: 'encod
 
 interface Failure { id: string; at: number; percent: number; stage: Stage; message: string }
 
-export function ExportDialog({ open, onClose, reelId, title, demo, pro, guest = false, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
+export function ExportDialog({ open, onClose, reelId, title, demo, pro, online, draft, profile, player, clipUrl, issues, unsure, onFix, onCheckCard, onProgress }: {
     open: boolean;
     onClose: () => void;
     reelId: string;
@@ -54,8 +49,6 @@ export function ExportDialog({ open, onClose, reelId, title, demo, pro, guest = 
     demo: boolean;
     /** Pro (paid); false is the Free plan and its one export. */
     pro: boolean;
-    /** Trying the studio without an account: exporting needs one. */
-    guest?: boolean;
     online: boolean;
     draft: RenderDraft;
     profile: EditorProfile;
@@ -82,7 +75,7 @@ export function ExportDialog({ open, onClose, reelId, title, demo, pro, guest = 
     const progress = useRef({ percent: 0, stage: 'prepare' as Stage });
     const total = reelLength(draft, draft.clipDuration ?? 20, profile);
     // The Free plan's one export: asked again each time the dialog opens. The backend has the last word either way.
-    const usage = useUsage(!pro && !demo && !guest, open);
+    const usage = useUsage(!pro && !demo, open);
     const free = !pro && !demo && usage?.plan !== 'pro';
     /** The render was turned down because the free export is used: the backend's words. */
     const [limitHit, setLimitHit] = useState<string | null>(null);
@@ -192,13 +185,7 @@ export function ExportDialog({ open, onClose, reelId, title, demo, pro, guest = 
             </div>
             <div className={styles.exportBody}>
                 <Thumb draft={draft} profile={profile} player={player} total={total} />
-                {phase === 'check' && guest ? (
-                    <div className="stack gap-16 grow">
-                        <UpgradePanel title="Create a free account to export" points={['Your reel and every edit come with you', 'Your first export is free', 'Takes a few seconds: Apple, Google or email']}>
-                            You’re trying PokerCreator.ai as a guest. Make it yours to export this reel.
-                        </UpgradePanel>
-                    </div>
-                ) : phase === 'check' && spent ? (
+                {phase === 'check' && spent ? (
                     <div className="stack gap-16 grow">
                         <UpgradePanel title="Your free reel is used">
                             {limitHit ?? 'Free comes with one exported reel. Go Pro to export this one, and every reel after it, without the watermark.'}
@@ -291,13 +278,7 @@ export function ExportDialog({ open, onClose, reelId, title, demo, pro, guest = 
                 ) : null}
             </div>
             <div className="dialog-foot">
-                {phase === 'check' && guest ? (
-                    <>
-                        <span className="grow" />
-                        <button type="button" className="btn btn-secondary" onClick={close}>Not now</button>
-                        <Link className="btn btn-primary" href={`/signup?next=${encodeURIComponent(`/reels/${reelId}/edit`)}`}>Create free account</Link>
-                    </>
-                ) : phase === 'check' && spent ? (
+                {phase === 'check' && spent ? (
                     <>
                         <span className="grow" />
                         <button type="button" className="btn btn-secondary" onClick={close}>Not now</button>

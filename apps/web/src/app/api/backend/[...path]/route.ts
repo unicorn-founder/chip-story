@@ -11,11 +11,6 @@
 // Every call says it comes from the web (x-pc-client: web): the backend holds a
 // Free web account to the web's Free limits, and answers `usage` with them.
 //
-// A guest (app/try) gets only what trying the studio needs: a hand read, a
-// told hand, Ask, and their usage. Anything else answers 403 with `account: true` and words
-// that offer a free account; the backend turns guests away from those routes
-// too (apps/backend app/lib/user-auth.ts), this just says it kindly.
-//
 // Each call also counts as a studio event (lib/analytics.ts) with how it went.
 // A streamed answer (a read, an export) counts as "ok" once the backend takes
 // it on; it can still fail in the stream.
@@ -35,9 +30,6 @@ export const maxDuration = 300;
 // voice keeps or deletes the creator's own voice; voice/speak makes a voice-over in it (a drawing), voice/captions
 // times a voice-over's words and voice/script writes one from the hand (each an Ask message).
 const ALLOWED = new Set(['runout/read', 'hand/chat', 'hand/replay', 'hand/image', 'hand/animate', 'brand/chat', 'kits', 'chips/scan', 'reel/render', 'usage', 'voice', 'voice/speak', 'voice/captions', 'voice/script']);
-
-/** What a guest may call. */
-const GUEST_ROUTES = new Set(['runout/read', 'hand/replay', 'hand/chat', 'usage']);
 
 function trackCall(route: string, result: CallResult, request: Request) {
     switch (route) {
@@ -63,9 +55,6 @@ export async function POST(request: NextRequest, ctx: RouteContext<'/api/backend
     // getSession reads the cookie; getUser revalidates it before we vouch for it.
     const { data: { user } } = await supabase.auth.getUser();
     if (!session || !user) return Response.json({ error: 'Signed out' }, { status: 401 });
-    if (user.is_anonymous && !GUEST_ROUTES.has(route)) {
-        return Response.json({ error: 'Create a free account to use this. What you’ve made comes with you.', account: true, plan: 'guest' }, { status: 403 });
-    }
 
     const upstream = await fetch(`${backendUrl()}/api/${route}${request.nextUrl.search}`, {
         method: 'POST',

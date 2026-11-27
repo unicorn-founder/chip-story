@@ -93,7 +93,7 @@ export function CheckEmail({ email, inApp }: { email: string | null; inApp?: InA
                 </p>
             ) : null}
             {error ? <p className="error" role="alert" style={{ fontSize: 12, color: 'var(--negative)' }}>{error}</p> : null}
-            <Link className={`link ${s.tapLink}`} href="/signup" style={{ fontSize: 14, alignSelf: 'flex-start' }}>Check spam, or use a different email</Link>
+            <Link className={`link ${s.tapLink}`} href="/checkout" style={{ fontSize: 14, alignSelf: 'flex-start' }}>Check spam, or use a different email</Link>
         </>
     );
 }

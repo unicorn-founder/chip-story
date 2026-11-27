@@ -42,9 +42,9 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 | `/end-card` | The end card editor: the card as a short reel of its own — layouts, each part's animation and place, texts and pictures, the background and how it moves, music and sound effects, a style kit, Ask. From Brand kit it edits every reel's card; from a reel (`?reel=<id>`) every reel's or just that one's |
 | `/settings` | Plan & billing, account and sign-in methods, notifications, reel defaults, danger zone |
 | `/templates` | Behind the `templates` flag (off) |
-| `/login`, `/signup`, `/auth/*` | Apple, Google, email; check your email; password reset; the OAuth callback. For a guest, `/signup` keeps what they made |
-| `/try` | Makes a new visitor a guest and opens the studio (the proxy sends them here from `/`) |
-| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing; after the purchase. `/checkout?code=POKERBASE` opens with a partner's discount code (known codes: `CODES` in `checkout/revenuecat.ts`) |
+| `/login`, `/auth/*` | Apple, Google, email; check your email; password reset; the OAuth callback. There is no free sign-up: `/signup` goes to `/try` |
+| `/try` | Makes a new visitor a guest (the Free plan, no account) and opens the studio; the proxy sends them here from `/` and `/checkout` |
+| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing (for a guest, making the account comes first); after the purchase. `/checkout?code=POKERBASE` opens with a partner's discount code (known codes: `CODES` in `checkout/revenuecat.ts`) |
 
 ## Feature flags
 
@@ -59,20 +59,22 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 ## How it fits together
 
 - **`src/proxy.ts`** refreshes the Supabase session on every request and sends
-  signed-out visitors to `/login` — except a new visitor at the home page, who
-  goes to `/try` and becomes a guest (below).
-- **Guests** (`src/app/try`): a Supabase anonymous user, so a visitor can drop a
-  clip, get one hand read and edit the reel before making an account. The
-  proxy sends guests from the pages that need an account (`ACCOUNT_PATHS`:
-  checkout, settings, tournaments, brand kit, end card) to `/signup`, the
-  editor asks before Export and for their own pictures and sounds, and the
-  backend proxy lets them call only a read, a told hand, Ask and usage. Sign-up in guest mode
-  adds the email (`updateUser`) or Apple/Google (`linkIdentity`, which needs
-  "Allow manual linking") to the guest's own account, so the user id and every
-  reel stay. The backend holds guests to its own limits (apps/backend
-  `app/lib/usage.ts`), and `supabase/app/migrations/20261127130000_web_guests.sql`
-  limits their uploads, caps their reads a day and deletes guests unused for
-  30 days. Their files in storage stay for now.
+  signed-out visitors to `/login` — except a new visitor at the home page or
+  checkout, who goes to `/try` and becomes a guest (below).
+- **Guests are the Free plan** (`src/app/try`): a Supabase anonymous user, with
+  everything Free has and no account, sign-in or sign-up prompts. Every Go Pro
+  leads to `/checkout`, whose first step for a guest makes the account
+  (`checkout/AccountStep.tsx`): the email (`updateUser`) or Apple/Google
+  (`linkIdentity`, which needs "Allow manual linking") goes onto the guest's own
+  account, so the user id and every reel stay, and the subscription is the
+  account's. There are no paying guests, so a guest is never looked up in
+  RevenueCat. A quiet Sign in (sidebar, `/try`, Settings) is for people who
+  already have Pro. The backend gives guests Free's limits plus daily caps on
+  all guests' reads and drawings (apps/backend `app/lib/usage.ts`).
+  `supabase/app/migrations/20261127130000_web_guests.sql` and
+  `20261127150000_web_guests_free.sql` keep guests' uploads to their own
+  places, count the caps, and delete guests unused for 90 days. Their files in
+  storage stay for now.
 - **`src/app/(studio)/layout.tsx`** and **`src/app/(editor)/layout.tsx`** gate on the
   plan: no Pro → `/checkout`.
 - **`src/lib/subscription.ts`** asks RevenueCat's REST API about the entitlement

@@ -7,13 +7,15 @@
 // And one small one: /checkout?code=… keeps the discount code in a cookie, so it
 // is still there after sign-up (lib/checkout-code.ts).
 //
-// Guests. A new visitor opening the studio's home signed out goes to /try,
-// which makes them a guest (a Supabase anonymous user, app/try) and brings them
-// back: they can read a hand and edit the reel before making an account. A
-// browser that has had a real account before (RETURNING_COOKIE, set here when
-// one is seen) goes to /login instead, and so does every deep link, as before.
-// A guest may open /login and /signup (signing up there keeps the guest's work),
-// and is sent to /signup from the pages that need an account (ACCOUNT_PATHS).
+// Guests. The Free plan needs no account: a visitor is a guest (a Supabase
+// anonymous user, made on /try), and the account is made only when they go Pro,
+// as checkout's first step. So a new visitor opening the studio's home or
+// checkout signed out goes to /try, which makes them a guest and brings them
+// back (a partner's /checkout?code=… too). A browser that has had a real account
+// before (RETURNING_COOKIE, set here when one is seen) goes to /login instead,
+// and so does every other deep link, as before. A guest may open /login, to sign
+// in to an account they have. There is no free sign-up any more: /signup goes to
+// /try (or /login for a returning browser), and to the studio for anyone in it.
 //
 // Whether a signed-in user is subscribed is decided in app/(app)/layout.tsx, not
 // here: it costs a RevenueCat round trip, which every asset request would pay.
@@ -27,11 +29,8 @@ import { CODE_COOKIE, CODE_COOKIE_MAX_AGE, CODE_SHAPE } from '@/lib/checkout-cod
 // email" (/auth/check-email) is shown before it too.
 const PUBLIC_PATHS = ['/login', '/signup', '/auth', '/try'];
 
-// Pages a guest can't use: they ask for an account first (/signup?next=…).
-// Exporting and downloading happen in the editor and on Ready; the editor's
-// Export dialog asks too (components/editor/ExportDialog.tsx).
-const ACCOUNT_PATHS = ['/checkout', '/welcome', '/settings', '/tournaments', '/brand', '/end-card', '/templates'];
-const ACCOUNT_REEL_PAGE = /^\/reels\/[^/]+\/(ready|post)(\/|$)/;
+// Where a new visitor signed out becomes a guest rather than meeting sign-in.
+const TRY_FIRST = ['/', '/checkout'];
 
 /** Set once a browser has signed in with a real account: signed out later, it gets /login rather than a new guest. */
 const RETURNING_COOKIE = 'pc_returning';
@@ -43,8 +42,6 @@ const under = (paths: string[], pathname: string) =>
     paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 const isPublic = (pathname: string) => under(PUBLIC_PATHS, pathname);
-
-const needsAccount = (pathname: string) => under(ACCOUNT_PATHS, pathname) || ACCOUNT_REEL_PAGE.test(pathname);
 
 /** The response, carrying /checkout's ?code= in its cookie when there is one. */
 function keepCode(request: NextRequest, response: NextResponse): NextResponse {
@@ -94,32 +91,27 @@ export async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
     const guest = !!user?.is_anonymous;
+    const returning = request.cookies.has(RETURNING_COOKIE);
     const dest = pathname + request.nextUrl.search;
+    const signup = under(['/signup'], pathname);
 
-    if (!user && !isPublic(pathname)) {
-        // A new visitor at the studio's home: try it as a guest first.
-        if (pathname === '/' && !request.cookies.has(RETURNING_COOKIE)) {
+    if (!user && (signup || !isPublic(pathname))) {
+        // A new visitor: try the studio as a guest first, and come back here.
+        if ((signup || TRY_FIRST.includes(pathname)) && !returning) {
             const tryIt = request.nextUrl.clone();
             tryIt.pathname = '/try';
-            tryIt.search = '';
-            return NextResponse.redirect(tryIt);
+            tryIt.search = signup || dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
+            return keepCode(request, NextResponse.redirect(tryIt));
         }
         // Carries the whole destination, query included: a stack's edit link is
         // /events/<id>/stack?snapshot=<id>, and without it sign-in lands on a blank form.
         const login = request.nextUrl.clone();
         login.pathname = '/login';
-        login.search = dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
+        login.search = signup || dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
         return keepCode(request, NextResponse.redirect(login));
     }
 
-    if (guest && needsAccount(pathname)) {
-        const signup = request.nextUrl.clone();
-        signup.pathname = '/signup';
-        signup.search = `?next=${encodeURIComponent(dest)}`;
-        return keepCode(request, NextResponse.redirect(signup));
-    }
-
-    if (user && !guest && (pathname === '/login' || pathname === '/signup' || pathname === '/try')) {
+    if (user && (signup || (!guest && (pathname === '/login' || pathname === '/try')))) {
         const home = request.nextUrl.clone();
         home.pathname = '/';
         home.search = '';
