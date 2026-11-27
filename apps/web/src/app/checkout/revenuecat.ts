@@ -16,6 +16,7 @@
 // unlocks the phone too.
 
 import 'server-only';
+import { CODE_SHAPE } from '@/lib/checkout-code';
 
 export interface SubscriberFacts { hadSubscription: boolean; activeNow: boolean }
 
@@ -49,12 +50,14 @@ export async function subscriberFacts(userId: string): Promise<SubscriberFacts |
  * skips RevenueCat's plan picker — stays after it: one offering's link serves
  * both plans.
  */
-export function purchaseLink(base: string | undefined, userId: string): string | null {
+export function purchaseLink(base: string | undefined, userId: string, discountCode?: string): string | null {
     const link = base?.trim();
     if (!link) return null;
     try {
         const url = new URL(link);
         url.pathname = `${url.pathname.replace(/\/+$/, '')}/${encodeURIComponent(userId)}`;
+        // RevenueCat applies it on its page; the link has "Allow discount codes" on.
+        if (discountCode) url.searchParams.set('discount_code', discountCode);
         return url.toString();
     } catch {
         console.warn('[checkout] A NEXT_PUBLIC_RC_PURCHASE_LINK_* value is not a URL');
@@ -75,4 +78,33 @@ const TRIAL_DAYS = 7;
 /** The trial checkout offers, or null when the plans have none. */
 export function trialDays(): number | null {
     return TRIAL_DAYS > 0 ? TRIAL_DAYS : null;
+}
+
+/**
+ * A discount code checkout knows how to describe: free months on one plan.
+ * RevenueCat decides, as with the trial; this only says so, so each entry
+ * changes with its RevenueCat Billing discount (Product catalog → Web
+ * discounts). A code applies instead of the free trial, and only to someone who
+ * never had a subscription.
+ */
+export interface FreeMonthsCode {
+    code: string;
+    plan: 'yearly' | 'monthly';
+    months: number;
+    /** Who the code comes from, as the page names it: "your Pokerbase ELITE code". */
+    from: string;
+}
+
+const CODES: Record<string, Omit<FreeMonthsCode, 'code'>> = {
+    // pokerbase-elite-6m: 100% off the monthly plan for 6 months, for buyers of the
+    // Pokerbase ELITE bundle (Black Friday 2026). Its card still has to be added.
+    POKERBASE: { plan: 'monthly', months: 6, from: 'Pokerbase ELITE' },
+};
+
+/** The known code `raw` names (codes are case-insensitive), or null. */
+export function freeMonthsCode(raw: string | null | undefined): FreeMonthsCode | null {
+    if (!raw || !CODE_SHAPE.test(raw)) return null;
+    const code = raw.toUpperCase();
+    const known = CODES[code];
+    return known ? { code, ...known } : null;
 }

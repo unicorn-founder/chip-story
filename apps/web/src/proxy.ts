@@ -4,12 +4,15 @@
 //   1. Refresh the Supabase session. Server Components can't write cookies, so
 //      the refreshed tokens have to be set on a response somewhere that can.
 //   2. Bounce signed-out users to /login (and signed-in users away from it).
+// And one small one: /checkout?code=… keeps the discount code in a cookie, so it
+// is still there after sign-up (lib/checkout-code.ts).
 //
 // Whether a signed-in user is subscribed is decided in app/(app)/layout.tsx, not
 // here: it costs a RevenueCat round trip, which every asset request would pay.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { CODE_COOKIE, CODE_COOKIE_MAX_AGE, CODE_SHAPE } from '@/lib/checkout-code';
 
 // Reachable without a session. `/auth` must be here: the OAuth and
 // confirmation-link callbacks arrive before there is one, and "check your
@@ -21,6 +24,21 @@ const DEMO = process.env.NODE_ENV === 'development' && process.env.WEB_DEMO === 
 
 const isPublic = (pathname: string) =>
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+/** The response, carrying /checkout's ?code= in its cookie when there is one. */
+function keepCode(request: NextRequest, response: NextResponse): NextResponse {
+    const code = request.nextUrl.searchParams.get('code');
+    if (request.nextUrl.pathname === '/checkout' && code && CODE_SHAPE.test(code)) {
+        response.cookies.set(CODE_COOKIE, code, {
+            path: '/checkout',
+            maxAge: CODE_COOKIE_MAX_AGE,
+            sameSite: 'lax',
+            httpOnly: true,
+            secure: request.nextUrl.protocol === 'https:',
+        });
+    }
+    return response;
+}
 
 export async function proxy(request: NextRequest) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -61,7 +79,7 @@ export async function proxy(request: NextRequest) {
         const login = request.nextUrl.clone();
         login.pathname = '/login';
         login.search = dest === '/' ? '' : `?next=${encodeURIComponent(dest)}`;
-        return NextResponse.redirect(login);
+        return keepCode(request, NextResponse.redirect(login));
     }
 
     if (user && (pathname === '/login' || pathname === '/signup')) {
@@ -71,7 +89,7 @@ export async function proxy(request: NextRequest) {
         return NextResponse.redirect(home);
     }
 
-    return response;
+    return keepCode(request, response);
 }
 
 export const config = {

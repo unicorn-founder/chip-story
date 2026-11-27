@@ -11,6 +11,10 @@
 // then the payment card), so the button would sit far below the plan picker.
 // There it moves into a bar fixed to the bottom of the screen, above the home
 // indicator, with what's due today beside it; the card keeps everything else.
+//
+// With a partner's code (page.tsx) its plan comes first, and while that plan is
+// picked the page talks about the code's free months instead of the free week:
+// RevenueCat applies one or the other, never both.
 
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
@@ -19,6 +23,7 @@ import { PRO_REELS_PER_MONTH } from '@/components/ui/Upgrade';
 import { track } from '@/lib/analytics';
 import { IN_APP_NAME, type InAppInfo } from '@/lib/in-app-browser';
 import { InAppNotice } from '@/components/auth/InAppNotice';
+import type { FreeMonthsCode } from './revenuecat';
 import s from './checkout.module.css';
 
 type PlanId = 'yearly' | 'monthly';
@@ -28,6 +33,9 @@ export interface CheckoutDates {
     trialEnd: string;
     trialEndShort: string;
     renew: Record<PlanId, string>;
+    /** When a code's free months end and the first charge happens. */
+    freeEnd: string;
+    freeEndShort: string;
 }
 
 const PLANS: Record<PlanId, { label: string; price: string; per: string; unit: string }> = {
@@ -46,17 +54,19 @@ const FEATURES = [
 
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
-export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
+export function Checkout({ trialDays, trialUsed, code = null, links, dates, inApp }: {
     /** The free trial on offer, or null: none configured, or this account had one. */
     trialDays: number | null;
     /** The trial this account already had (the offered length), or null. */
     trialUsed: number | null;
+    /** A partner's code that applies to this account, already on its plan's link. */
+    code?: FreeMonthsCode | null;
     links: Record<PlanId, string | null>;
     dates: CheckoutDates;
     /** The in-app browser this page is open in (TikTok, Instagram…), decided on the server. */
     inApp?: InAppInfo;
 }) {
-    const [plan, setPlan] = useState<PlanId>('yearly');
+    const [plan, setPlan] = useState<PlanId>(code?.plan ?? 'yearly');
     const [pending, setPending] = useState(false);
 
     // Coming back from RevenueCat with Back restores this page from the
@@ -69,17 +79,25 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
 
     const p = PLANS[plan];
     const href = links[plan];
+    // The code, while its plan is the one picked; it replaces the trial there.
+    const coded = code?.plan === plan ? code : null;
     // Both plans come with the same free trial, on the web as in the App Store.
-    const trial = trialDays;
+    const trial = coded ? null : trialDays;
     const week = trial === 7;
+    const months = coded ? `${coded.months} months` : '';
+    // What's free before the first charge, if anything, and when that ends.
+    const freeUntil = coded ? { end: dates.freeEnd, short: dates.freeEndShort } : trial ? { end: dates.trialEnd, short: dates.trialEndShort } : null;
     const sub: Record<PlanId, string> = {
         yearly: trialDays ? `$8.33 a month · first ${days(trialDays)} free` : '$8.33 a month, billed once a year',
         monthly: trialDays ? `Billed every month · first ${days(trialDays)} free` : 'Billed every month · cancel any time',
     };
+    if (code) sub[code.plan] = `First ${code.months} months free with ${code.code}`;
 
-    const label = trial
-        ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trial}-day free trial`)
-        : pending ? 'Opening checkout…' : `Pay ${p.price} and start`;
+    const label = coded
+        ? pending ? 'Opening checkout…' : `Start your ${months} free`
+        : trial
+            ? pending ? (week ? 'Starting your free week…' : 'Starting your free trial…') : (week ? 'Start your free week' : `Start your ${trial}-day free trial`)
+            : pending ? 'Opening checkout…' : `Pay ${p.price} and start`;
 
     // The one button, drawn in the payment card on wider screens and in the
     // phone's bottom bar below 640px (CSS shows one or the other).
@@ -105,9 +123,11 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
             <section className={s.left}>
                 <div className="stack gap-8">
                     <span className="overline">PokerCreator.ai Pro</span>
-                    <h1 className="h-1">{trial ? `Try Pro free for ${days(trial)}` : 'Go Pro'}</h1>
+                    <h1 className="h-1">{coded ? `Pro free for ${months}` : trial ? `Try Pro free for ${days(trial)}` : 'Go Pro'}</h1>
                     <p className="body-l">
-                        {trialUsed
+                        {coded
+                            ? `Your ${coded.from} code ${coded.code} gives you ${months} of Pro: every reel, without the watermark. Cancel any time.`
+                            : trialUsed
                             ? `Free gives you one reel to try. Your free ${trialUsed === 7 ? 'week' : 'trial'} was used on this account, so Pro starts today. Cancel any time.`
                             : trial
                                 ? 'Free gives you one reel to try. Pro makes every reel, without the watermark. Cancel any time.'
@@ -144,25 +164,25 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                     </ul>
                 </div>
 
-                {trial ? (
+                {freeUntil ? (
                     <ol className={`card ${s.timeline}`}>
                         <li>
                             <span className={s.tlDot} data-on />
                             <span className="overline">Today</span>
                             <strong>Full access</strong>
-                            <span className="body-s">Every tool, right away</span>
+                            <span className="body-s">{coded ? `Every tool, with ${coded.code} applied` : 'Every tool, right away'}</span>
                         </li>
                         <li>
                             <span className={s.tlDot} data-on />
-                            <span className="overline muted">Until {dates.trialEndShort}</span>
+                            <span className="overline muted">Until {freeUntil.short}</span>
                             <strong>Cancel any time</strong>
                             <span className="body-s">In Settings, and you pay nothing</span>
                         </li>
                         <li>
                             <span className={s.tlDot} />
-                            <span className="overline muted">{dates.trialEndShort}</span>
+                            <span className="overline muted">{freeUntil.short}</span>
                             <strong>You’re billed {p.price}</strong>
-                            <span className="body-s">Unless you cancelled before</span>
+                            <span className="body-s">{coded ? `Then every ${p.unit}, unless you cancelled` : 'Unless you cancelled before'}</span>
                         </li>
                     </ol>
                 ) : null}
@@ -178,14 +198,18 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                     <span className="tile solid"><Icon name="spade" /></span>
                     <span className="grow stack">
                         <span style={{ fontSize: 15, fontWeight: 600 }}>Pro · {p.label}</span>
-                        <span className="body-s">{trial ? `${days(trial)} free, then ${p.price} a ${p.unit}` : `${p.price} a ${p.unit}`}</span>
+                        <span className="body-s">{coded ? `${months} free, then ${p.price} a ${p.unit}` : trial ? `${days(trial)} free, then ${p.price} a ${p.unit}` : `${p.price} a ${p.unit}`}</span>
                     </span>
                     <span className="num" style={{ fontSize: 15 }}>{p.price}</span>
                 </div>
 
                 <p className={s.how}>
                     <Icon name="card" />
-                    <span>Next you pay on RevenueCat’s secure page — card, Apple Pay or Google Pay — and come straight back here.</span>
+                    <span>
+                        {coded
+                            ? `Next you add a card on RevenueCat’s secure page, with ${coded.code} already applied. Nothing is charged today.`
+                            : 'Next you pay on RevenueCat’s secure page — card, Apple Pay or Google Pay — and come straight back here.'}
+                    </span>
                 </p>
 
                 {inApp?.app ? (
@@ -197,10 +221,10 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                 <div className={s.due}>
                     <div className="row">
                         <span className="grow" style={{ fontSize: 15, fontWeight: 600 }}>Due today</span>
-                        <span className={`num ${s.dueAmount}`}>{trial ? '$0.00' : p.price}</span>
+                        <span className={`num ${s.dueAmount}`}>{freeUntil ? '$0.00' : p.price}</span>
                     </div>
                     <div className="row body-s">
-                        <span className="grow">{trial ? `From ${dates.trialEnd}` : `Renews ${dates.renew[plan]}`}</span>
+                        <span className="grow">{freeUntil ? `From ${freeUntil.end}` : `Renews ${dates.renew[plan]}`}</span>
                         <span className="num">{p.price} / {p.unit}</span>
                     </div>
                 </div>
@@ -217,7 +241,9 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
                     <p className={s.pendingNote} role="status"><span className="spinner" /> Opening secure checkout — don’t close this tab</p>
                 ) : (
                     <p className={s.fine}>
-                        {trial
+                        {coded
+                            ? `Free for ${months}, then ${p.price} a ${p.unit} until you cancel. `
+                            : trial
                             ? `Free for ${days(trial)}, then ${p.price} a ${p.unit} until you cancel. `
                             : `${p.price} a ${p.unit} until you cancel. `}
                         Cancel any time in Settings. Payments by Stripe, through RevenueCat.
@@ -228,8 +254,8 @@ export function Checkout({ trialDays, trialUsed, links, dates, inApp }: {
             <div className={s.stickyBar}>
                 <div className={s.stickyDue}>
                     <span className="body-s">Due today</span>
-                    <span className={`num ${s.stickyAmount}`}>{trial ? '$0.00' : p.price}</span>
-                    <span className="body-s">{trial ? `then ${p.price} / ${p.unit}` : `per ${p.unit}`}</span>
+                    <span className={`num ${s.stickyAmount}`}>{freeUntil ? '$0.00' : p.price}</span>
+                    <span className="body-s">{freeUntil ? `then ${p.price} / ${p.unit}` : `per ${p.unit}`}</span>
                 </div>
                 {cta(s.stickyCta)}
             </div>

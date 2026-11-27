@@ -43,7 +43,7 @@ in hand-clips). Until then reel pages are empty and the brand kit can't save.
 | `/settings` | Plan & billing, account and sign-in methods, notifications, reel defaults, danger zone |
 | `/templates` | Behind the `templates` flag (off) |
 | `/login`, `/signup`, `/auth/*` | Apple, Google, email; check your email; password reset; the OAuth callback |
-| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing; after the purchase |
+| `/checkout`, `/welcome` | Plans and RevenueCat Web Billing; after the purchase. `/checkout?code=POKERBASE` opens with a partner's discount code (known codes: `CODES` in `checkout/revenuecat.ts`) |
 
 ## Feature flags
 
