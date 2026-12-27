@@ -5,7 +5,7 @@ const path = require("path");
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const ROBOFLOW_API_KEY = process.env.ROBOFLOW_API_KEY;
 const ROBOFLOW_DATASET = process.env.ROBOFLOW_DATASET;
 const ROBOFLOW_BATCH = process.env.ROBOFLOW_BATCH || "beta-upload";

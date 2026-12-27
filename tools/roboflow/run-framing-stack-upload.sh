@@ -1,6 +1,8 @@
-export SUPABASE_URL="https://tjadjjtogvjmjmaltyqd.supabase.co"
-export SUPABASE_SERVICE_KEY="sb_secret_zYA5YdVVNIG3XsKx7aSOLw_0sH2vSPQ"
-export ROBOFLOW_API_KEY="OPOco3iVut9UmWeWkF66"
+#!/bin/sh
+# SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and ROBOFLOW_API_KEY come from
+# apps/backend/.env.local, which git ignores. Don't write a key in here.
+cd "$(dirname "$0")" || exit 1
+
 export ROBOFLOW_DATASET="framing-detector"
 
-node upload-framing-stacks-to-roboflow.js
+exec node --env-file=../../apps/backend/.env.local upload-framing-stacks-to-roboflow.js
